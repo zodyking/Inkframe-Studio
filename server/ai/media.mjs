@@ -5,7 +5,7 @@ import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } fro
 import { chat, image, safeJSON } from './providers.mjs';
 import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
-import { characterJob } from '../../shared/charprompt.js';
+import { characterJob, designNotes } from '../../shared/charprompt.js';
 
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
 const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: readFileSync(a.path).toString('base64') }));
@@ -18,7 +18,7 @@ export function framePath(e, path) {
 const pointOf = (e) => (e.type === 'chapter' ? { track: 'manga', at: e.data.number || 0 } : e.type === 'episode' ? { track: 'anime', at: e.data.number || 0 } : undefined);
 
 // Build the image prompt + refs for any target. Used by preview (no spend) and generation.
-export function buildImageJob(sid, { id, slot, frame, extra, part, brief }) {
+export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes }) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
@@ -32,7 +32,7 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief }) {
     refs = refImages(g, { ...f, location: f.location || scene?.location });
     aspect = medium === 'anime' ? '16:9' : f.aspect || (fmt.vertical ? '3:4' : '2:3');
   } else if (e.type === 'character') {
-    ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief }));
+    ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes }));
   } else {
     const look = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
     const kind = e.type === 'location' ? `establishing shot of ${e.name}, ${e.data.kind || 'place'}, environment concept art, no characters` : e.type === 'item' ? `prop design of ${e.name}, isolated object` : `concept art of ${e.name}`;
@@ -40,6 +40,7 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief }) {
     aspect = e.type === 'location' || e.type === 'world' ? '16:9' : '1:1';
   }
   if (extra) prompt += `\n${extra}`;
+  if (notes && e.type !== 'character') prompt += `\n${designNotes(notes)}`;
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 

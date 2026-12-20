@@ -28,8 +28,14 @@ export const hasLook = (e) => {
 };
 export const hasArt = (e) => views(e).length > 0 || !!(e.data?.views || []).find((v) => v.slot === 'Sheet');
 
+// Optional per-generation design instructions, typed in the Generate popup.
+export const designNotes = (notes) => {
+  const t = String(notes || '').trim().replace(/\s*\n+\s*/g, '; ').replace(/[.;\s]+$/, '');
+  return t ? `Design instructions (follow these over the defaults above): ${t}.` : '';
+};
+
 // part: { list: 'forms' | 'outfits', index, item? } for a transformation or outfit image.
-export function characterJob(e, g, series, { slot, part, brief } = {}) {
+export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
   const s = series?.data || {}, d = e.data || {};
   const item = part ? part.item || (d[part.list] || [])[part.index] : null;
   if (part && !item) throw new Error('Item not found');
@@ -61,6 +67,7 @@ export function characterJob(e, g, series, { slot, part, brief } = {}) {
     which !== 'Expressions' && NEUTRAL,
     focus && `${part.list === 'forms' ? 'Transformation' : 'Outfit'}:\n${focus}`,
     brief && brief !== d.concept && `${part || which !== 'Sheet' ? 'This image' : 'Concept'}: ${brief}`,
+    designNotes(notes),
     refs.length && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
     `Background: ${which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
     `Canvas: ${CANVAS[aspect]}.`,

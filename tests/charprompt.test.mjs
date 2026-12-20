@@ -53,3 +53,10 @@ test('expression sheet draws from the face close-up when there is one', () => {
   assert.ok(j.prompt.includes('approved Close-up design'));
   assert.deepEqual(characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { slot: 'Expressions' }).refs, ['a1']);
 });
+
+test('design instructions are injected once, tidied, before the background line', () => {
+  const j = characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { slot: 'Left', notes: '  holding a harpoon\nhood up.  ' });
+  assert.ok(j.prompt.includes('Design instructions (follow these over the defaults above): holding a harpoon; hood up.'));
+  assert.ok(j.prompt.indexOf('Design instructions') < j.prompt.indexOf('Background:'));
+  assert.ok(!characterJob(char(), {}, series, { slot: 'Sheet', notes: '  ' }).prompt.includes('Design instructions'));
+});

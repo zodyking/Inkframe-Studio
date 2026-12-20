@@ -176,8 +176,8 @@ export function Images({ f, value, onChange, entity, part }) {
     }
     onChange(value);
   };
-  const gen = async (slot, brief) => {
-    const body = { id: entity.id, slot, brief: brief || undefined, part };
+  const gen = async (slot, brief, notes) => {
+    const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part };
     if (!canGen) {
       // No image provider (e.g. ChatGPT sign-in): hand the prompt over for use in ChatGPT.
       try {
@@ -208,17 +208,15 @@ export function Images({ f, value, onChange, entity, part }) {
       await refresh(entity.id);
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
   };
-  // First art for a character asks for a rough concept (saved to the record); a missing view or
-  // a transformation asks what this image should show.
+  // Every Generate opens a popup for optional design instructions. First art for a character with
+  // no Appearance yet asks for a concept instead (required, saved to the record).
   const start = (slot, filled) => {
-    if (!isChar || filled || slot === 'Expressions') return gen(slot);
-    if (!hasArt(entity)) {
-      // Appearance already written (by hand or by AI): it is the brief, so generate straight away.
-      if (hasLook(entity)) return gen(slot);
+    const name = part ? part.item?.name || (part.list === 'forms' ? 'Transformation' : 'Outfit') : slot === 'Sheet' ? 'Model sheet' : slot ? (slot === 'Expressions' ? 'Expressions' : `${slot} view`) : entity?.name || 'Image';
+    if (isChar && !filled && slot !== 'Expressions' && !hasArt(entity) && !hasLook(entity))
       return setAsk({ slot, concept: true, title: `Describe ${entity.name || 'the character'}`, text: entity.data?.concept || '', hint: 'Build, hair, outfit, colors, vibe' });
-    }
-    if (part) return setAsk({ slot, title: part.item?.name || (part.list === 'forms' ? 'Transformation' : 'Outfit'), text: '', hint: part.list === 'forms' ? 'What changes: hair, eyes, aura, armor' : 'Garments, materials, accessories' });
-    setAsk({ slot, title: `${slot} view`, text: '', hint: 'Pose, expression, or changes for this view' });
+    const hint = part ? (part.list === 'forms' ? 'What changes: hair, eyes, aura, armor' : 'Garments, materials, accessories')
+      : slot === 'Expressions' ? 'Extra emotions, style of the chibi set, accessories' : isChar ? 'Pose, outfit details, accessories, changes' : 'Mood, lighting, composition, details';
+    setAsk({ slot, title: name, text: '', hint, optional: true });
   };
   const submitAsk = () => {
     const { slot, concept, text } = ask;
@@ -228,11 +226,12 @@ export function Images({ f, value, onChange, entity, part }) {
       // Saved to the record; also sent along in case the save has not landed yet.
       return gen(slot, text.trim());
     }
-    gen(slot, text.trim());
+    gen(slot, undefined, text.trim());
   };
   const askBox = ask && (
     <Modal title={ask.title} icon={<Sparkles size={16} />} onClose={() => setAsk(null)}
       footer={<><button className="btn ghost" onClick={() => setAsk(null)}>Cancel</button><button className="btn pri" disabled={ask.concept && !ask.text.trim()} onClick={submitAsk}><Sparkles size={14} />{canGen ? 'Generate' : 'Copy prompt'}</button></>}>
+      {ask.optional && <label className="dim small" style={{ display: 'block', marginBottom: 6 }}>Design instructions (optional)</label>}
       <textarea className="ta" autoFocus rows={4} style={{ width: '100%' }} placeholder={ask.hint} value={ask.text}
         onChange={(e) => setAsk({ ...ask, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submitAsk(); }} />
     </Modal>
