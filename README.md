@@ -1,27 +1,51 @@
+<div align="center">
+
+<img src="web/public/logo.svg" width="88" alt="Inkframe Studio logo">
+
 # Inkframe Studio
 
-**From first ink to final frame.** Inkframe Studio is a production studio for anime and manga series: one canon database for characters, worlds and lore, with manga and anime pipelines that share it, and AI that knows all of it.
+**From first ink to final frame.**<br>
+Characters, worlds, manga and anime: one canon, one studio.
 
-## What's inside
+<br>
 
-- **Characters** — profile, appearance, outfits, abilities, transformations, relationships, history and voice, with a reference sheet (front, three-quarter, side, back, face, expressions). Every record has an **Edit** view and a **Wiki** view, with auto-linked names, an infobox, appearances and a spoiler-safe "canon up to chapter/episode" filter.
-- **World** — multiple worlds per series, each with a map. Make one instantly with the offline terrain generator, design one with the **Map wizard**, or upload your own. Nations, cities and landmarks nest in a tree and pin to real spots on the map.
-- **Codex** — factions, items and lore.
-- **Manga** — chapters → pages → panels with real page layouts, lettering (speech, thought, caption, SFX), per-panel cast with outfit/form/ability, AI storyboarding and print/PDF export.
-- **Anime** — episodes → scenes → shots with camera, timing and dialogue. Adapt manga chapters at your own pace (the adaptation tracker shows what's covered), generate keyframes and animate them, play an animatic, copy a formatted script.
-- **Voice** — cast every character, audition voices, AI casting from the voice description, record every line with delivery direction.
-- **Assistant** — a chat that operates the whole app. "Generate abilities for Kaito" finds Kaito and writes them; "this character" means the open record. Every assistant change is versioned and undoable.
+<a href="https://github.com/zodyking/komastudio/releases/latest/download/InkframeStudio.exe"><img src="docs/download-windows.svg" width="300" alt="Download for Windows"></a>
 
-## Smart, lossless context
+<sub>Windows 10 / 11 · 64-bit · Portable, no install · <a href="https://github.com/zodyking/komastudio/releases/latest">Release notes</a></sub>
 
-Nothing sends a whole character "book" to a model. The context compiler picks only what a task needs: the characters in the shot, only their chosen outfit and form, only the abilities in use, only relationships between people present, the location chain, and only facts already revealed at that chapter or episode. The optimizer then strips filler and duplicates and verifies that every content word survives. Each prompt shows its token count and how much smaller it is than full sheets.
+<br><br>
+
+<img src="docs/screenshots/overview.webp" alt="Series overview with the assistant open" width="100%">
+
+</div>
+
+## Studio
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/character.webp" alt="Character wiki"><br><b>Characters</b><br><sub>Edit and wiki views, auto-linked infobox, spoiler-safe canon filter.</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/world.webp" alt="World map"><br><b>Worlds</b><br><sub>Generate, design or upload maps. Pin nations, cities and landmarks.</sub></td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/screenshots/manga.webp" alt="Manga page editor"><br><b>Manga</b><br><sub>Chapters, pages and panels with layouts, lettering, AI storyboards and PDF export.</sub></td>
+<td valign="top"><img src="docs/screenshots/anime.webp" alt="Anime shot editor"><br><b>Anime</b><br><sub>Episodes, scenes and shots. Adapt chapters, generate keyframes, play the animatic.</sub></td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/screenshots/voice.webp" alt="Voice casting"><br><b>Voice</b><br><sub>Cast, audition and record every line with delivery direction.</sub></td>
+<td valign="top"><img src="docs/screenshots/connections.webp" alt="AI connections"><br><b>Connections</b><br><sub>Sign in with ChatGPT, add API keys or run local models.</sub></td>
+</tr>
+</table>
+
+**Assistant.** A chat that runs the whole app: "generate abilities for Kaito" finds Kaito and writes them. Every change is versioned and undoable.
+
+**Smart context.** Prompts carry only what a task needs (who's in the shot, their outfit and form, facts revealed so far) and show how many tokens they save.
 
 ## AI connections
 
 Everything works offline. Add any of these in **Settings › Connections**, then pick **Best quality**, **Balanced** or **Lowest cost**, or pin a provider and model per task (assistant, writing, quick tasks, images, voice, video).
 
 | | Text | Images | Voice | Video |
-|---|---|---|---|---|
+|---|:---:|:---:|:---:|:---:|
 | ChatGPT (sign in with your plan) | ✓ | | | |
 | OpenRouter | ✓ | ✓ | | |
 | Anthropic | ✓ | | | |
@@ -34,27 +58,26 @@ Everything works offline. Add any of these in **Settings › Connections**, then
 
 Model lists are read live from each provider; presets pick the newest match. Claude is API-key only: Anthropic's "Sign in with Claude" is login-only and doesn't let apps use a Claude plan.
 
-## Run
+## Build from source
 
 ```sh
-npm install
-npm run build
-npm start          # opens http://127.0.0.1:8797 in your browser
+npm install && npm run build && npm start   # http://127.0.0.1:8797
 ```
 
-Development: `npm run dev` (Vite on :5173 with the API on :8797). Tests: `npm test`. Data lives in `~/Inkframe Studio` (override with `INKFRAME_HOME`).
+`npm run dev` for development, `npm test` for tests, `sh desktop/build.sh` for `dist/InkframeStudio.exe`. Every push to `main` builds the exe and publishes it to the latest release.
 
-### Windows app
+<details>
+<summary>Project layout</summary>
 
-`sh desktop/build.sh` produces `dist/InkframeStudio.exe`, a portable app that bundles Node and opens in a native window (needs the Microsoft Edge WebView2 Runtime, preinstalled on Windows 10/11). Data is kept in `InkframeData` next to the exe. GitHub Actions builds it on every push.
+- `shared/schema.js`: one schema drives the editor, wiki, assistant tools and context compiler.
+- `shared/compile.js`: context compiler, prompt builders, lossless optimizer.
+- `server/`: Node (no framework), SQLite (`node:sqlite`), version history, encrypted key storage, provider adapters, assistant agent.
+- `web/`: React UI.
+- `desktop/`: Windows shell (Go + WebView2).
 
-## Layout
+Data lives in `~/Inkframe Studio` (override with `INKFRAME_HOME`); the Windows app keeps it in `InkframeData` next to the exe.
 
-- `shared/schema.js` — one schema drives the editor, wiki, assistant tools and context compiler.
-- `shared/compile.js` — context compiler, prompt builders, lossless optimizer.
-- `server/` — Node (no framework), SQLite (`node:sqlite`), version history, encrypted key storage, provider adapters, assistant agent.
-- `web/` — React UI.
-- `desktop/` — Windows shell (Go + WebView2).
+</details>
 
 ## Notices
 
