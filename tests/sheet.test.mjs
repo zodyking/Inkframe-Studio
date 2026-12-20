@@ -46,3 +46,15 @@ test('splits a six-panel sheet with a wider close-up at the end', () => {
   assert.equal(cuts.length, 7);
   six.forEach(([a, b], i) => assert.ok(cuts[i] * 330 <= a && cuts[i + 1] * 330 >= b, `segment ${i}`));
 });
+
+test('splits six views when panels nearly touch, touch, and carry faint specks', () => {
+  // Front, Left, Right | Three-quarter 4px from Back | Back touching Close-up; specks in the gaps.
+  const six = [[10, 60], [80, 120], [140, 190], [210, 270], [274, 334], [334, 450, 30]];
+  const w = 460, h = 200;
+  const img = sheet(w, h, six, true);
+  for (const x of [70, 130, 200]) img.data.set([0, 0, 0, 255], (100 * w + x) * 4);
+  const m = backgroundMask(img);
+  const cuts = findCuts(m.bg, w, h, 6);
+  assert.equal(cuts.length, 7);
+  six.forEach(([a, b], i) => assert.ok(cuts[i] * w <= a + 2 && cuts[i + 1] * w >= b - 2, `segment ${i}: ${cuts.map((c) => Math.round(c * w))}`));
+});

@@ -43,23 +43,45 @@ export function backgroundMask(img, tol = 28) {
 }
 
 // Split points (normalized 0..1, including 0 and 1) between figures laid out left to right.
+// Columns that are (nearly) empty separate figures; specks are ignored; figures that touch are
+// split at the thinnest column inside the widest blob until the expected count is reached.
 export function findCuts(bg, w, h, count = SHEET_VIEWS.length) {
   const col = new Uint32Array(w);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!bg[y * w + x]) col[x]++;
-  const min = Math.max(1, h * 0.004);
+  const peak = [...col].sort((a, b) => a - b)[Math.floor(w * 0.9)] || 0;
+  const min = Math.max(1, h * 0.004, peak * 0.02);
   let runs = [];
   for (let x = 0; x < w; x++) {
     if (col[x] < min) continue;
     const last = runs[runs.length - 1];
     if (last && x - last.b <= 1) last.b = x; else runs.push({ a: x, b: x });
   }
+  const mass = (r) => { let m = 0; for (let x = r.a; x <= r.b; x++) m += col[x]; return m; };
+  const big = Math.max(0, ...runs.map(mass));
+  runs = runs.filter((r) => r.b - r.a >= w * 0.004 && mass(r) >= big * 0.02);
   const join = (i) => { runs[i] = { a: runs[i].a, b: runs[i + 1].b }; runs.splice(i + 1, 1); };
-  for (let i = 0; i < runs.length - 1;) if (runs[i + 1].a - runs[i].b < w * 0.012) join(i); else i++;
-  runs = runs.filter((r) => r.b - r.a >= w * 0.015);
+  // Glue fragments (a detached hand, a hair tip) to their neighbour across tiny gaps.
+  for (let i = 0; i < runs.length - 1;) {
+    const gap = runs[i + 1].a - runs[i].b, small = Math.min(mass(runs[i]), mass(runs[i + 1])) < big * 0.15;
+    if (gap < w * 0.006 && small && runs.length > count) join(i); else i++;
+  }
   while (runs.length > count) {
     let k = 0;
     for (let i = 1; i < runs.length - 1; i++) if (runs[i + 1].a - runs[i].b < runs[k + 1].a - runs[k].b) k = i;
     join(k);
+  }
+  while (runs.length && runs.length < count) {
+    let k = 0;
+    for (let i = 1; i < runs.length; i++) if (runs[i].b - runs[i].a > runs[k].b - runs[k].a) k = i;
+    const r = runs[k], span = r.b - r.a;
+    if (span < w * 0.02) break;
+    const lo = r.a + Math.floor(span * 0.2), hi = r.b - Math.floor(span * 0.2);
+    let m = lo, best = Infinity;
+    for (let x = lo; x <= hi; x++) {
+      let v = 0; for (let d = -2; d <= 2; d++) v += col[Math.min(r.b, Math.max(r.a, x + d))];
+      if (v < best) { best = v; m = x; }
+    }
+    runs.splice(k, 1, { a: r.a, b: m - 1 }, { a: m + 1, b: r.b });
   }
   if (runs.length < 2) return Array.from({ length: count + 1 }, (_, i) => i / count);
   return [0, ...runs.slice(1).map((r, i) => (runs[i].b + r.a) / 2 / w), 1];
