@@ -30,7 +30,7 @@ export default function Record({ id }) {
   if (!e) return <div className="empty"><h3>Not found</h3><p>This record was deleted.</p></div>;
   const T = TYPES[e.type];
   const setMode2 = (m) => { setMode(m); localStorage.setItem('ink.mode', m); };
-  const tabs = e.type === 'character' ? [...T.sections, PARAMS_TAB] : T.sections;
+  const tabs = T.sections;
   const sec = tabs.find((s) => s.id === tab) || T.sections[0];
   const pic = portraitOf(e);
 
@@ -62,7 +62,7 @@ export default function Record({ id }) {
       {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
         <>
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.label}{countOf(e, s)}</button>)}</div>
-          {sec === PARAMS_TAB ? <ParamsTab e={e} /> : <div className="sec">
+          <div className="sec">
             <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} onDraft={setDraft} /></div>
             <div className={sec.fields.length === 1 ? '' : 'grid2'}>
               {sec.fields.map((f) => (
@@ -71,7 +71,8 @@ export default function Record({ id }) {
                 </div>
               ))}
             </div>
-          </div>}
+          </div>
+          {e.type === 'character' && sec.id === 'core' && <ParamsTab e={e} />}
         </>
       )}
       {draft && <DraftReview e={e} sec={sec} draft={draft} onClose={() => setDraft(null)} />}
@@ -81,7 +82,6 @@ export default function Record({ id }) {
   );
 }
 
-const PARAMS_TAB = { id: 'params', label: 'Parameters', fields: [] };
 const countOf = (e, s) => { const f = s.fields.length === 1 && s.fields[0].t === 'list' ? (e.data[s.fields[0].k] || []).length : 0; return f ? <span className="mute" style={{ marginLeft: 6 }}>{f}</span> : null; };
 
 function AiFill({ e, sec, onDraft }) {
