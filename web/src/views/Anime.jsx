@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Clapperboard, Sparkles, Trash2, ChevronLeft, Play, Pause, Wand2, BookOpen, Check, Copy } from 'lucide-react';
+import { Plus, Clapperboard, Sparkles, Trash2, Play, Wand2, BookOpen, Check, Copy, Star } from 'lucide-react';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync, Confirm } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import { FrameInspector } from './Frame.jsx';
-import { STATUSES } from './Manga.jsx';
+import { StageChip } from './Manga.jsx';
+import { useStage, PipelineHeader, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft, Screening } from './Pipeline.jsx';
+import { approve, builtFrom, fitDurations, timeline } from '@shared/director.js';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 const blankShot = () => ({ id: uid(), duration: 3, cast: [], dialogue: [] });
@@ -31,7 +33,7 @@ export default function Anime({ id }) {
           {eps.map((e) => { const cover = (e.data.scenes || []).flatMap((s) => s.shots).find((f) => f.image)?.image; return (
             <div key={e.id} className="ecard" onClick={() => nav('anime', e.id)}>
               <div className="art wide">{cover ? <img src={assetUrl(cover)} alt="" /> : <Clapperboard size={30} />}</div>
-              <div className="meta"><span>Episode {e.data.number}</span><b>{e.name}</b><div className="row" style={{ marginTop: 6 }}><span className="chip">{e.data.status || 'Idea'}</span><span className="small mute">{(e.data.scenes || []).length} scenes · {fmt(len(e))}</span>{e.data.adapts?.length > 0 && <span className="chip vi">Ch {e.data.adapts.map((a) => chs.find((c) => c.id === a)?.data.number).filter(Boolean).join(', ')}</span>}</div></div>
+              <div className="meta"><span>Episode {e.data.number}</span><b>{e.name}</b><div className="row" style={{ marginTop: 6 }}><StageChip e={e} /><span className="small mute">{(e.data.scenes || []).length} scenes · {fmt(len(e))}</span>{e.data.adapts?.length > 0 && <span className="chip vi">Ch {e.data.adapts.map((a) => chs.find((c) => c.id === a)?.data.number).filter(Boolean).join(', ')}</span>}</div></div>
             </div>); })}
         </div>
       )}
@@ -40,11 +42,31 @@ export default function Anime({ id }) {
 }
 
 function EpisodeEditor({ id }) {
+  const { ents, nav } = useStudio();
+  const e = ents[id];
+  if (!e) return null;
+  return <EpisodeStages e={e} back={() => nav('anime')} />;
+}
+
+function EpisodeStages({ e, back }) {
+  const [stage, setStage, state] = useStage(e);
+  return (
+    <div className="prod">
+      <PipelineHeader e={e} medium="anime" stage={stage} setStage={setStage} state={state} back={back} />
+      {stage === 'script' ? <ScriptStage e={e} medium="anime" state={state} onNext={() => setStage('board')} />
+        : stage === 'production' ? <ProductionStage e={e} medium="anime" />
+        : stage === 'delivery' ? <DeliveryStage e={e} medium="anime" />
+        : <ShotList id={e.id} state={state} onNext={() => setStage('production')} />}
+    </div>
+  );
+}
+
+function ShotList({ id, state, onNext }) {
   const { ents, update, nav, remove, byType, toast } = useStudio();
   const e = ents[id];
   const [si, setSi] = useState(0);
   const [fi, setFi] = useState(0);
-  const [ai, setAi] = useState(false);
+  const [ai, setAi] = useState(null);
   const [play, setPlay] = useState(false);
   const [confirm, setConfirm] = useState(false);
   if (!e) return null;
@@ -57,16 +79,13 @@ function EpisodeEditor({ id }) {
   const setShot = (f) => setScenes((ss) => ss.map((s, i) => (i === si ? { ...s, shots: s.shots.map((x, j) => (j === fi ? f : x)) } : s)));
   const addScene = () => { setScenes((ss) => [...ss, { id: uid(), summary: '', shots: [blankShot()] }]); setSi(scenes.length); setFi(0); };
   const chs = byType.chapter || [];
+  const hasScript = (e.data.script?.scenes || []).length > 0;
+  const st = state.board.status;
 
   return (
-    <div className="split" style={{ height: '100%' }}>
+    <div className="split">
       <div className="side">
-        <button className="btn ghost sm" onClick={() => nav('anime')}><ChevronLeft size={14} />Episodes</button>
-        <div style={{ margin: '12px 0' }}>
-          <div className="small mute">Episode {e.data.number} · {fmt(len(e))}</div>
-          <input className="inp bare" style={{ fontWeight: 650, fontSize: 16 }} value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} />
-          <select className="sel" style={{ marginTop: 6 }} value={e.data.status || 'Idea'} onChange={(ev) => setData((d) => ({ ...d, status: ev.target.value }))}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
-        </div>
+        <div className="small mute" style={{ marginBottom: 10 }}>{fmt(len(e))} runtime</div>
         <label className="f">Adapts</label>
         <div className="row wrap" style={{ marginBottom: 14 }}>{chs.map((c) => { const on = (e.data.adapts || []).includes(c.id); return <span key={c.id} className={'chip click' + (on ? ' vi' : '')} onClick={() => setData((d) => ({ ...d, adapts: on ? d.adapts.filter((x) => x !== c.id) : [...(d.adapts || []), c.id] }))}>Ch {c.data.number}</span>; })}{!chs.length && <span className="small mute">Anime original</span>}</div>
         <div className="row" style={{ marginBottom: 8 }}><b className="sp small">Scenes</b><button className="btn sm icon" onClick={addScene}><Plus size={14} /></button></div>
@@ -76,14 +95,16 @@ function EpisodeEditor({ id }) {
       </div>
 
       <div className="stage" style={{ alignItems: 'stretch' }}>
-        <AutoText className="ta" value={e.data.synopsis} onChange={(v) => setData((d) => ({ ...d, synopsis: v }))} placeholder="Episode synopsis" />
-        <div className="row">
-          <button className="btn sm ai-btn" onClick={() => setAi(true)}><Wand2 size={14} />{e.data.adapts?.length ? 'Adapt with AI' : 'Break down with AI'}</button>
+        {st === 'stale' && <StaleBanner e={e} medium="anime" onRebuild={() => setAi({ revise: true, initial: 'Update the shots to match the current script.' })} />}
+        <div className="row wrap">
+          <button className="btn sm ai-btn" onClick={() => setAi(scenes.length ? { revise: true } : {})}><Wand2 size={14} />{scenes.length ? 'Revise with AI' : hasScript ? 'Shot list from script' : e.data.adapts?.length ? 'Adapt with AI' : 'Break down with AI'}</button>
+          {scene && <button className="btn sm ai-btn" onClick={() => setAi({ scope: Math.min(si, scenes.length - 1) })}><Wand2 size={14} />Redo scene</button>}
           <span className="sp" />
           {scenes.some((s) => s.shots.some((f) => f.image)) && <button className="btn sm" onClick={() => setPlay(true)}><Play size={14} />Animatic</button>}
-          <button className="btn sm" onClick={() => { exportScript(e, ents); toast('Script copied'); }}><Copy size={14} />Copy script</button>
+          <button className="btn sm" onClick={() => { exportScript(e, ents); toast('Shot list copied'); }}><Copy size={14} /></button>
+          {scenes.length > 0 && <button className="btn sm pri" onClick={() => { setData((d) => ({ ...d, stages: approve({ ...e, data: d }, 'board') })); if (st === 'approved') onNext(); else toast('Storyboard approved'); }}><Check size={14} />{st === 'approved' ? 'Production' : 'Approve'}</button>}
         </div>
-        {!scene ? <div className="empty"><h3>No scenes yet</h3><p>Add a scene or let AI break down the synopsis.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><button className="btn pri" onClick={() => setAi(true)}><Sparkles size={15} />Break down with AI</button></div></div> : (
+        {!scene ? <div className="empty"><h3>No scenes yet</h3><p>Add a scene or let AI break down the synopsis.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />{hasScript ? 'Shot list from script' : 'Break down with AI'}</button></div></div> : (
           <div className="scene">
             <div className="fluid" style={{ marginBottom: 12 }}>
               <div style={{ gridColumn: '1/-1' }}><label className="f">Scene</label><input className="inp" value={scene.summary || ''} onChange={(ev) => setScene({ summary: ev.target.value })} placeholder="What this scene is about" /></div>
@@ -112,61 +133,13 @@ function EpisodeEditor({ id }) {
         {shot ? <><div className="row" style={{ marginBottom: 12 }}><b className="sp">Shot {fi + 1}</b><span className="small mute">Scene {si + 1}</span></div>
           <FrameInspector e={e} path={`s${si}.f${fi}`} frame={shot} scene={scene} medium="anime" onChange={setShot} /></> : <p className="dim">Select a shot.</p>}
       </div>
-      {ai && <BreakdownAI e={e} onClose={() => setAi(false)} onApply={(ss, mode) => { setScenes((cur) => (mode === 'replace' ? ss : [...cur, ...ss])); setSi(0); setFi(0); }} />}
-      {play && <Animatic e={e} onClose={() => setPlay(false)} />}
+      {ai && <AiDraft e={e} kind="scenes" {...ai} onClose={() => setAi(null)} onApply={(res) => {
+        setData((d) => { const next = { ...d, scenes: fitDurations(mergeDraft(d.scenes || [], res, ai.scope)) }; return { ...next, stages: Number.isInteger(ai.scope) ? next.stages : builtFrom({ ...e, data: next }) }; });
+        if (!Number.isInteger(ai.scope)) { setSi(0); setFi(0); }
+      }} />}
+      {play && <Screening e={e} tl={timeline(e)} onClose={() => setPlay(false)} />}
       {confirm && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(id); nav('anime'); }} onClose={() => setConfirm(false)} />}
     </div>
-  );
-}
-
-function BreakdownAI({ e, onClose, onApply }) {
-  const { sid, ents } = useStudio();
-  const on = useConnected('text');
-  const [note, setNote] = useState('');
-  const [busy, run] = useAsync();
-  const [res, setRes] = useState(null);
-  const has = (e.data.scenes || []).length > 0;
-  return (
-    <Modal wide title={e.data.adapts?.length ? 'Adapt chapters' : 'Break down episode'} icon={<Wand2 size={18} className="ai" />} onClose={onClose}
-      footer={res ? <><button className="btn ghost" onClick={() => setRes(null)}>Back</button>{has && <button className="btn" onClick={() => { onApply(res, 'append'); onClose(); }}>Append</button>}<button className="btn pri" onClick={() => { onApply(res, 'replace'); onClose(); }}>{has ? 'Replace scenes' : 'Use breakdown'}</button></>
-        : <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !on} onClick={() => run(async () => setRes((await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'scenes', instruction: note })).patch.scenes))}>{busy ? <Spinner /> : <Sparkles size={15} />}Draft</button></>}>
-      {!on && <p className="dim">Connect a text model in Settings.</p>}
-      {!res ? <AutoText value={note} onChange={setNote} autoFocus placeholder={e.data.adapts?.length ? 'Direction — e.g. expand the dive into a full underwater sequence, add an original scene with Kaito' : 'Direction — e.g. cold open, 3 acts, end on a stinger'} />
-        : res.map((s, i) => <div key={s.id} className="item" style={{ padding: 12 }}><b>{i + 1}. {s.summary}</b> <span className="mute small">{ents[s.location]?.name} {s.time}</span>
-          {s.shots.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{f.shot} · {f.move} · {f.duration}s</span> {f.action}{(f.dialogue || []).map((d) => <span key={d.id} className="dim"> — {ents[d.speaker]?.name}: “{d.text}”</span>)}</div>)}</div>)}
-    </Modal>
-  );
-}
-
-function Animatic({ e, onClose }) {
-  const shots = (e.data.scenes || []).flatMap((s) => s.shots);
-  const [i, setI] = useState(0);
-  const [on, setOn] = useState(true);
-  const audio = useRef();
-  useEffect(() => {
-    if (!on) return;
-    const f = shots[i]; if (!f) return;
-    audio.current?.pause();
-    const line = (f.dialogue || []).find((d) => d.audio);
-    if (line) { audio.current = new Audio(assetUrl(line.audio)); audio.current.play().catch(() => {}); }
-    const t = setTimeout(() => (i + 1 < shots.length ? setI(i + 1) : setOn(false)), (f.duration || 3) * 1000);
-    return () => clearTimeout(t);
-  }, [i, on]);
-  useEffect(() => () => audio.current?.pause(), []);
-  const f = shots[i] || {};
-  return (
-    <Modal wide title={`${e.name} — animatic`} onClose={onClose}>
-      <div style={{ aspectRatio: '16/9', background: '#000', borderRadius: 12, overflow: 'hidden', position: 'relative', display: 'grid', placeItems: 'center' }}>
-        {f.video ? <video src={assetUrl(f.video)} autoPlay muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : f.image ? <img src={assetUrl(f.image)} style={{ width: '100%', height: '100%', objectFit: 'cover', animation: f.move && f.move !== 'Static' ? `kb ${f.duration || 3}s linear` : 'none' }} alt="" /> : <span className="dim">{f.action}</span>}
-        {(f.dialogue || [])[0]?.text && <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, textAlign: 'center', fontSize: 18, color: '#fff', textShadow: '0 2px 6px #000' }}>{f.dialogue[0].text}</div>}
-      </div>
-      <style>{'@keyframes kb{from{transform:scale(1)}to{transform:scale(1.08)}}'}</style>
-      <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn icon" onClick={() => { if (!on && i + 1 >= shots.length) setI(0); setOn(!on); }}>{on ? <Pause size={16} /> : <Play size={16} />}</button>
-        <input type="range" min="0" max={shots.length - 1} value={i} onChange={(ev) => setI(+ev.target.value)} style={{ flex: 1 }} />
-        <span className="small mute">{i + 1}/{shots.length}</span>
-      </div>
-    </Modal>
   );
 }
 

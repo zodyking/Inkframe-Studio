@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, ChevronLeft, LayoutGrid, Wand2 } from 'lucide-react';
+import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, LayoutGrid, Wand2, Check } from 'lucide-react';
 import { PAGE_LAYOUTS } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync, Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
+import { useStage, PipelineHeader, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
+import { approve, builtFrom, layoutFor, stageState } from '@shared/director.js';
+import { STAGES, formatOf } from '@shared/schema.js';
 
 export const STATUSES = ['Idea', 'Script', 'Thumbnails', 'Pencils', 'Inks', 'Done'];
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -24,7 +27,7 @@ export default function Manga({ id }) {
           {chs.map((c) => { const cover = c.data.pages?.[0]?.panels?.find((p) => p.image)?.image; return (
             <div key={c.id} className="ecard" onClick={() => nav('manga', c.id)}>
               <div className="art" style={{ background: '#e9e5dc' }}>{cover ? <img src={assetUrl(cover)} alt="" style={{ filter: 'grayscale(.2)' }} /> : <PageMini page={c.data.pages?.[0]} />}</div>
-              <div className="meta"><span>Chapter {c.data.number}</span><b>{c.name.replace(/^Chapter \d+$/, 'Untitled')}</b><div className="row" style={{ marginTop: 6 }}><span className="chip">{c.data.status || 'Idea'}</span><span className="small mute">{c.data.pages?.length || 0} pp</span></div></div>
+              <div className="meta"><span>Chapter {c.data.number}</span><b>{c.name.replace(/^Chapter \d+$/, 'Untitled')}</b><div className="row" style={{ marginTop: 6 }}><StageChip e={c} /><span className="small mute">{c.data.pages?.length || 0} pp</span></div></div>
             </div>); })}
           <div className="ecard new" onClick={add}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New chapter</div></div>
         </div>
@@ -33,20 +36,49 @@ export default function Manga({ id }) {
   );
 }
 
+export function StageChip({ e }) {
+  const st = stageState(e);
+  const cur = STAGES.find((x) => st[x.id].status !== 'approved') || STAGES.at(-1);
+  return <span className="chip">{cur.label}</span>;
+}
+
 function PageMini({ page }) {
   if (!page) return <BookOpen size={28} style={{ color: '#aaa' }} />;
   return <div style={{ position: 'absolute', inset: 10 }}>{rects(page).map((r, i) => <div key={i} style={{ position: 'absolute', left: r[0] * 100 + '%', top: r[1] * 100 + '%', width: r[2] * 100 + '%', height: r[3] * 100 + '%', border: '2px solid #222', background: page.panels?.[i]?.image ? `url(${assetUrl(page.panels[i].image)}) center/cover` : '#fff', boxSizing: 'border-box', margin: 1 }} />)}</div>;
 }
 
 function ChapterEditor({ id }) {
-  const { ents, update, nav, remove, sid } = useStudio();
+  const { ents, nav } = useStudio();
+  const e = ents[id];
+  if (!e) return null;
+  return <ChapterStages e={e} back={() => nav('manga')} />;
+}
+
+function ChapterStages({ e, back }) {
+  const [stage, setStage, state] = useStage(e);
+  return (
+    <div className="prod">
+      <PipelineHeader e={e} medium="manga" stage={stage} setStage={setStage} state={state} back={back} />
+      {stage === 'script' ? <ScriptStage e={e} medium="manga" state={state} onNext={() => setStage('board')} />
+        : stage === 'production' ? <ProductionStage e={e} medium="manga" />
+        : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={() => printChapter(e)} />
+        : <Storyboard id={e.id} state={state} onNext={() => setStage('production')} />}
+    </div>
+  );
+}
+
+function Storyboard({ id, state, onNext }) {
+  const { ents, update, nav, remove, toast } = useStudio();
   const e = ents[id];
   const [pi, setPi] = useState(0);
   const [fi, setFi] = useState(0);
-  const [aiOpen, setAiOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const lay = useMenu();
   if (!e) return null;
+  const fmt = formatOf('manga', e.data.format);
+  const hasScript = (e.data.script?.scenes || []).length > 0;
+  const st = state.board.status;
   const pages = e.data.pages || [];
   const page = pages[Math.min(pi, pages.length - 1)];
   const setData = (fn) => update(id, (cur) => ({ ...cur, data: fn(cur.data) }));
@@ -58,38 +90,32 @@ function ChapterEditor({ id }) {
   const move = (d) => setPages((ps) => { const n = [...ps]; const j = pi + d; if (j < 0 || j >= n.length) return ps; [n[pi], n[j]] = [n[j], n[pi]]; setPi(j); return n; });
 
   return (
-    <div className="split" style={{ height: '100%' }}>
+    <div className="split">
       <div className="side">
-        <button className="btn ghost sm" onClick={() => nav('manga')}><ChevronLeft size={14} />Chapters</button>
-        <div style={{ margin: '12px 0' }}>
-          <div className="small mute">Chapter {e.data.number}</div>
-          <input className="inp bare" style={{ fontWeight: 650, fontSize: 16 }} value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} />
-          <select className="sel" style={{ marginTop: 6 }} value={e.data.status || 'Idea'} onChange={(ev) => setData((d) => ({ ...d, status: ev.target.value }))}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>
-        </div>
         <div className="row" style={{ marginBottom: 8 }}><b className="sp small">Pages</b><button className="btn sm icon" onClick={() => addPage()} title="Add page"><Plus size={14} /></button></div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
           {pages.map((p, i) => <div key={p.id} className={'mthumb' + (i === pi ? ' on' : '')} onClick={() => { setPi(i); setFi(0); }}><PageMini page={p} /><span className="small" style={{ position: 'absolute', bottom: -18, left: 0, color: 'var(--mute)' }}>{i + 1}</span></div>)}
         </div>
         <div style={{ height: 20 }} />
         <button className="btn sm ghost danger" onClick={() => setConfirm(true)}><Trash2 size={13} />Delete chapter</button>
+        {pages.length > 0 && <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => printChapter(e)}><Printer size={13} />Print</button>}
       </div>
 
       <div className="stage">
-        <div className="row" style={{ width: 'min(560px, 100%)' }}>
-          <AutoText className="ta" value={e.data.synopsis} onChange={(v) => setData((d) => ({ ...d, synopsis: v }))} placeholder="Chapter synopsis — what happens?" />
-        </div>
-        <div className="row" style={{ width: 'min(560px, 100%)' }}>
-          <button className="btn sm ai-btn" onClick={() => setAiOpen(true)}><Wand2 size={14} />Storyboard with AI</button>
+        {st === 'stale' && <StaleBanner e={e} medium="manga" onRebuild={() => setAiOpen({ revise: true, initial: 'Update the storyboard to match the current script.' })} />}
+        <div className="row wrap" style={{ width: 'min(680px, 100%)' }}>
+          <button className="btn sm ai-btn" onClick={() => setAiOpen(pages.length ? { revise: true } : {})}><Wand2 size={14} />{pages.length ? 'Revise with AI' : hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button>
+          {page && <button className="btn sm ai-btn" onClick={() => setAiOpen({ scope: Math.min(pi, pages.length - 1) })}><Wand2 size={14} />Redo page</button>}
           {page && <><button className="btn sm" onClick={lay.open}><LayoutGrid size={14} />Layout</button>
             <button className="btn sm icon" onClick={() => move(-1)} title="Move page up"><ArrowUp size={14} /></button>
             <button className="btn sm icon" onClick={() => move(1)} title="Move page down"><ArrowDown size={14} /></button>
             <button className="btn sm icon ghost danger" title="Delete page" onClick={() => { setPages((ps) => ps.filter((_, i) => i !== pi)); setPi(Math.max(0, pi - 1)); }}><Trash2 size={14} /></button></>}
           <span className="sp" />
-          {pages.length > 0 && <button className="btn sm" onClick={() => printChapter(e)}><Printer size={14} />Export</button>}
+          {pages.length > 0 && <button className="btn sm pri" onClick={() => { setData((d) => ({ ...d, stages: approve({ ...e, data: d }, 'board') })); if (st === 'approved') onNext(); else toast('Storyboard approved'); }}><Check size={14} />{st === 'approved' ? 'Production' : 'Approve'}</button>}
         </div>
         {lay.anchor && <Menu anchor={lay.anchor} onClose={lay.close} width={300}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, padding: 6 }}>{Object.keys(PAGE_LAYOUTS).map((k) => <div key={k} className="mthumb" style={{ background: '#e9e5dc' }} onClick={() => { setLayout(k); lay.close(); }}><PageMini page={{ layout: k }} /></div>)}</div></Menu>}
         {!page ? (
-          <div className="empty"><h3>No pages yet</h3><p>Add a page or let AI storyboard the synopsis.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={() => addPage()}><Plus size={15} />Add page</button><button className="btn pri" onClick={() => setAiOpen(true)}><Sparkles size={15} />Storyboard with AI</button></div></div>
+          <div className="empty"><h3>No pages yet</h3><p>Add a page or let AI storyboard the synopsis.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={() => addPage()}><Plus size={15} />Add page</button><button className="btn pri" onClick={() => setAiOpen({})}><Sparkles size={15} />{hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button></div></div>
         ) : (
           <>
             <div className="mpage">
@@ -109,32 +135,13 @@ function ChapterEditor({ id }) {
         {frame ? <><div className="row" style={{ marginBottom: 12 }}><b className="sp">Panel {fi + 1}</b><span className="small mute">Page {pi + 1}</span></div>
           <FrameInspector e={e} path={`p${pi}.f${fi}`} frame={frame} medium="manga" onChange={setFrame} /></> : <p className="dim">Select a panel.</p>}
       </div>
-      {aiOpen && <StoryboardAI e={e} onClose={() => setAiOpen(false)} onApply={(newPages, mode) => { setPages((ps) => (mode === 'replace' ? newPages : [...ps, ...newPages])); setPi(mode === 'replace' ? 0 : pages.length); setFi(0); }} />}
+      {aiOpen && <AiDraft e={e} kind="pages" {...aiOpen} onClose={() => setAiOpen(null)} onApply={(res) => {
+        const fit = fmt.autoLayout ? res.map((p) => ({ ...p, layout: layoutFor(p.panels.length) })) : res;
+        setData((d) => { const next = { ...d, pages: mergeDraft(d.pages || [], fit, aiOpen.scope) }; return { ...next, stages: Number.isInteger(aiOpen.scope) ? next.stages : builtFrom({ ...e, data: next }) }; });
+        if (!Number.isInteger(aiOpen.scope)) { setPi(0); setFi(0); }
+      }} />}
       {confirm && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(id); nav('manga'); }} onClose={() => setConfirm(false)} />}
     </div>
-  );
-}
-
-function StoryboardAI({ e, onClose, onApply }) {
-  const { sid, ents } = useStudio();
-  const on = useConnected('text');
-  const [note, setNote] = useState('');
-  const [busy, run] = useAsync();
-  const [res, setRes] = useState(null);
-  const pages = e.data.pages || [];
-  return (
-    <Modal wide title="Storyboard with AI" icon={<Wand2 size={18} className="ai" />} onClose={onClose}
-      footer={res ? <><button className="btn ghost" onClick={() => setRes(null)}>Back</button>{pages.length > 0 && <button className="btn" onClick={() => { onApply(res, 'append'); onClose(); }}>Add after page {pages.length}</button>}<button className="btn pri" onClick={() => { onApply(res, 'replace'); onClose(); }}>{pages.length ? 'Replace pages' : 'Use storyboard'}</button></>
-        : <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !on} onClick={() => run(async () => setRes((await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'pages', instruction: note })).patch.pages))}>{busy ? <Spinner /> : <Sparkles size={15} />}Storyboard</button></>}>
-      {!on && <p className="dim">Connect a text model in Settings to storyboard with AI.</p>}
-      {!res ? <div className="col">
-        <div className="dim small">Uses the synopsis plus only the characters, places and rules this chapter needs.</div>
-        <AutoText value={note} onChange={setNote} placeholder="Direction — e.g. 18 pages, end on a cliffhanger reveal of the leviathan's eye" autoFocus />
-      </div> : <div className="col">
-        {res.map((p, i) => <div key={p.id} className="item" style={{ padding: 12 }}><b>Page {i + 1}</b> <span className="chip">{p.layout}</span>
-          {p.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 6 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action} {(f.dialogue || []).map((d) => <span key={d.id} className="dim"> — {ents[d.speaker]?.name || d.kind}: “{d.text}”</span>)}</div>)}</div>)}
-      </div>}
-    </Modal>
   );
 }
 

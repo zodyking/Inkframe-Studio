@@ -3,6 +3,8 @@ import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON } from './providers.mjs';
+import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
+import { formatOf } from '../../shared/schema.js';
 
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
 const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: readFileSync(a.path).toString('base64') }));
@@ -24,9 +26,10 @@ export function buildImageJob(sid, { id, slot, frame, extra }) {
     const f = framePath(e, frame); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
     const scene = e.type === 'episode' ? e.data.scenes[+frame.split('.')[0].slice(1)] : null;
-    prompt = framePrompt(g, { series, frame: { ...f, location: f.location || scene?.location, time: f.time || scene?.time, mood: f.mood || scene?.mood }, medium, point: pointOf(e) });
+    const fmt = formatOf(medium, e.data.format);
+    prompt = framePrompt(g, { series, frame: { ...f, location: f.location || scene?.location, time: f.time || scene?.time, mood: f.mood || scene?.mood }, medium, color: !!fmt.color, point: pointOf(e) });
     refs = refImages(g, { ...f, location: f.location || scene?.location });
-    aspect = medium === 'anime' ? '16:9' : f.aspect || '2:3';
+    aspect = medium === 'anime' ? '16:9' : f.aspect || (fmt.vertical ? '3:4' : '2:3');
   } else if (e.type === 'character') {
     const which = slot || 'Front';
     const look = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
@@ -68,7 +71,7 @@ export function attach({ id, slot, frame }, assetId) {
 const JSON_RULE = 'Reply with JSON only. No commentary.';
 
 // Drafts: AI writes structured content for review. Returns a patch; nothing is saved here.
-export async function draft(sid, { id, kind, section, instruction = '', signal }) {
+export async function draft(sid, { id, kind, section, instruction = '', revise, scope, signal }) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const bible = `Series: ${series.name}. ${series.data?.logline || ''} Tone: ${series.data?.tone || ''}`;
@@ -79,27 +82,49 @@ export async function draft(sid, { id, kind, section, instruction = '', signal }
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
     system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. Keep existing values unless asked; fill blanks with specific, vivid, production-usable detail. For list sections, return the complete list (existing items kept, new ones added). ${JSON_RULE}\nShape:\n{${spec}}`;
     user = `${entityBlock(e, g, { focus: 'all' })}\n\n${sceneContext(g, { cast: related.map((x) => ({ id: x })), focus: 'story' })}\n\nCurrent ${sec.label} JSON: ${JSON.stringify(Object.fromEntries(sec.fields.map((f) => [f.k, e.data[f.k]])))}\n${instruction ? 'Direction: ' + instruction : ''}`;
+  } else if (kind === 'script') {
+    const medium = mediumOf(e);
+    const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
+    const cast = (e.data.cast || []).map((x) => ({ id: x }));
+    const cur = e.data.script?.scenes || [];
+    const scoped = Number.isInteger(scope) && cur[scope];
+    const target = medium === 'manga' ? `about ${e.data.targetPages || 18} manga pages` : `a ${e.data.targetMinutes || 22} minute episode`;
+    system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? 'Revise the script below. Keep everything the direction does not ask to change.' : `Write the full script for ${target}.`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
+    user = `${medium === 'manga' ? 'Chapter' : 'Episode'} ${e.data.number}: ${e.name}\nPremise: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.script?.scenes?.length ? scriptText(c.data.script, (x) => g[x]?.name || x) : c.data.synopsis || '')).join('\n')}\n${cur.length ? `CURRENT SCRIPT:\n${JSON.stringify({ scenes: cur.map(strip) })}` : ''}\n\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
   } else if (kind === 'pages') {
     const cast = (e.data.cast || []).map((x) => ({ id: x }));
-    system = `You are a manga storyboard artist (name/nēmu). ${bible}\nBreak the chapter into pages and panels with pacing suited to weekly manga: page-turn reveals, splash pages for big moments, 3-6 panels per page. Use character and location NAMES exactly as given. ${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":["name"],"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
-    user = `Chapter ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction}\n\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
+    const fmt = formatOf('manga', e.data.format);
+    const cur = e.data.pages || [];
+    const scoped = Number.isInteger(scope) && cur[scope];
+    const script = e.data.script?.scenes?.length ? scriptText(e.data.script, (x) => g[x]?.name || x) : '';
+    system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 3-6 panels per page'}. Use character and location NAMES exactly as given. ${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":["name"],"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
+    user = `Chapter ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : ''}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
   } else if (kind === 'scenes') {
     const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
-    const cast = [...new Set(src.flatMap((c) => (c.data.pages || []).flatMap((p) => p.panels.flatMap((f) => (f.cast || []).map((x) => x.id)))))].map((id) => ({ id }));
-    system = `You are an anime series director. ${bible}\nWrite the episode as scenes and shots for a ~22 min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}. Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
-    user = `Episode ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
+    const cur = e.data.scenes || [];
+    const scoped = Number.isInteger(scope) && cur[scope];
+    const script = e.data.script?.scenes?.length ? scriptText(e.data.script, (x) => g[x]?.name || x) : '';
+    const castIds = new Set([...src.flatMap((c) => (c.data.pages || []).flatMap((p) => p.panels.flatMap((f) => (f.cast || []).map((x) => x.id)))), ...(e.data.script?.scenes || []).flatMap((s) => (s.beats || []).map((b) => b.speaker)).filter((x) => g[x])]);
+    const cast = [...castIds].map((id) => ({ id }));
+    const fmt = formatOf('anime', e.data.format);
+    system = `You are an anime series director. ${bible}\n${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark shots that need real animation with "key": true; keep the rest as held stills with camera moves.' : ''} Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
+    user = `Episode ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
   const r = await chat({ task, system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens: 12000 });
   const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, ''));
-  return { patch: resolveNames(sid, kind, out), model: r.model };
+  return { patch: resolveNames(sid, kind, out), model: r.model, scope: Number.isInteger(scope) ? scope : undefined };
 }
+
+// Names instead of ids, no media, for compact prompts.
+const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt'].includes(k) ? undefined : v)));
 
 // Turn names in drafts back into ids.
 function resolveNames(sid, kind, out) {
   const all = Entities.all(sid);
   const find = (type, n) => (typeof n === 'string' ? all.find((e) => e.type === type && e.name.toLowerCase() === n.toLowerCase().trim())?.id || all.find((e) => e.type === type && e.name.toLowerCase().includes(n.toLowerCase().trim()))?.id : n?.id);
   const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: (f.cast || []).map((n) => find('character', n)).filter(Boolean).map((id) => ({ id })), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
-  if (kind === 'pages') return { pages: (out.pages || []).map((p) => ({ id: uid(), layout: p.layout || '4', panels: (p.panels || []).map(frame) })) };
+  if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: find('character', b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
+  if (kind === 'pages') return { pages: (out.pages || []).map((p) => { const panels = (p.panels || []).map(frame); return { id: uid(), layout: p.layout || layoutFor(panels.length), panels }; }) };
   if (kind === 'scenes') return { scenes: (out.scenes || []).map((s) => ({ id: uid(), ...s, location: find('location', s.location) || '', shots: (s.shots || []).map(frame) })) };
   // section
   const fix = {};

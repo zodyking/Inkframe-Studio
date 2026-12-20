@@ -22,6 +22,7 @@ export function FrameInspector({ e, path, frame, scene, onChange, medium }) {
         {medium === 'anime' && <>
           <div><label className="f">Camera</label><select className="sel" value={frame.move || ''} onChange={(ev) => set('move', ev.target.value)}><option value="">—</option>{MOVES.map((s) => <option key={s}>{s}</option>)}</select></div>
           <div><label className="f">Seconds</label><input className="inp" type="number" min="0.5" step="0.5" value={frame.duration ?? 3} onChange={(ev) => set('duration', +ev.target.value)} /></div>
+          <label className="row small" style={{ gridColumn: '1/-1', gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={!!frame.key} onChange={(ev) => set('key', ev.target.checked)} />Key shot</label>
         </>}
       </div>
       <div><label className="f">Action</label><AutoText value={frame.action} onChange={(v) => set('action', v)} placeholder="What we see" /></div>
