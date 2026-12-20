@@ -60,3 +60,11 @@ test('design instructions are injected once, tidied, before the background line'
   assert.ok(j.prompt.indexOf('Design instructions') < j.prompt.indexOf('Background:'));
   assert.ok(!characterJob(char(), {}, series, { slot: 'Sheet', notes: '  ' }).prompt.includes('Design instructions'));
 });
+
+test('hex written in color names is used once; trailing periods do not double up', () => {
+  const e = char([], { outfits: [{ id: 'o1', name: 'Robes', colors: [{ name: 'Charcoal black (#242429) – haori', hex: '#888888' }] }] });
+  const j = characterJob(e, {}, { ...series, data: { ...series.data, coloring: 'muted greens.', negative: 'gore, lore limits.' } }, { slot: 'Sheet' });
+  assert.ok(!j.prompt.includes('#888888'), 'placeholder hex left out');
+  assert.ok(!j.prompt.includes('..'), 'no double period');
+  assert.ok(j.prompt.includes('lore limits, text'));
+});

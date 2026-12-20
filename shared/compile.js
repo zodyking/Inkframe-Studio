@@ -7,10 +7,11 @@ export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
 const flat = (v, g) => {
   if (isEmpty(v)) return '';
-  if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' ? [x.name, x.hex].filter(Boolean).join(' ') : refName(g, x))).filter(Boolean).join(', ');
+  if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' ? colorText(x) : refName(g, x))).filter(Boolean).join(', ');
   if (typeof v === 'object') return v.hex || '';
   return refName(g, v);
 };
+export const colorText = (c) => (c.name && /#[0-9a-f]{3,8}\b/i.test(c.name) ? c.name : [c.name, c.hex].filter(Boolean).join(' '));
 const refName = (g, v) => (typeof v === 'string' && g?.[v] ? g[v].name : String(v));
 
 // facts: [[label, value]] restricted to fields tagged for the given focus

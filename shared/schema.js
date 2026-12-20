@@ -242,6 +242,14 @@ const idOf = (v) => (typeof v === 'string' ? v : v && typeof v === 'object' && t
 const arr = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
 const nid = () => Math.random().toString(36).slice(2, 10);
 
+// A hex written inside the name ("Charcoal (#242429) – haori") becomes the swatch when none was picked.
+const HEX_IN = /\s*\(?\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b\s*\)?/i;
+function colorOf(c) {
+  const m = c.name.match(HEX_IN), unset = typeof c.hex !== 'string' || !c.hex || c.hex.toLowerCase() === '#888888';
+  if (m && unset) return { ...c, hex: m[1].toLowerCase(), name: c.name.replace(HEX_IN, '').replace(/\s+/g, ' ').trim() };
+  return { ...c, hex: typeof c.hex === 'string' && c.hex ? c.hex : '#888888' };
+}
+
 function coerce(f, v) {
   switch (f.t) {
     case 'text': case 'long': case 'select': return str(v);
@@ -250,8 +258,8 @@ function coerce(f, v) {
     case 'ref': return idOf(v);
     case 'refs': return arr(v).map(idOf).filter(Boolean);
     case 'colors': return arr(v).map((c) => {
-      if (typeof c === 'string') return /^#[0-9a-f]{3,8}$/i.test(c.trim()) ? { hex: c.trim(), name: '' } : { hex: '#888888', name: c };
-      return c && typeof c === 'object' ? { ...c, hex: typeof c.hex === 'string' ? c.hex : '#888888', name: str(c.name) } : null;
+      if (typeof c === 'string') return /^#[0-9a-f]{3,8}$/i.test(c.trim()) ? { hex: c.trim(), name: '' } : colorOf({ name: c });
+      return c && typeof c === 'object' ? colorOf({ ...c, name: str(c.name) }) : null;
     }).filter(Boolean);
     case 'images': return arr(v).filter((x) => x && typeof x === 'object');
     case 'unlock': return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined;
