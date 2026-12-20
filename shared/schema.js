@@ -196,3 +196,31 @@ export const SHOT_TYPES = ['Extreme wide', 'Wide', 'Full', 'Medium', 'Medium clo
 export const ANGLES = ['Eye level', 'Low angle', 'High angle', "Bird's eye", "Worm's eye", 'Dutch'];
 export const MOVES = ['Static', 'Pan', 'Tilt', 'Push in', 'Pull out', 'Tracking', 'Crane', 'Handheld', 'Whip pan', 'Orbit'];
 export const PAGE_LAYOUTS = { '1': [[0, 0, 1, 1]], '2h': [[0, 0, 1, .5], [0, .5, 1, .5]], '3': [[0, 0, 1, .4], [0, .4, .5, .6], [.5, .4, .5, .6]], '4': [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]], '5': [[0, 0, 1, .3], [0, .3, .5, .35], [.5, .3, .5, .35], [0, .65, .6, .35], [.6, .65, .4, .35]], '6': [[0, 0, .5, .33], [.5, 0, .5, .33], [0, .33, .5, .34], [.5, .33, .5, .34], [0, .67, .5, .33], [.5, .67, .5, .33]], 'splash': [[0, 0, 1, 1]], 'spread3': [[0, 0, .62, .55], [.62, 0, .38, .55], [0, .55, 1, .45]] };
+
+// ---------- Production pipeline ----------
+// Every chapter / episode moves through these stages. Each stage is approved against a
+// signature of its content; editing an approved stage re-opens it and marks later stages stale.
+export const STAGES = [
+  { id: 'script', label: 'Script' },
+  { id: 'board', label: 'Storyboard' },
+  { id: 'production', label: 'Production' },
+  { id: 'delivery', label: 'Delivery' },
+];
+
+// Delivery formats. The director plans different jobs for each.
+// picture: image | video (every shot) | key (video only for key shots, stills elsewhere)
+export const FORMATS = {
+  manga: [
+    { id: 'studio', label: 'Studio manga', picture: 'image', note: 'Inked B&W pages, full lettering' },
+    { id: 'stills', label: 'Still-image manga', picture: 'image', autoLayout: true, note: 'One illustration per panel, auto layouts' },
+    { id: 'webtoon', label: 'Vertical webtoon', picture: 'image', color: true, vertical: true, note: 'Full color, vertical scroll' },
+  ],
+  anime: [
+    { id: 'full', label: 'Full animation', picture: 'video', audio: true, note: 'Video clip for every shot' },
+    { id: 'limited', label: 'Limited animation', picture: 'key', audio: true, note: 'Animated key shots, camera moves on stills' },
+    { id: 'motion', label: 'Motion comic', picture: 'image', audio: true, note: 'Stills with pans, voice, music and SFX' },
+  ],
+};
+export const formatOf = (medium, id) => FORMATS[medium].find((f) => f.id === id) || FORMATS[medium][medium === 'manga' ? 0 : 1];
+export const BEAT_KINDS = ['action', 'line', 'thought', 'caption', 'sfx', 'music', 'transition'];
+export const CUE_KINDS = ['music', 'sfx', 'ambience'];

@@ -1,3 +1,4 @@
+import { approve, builtFrom } from '../shared/director.js';
 import { Series, Entities, uid } from './db.mjs';
 
 // An original sample series so a new user sees a living studio, not an empty form.
@@ -49,8 +50,24 @@ export function seed() {
   E('item', 'The Last Memory', { kind: 'Relic', owner: nami.id, summary: 'A tideglass shard that holds the memory of the Drowning, the day the old world sank.', appearance: 'Thumb-sized shard of clouded glass that turns clear and black when warm', powers: 'Shows the Drowning to whoever holds it' });
   E('map', 'Maremond', { world: world.id, procedural: { seed: 7, sea: 0.56, style: 'parchment' } });
   const cast = (c, extra = {}) => ({ id: c.id, ...extra });
+  const script = { scenes: [
+    { id: uid(), heading: 'Lanternwake harbor', location: harbor.id, time: 'Dawn', summary: 'The city wakes; Nami dives.', beats: [
+      { id: uid(), kind: 'caption', text: 'Everyone who dies at sea leaves something behind.' },
+      { id: uid(), kind: 'action', text: 'Lanternwake at dawn on the back of a colossal sleeping leviathan. Fishing boats slip out of the harbor.' },
+      { id: uid(), kind: 'line', speaker: nami.id, text: 'Tide\'s turning! I\'m going in!', direction: 'excited, shouting over wind' },
+    ] },
+    { id: uid(), heading: 'The wreck', time: 'Day', summary: 'She finds a shard that sings.', beats: [
+      { id: uid(), kind: 'action', text: 'Underwater, Nami swims toward a sunken galleon lit by drifting glowing glass.' },
+      { id: uid(), kind: 'sfx', text: 'fwoosh' },
+      { id: uid(), kind: 'thought', speaker: nami.id, text: 'It\'s… singing?' },
+    ] },
+    { id: uid(), heading: 'Salvage boat deck', location: harbor.id, time: 'Day', summary: 'Kaito demands the glass.', beats: [
+      { id: uid(), kind: 'action', text: 'A tall warden in a blue coat waits on deck with his hand out.' },
+      { id: uid(), kind: 'line', speaker: kai.id, text: 'By order of the Synod, that glass belongs to us.', direction: 'cold, formal' },
+    ] },
+  ] };
   const ch1 = E('chapter', 'The Glass That Sang', {
-    number: 1, status: 'Thumbnails', synopsis: 'Nami dives a wreck and finds a singing tideglass. Kaito arrives to confiscate it; she borrows a dead sailor\'s skill to escape.',
+    number: 1, status: 'Thumbnails', format: 'studio', script, stages: {}, synopsis: 'Nami dives a wreck and finds a singing tideglass. Kaito arrives to confiscate it; she borrows a dead sailor\'s skill to escape.',
     pages: [
       { id: uid(), layout: 'splash', panels: [{ id: uid(), shot: 'Extreme wide', angle: "Bird's eye", action: 'Lanternwake at dawn on the back of a colossal sleeping leviathan, fishing boats leaving the harbor', location: harbor.id, time: 'Dawn', dialogue: [{ id: uid(), kind: 'caption', text: 'Everyone who dies at sea leaves something behind.' }], cast: [] }] },
       { id: uid(), layout: '4', panels: [
@@ -61,11 +78,25 @@ export function seed() {
       ] },
     ],
   });
-  E('episode', 'The Glass That Sang', { number: 1, status: 'Script', adapts: [ch1.id], synopsis: 'Adapts chapter 1 with an extended cold open of Lanternwake waking up.', scenes: [
+  const ep1 = E('episode', 'The Glass That Sang', { number: 1, status: 'Script', format: 'limited', script, adapts: [ch1.id], synopsis: 'Adapts chapter 1 with an extended cold open of Lanternwake waking up.', scenes: [
     { id: uid(), location: harbor.id, time: 'Dawn', mood: 'Hopeful', summary: 'Cold open on the harbor', shots: [
       { id: uid(), shot: 'Extreme wide', angle: "Bird's eye", move: 'Crane', duration: 6, action: 'Camera descends over the leviathan city as lanterns go out one by one', cast: [], dialogue: [] },
       { id: uid(), shot: 'Medium', angle: 'Eye level', move: 'Push in', duration: 3, action: 'Nami snaps her goggles down and dives', cast: [cast(nami, { outfit: 'Diving gear' })], dialogue: [{ id: uid(), speaker: nami.id, text: 'Tide\'s turning! I\'m going in!', direction: 'excited, shouting over wind' }] },
     ] },
   ] });
+  // Script and storyboard approved, so the sample opens at production.
+  for (const e of [ch1, ep1]) {
+    let cur = Entities.get(e.id);
+    cur = { ...cur, data: { ...cur.data, stages: approve(cur, 'script') } };
+    cur = { ...cur, data: { ...cur.data, stages: builtFrom(cur) } };
+    const shots = cur.data.scenes?.[0]?.shots || [];
+    const cues = shots.length ? [
+      { id: uid(), kind: 'music', label: 'Lanternwake theme', at: shots[0].id, offset: 0, duration: 9, prompt: 'Gentle orchestral dawn theme, celesta and strings, 72 bpm, hopeful swell', volume: 0.6 },
+      { id: uid(), kind: 'ambience', label: 'Harbor morning', at: shots[0].id, offset: 0, duration: 9, prompt: 'Harbor at dawn, gulls, creaking wood, soft waves', volume: 0.5 },
+      { id: uid(), kind: 'sfx', label: 'Dive splash', at: shots[1].id, offset: 2.4, duration: 1.5, prompt: 'Body diving into calm sea water, close splash', volume: 0.9 },
+    ] : undefined;
+    cur = { ...cur, data: { ...cur.data, ...(cues ? { cues } : {}) } };
+    Entities.update(e.id, { data: { ...cur.data, stages: approve(cur, 'board') } }, { source: 'seed' });
+  }
   return Series.get(id);
 }

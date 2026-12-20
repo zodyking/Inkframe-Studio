@@ -39,10 +39,10 @@ export default function Assistant() {
     let changed = false, reply = null;
     const ac = new AbortController(); stop.current = ac;
     try {
-      await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: { view: route.view, id: route.id } }, (ev) => {
+      await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: { view: route.view, id: route.id, stage: route.sub } }, (ev) => {
         if (ev.type === 'tool') setSteps((s) => [...s, ev]);
         if (ev.type === 'changed') { changed = true; refresh(ev.id).catch(() => {}); }
-        if (ev.type === 'navigate') { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id); else if (ev.view) nav(ev.view); }
+        if (ev.type === 'navigate') { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id, ev.sub); else if (ev.view) nav(ev.view); }
         if (ev.type === 'reply') reply = ev;
         if (ev.type === 'error') reply = { text: ev.error, error: true, code: ev.code };
       });

@@ -11,8 +11,8 @@ export const api = {
     const r = await fetch(`/api/series/${sid}/assets`, { method: 'POST', headers: { 'content-type': file.type, 'x-name': encodeURIComponent(file.name || 'file') }, body: file });
     const d = await r.json(); if (!r.ok) throw new ApiError(d.error, r.status); return d;
   },
-  async stream(url, body, onEvent) {
-    const r = await fetch('/api' + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  async stream(url, body, onEvent, signal) {
+    const r = await fetch('/api' + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
     for (;;) {
       const { done, value } = await reader.read(); if (done) break;

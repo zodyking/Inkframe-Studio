@@ -3,11 +3,15 @@ import { Entities, Series, db, uid } from '../db.mjs';
 import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
 import { chat } from './providers.mjs';
-import { generateFor } from './media.mjs';
+import { generateFor, draft } from './media.mjs';
+import * as director from './director.mjs';
+import { approve, builtFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
+import { FORMATS } from '../../shared/schema.js';
 
 const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map'];
 
 const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
+  + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. Stages: script → storyboard → production → delivery.`
   + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
   + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
   + `\nseries bible (update_series): logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative`;
@@ -19,8 +23,13 @@ const TOOLS = [
   { name: 'update', description: 'Change a record. set replaces fields; append adds items to list fields (abilities, outfits, forms, relations, arcs, laws, landmarks, trivia, pages, scenes).', parameters: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, set: { type: 'object' }, append: { type: 'object' } }, required: ['id'] } },
   { name: 'delete', description: 'Delete a record (restorable from history). Only when the user clearly asks.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'update_series', description: 'Update the series bible / style guide.', parameters: { type: 'object', properties: { name: { type: 'string' }, set: { type: 'object' } } } },
-  { name: 'open', description: 'Show something in the app: a record id, or a view (home, characters, world, manga, anime, voice, library, settings).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' } } } },
+  { name: 'open', description: 'Show something in the app: a record id, or a view (home, characters, world, manga, anime, voice, library, settings). For a chapter/episode, stage opens script|board|production|delivery.', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
   { name: 'generate_image', description: 'Generate artwork for a record: character reference slot (Front, Three-quarter, Side, Back, Face, Expressions), location/world/item gallery, or a manga panel / anime shot (pass frame path like "p0.f2" for page 0 panel 2 or "s1.f0" for scene 1 shot 0).', parameters: { type: 'object', properties: { id: { type: 'string' }, slot: { type: 'string' }, frame: { type: 'string' }, extra: { type: 'string', description: 'extra art direction' } }, required: ['id'] } },
+  { name: 'draft_stage', description: 'Write or revise a chapter/episode stage with the studio writers: "script" (screenplay from the premise), or "board" (manga pages/panels or anime scenes/shots, built from the script). Saves directly (undoable). Use scope to redo a single scene/page index.', parameters: { type: 'object', properties: { id: { type: 'string' }, stage: { type: 'string', enum: ['script', 'board'] }, instruction: { type: 'string' }, revise: { type: 'boolean', description: 'revise current content instead of starting over' }, scope: { type: 'integer' } }, required: ['id', 'stage'] } },
+  { name: 'approve_stage', description: 'Approve (lock) the script or storyboard so the next stage builds from it.', parameters: { type: 'object', properties: { id: { type: 'string' }, stage: { type: 'string', enum: ['script', 'board'] } }, required: ['id', 'stage'] } },
+  { name: 'spot_audio', description: 'Director: place music, ambience and sound-effect cues on an anime episode timeline (and mark key shots for limited animation). Replaces existing cues without audio.', parameters: { type: 'object', properties: { id: { type: 'string' }, instruction: { type: 'string' } }, required: ['id'] } },
+  { name: 'production_status', description: 'Director: list stage status and what media is still missing for a chapter/episode.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  { name: 'run_director', description: 'Director: generate all missing media for a chapter/episode in order (panel/shot art, animation clips, voice lines, music, SFX) and place it. Can be slow and costs credits; only when the user asks to produce/generate.', parameters: { type: 'object', properties: { id: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['image', 'video', 'voice', 'music', 'sfx'] } } }, required: ['id'] } },
 ];
 
 function resolveRef(sid, refType, v) {
@@ -86,9 +95,10 @@ Rules:
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
 - Write rich, specific, canon-consistent content grounded in the records. Respect "Hard rules" of the world and the power system.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
+- Chapters and episodes follow the pipeline script → storyboard → production → delivery. Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
 - Never invent ids. Keep replies short: say what you changed, no markdown headings.
 Series: ${series?.name} — ${series?.data?.logline || ''}
-User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}
+User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}${focus?.stage ? `, ${focus.stage} stage` : ''}
 ${open ? `OPEN RECORD [${open.id}]:\n${open.type === 'chapter' || open.type === 'episode' ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : 'No record open.'}
 INDEX:\n${indexOf(seriesId)}
 SCHEMA:\n${schemaDigest()}`;
@@ -155,7 +165,54 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       emit({ type: 'changed', series: true });
       return { ok: true };
     }
-    case 'open': emit({ type: 'navigate', id: a.id, view: a.view, etype: a.id && Entities.get(a.id)?.type }); return { ok: true };
+    case 'draft_stage': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid || !['chapter', 'episode'].includes(e.type)) return { error: 'not a chapter or episode' };
+      const kind = a.stage === 'script' ? 'script' : e.type === 'chapter' ? 'pages' : 'scenes';
+      const r = await draft(sid, { id: e.id, kind, instruction: a.instruction || '', revise: !!a.revise, scope: a.scope, signal });
+      const data = { ...e.data };
+      const key = kind === 'script' ? 'script' : kind;
+      const val = kind === 'script' ? r.patch.script : r.patch[kind];
+      if (Number.isInteger(a.scope)) {
+        const cur = kind === 'script' ? [...(data.script?.scenes || [])] : [...(data[kind] || [])];
+        const one = kind === 'script' ? val.scenes[0] : val[0];
+        if (one) cur[a.scope] = one;
+        if (kind === 'script') data.script = { ...(data.script || {}), scenes: cur }; else data[kind] = cur;
+      } else data[key] = val;
+      if (kind === 'scenes') data.scenes = fitDurations(data.scenes);
+      if (kind !== 'script') data.stages = builtFrom({ ...e, data });
+      Entities.update(e.id, { data }, { source: 'ai' });
+      changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
+      return { ok: true, count: kind === 'script' ? data.script.scenes.length : data[kind].length };
+    }
+    case 'approve_stage': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
+      Entities.update(e.id, { data: { ...e.data, stages: approve(e, a.stage) } }, { source: 'ai' });
+      changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
+      return { ok: true };
+    }
+    case 'spot_audio': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
+      const r = await director.spot(sid, { id: e.id, instruction: a.instruction, signal });
+      const keep = (e.data.cues || []).filter((c) => c.audio);
+      const key = new Set(r.key.map((p) => p));
+      const scenes = (e.data.scenes || []).map((s, si) => ({ ...s, shots: s.shots.map((f, fi) => (key.size ? { ...f, key: key.has(`s${si}.f${fi}`) } : f)) }));
+      Entities.update(e.id, { data: { ...e.data, scenes, cues: [...keep, ...r.cues] } }, { source: 'ai' });
+      changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
+      return { ok: true, cues: r.cues.length, key: r.key.length };
+    }
+    case 'production_status': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
+      return { stages: stageState(e), missing: jobSummary(planJobs(e)) };
+    }
+    case 'run_director': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
+      const only = planJobs(e).filter((j) => !j.done && (!a.kinds?.length || a.kinds.includes(j.kind))).map((j) => j.id);
+      const before = lastHist(e.id);
+      const r = await director.run(sid, { id: e.id, only, emit: (ev) => ev.type === 'job' && ev.state === 'done' && emit({ type: 'changed', id: e.id }), signal });
+      if (before) changes.push({ id: e.id, hist: lastHist(e.id) });
+      return r;
+    }
+    case 'open': emit({ type: 'navigate', id: a.id, view: a.view, sub: a.stage, etype: a.id && Entities.get(a.id)?.type }); return { ok: true };
     case 'generate_image': {
       const r = await generateFor(sid, a, signal);
       changes.push({ id: a.id, hist: lastHist(a.id) });
