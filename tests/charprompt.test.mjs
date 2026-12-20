@@ -38,3 +38,11 @@ test('written appearance counts as a brief', () => {
   const j = characterJob(g, {}, series, { slot: 'Sheet' });
   for (const s of ['gaunt', 'angular', 'deep-set', 'ashen', 'age lines', '#111111', 'indigo kimono']) assert.ok(j.prompt.includes(s), s);
 });
+
+test('views are neutral; expression sheet is head shots from neutral plus chibi', () => {
+  for (const slot of ['Sheet', 'Front', 'Close-up']) assert.ok(characterJob(char(), {}, series, { slot }).prompt.includes('Neutral expression'), slot);
+  const j = characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { slot: 'Expressions' });
+  assert.ok(!j.prompt.includes('Neutral expression,'));
+  for (const s of ['close-up head shots only', 'starting with neutral: neutral, happy', 'scared', 'chibi']) assert.ok(j.prompt.includes(s), s);
+  assert.equal(j.aspect, '1:1');
+});
