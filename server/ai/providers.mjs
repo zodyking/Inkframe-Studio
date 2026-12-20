@@ -254,7 +254,7 @@ export async function image({ prompt, refs = [], aspect = '1:1', transparent, pr
   const p = cfg(rt.provider), key = keyOf(rt.provider);
   let out = [];
   // Only OpenAI returns real alpha; other models get a flat white backdrop that the importer keys out.
-  if (transparent && rt.provider !== 'openai') prompt = prompt.replace(/isolated on a transparent background/g, 'isolated on a flat pure white #FFFFFF background (no checkerboard pattern)');
+  if (transparent && rt.provider !== 'openai') prompt = prompt.replace(/isolated on a transparent background( \(PNG with alpha channel\))?/g, 'isolated on a flat pure white #FFFFFF background (no checkerboard pattern)');
   if (rt.provider === 'openrouter') {
     const r = await jfetch(`${p.base}/images`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key) }, body: JSON.stringify({ model: rt.model, prompt, aspect_ratio: aspect, ...(refs.length ? { images: refs.map((x) => `data:${x.mime};base64,${x.b64}`) } : {}) }) });
     out = (r.data || []).map((d) => ({ mime: d.media_type || 'image/png', buf: Buffer.from(d.b64_json, 'base64') }));

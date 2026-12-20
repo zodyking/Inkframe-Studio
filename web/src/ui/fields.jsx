@@ -5,7 +5,8 @@ import { cutout } from '../lib/sheet.js';
 import { TYPES } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync } from './kit.jsx';
+import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync, Modal } from './kit.jsx';
+import { hasArt } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
 
@@ -17,7 +18,7 @@ export function Field({ f, value, onChange, entity, compact }) {
   return <div><label className="f">{f.label}</label>{body}</div>;
 }
 
-export function FieldInput({ f, value, onChange, entity }) {
+export function FieldInput({ f, value, onChange, entity, part }) {
   switch (f.t) {
     case 'long': return <AutoText value={value} onChange={onChange} placeholder="—" />;
     case 'num': return <input className="inp" type="number" value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : +e.target.value)} />;
@@ -27,7 +28,7 @@ export function FieldInput({ f, value, onChange, entity }) {
     case 'refs': return <RefField type={f.ref} multi value={value || []} onChange={onChange} exclude={entity?.id} />;
     case 'colors': return <Colors value={value || []} onChange={onChange} />;
     case 'list': return <ListField f={f} value={value || []} onChange={onChange} entity={entity} />;
-    case 'images': return <Images f={f} value={value || []} onChange={onChange} entity={entity} />;
+    case 'images': return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
     case 'unlock': return <Unlock value={value || {}} onChange={onChange} />;
     default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="—" />;
   }
@@ -118,7 +119,7 @@ function ListField({ f, value, onChange, entity }) {
             </div>
             {isOpen && (
               <div className="item-b grid2" style={{ paddingTop: 12 }}>
-                {f.of.map((s) => <div key={s.k} style={s.t === 'long' || s.t === 'images' ? { gridColumn: '1/-1' } : null}><label className="f">{s.label}</label><FieldInput f={s} value={it[s.k]} onChange={(v) => set(i, s.k, v)} entity={entity} /></div>)}
+                {f.of.map((s) => <div key={s.k} style={s.t === 'long' || s.t === 'images' ? { gridColumn: '1/-1' } : null}><label className="f">{s.label}</label><FieldInput f={s} value={it[s.k]} onChange={(v) => set(i, s.k, v)} entity={entity} part={s.t === 'images' && (f.k === 'forms' || f.k === 'outfits') ? { list: f.k, index: i, item: it } : undefined} /></div>)}
               </div>
             )}
           </div>
@@ -131,19 +132,32 @@ function ListField({ f, value, onChange, entity }) {
 
 const OLD_SLOTS = { Face: 'Close-up', Side: 'Left' };
 
+// Force a transparent, trimmed PNG for character art (generated or imported).
+const keyed = async (src, name) => {
+  const blob = await cutout(src).catch(() => null);
+  return blob && new File([blob], `${name}.png`, { type: 'image/png' });
+};
+
 // Images: slot sheet (character views) or free gallery.
-export function Images({ f, value, onChange, entity }) {
+export function Images({ f, value, onChange, entity, part }) {
   if (f.slots) value = value.map((v) => (OLD_SLOTS[v.slot] ? { ...v, slot: OLD_SLOTS[v.slot] } : v));
-  const { sid, toast, refresh } = useStudio();
+  const { sid, toast, refresh, update } = useStudio();
   const canGen = useConnected('image');
   const [busy, setBusy] = useState(null);
   const [lb, setLb] = useState(null);
   const [drag, setDrag] = useState(null);
   const [split, setSplit] = useState(null);
+  const [ask, setAsk] = useState(null);
   const file = useRef(); const target = useRef(null);
+  const isChar = entity?.type === 'character';
   const upload = async (files, slot) => {
-    for (const fl of files) {
+    for (let fl of files) {
       if (!fl.type.startsWith('image/')) continue;
+      if (isChar && slot !== 'Sheet') {
+        const url = URL.createObjectURL(fl);
+        fl = (await keyed(url, fl.name.replace(/\.\w+$/, ''))) || fl;
+        URL.revokeObjectURL(url);
+      }
       const a = await api.upload(sid, fl);
       if (slot) value = [...value.filter((v) => v.slot !== slot), { slot, asset: a.id }];
       else value = [...value, { asset: a.id }];
@@ -151,19 +165,60 @@ export function Images({ f, value, onChange, entity }) {
     }
     onChange(value);
   };
-  const gen = async (slot) => {
+  const gen = async (slot, brief) => {
+    const body = { id: entity.id, slot, brief: brief || undefined, part };
+    if (!canGen) {
+      // No image provider (e.g. ChatGPT sign-in): hand the prompt over for use in ChatGPT.
+      try {
+        const job = await api.post(`/series/${sid}/image/preview`, body);
+        await navigator.clipboard.writeText(job.prompt);
+        toast(job.refs?.length ? 'Prompt copied. Attach the Front view.' : 'Prompt copied to clipboard');
+      } catch (e) { toast(e.message, 'error'); }
+      return;
+    }
     setBusy(slot || '__g');
     try {
-      const r = await api.post(`/series/${sid}/image`, { id: entity.id, slot });
+      const r = await api.post(`/series/${sid}/image`, body);
+      if (part) {
+        const fl = await keyed(assetUrl(r.asset), `${entity.name} ${part.item?.name || ''}`.trim());
+        const a = fl ? await api.upload(sid, fl) : { id: r.asset };
+        onChange([...value, { asset: a.id }]);
+        return;
+      }
       if (f.sheet && slot === 'Sheet') setSplit(r.asset);
       else if (f.sheet && r.asset) {
         // Single views come back keyed and trimmed, same as split views.
-        const blob = await cutout(assetUrl(r.asset)).catch(() => null);
-        if (blob) { const a = await api.upload(sid, new File([blob], `${entity.name} ${slot}.png`, { type: 'image/png' })); await api.post(`/series/${sid}/attach`, { id: entity.id, slot, asset: a.id }); }
+        const fl = await keyed(assetUrl(r.asset), `${entity.name} ${slot}`);
+        if (fl) { const a = await api.upload(sid, fl); await api.post(`/series/${sid}/attach`, { id: entity.id, slot, asset: a.id }); }
       }
       await refresh(entity.id);
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
   };
+  // First art for a character asks for a rough concept (saved to the record); a missing view or
+  // a transformation asks what this image should show.
+  const start = (slot, filled) => {
+    if (!isChar || filled) return gen(slot);
+    if (!hasArt(entity)) return setAsk({ slot, concept: true, title: `Describe ${entity.name || 'the character'}`, text: entity.data?.concept || '', hint: 'Build, hair, outfit, colors, vibe' });
+    if (part) return setAsk({ slot, title: part.item?.name || (part.list === 'forms' ? 'Transformation' : 'Outfit'), text: '', hint: part.list === 'forms' ? 'What changes: hair, eyes, aura, armor' : 'Garments, materials, accessories' });
+    setAsk({ slot, title: `${slot} view`, text: '', hint: 'Pose, expression, or changes for this view' });
+  };
+  const submitAsk = () => {
+    const { slot, concept, text } = ask;
+    setAsk(null);
+    if (concept) {
+      if (text.trim() !== (entity.data?.concept || '')) update(entity.id, (cur) => ({ ...cur, data: { ...cur.data, concept: text.trim() } }));
+      // Saved to the record; also sent along in case the save has not landed yet.
+      return gen(slot, text.trim());
+    }
+    gen(slot, text.trim());
+  };
+  const askBox = ask && (
+    <Modal title={ask.title} icon={<Sparkles size={16} />} onClose={() => setAsk(null)}
+      footer={<><button className="btn ghost" onClick={() => setAsk(null)}>Cancel</button><button className="btn pri" disabled={ask.concept && !ask.text.trim()} onClick={submitAsk}><Sparkles size={14} />{canGen ? 'Generate' : 'Copy prompt'}</button></>}>
+      <textarea className="ta" autoFocus rows={4} style={{ width: '100%' }} placeholder={ask.hint} value={ask.text}
+        onChange={(e) => setAsk({ ...ask, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submitAsk(); }} />
+    </Modal>
+  );
   const saveSplit = async (parts) => {
     let next = value;
     for (const { slot, blob } of parts) {
@@ -178,7 +233,7 @@ export function Images({ f, value, onChange, entity }) {
     onDrop: (e) => { e.preventDefault(); setDrag(null); upload([...e.dataTransfer.files], slot); },
   });
   const pickFile = (slot) => { target.current = slot; file.current.click(); };
-  const canGenHere = canGen && entity && f.k !== 'image';
+  const canGenHere = entity && (isChar ? f.k !== 'image' || !!part : canGen && f.k !== 'image');
   const input = <input ref={file} type="file" accept="image/*" multiple={!target.current} hidden onChange={(e) => { upload([...e.target.files], target.current); e.target.value = ''; }} />;
   if (f.slots) return (
     <div className="col" style={{ gap: 12 }}>
@@ -189,7 +244,7 @@ export function Images({ f, value, onChange, entity }) {
         <span className="sp" />
         <button className="btn sm" onClick={() => pickFile('Sheet')}><Upload size={14} />Import sheet</button>
         {sheet && <button className="btn sm" onClick={() => setSplit(sheet.asset)}><Scissors size={14} />Split</button>}
-        {canGenHere && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => gen('Sheet')}><Sparkles size={14} />{sheet ? 'Redo sheet' : 'Generate sheet'}</button>}
+        {canGenHere && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => start('Sheet', !!sheet)}><Sparkles size={14} />{sheet ? 'Redo sheet' : 'Generate sheet'}</button>}
       </div>
     )}
     <div className="slots">
@@ -202,14 +257,14 @@ export function Images({ f, value, onChange, entity }) {
             {v ? <img src={assetUrl(v.asset)} alt={slot} onClick={() => setLb(assetUrl(v.asset))} /> : null}
             <div className="acts">
               <button className="btn sm icon" title="Upload" onClick={() => pickFile(slot)}><Upload size={14} /></button>
-              {canGenHere && <button className="btn sm ai-btn" onClick={() => gen(slot)}><Sparkles size={14} />{v ? 'Redo' : 'Generate'}</button>}
+              {canGenHere && <button className="btn sm ai-btn" onClick={() => start(slot, !!v)}><Sparkles size={14} />{v ? 'Redo' : 'Generate'}</button>}
               {v && <button className="btn sm icon danger" title="Clear" onClick={() => onChange(value.filter((x) => x.slot !== slot))}><X size={14} /></button>}
             </div>
             {busy === slot && <div className="busy"><Spinner /></div>}
           </div>
         );
       })}
-      <Lightbox src={lb} onClose={() => setLb(null)} />
+      <Lightbox src={lb} onClose={() => setLb(null)} />{askBox}
     </div>
     {split && <SheetSplit src={assetUrl(split)} slots={f.slots} onSave={saveSplit} onClose={() => setSplit(null)} />}
     </div>
@@ -226,11 +281,11 @@ export function Images({ f, value, onChange, entity }) {
       <div className={'slot blank' + (drag === '__g' ? ' drag' : '')} style={{ aspectRatio: f.k === 'image' ? '3/4' : '4/3' }} {...drop(null)}>
         <div className="col" style={{ alignItems: 'center' }}>
           <button className="btn sm" onClick={() => pickFile(null)}><ImagePlus size={14} />Add</button>
-          {canGenHere && <button className="btn sm ai-btn" onClick={() => gen()}><Sparkles size={14} />Generate</button>}
+          {canGenHere && <button className="btn sm ai-btn" onClick={() => start()}><Sparkles size={14} />Generate</button>}
         </div>
         {busy === '__g' && <div className="busy"><Spinner /></div>}
       </div>
-      <Lightbox src={lb} onClose={() => setLb(null)} />
+      <Lightbox src={lb} onClose={() => setLb(null)} />{askBox}
     </div>
   );
 }
