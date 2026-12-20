@@ -1,5 +1,5 @@
 import { Entities, Series, Assets, uid } from '../db.mjs';
-import { TYPES, fieldsOf, normalizeData } from '../../shared/schema.js';
+import { TYPES, fieldsOf, normalizeData, lenOf } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON, route, PROVIDERS } from './providers.mjs';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
@@ -89,9 +89,11 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     rt = await route(task);
     shown = visionData(artFor(e, sec));
     seen = !!rt && PROVIDERS[rt.provider]?.kind !== 'chatgpt' && shown.length > 0;
-    const spec = sec.fields.filter((f) => f.t !== 'images').map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((s) => s.t !== 'images' && s.t !== 'unlock').map((s) => `"${s.k}"${s.opts ? `: one of ${s.opts.join('|')}` : ''}`).join(', ')}}]` : `"${f.k}": ${f.t === 'tags' ? '[strings]' : f.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}` : f.opts ? `one of ${f.opts.join('|')}` : 'string'}`).join(',\n');
+    const L = (k, f) => { const n = lenOf(e.type, k, f); return n ? ` (${n})` : ''; };
+    const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${x.opts.join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
+    const spec = sec.fields.filter((f) => f.t !== 'images').map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((x) => x.t !== 'images' && x.t !== 'unlock').map((x) => sub(f, x)).join(', ')}}]` : `"${f.k}": ${f.t === 'tags' ? `[strings]${L(f.k, f)}` : f.t === 'colors' ? `[{"hex":"#rrggbb","name":""}]${L(f.k, f)}` : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}` : f.opts ? `one of ${f.opts.join('|')}` : `string${L(f.k, f)}`}`).join(',\n');
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
-    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. Keep existing values unless asked; fill blanks with specific, vivid, production-usable detail. For list sections, return the complete list (existing items kept, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ' In relations, kind is what that character is to this one (their father → "Father").' : ''}\n${artRules(e, sec, shown, { seen })}\nShape:\n{${spec}}`;
+    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. Keep existing values unless asked; fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ' In relations, kind is what that character is to this one (their father → "Father").' : ''}\n${artRules(e, sec, shown, { seen })}\nShape:\n{${spec}}`;
     user = `${entityBlock(e, g, { focus: 'all' })}\n\n${sceneContext(g, { cast: related.map((x) => ({ id: x })), focus: 'story' })}\n\nCurrent ${sec.label} JSON: ${JSON.stringify(Object.fromEntries(sec.fields.map((f) => [f.k, e.data[f.k]])))}\n${instruction ? 'Direction: ' + instruction : ''}`;
   } else if (kind === 'script') {
     const medium = mediumOf(e);

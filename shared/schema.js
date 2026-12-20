@@ -195,6 +195,28 @@ export const TYPES = {
   },
 };
 
+// How long AI-written values should be. Picks and labels are a word or two; only prose fields get sentences.
+const LEN = {
+  character: {
+    epithet: '2-4 words', aliases: '0-3 items, 1-3 words each', species: '1-2 words', age: 'a number', birthday: 'month and day', occupation: '1-3 words', summary: '2-3 sentences',
+    concept: '1 sentence', height: 'e.g. 178 cm', build: '2-6 words', face: '4-12 words', hair: '4-12 words', eyes: '2-6 words', skin: '1-4 words', marks: 'under 10 words, blank if none', palette: '3-6 colors',
+    traits: '4-6 items, 1-2 words each', goals: '1 sentence', fears: '1-3 words', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '3-8 words', catchphrases: '1-3 lines, under 8 words each',
+    backstory: '1-2 short paragraphs', voiceDesc: '1 sentence', voiceSample: '1 short spoken line',
+    'outfits.name': '2-4 words', 'outfits.description': '2-3 sentences',
+    'abilities.name': '1-4 words', 'abilities.rank': 'one letter or word, e.g. S', 'abilities.description': '1-2 sentences', 'abilities.visual': '1 sentence', 'abilities.limits': '3-10 words', 'abilities.chant': 'under 8 words',
+    'forms.name': '1-4 words', 'forms.trigger': '2-8 words', 'forms.appearance': '1-2 sentences', 'forms.effects': '1-2 sentences', 'forms.cost': '2-8 words',
+    'relations.detail': '2-6 words', 'arcs.name': '2-5 words', 'arcs.detail': '1-3 sentences', 'trivia.fact': '1 sentence',
+  },
+  world: { tone: '2-5 words', era: '1-4 words', genre: '2-4 items, 1-2 words each', 'laws.rule': '3-8 words', 'laws.detail': '1-2 sentences' },
+  location: { climate: '2-6 words', population: 'a number or 1-3 words', government: '1-4 words', 'landmarks.name': '1-4 words', 'landmarks.detail': '1-2 sentences' },
+  faction: { emblem: '1 sentence' },
+  item: { materials: '2-6 words', size: '1-4 words', 'abilities.name': '1-4 words', 'abilities.limits': '3-10 words' },
+  lore: { topic: '1-3 words', body: '1-3 paragraphs' },
+};
+const LEN_DEFAULT = { text: 'short phrase, under 10 words', long: '2-4 sentences', tags: '1-3 words each' };
+// key: field key, or "list.sub" for a field inside a list item.
+export const lenOf = (type, key, f) => LEN[type]?.[key] || LEN_DEFAULT[f?.t] || '';
+
 export const CANON = ['world', 'location', 'character', 'faction', 'item', 'lore'];
 export const PRODUCTION = { chapter: 'Manga chapter', episode: 'Anime episode' };
 

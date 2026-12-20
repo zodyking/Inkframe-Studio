@@ -98,7 +98,7 @@ function Shell() {
         ))}</div>)}
         <div className="grow" />
         <div className="rail-f">
-          <button className={'nav' + (view === 'settings' ? ' on' : '')} onClick={() => nav('settings')} title="Settings"><TypeIcon type="settings" /><span className="lbl">Settings</span></button>
+          <button className={'nav' + (view === 'settings' ? ' on' : '')} onClick={() => nav('settings')} title="Settings"><TypeIcon type="settings" /><span className="lbl">Settings<small className="ver">v{__VERSION__}</small></span></button>
           <ThemeToggle />
         </div>
       </nav>
