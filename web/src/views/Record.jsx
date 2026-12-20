@@ -11,6 +11,7 @@ import { TypeIcon } from '../ui/icons.jsx';
 import { viewFor, createMissingRefs } from '../ui/fields.jsx';
 import { NameGen, Say } from '../ui/names.jsx';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
+import { PrintSheet } from './PrintSheet.jsx';
 
 export function portraitOf(e) {
   const d = e?.data || {};
@@ -170,8 +171,8 @@ export function Linked({ text }) {
   return String(text).split(re).map((part, i) => (i % 2 && lookup[part] ? <a key={i} className="wl" onClick={() => nav(viewFor(lookup[part].type), lookup[part].id)}>{part}</a> : part));
 }
 
-function Ref({ id }) { const { ents, nav } = useStudio(); const x = ents[id]; return x ? <a className="wl" onClick={() => nav(viewFor(x.type), x.id)}>{x.name}</a> : !isId(id) && id ? <span>{id}</span> : null; }
-const Refs = ({ ids }) => (ids || []).map((id, i) => <span key={id}>{i ? ', ' : ''}<Ref id={id} /></span>);
+export function Ref({ id }) { const { ents, nav } = useStudio(); const x = ents[id]; return x ? <a className="wl" onClick={() => nav(viewFor(x.type), x.id)}>{x.name}</a> : !isId(id) && id ? <span>{id}</span> : null; }
+export const Refs = ({ ids }) => (ids || []).map((id, i) => <span key={id}>{i ? ', ' : ''}<Ref id={id} /></span>);
 
 function useAppearances(id) {
   const { byType, ents } = useStudio();
@@ -188,7 +189,7 @@ const CHAR_INFO = ['aliases', 'role', 'species', 'gender', 'age', 'birthday', 's
 const SHORT = ['text', 'select', 'ref', 'refs', 'tags', 'num'];
 const infoKeys = (type) => new Set(fieldsOf(type).filter((f) => (type === 'character' ? CHAR_INFO.includes(f.k) : [...SHORT, 'colors'].includes(f.t) && !f.quote)).map((f) => f.k));
 
-function Value({ f, v }) {
+export function Value({ f, v }) {
   if (isEmpty(v)) return null;
   if (f.t === 'ref') return <Ref id={v} />;
   if (f.t === 'refs') return <Refs ids={v} />;
@@ -204,7 +205,7 @@ const Swatches = ({ list, named }) => <span className="swatches">{list.map((c, i
 
 const Quotes = ({ list }) => [].concat(list).filter(Boolean).map((c, i) => <div key={i} className="quote">“{c}”</div>);
 
-const unlockText = (u) => [u?.manga && `Ch. ${u.manga}`, u?.anime && `Ep. ${u.anime}`].filter(Boolean).join(' · ');
+export const unlockText = (u) => [u?.manga && `Ch. ${u.manga}`, u?.anime && `Ep. ${u.anime}`].filter(Boolean).join(' · ');
 
 function Entries({ f, items, onPic }) {
   const solo = f.of.filter((s) => s.t !== 'unlock');
@@ -285,7 +286,7 @@ function Wiki({ e, onEdit }) {
 
   return (
     <div className="wiki">
-      <PrintBand e={e} series={series} />
+      <PrintSheet e={e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} />
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
         {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
@@ -346,7 +347,7 @@ function ModelSheet({ views, sheet, H, onPic }) {
   );
 }
 
-// PDF: the wiki page printed through a print stylesheet (light theme, band header, page numbers).
+// PDF: the designed print edition (PrintSheet), light theme.
 function exportPdf(e, series) {
   const html = document.documentElement, theme = html.dataset.theme, title = document.title;
   html.dataset.theme = 'light';
@@ -357,27 +358,15 @@ function exportPdf(e, series) {
   setTimeout(() => print(), 50);
 }
 
-function PrintBand({ e, series }) {
-  const T = TYPES[e.type], d = e.data;
-  return (
-    <header className="print-band">
-      <div className="pb-top"><span>{series?.name}</span><span>{d.topic || T.label} Profile</span></div>
-      <h1>{e.name}</h1>
-      {e.type === 'character' && <Say e={e} />}
-      <div className="pb-sub">{[d.epithet, d.role || d.kind || d.category].filter(Boolean).join(' · ')}</div>
-    </header>
-  );
-}
-
 // Each parameter value links to its own wiki page, made on first click so it can be written by hand or AI.
 const valuePage = (ents, p, v) => Object.values(ents).find((x) => x.type === 'lore' && x.data.param === p.id && x.name.toLowerCase() === String(v).toLowerCase());
-function ParamValue({ p, value }) {
+export function ParamValue({ p, value }) {
   const { ents, create, nav } = useStudio();
   const open = async (v) => { const hit = valuePage(ents, p, v); nav('codex', hit ? hit.id : (await create('lore', String(v), { category: 'Parameter', topic: p.name, param: p.id })).id); };
   return [].concat(value).map((v) => { const hit = valuePage(ents, p, v); return <div key={v}><a className={'wl' + (hit ? '' : ' new')} onClick={() => open(v)}>{String(v)}</a></div>; });
 }
 
-function Holders({ e }) {
+export function Holders({ e }) {
   const { byType, ents } = useStudio();
   const p = ents[e.data.param];
   if (!p) return null;
@@ -385,13 +374,13 @@ function Holders({ e }) {
   return who.length > 0 && <section className="wsec"><h2>Characters</h2><ul className="bul">{who.map((c) => <li key={c.id}><Ref id={c.id} /></li>)}</ul></section>;
 }
 
-function Members({ id }) {
+export function Members({ id }) {
   const { byType } = useStudio();
   const people = (byType.character || []).filter((c) => (c.data.affiliation || []).includes(id));
   return people.length > 0 && <section className="wsec"><h2>Members</h2><ul className="bul">{people.map((c) => <li key={c.id}><Ref id={c.id} />{c.data.occupation ? <span className="dim"> · {c.data.occupation}</span> : null}</li>)}</ul></section>;
 }
 
-function Children({ id }) {
+export function Children({ id }) {
   const { byType } = useStudio();
   const kids = (byType.location || []).filter((l) => l.data.parent === id);
   const people = (byType.character || []).filter((c) => c.data.origin === id);
