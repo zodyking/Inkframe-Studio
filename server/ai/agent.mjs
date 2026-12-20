@@ -5,6 +5,7 @@ import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
 import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
+import { keepPictured } from '../../shared/seen.js';
 import * as director from './director.mjs';
 import { approve, builtFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
 import { FORMATS } from '../../shared/schema.js';
@@ -24,6 +25,7 @@ const TOOLS = [
   { name: 'get', description: 'Read a record in full.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'create', description: 'Create a record. data uses schema field keys. Ref fields accept ids or exact names.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ALL_TYPES }, name: { type: 'string' }, data: { type: 'object' } }, required: ['type', 'name'] } },
   { name: 'update', description: 'Change a record. set replaces fields; append adds items to list fields (abilities, outfits, forms, relations, arcs, laws, landmarks, trivia, pages, scenes).', parameters: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, set: { type: 'object' }, append: { type: 'object' } }, required: ['id'] } },
+  { name: 'write_sections', description: 'Write or fill whole sections of a character/location/world/faction/item record with the studio writers (e.g. "write the wiki"). The writers look at the record\'s art and describe what is drawn instead of inventing looks, and never overwrite outfits/forms that already have images. Saves directly (undoable). sections: section ids (' + Object.entries(TYPES).filter(([, d]) => d.sections).map(([t, d]) => `${t}: ${d.sections.map((x) => x.id).join('|')}`).join('; ') + '); omit for all.', parameters: { type: 'object', properties: { id: { type: 'string' }, sections: { type: 'array', items: { type: 'string' } }, instruction: { type: 'string' } }, required: ['id'] } },
   { name: 'set_param', description: 'Set a Smart Parameter value on a character. Creates the parameter (and any new options) when missing. Use for story-specific traits the schema lacks (chakra nature, blood type, rank, element, quirk, house...). value: string, number or array of strings for kind "many".', parameters: { type: 'object', properties: { character: { type: 'string', description: 'character id' }, param: { type: 'string', description: 'parameter id or name' }, value: {}, kind: { type: 'string', enum: PARAM_KINDS.map((k) => k[0]) }, scope: { type: 'string', enum: ['series', 'faction', 'character'] }, target: { type: 'string', description: 'faction id for scope faction' }, options: { type: 'array', items: { type: 'string' } }, group: { type: 'string' } }, required: ['character', 'param', 'value'] } },
   { name: 'delete', description: 'Delete a record (restorable from history). Only when the user clearly asks.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'update_series', description: 'Update the series bible / style guide.', parameters: { type: 'object', properties: { name: { type: 'string' }, set: { type: 'object' } } } },
@@ -109,6 +111,7 @@ Rules:
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
 - Write rich, specific, canon-consistent content grounded in the records. Respect "Hard rules" of the world and the power system.
 - Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
+- To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
 - Chapters follow script → storyboard → production → delivery; episodes follow script → editor (the cut is scenes/shots, edited in the video editor, exported from there). Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
 - Never invent ids. Keep replies short: say what you changed, no markdown headings.
@@ -165,11 +168,25 @@ async function exec(sid, name, a, { emit, changes, signal }) {
         const add = TYPES[e.type] ? normalize(sid, e.type, k, Array.isArray(v) ? v : [v]) : withIds(Array.isArray(v) ? v : [v]);
         data[k] = [...(data[k] || []), ...add];
       }
-      const clean = e.type === 'param' ? normalizeParam(data) : materializeRefs(sid, e.type, fixProduction(e.type, data), 'ai');
+      const clean = e.type === 'param' ? normalizeParam(data) : materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data)), 'ai');
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });
       emit({ type: 'changed', id: e.id });
       return { ok: true, id: e.id };
+    }
+    case 'write_sections': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid || !TYPES[e.type]) return { error: 'not found' };
+      const secs = TYPES[e.type].sections.filter((x) => x.fields.some((f) => f.t !== 'images') && (!a.sections?.length || a.sections.includes(x.id)));
+      const done = [];
+      for (const sec of secs) {
+        const r = await draft(sid, { id: e.id, kind: 'section', section: sec.id, instruction: a.instruction || '', signal });
+        const { name: _n, ...patch } = r.patch;
+        const cur = Entities.get(e.id);
+        Entities.update(e.id, { data: materializeRefs(sid, e.type, { ...cur.data, ...patch }, 'ai') }, { source: 'ai' });
+        done.push(sec.id);
+      }
+      changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
+      return { ok: true, sections: done };
     }
     case 'set_param': {
       const ch = Entities.get(a.character); if (!ch || ch.seriesId !== sid || ch.type !== 'character') return { error: 'character not found' };
