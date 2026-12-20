@@ -97,7 +97,7 @@ export function AiDraft({ e, kind, scope, revise, initial = '', onApply, onClose
 export const mergeDraft = (cur, res, scope) => (Number.isInteger(scope) ? cur.map((x, i) => (i === scope ? res[0] || x : x)) : res);
 
 // ---------- Script stage ----------
-export function ScriptStage({ e, medium, state, onNext }) {
+export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
   const { update, ents, toast } = useStudio();
   const [si, setSi] = useState(0);
   const [ai, setAi] = useState(null);
@@ -173,7 +173,7 @@ export function ScriptStage({ e, medium, state, onNext }) {
       </div>
 
       <div className="insp">
-        <ApproveCard status={st} label="script" onApprove={lock} disabled={!scenes.length} next="Storyboard" />
+        <ApproveCard status={st} label="script" onApprove={lock} disabled={!scenes.length} next={next} />
       </div>
       {ai && <AiDraft e={e} kind="script" {...ai} onClose={() => setAi(null)} onApply={(res) => { setScenes((cur) => mergeDraft(cur, res, ai.scope)); if (!Number.isInteger(ai.scope)) setSi(0); }} />}
     </div>
@@ -193,16 +193,27 @@ export function ApproveCard({ status, label, onApprove, disabled, next, extra })
 }
 
 // ---------- Production (director) ----------
-const KIND = { image: ['Art', ImageIcon], video: ['Animation', Film], voice: ['Voice', Mic], music: ['Music', Music], sfx: ['Sound FX', AudioLines] };
+export const KIND = { image: ['Art', ImageIcon], video: ['Animation', Film], voice: ['Voice', Mic], music: ['Music', Music], sfx: ['Sound FX', AudioLines] };
 
 export function ProductionStage({ e, medium }) {
+  const [run, setRun] = useState(null);
+  return (
+    <div className="prod-body">
+      <DirectorCard e={e} medium={medium} onRun={setRun} />
+      <PageGrid e={e} run={run} />
+    </div>
+  );
+}
+
+// Director: plans and produces every missing piece of media for a chapter or episode.
+export function DirectorCard({ e, medium, onRun, bare }) {
   const { sid, refresh, update, toast, ents } = useStudio();
   const jobs = useMemo(() => planJobs(e), [e]);
   const sum = jobSummary(jobs);
   const fmt = formatOf(medium, e.data.format);
   const [run, setRun] = useState(null); // { state:{id:status}, total, done, error }
+  useEffect(() => { onRun?.(run); }, [run]);
   const [spotting, spot] = useAsync();
-  const [cue, setCue] = useState(null);
   const ctrl = useRef();
   const textOn = useConnected('text');
   const tl = useMemo(() => (medium === 'anime' ? timeline(e) : null), [e, medium]);
@@ -229,8 +240,7 @@ export function ProductionStage({ e, medium }) {
   const missing = jobs.filter((j) => !j.done);
 
   return (
-    <div className="prod-body">
-      <div className="director">
+      <div className={'director' + (bare ? ' bare' : '')}>
         <div className="row wrap">
           <Clapperboard size={18} className="ai" /><h3 className="sp">Director</h3>
           <span className="chip">{fmt.label}</span>
@@ -259,13 +269,6 @@ export function ProductionStage({ e, medium }) {
           </>}
         </div>
       </div>
-
-      {medium === 'anime'
-        ? <Timeline e={e} tl={tl} run={run} onCue={setCue} selected={cue} />
-        : <PageGrid e={e} run={run} />}
-
-      {cue && (e.data.cues || []).some((c) => c.id === cue) && <CueInspector e={e} id={cue} tl={tl} onClose={() => setCue(null)} />}
-    </div>
   );
 }
 
@@ -287,48 +290,7 @@ function PageGrid({ e, run }) {
   );
 }
 
-const PX = 22; // pixels per second at zoom 1
-function Timeline({ e, tl, run, onCue, selected }) {
-  const { ents, update } = useStudio();
-  const [zoom, setZoom] = useState(1);
-  const [play, setPlay] = useState(false);
-  const px = PX * zoom, width = Math.max(600, (tl.total + 4) * px);
-  const addCue = (kind) => {
-    const c = { id: uid(), kind, label: '', at: tl.shots[0]?.id, offset: 0, duration: kind === 'music' ? 30 : 2, prompt: '', volume: kind === 'music' ? 0.6 : 0.9 };
-    update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: [...(cur.data.cues || []), c] } })); onCue(c.id);
-  };
-  const lanes = [['music', 'Music'], ['ambience', 'Ambience'], ['sfx', 'SFX']];
-  return (
-    <div className="tl-wrap">
-      <div className="row" style={{ marginBottom: 8 }}>
-        <b className="sp">Timeline</b>
-        <button className="btn sm" onClick={() => setPlay(true)} disabled={!tl.shots.length}><Play size={14} />Screen</button>
-        <button className="btn sm" onClick={() => addCue('music')}><Plus size={13} />Music</button>
-        <button className="btn sm" onClick={() => addCue('sfx')}><Plus size={13} />SFX</button>
-        <input type="range" min="0.4" max="4" step="0.1" value={zoom} onChange={(ev) => setZoom(+ev.target.value)} style={{ width: 110 }} title="Zoom" />
-      </div>
-      <div className="tl">
-        <div className="tl-heads"><div>Picture</div><div>Dialogue</div>{lanes.map(([, l]) => <div key={l}>{l}</div>)}</div>
-        <div className="tl-scroll"><div style={{ width, position: 'relative' }}>
-          <div className="ruler">{Array.from({ length: Math.ceil(tl.total / 5) + 1 }, (_, i) => <span key={i} style={{ left: i * 5 * px }}>{fmtT(i * 5)}</span>)}</div>
-          <div className="lane">{tl.shots.map((s) => {
-            const st = run?.state[`img:${s.path}`] || run?.state[`vid:${s.path}`];
-            return <div key={s.id} className={'clip pic' + (s.f.key ? ' key' : '') + (st ? ' ' + st : '')} style={{ left: s.start * px, width: s.dur * px - 2 }} title={s.f.action}>
-              {s.f.image && <img src={assetUrl(s.f.image)} alt="" />}{s.f.video && <Film size={11} className="badge" />}{s.f.key && <Star size={11} className="badge l" />}
-            </div>;
-          })}</div>
-          <div className="lane">{tl.lines.map((l) => <div key={l.path + l.line} className={'clip vo' + (l.d.audio ? ' done' : '') + (l.over ? ' over' : '')} style={{ left: l.start * px, width: l.dur * px - 2 }} title={l.d.text}>{ents[l.d.speaker]?.name || ''}</div>)}</div>
-          {lanes.map(([k]) => <div key={k} className="lane">{tl.cues.filter((c) => (k === 'sfx' ? c.kind === 'sfx' : c.kind === k)).map((c) => (
-            <div key={c.id} className={'clip cue ' + c.kind + (c.audio ? ' done' : '') + (selected === c.id ? ' sel' : '')} style={{ left: c.start * px, width: Math.max(8, c.dur * px - 2) }} onClick={() => onCue(c.id)} title={c.prompt}>{c.label || c.prompt}</div>
-          ))}</div>)}
-        </div></div>
-      </div>
-      {play && <Screening e={e} tl={tl} onClose={() => setPlay(false)} />}
-    </div>
-  );
-}
-
-function CueInspector({ e, id, tl, onClose }) {
+export function CueInspector({ e, id, tl, onClose }) {
   const { update, sid, toast } = useStudio();
   const c = e.data.cues.find((x) => x.id === id);
   const can = useConnected(c.kind === 'music' ? 'music' : 'sfx');
@@ -364,83 +326,19 @@ function CueInspector({ e, id, tl, onClose }) {
   );
 }
 
-// ---------- Screening: plays picture, dialogue, music and SFX in sync ----------
-export function Screening({ e, tl, onClose }) {
-  const [t, setT] = useState(0);
-  const [on, setOn] = useState(true);
-  const clock = useRef({ t: 0, last: 0 });
-  const media = useRef({});
-  const items = useMemo(() => [
-    ...tl.lines.filter((l) => l.d.audio).map((l) => ({ key: 'l' + l.path + l.line, src: l.d.audio, start: l.start, vol: 1 })),
-    ...tl.cues.filter((c) => c.audio).map((c) => ({ key: 'c' + c.id, src: c.audio, start: c.start, end: c.start + c.dur, vol: c.volume ?? 0.8, fade: c.kind !== 'sfx' })),
-  ], [tl]);
-  useEffect(() => {
-    if (!on) { Object.values(media.current).forEach((a) => a.pause()); return; }
-    let raf;
-    clock.current.last = performance.now();
-    const tick = (now) => {
-      const c = clock.current; c.t += (now - c.last) / 1000; c.last = now;
-      if (c.t >= tl.total) { setOn(false); setT(tl.total); return; }
-      for (const it of items) {
-        const a = media.current[it.key] ||= Object.assign(new Audio(assetUrl(it.src)), { preload: 'auto' });
-        const inside = c.t >= it.start && c.t < (it.end ?? it.start + (a.duration || 30));
-        if (inside && a.paused) { a.currentTime = Math.max(0, c.t - it.start); a.volume = it.vol; a.play().catch(() => {}); }
-        if (inside && it.fade && it.end) a.volume = it.vol * Math.min(1, (it.end - c.t) / 1.5, (c.t - it.start + 0.2) / 0.6);
-        if (!inside && !a.paused) a.pause();
-      }
-      setT(c.t); raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [on, items, tl.total]);
-  useEffect(() => () => Object.values(media.current).forEach((a) => a.pause()), []);
-  const seek = (v) => { clock.current.t = v; setT(v); Object.values(media.current).forEach((a) => a.pause()); };
-  const shot = tl.shots.find((s) => t >= s.start && t < s.start + s.dur) || tl.shots.at(-1);
-  const line = tl.lines.find((l) => t >= l.start && t < l.start + l.dur);
-  const f = shot?.f || {};
-  const p = shot ? (t - shot.start) / shot.dur : 0;
-  const move = { 'Push in': `scale(${1 + p * 0.08})`, 'Pull out': `scale(${1.08 - p * 0.08})`, Pan: `scale(1.1) translateX(${(0.5 - p) * 6}%)`, Tracking: `scale(1.1) translateX(${(0.5 - p) * 8}%)`, Tilt: `scale(1.1) translateY(${(0.5 - p) * 6}%)`, Crane: `scale(1.1) translateY(${(p - 0.5) * 6}%)` }[f.move] || 'none';
-  return (
-    <Modal wide title={`${e.name} — screening`} onClose={onClose}>
-      <div className="screen">
-        {f.video ? <video key={f.video} src={assetUrl(f.video)} autoPlay muted playsInline /> : f.image ? <img src={assetUrl(f.image)} style={{ transform: move }} alt="" /> : <span className="dim">{f.action}</span>}
-        {line && <div className="sub">{line.d.text}</div>}
-      </div>
-      <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn icon" onClick={() => { if (!on && t >= tl.total) seek(0); setOn(!on); }}>{on ? <Pause size={16} /> : <Play size={16} />}</button>
-        <input type="range" min="0" max={tl.total} step="0.1" value={t} onChange={(ev) => seek(+ev.target.value)} style={{ flex: 1 }} />
-        <span className="small mute">{fmtT(t)} / {fmtT(tl.total)}</span>
-      </div>
-    </Modal>
-  );
-}
-
 // ---------- Delivery ----------
-export function DeliveryStage({ e, medium, onPrint }) {
+export function DeliveryStage({ e, onPrint }) {
   const { ents, toast } = useStudio();
-  const [play, setPlay] = useState(false);
-  const jobs = planJobs(e), left = jobs.filter((j) => !j.done).length;
-  const tl = medium === 'anime' ? timeline(e) : null;
-  const cueSheet = () => {
-    const rows = [['Type', 'Name', 'Start', 'Length', 'Prompt'], ...tl.cues.map((c) => [c.kind, c.label, fmtT(c.start), c.dur, c.prompt])];
-    navigator.clipboard.writeText(rows.map((r) => r.join('\t')).join('\n')); toast('Cue sheet copied');
-  };
+  const left = planJobs(e).filter((j) => !j.done).length;
   return (
     <div className="prod-body">
       <div className="director">
         <div className="row"><h3 className="sp">Delivery</h3>{left > 0 && <span className="pill edited">{left} items not produced</span>}</div>
         <div className="deliver">
-          {medium === 'manga' ? <>
-            <button className="tile" onClick={onPrint}><ImageIcon size={22} /><b>Print / PDF</b><span>B5 pages with lettering</span></button>
-            <button className="tile" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={22} /><b>Script</b><span>Plain text</span></button>
-          </> : <>
-            <button className="tile" onClick={() => setPlay(true)} disabled={!tl.shots.length}><Play size={22} /><b>Screening</b><span>{fmtT(tl.total)} with full mix</span></button>
-            <button className="tile" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={22} /><b>Script</b><span>Plain text</span></button>
-            <button className="tile" onClick={cueSheet} disabled={!tl.cues.length}><Music size={22} /><b>Cue sheet</b><span>{tl.cues.length} cues</span></button>
-          </>}
+          <button className="tile" onClick={onPrint}><ImageIcon size={22} /><b>Print / PDF</b><span>B5 pages with lettering</span></button>
+          <button className="tile" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={22} /><b>Script</b><span>Plain text</span></button>
         </div>
       </div>
-      {play && <Screening e={e} tl={tl} onClose={() => setPlay(false)} />}
     </div>
   );
 }

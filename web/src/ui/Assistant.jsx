@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Square } from 'lucide-react';
+import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard } from 'lucide-react';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { fileToDataUrl, Spinner } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
 import { viewFor } from './fields.jsx';
 
-const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art' };
+const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', spot_audio: 'Spotted audio', run_director: 'Produced', production_status: 'Checked status', approve_stage: 'Approved' };
+const HIDDEN = new Set(['search', 'get', 'editor', 'production_status']);
+const DIRECTOR_SUGS = ['Tighten the pacing', 'Make a 60s vertical cut for Shorts', 'Add a title card and dissolves between scenes', 'Color captions by character with name prefixes', 'Spot music and SFX'];
 
 function suggestions(e, view) {
   if (e?.type === 'character') return ['Write 3 signature abilities', 'Design a battle outfit and a transformation', 'Suggest relationships with the cast', 'Fill in everything missing'];
@@ -17,7 +19,7 @@ function suggestions(e, view) {
   return ['Create a rival for the protagonist', 'Outline chapters 2–5', 'Who is in the most scenes?'];
 }
 
-export default function Assistant() {
+export default function Assistant({ director }) {
   const { sid, route, ents, setAssistant, refresh, nav, toast } = useStudio();
   const on = useConnected('text');
   const [msgs, setMsgs] = useState([]);
@@ -39,10 +41,11 @@ export default function Assistant() {
     let changed = false, reply = null;
     const ac = new AbortController(); stop.current = ac;
     try {
-      await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: { view: route.view, id: route.id, stage: route.sub } }, (ev) => {
+      await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: director ? { view: route.view, id: route.id, stage: 'edit', playhead: director.playhead(), selection: director.selection() } : { view: route.view, id: route.id, stage: route.sub } }, (ev) => {
+        if (ev.type === 'editor') director?.onEditor(ev);
         if (ev.type === 'tool') setSteps((s) => [...s, ev]);
         if (ev.type === 'changed') { changed = true; refresh(ev.id).catch(() => {}); }
-        if (ev.type === 'navigate') { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id, ev.sub); else if (ev.view) nav(ev.view); }
+        if (ev.type === 'navigate' && !(director && ev.id === route.id)) { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id, ev.sub); else if (ev.view) nav(ev.view); }
         if (ev.type === 'reply') reply = ev;
         if (ev.type === 'error') reply = { text: ev.error, error: true, code: ev.code };
       });
@@ -54,18 +57,18 @@ export default function Assistant() {
   const undo = async (i) => { await api.post('/undo', { changes: msgs[i].changes }); setMsgs((m) => m.map((x, j) => (j === i ? { ...x, undone: true } : x))); refresh(); toast('Changes undone'); };
 
   return (
-    <aside className="asst">
-      <div className="asst-h"><Sparkles size={17} className="ai" /><b>Assistant</b>
+    <aside className={'asst' + (director ? ' dir' : '')}>
+      <div className="asst-h">{director ? <Clapperboard size={17} className="ai" /> : <Sparkles size={17} className="ai" />}<b>{director ? 'Director' : 'Assistant'}</b>
         {msgs.length > 0 && <button className="btn ghost sm icon" title="Clear chat" onClick={() => { api.del(`/series/${sid}/chat`); setMsgs([]); }}><Eraser size={14} /></button>}
         <button className="btn ghost sm icon" onClick={() => setAssistant(false)} aria-label="Close"><X size={15} /></button></div>
-      {open && <div className="asst-ctx"><span className="chip vi"><TypeIcon type={open.type} size={12} />{open.name}</span></div>}
+      {open && !director && <div className="asst-ctx"><span className="chip vi"><TypeIcon type={open.type} size={12} />{open.name}</span></div>}
       <div className="msgs">
-        {!msgs.length && <div className="dim" style={{ padding: '30px 6px', textAlign: 'center' }}><Sparkles size={26} className="ai" /><p>Ask for anything in your series. I can read, write, organize and illustrate it.</p></div>}
+        {!msgs.length && <div className="dim" style={{ padding: '30px 6px', textAlign: 'center' }}><Sparkles size={26} className="ai" /><p>{director ? 'Tell me what the cut needs.' : 'Ask for anything in your series. I can read, write, organize and illustrate it.'}</p></div>}
         {msgs.map((m, i) => (
           <div key={i} className={'msg ' + m.role} style={m.error ? { borderColor: '#ff5d6c66' } : null}>
             {m.content}
             {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
-            {m.steps?.filter((s) => s.name !== 'search' && s.name !== 'get').length > 0 && <div className="steps">{m.steps.filter((s) => s.name !== 'search' && s.name !== 'get').map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
+            {m.steps?.filter((s) => !HIDDEN.has(s.name)).length > 0 && <div className="steps">{m.steps.filter((s) => !HIDDEN.has(s.name)).map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
             {m.changes?.length > 0 && <div className="foot">{m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
             {m.error && m.code === 'no_provider' && <div className="foot"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
           </div>
@@ -74,12 +77,12 @@ export default function Assistant() {
           {steps.length > 0 && <div className="steps">{steps.map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}</span>)}</div>}</div>}
         <div ref={end} />
       </div>
-      {!busy && on && <div className="sugs">{suggestions(open, route.view).map((s) => <span key={s} className="chip click" onClick={() => send(s)}>{s}</span>)}</div>}
+      {!busy && on && <div className="sugs">{(director ? DIRECTOR_SUGS : suggestions(open, route.view)).map((s) => <span key={s} className="chip click" onClick={() => send(s)}>{s}</span>)}</div>}
       <div className="compose">
         {!on ? <button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => nav('settings')}>Connect AI to start</button> : (
           <div className="box">
             {imgs.length > 0 && <div className="row" style={{ padding: 4 }}>{imgs.map((u, k) => <img key={k} src={u} onClick={() => setImgs(imgs.filter((_, j) => j !== k))} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, cursor: 'pointer' }} alt="" />)}</div>}
-            <textarea ref={inp} rows={2} value={text} placeholder={open ? `Ask about ${open.name}…` : 'Ask or tell me to do something…'} onChange={(e) => setText(e.target.value)}
+            <textarea ref={inp} rows={2} value={text} placeholder={director ? 'Direct the cut…' : open ? `Ask about ${open.name}…` : 'Ask or tell me to do something…'} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               onPaste={async (e) => { const f = [...e.clipboardData.files].filter((x) => x.type.startsWith('image/')); if (f.length) setImgs([...imgs, ...(await Promise.all(f.map(fileToDataUrl)))]); }} />
             <div className="row">

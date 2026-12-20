@@ -7,6 +7,7 @@ import { generateFor, draft } from './media.mjs';
 import * as director from './director.mjs';
 import { approve, builtFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
 import { FORMATS } from '../../shared/schema.js';
+import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
 
 const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map'];
 
@@ -23,12 +24,14 @@ const TOOLS = [
   { name: 'update', description: 'Change a record. set replaces fields; append adds items to list fields (abilities, outfits, forms, relations, arcs, laws, landmarks, trivia, pages, scenes).', parameters: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, set: { type: 'object' }, append: { type: 'object' } }, required: ['id'] } },
   { name: 'delete', description: 'Delete a record (restorable from history). Only when the user clearly asks.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'update_series', description: 'Update the series bible / style guide.', parameters: { type: 'object', properties: { name: { type: 'string' }, set: { type: 'object' } } } },
-  { name: 'open', description: 'Show something in the app: a record id, or a view (home, characters, world, manga, anime, voice, library, settings). For a chapter/episode, stage opens script|board|production|delivery.', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
+  { name: 'open', description: 'Show something in the app: a record id, or a view (home, characters, world, manga, anime, voice, library, settings). For a chapter, stage opens script|board|production|delivery; for an episode, script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
   { name: 'generate_image', description: 'Generate artwork for a record: character reference slot (Front, Three-quarter, Side, Back, Face, Expressions), location/world/item gallery, or a manga panel / anime shot (pass frame path like "p0.f2" for page 0 panel 2 or "s1.f0" for scene 1 shot 0).', parameters: { type: 'object', properties: { id: { type: 'string' }, slot: { type: 'string' }, frame: { type: 'string' }, extra: { type: 'string', description: 'extra art direction' } }, required: ['id'] } },
   { name: 'draft_stage', description: 'Write or revise a chapter/episode stage with the studio writers: "script" (screenplay from the premise), or "board" (manga pages/panels or anime scenes/shots, built from the script). Saves directly (undoable). Use scope to redo a single scene/page index.', parameters: { type: 'object', properties: { id: { type: 'string' }, stage: { type: 'string', enum: ['script', 'board'] }, instruction: { type: 'string' }, revise: { type: 'boolean', description: 'revise current content instead of starting over' }, scope: { type: 'integer' } }, required: ['id', 'stage'] } },
   { name: 'approve_stage', description: 'Approve (lock) the script or storyboard so the next stage builds from it.', parameters: { type: 'object', properties: { id: { type: 'string' }, stage: { type: 'string', enum: ['script', 'board'] } }, required: ['id', 'stage'] } },
   { name: 'spot_audio', description: 'Director: place music, ambience and sound-effect cues on an anime episode timeline (and mark key shots for limited animation). Replaces existing cues without audio.', parameters: { type: 'object', properties: { id: { type: 'string' }, instruction: { type: 'string' } }, required: ['id'] } },
   { name: 'production_status', description: 'Director: list stage status and what media is still missing for a chapter/episode.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  { name: 'edit_cut', description: 'Video editor: change an anime episode cut with a batch of operations, applied in order and saved as one undoable step. ' + 'Shots, cues and titles are addressed by id (see the cut listing); lines by shot id + line index. Ops: set_shot{shot,set:{duration,shot,angle,move,action,transition,tdur,focus:{x,y},zoom,seek,key}}, add_shot{after?|scene?,set}, duplicate_shot{shot}, delete_shot{shot}, move_shot{shot,after|before}, split_shot{shot,at(sec into shot)}, set_line{shot,line,set:{text,speaker,direction,color,hide}}, add_line{shot,line?,set}, delete_line{shot,line}, set_scene{scene(index),set:{summary,location,time,mood}}, add_scene{at?,set}, delete_scene{scene}, add_cue{set:{kind(music|ambience|sfx),label,prompt,at(shot id),offset,duration,volume}}, set_cue{id,set}, delete_cue{id}, add_title{set:{style,text,sub,at,offset,duration}}, set_title{id,set}, delete_title{id}, set_captions{set}, set_output{set:{preset,fps,guides}}, set_mix{set:{dialogue|music|ambience|sfx:{vol,mute}}}.', parameters: { type: 'object', properties: { id: { type: 'string' }, ops: { type: 'array', items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] } } }, required: ['id', 'ops'] } },
+  { name: 'editor', description: 'Video editor: move the playhead (seconds), select a shot/cue/title id, start or stop playback, or show a left panel (script|captions|media).', parameters: { type: 'object', properties: { seek: { type: 'number' }, select: { type: 'string' }, play: { type: 'boolean' }, panel: { type: 'string', enum: ['script', 'captions', 'media'] } } } },
   { name: 'run_director', description: 'Director: generate all missing media for a chapter/episode in order (panel/shot art, animation clips, voice lines, music, SFX) and place it. Can be slow and costs credits; only when the user asks to produce/generate.', parameters: { type: 'object', properties: { id: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['image', 'video', 'voice', 'music', 'sfx'] } } }, required: ['id'] } },
 ];
 
@@ -86,20 +89,29 @@ function indexOf(sid) {
   return Object.entries(by).map(([t, l]) => `${t}: ${l.slice(0, 120).join('; ')}${l.length > 120 ? ` …+${l.length - 120}` : ''}`).join('\n');
 }
 
+const editorBrief = (e, graph, focus) => `YOU ARE THE DIRECTOR in the episode's video editor. You see and control the whole cut: picture, dialogue, captions, music, SFX, titles, transitions, reframing and outputs. Act through edit_cut (batch many ops in one call) and editor (seek/select/play). Think like an anime director and editor: pacing, shot rhythm, J-cuts, motivated transitions, readable captions, platform-ready framing. When asked for platform versions, set output presets and reframe focus for vertical. Keep replies to one or two sentences.
+Output presets: ${PRESETS.map((p) => `${p.id} (${p.group} ${p.label} ${p.w}x${p.h})`).join(', ')}.
+Transitions: ${TRANSITIONS.map((x) => x[0]).join('|')}. Title styles: ${TITLE_STYLES.map((x) => x[0]).join('|')}.
+Captions settings: on(bool), mode(${CAPTION_MODES.map((x) => x[0]).join('|')}), prefix(${CAPTION_PREFIX.map((x) => x[0]).join('|')}), style(${CAPTION_STYLES.map((x) => x[0]).join('|')}), font(${Object.keys(CAPTION_FONTS).join('|')}), size(0.6-1.8), position(${CAPTION_POS.map((x) => x[0]).join('|')}), upper(bool), words(0 = full line, else words per caption), color(hex), colors{characterId:hex}.
+Playhead: ${(+focus.playhead || 0).toFixed(2)}s. Selected: ${focus.selection || 'nothing'}.
+CUT (episode ${e.id}):
+${cutDigest(e, graph)}`;
+
 export async function runAgent({ seriesId, messages, focus, emit, signal }) {
   const series = Series.get(seriesId);
   const graph = Object.fromEntries(Entities.all(seriesId).map((e) => [e.id, e]));
   const open = focus?.id && graph[focus.id];
+  const editing = open?.type === 'episode' && focus?.stage === 'edit';
   const system = `You are the built-in assistant of Inkframe Studio, an anime & manga production studio. You operate the app for the user through tools: you can read, create and edit every record (characters, worlds, locations, factions, items, lore, manga chapters, anime episodes, the series bible), navigate the UI and generate artwork.
 Rules:
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
 - Write rich, specific, canon-consistent content grounded in the records. Respect "Hard rules" of the world and the power system.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
-- Chapters and episodes follow the pipeline script → storyboard → production → delivery. Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
+- Chapters follow script → storyboard → production → delivery; episodes follow script → editor (the cut is scenes/shots, edited in the video editor, exported from there). Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
 - Never invent ids. Keep replies short: say what you changed, no markdown headings.
 Series: ${series?.name} — ${series?.data?.logline || ''}
 User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}${focus?.stage ? `, ${focus.stage} stage` : ''}
-${open ? `OPEN RECORD [${open.id}]:\n${open.type === 'chapter' || open.type === 'episode' ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : 'No record open.'}
+${editing ? editorBrief(open, graph, focus) + `\nEPISODE [${open.id}] ${open.name}: ${open.data.synopsis || ''}` : open ? `OPEN RECORD [${open.id}]:\n${open.type === 'chapter' || open.type === 'episode' ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : 'No record open.'}
 INDEX:\n${indexOf(seriesId)}
 SCHEMA:\n${schemaDigest()}`;
 
@@ -212,6 +224,17 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       if (before) changes.push({ id: e.id, hist: lastHist(e.id) });
       return r;
     }
+    case 'edit_cut': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid || e.type !== 'episode') return { error: 'not an episode' };
+      const ops = (a.ops || []).map((o) => ({ ...o, set: o.set && o.op !== 'set_captions' && o.op !== 'set_output' && o.op !== 'set_mix' && o.set.location ? { ...o.set, location: resolveRef(sid, 'location', o.set.location) } : o.set }))
+        .map((o) => (o.set?.speaker ? { ...o, set: { ...o.set, speaker: resolveRef(sid, 'character', o.set.speaker) } } : o));
+      const data = applyOps(e.data, ops);
+      Entities.update(e.id, { data }, { source: 'ai' });
+      changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
+      if (data._last) emit({ type: 'editor', select: data._last });
+      return { ok: true, applied: ops.length, cut: cutDigest({ ...e, data }, Object.fromEntries(Entities.all(sid).map((x) => [x.id, x])), 3000) };
+    }
+    case 'editor': emit({ type: 'editor', seek: a.seek, select: a.select, play: a.play, panel: a.panel }); return { ok: true };
     case 'open': emit({ type: 'navigate', id: a.id, view: a.view, sub: a.stage, etype: a.id && Entities.get(a.id)?.type }); return { ok: true };
     case 'generate_image': {
       const r = await generateFor(sid, a, signal);
