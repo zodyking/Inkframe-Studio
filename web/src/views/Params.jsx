@@ -22,11 +22,8 @@ export function ParamsTab({ e }) {
   const others = paramList(ents).filter((p) => !list.includes(p));
   return (
     <div className="sec">
-      <div className="sec-h"><h3>Smart Parameters</h3><span className="sp" /><button className="btn sm" onClick={() => setEdit('new')}><Plus size={14} />New parameter</button></div>
-      {!list.length ? (
-        <div className="empty" style={{ padding: 36 }}><div className="ico"><SlidersHorizontal size={26} /></div><h3>No parameters yet</h3>
-          <button className="btn pri" style={{ marginTop: 8 }} onClick={() => setEdit('new')}><Plus size={15} />New parameter</button></div>
-      ) : (
+      <div className="sec-h"><h3>Parameters</h3><span className="sp" /><button className="btn sm" onClick={() => setEdit('new')}><Plus size={14} />New parameter</button></div>
+      {list.length > 0 && (
         <div className="grid2">{list.map((p) => (
           <div key={p.id} className="param">
             <div className="param-h"><label className="f">{p.name}</label><span className="mute small">{scopeLabel(p, ents)}</span><span className="sp" />

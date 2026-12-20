@@ -9,7 +9,9 @@ import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync, Modal } fr
 import { hasArt, hasLook } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
+import { pronounce } from '@shared/pronounce.js';
 
+const autoSay = (e) => (e.data.sayAuto?.name === e.name ? e.data.sayAuto.text : pronounce(e.name)?.text) || '—';
 const uid = () => Math.random().toString(36).slice(2, 12);
 
 export function Field({ f, value, onChange, entity, compact }) {
@@ -30,7 +32,7 @@ export function FieldInput({ f, value, onChange, entity, part }) {
     case 'list': return <ListField f={f} value={value || []} onChange={onChange} entity={entity} />;
     case 'images': return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
     case 'unlock': return <Unlock value={value || {}} onChange={onChange} />;
-    default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="—" />;
+    default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder={f.auto === 'say' && entity ? autoSay(entity) : '—'} />;
   }
 }
 
@@ -185,6 +187,7 @@ export function Images({ f, value, onChange, entity, part }) {
   const [ask, setAsk] = useState(null);
   const file = useRef(); const target = useRef(null);
   const isChar = entity?.type === 'character';
+  const isArt = isChar || entity?.type === 'item';
   // First art for a character with a blank Appearance: the writer describes what was drawn.
   const filling = useRef(false);
   const fillLook = (views) => {
@@ -204,7 +207,7 @@ export function Images({ f, value, onChange, entity, part }) {
   const upload = async (files, slot) => {
     for (let fl of files) {
       if (!fl.type.startsWith('image/')) continue;
-      if (isChar && slot !== 'Sheet' && !f.source) {
+      if (isArt && slot !== 'Sheet' && !f.source) {
         const url = URL.createObjectURL(fl);
         fl = (await keyed(url, fl.name.replace(/\.\w+$/, ''))) || fl;
         URL.revokeObjectURL(url);
@@ -256,7 +259,7 @@ export function Images({ f, value, onChange, entity, part }) {
     if (isChar && !filled && slot !== 'Expressions' && !hasArt(entity) && !hasLook(entity))
       return setAsk({ slot, concept: true, title: `Describe ${entity.name || 'the character'}`, text: entity.data?.concept || '', hint: 'Build, hair, outfit, colors, vibe' });
     const hint = part ? (part.list === 'forms' ? 'What changes: hair, eyes, aura, armor' : 'Garments, materials, accessories')
-      : slot === 'Expressions' ? 'Extra emotions, style of the chibi set, accessories' : isChar ? 'Pose, outfit details, accessories, changes' : 'Mood, lighting, composition, details';
+      : slot === 'Expressions' ? 'Extra emotions, style of the chibi set, accessories' : entity?.type === 'item' ? 'Shape, materials, engravings, wear' : isChar ? 'Pose, outfit details, accessories, changes' : 'Mood, lighting, composition, details';
     setAsk({ slot, title: name, text: '', hint, optional: true });
   };
   const submitAsk = () => {
@@ -292,7 +295,7 @@ export function Images({ f, value, onChange, entity, part }) {
     onDrop: (e) => { e.preventDefault(); setDrag(null); upload([...e.dataTransfer.files], slot); },
   });
   const pickFile = (slot) => { target.current = slot; file.current.click(); };
-  const canGenHere = entity && !f.source && (isChar ? f.k !== 'image' || !!part : canGen && f.k !== 'image');
+  const canGenHere = entity && !f.source && (isArt ? f.k !== 'image' || !!part : canGen && f.k !== 'image');
   const input = <input ref={file} type="file" accept="image/*" multiple={!target.current} hidden onChange={(e) => { upload([...e.target.files], target.current); e.target.value = ''; }} />;
   if (f.slots) return (
     <div className="col" style={{ gap: 12 }}>

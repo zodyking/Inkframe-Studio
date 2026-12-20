@@ -11,6 +11,7 @@ import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach, framePath } from './ai/media.mjs';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
+import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -122,6 +123,8 @@ on('POST', '/api/series/:id/sound', async ({ p, b }) => {
 });
 on('POST', '/api/undo', ({ b }) => (undo(b.changes || []), { ok: true }));
 on('POST', '/api/series/:id/draft', ({ p, b }) => draft(p.id, b));
+on('POST', '/api/series/:id/names', ({ p, b }) => suggestNames(p.id, b));
+on('POST', '/api/series/:id/say', ({ p, b }) => sayName(p.id, b));
 on('POST', '/api/series/:id/quick', async ({ b }) => ({ text: await quick(b.prompt) }));
 on('POST', '/api/series/:id/image/preview', ({ p, b }) => buildImageJob(p.id, b));
 on('POST', '/api/series/:id/image', ({ p, b }) => generateFor(p.id, b));

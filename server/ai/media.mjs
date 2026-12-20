@@ -6,6 +6,7 @@ import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
+import { itemJob } from '../../shared/itemprompt.js';
 
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
 const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: Assets.b64(a.id) }));
@@ -36,6 +37,8 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes 
     aspect = medium === 'anime' ? '16:9' : f.aspect || (fmt.vertical ? '3:4' : '2:3');
   } else if (e.type === 'character') {
     ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes }));
+  } else if (e.type === 'item') {
+    ({ prompt, refs, aspect, transparent } = itemJob(e, g, series, { brief, notes }));
   } else {
     const look = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
     const kind = e.type === 'location' ? `establishing shot of ${e.name}, ${e.data.kind || 'place'}, environment concept art, no characters` : e.type === 'item' ? `prop design of ${e.name}, isolated object` : `concept art of ${e.name}`;
@@ -43,7 +46,7 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes 
     aspect = e.type === 'location' || e.type === 'world' ? '16:9' : '1:1';
   }
   if (extra) prompt += `\n${extra}`;
-  if (notes && e.type !== 'character') prompt += `\n${designNotes(notes)}`;
+  if (notes && e.type !== 'character' && e.type !== 'item') prompt += `\n${designNotes(notes)}`;
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
