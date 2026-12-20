@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Wand2, Check, Eye } from 'lucide-react';
-import { TYPES, fieldsOf, isEmpty, revealed } from '@shared/schema.js';
+import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
+import { paramFacts } from '@shared/params.js';
+import { ParamsTab } from './Params.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Field } from '../ui/fields.jsx';
-import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, AutoText } from '../ui/kit.jsx';
+import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, AutoText, Lightbox } from '../ui/kit.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
-import { viewFor } from '../ui/fields.jsx';
+import { viewFor, createMissingRefs } from '../ui/fields.jsx';
 
 export function portraitOf(e) {
   const d = e?.data || {};
@@ -27,7 +29,8 @@ export default function Record({ id }) {
   if (!e) return <div className="empty"><h3>Not found</h3><p>This record was deleted.</p></div>;
   const T = TYPES[e.type];
   const setMode2 = (m) => { setMode(m); localStorage.setItem('ink.mode', m); };
-  const sec = T.sections.find((s) => s.id === tab) || T.sections[0];
+  const tabs = e.type === 'character' ? [...T.sections, PARAMS_TAB] : T.sections;
+  const sec = tabs.find((s) => s.id === tab) || T.sections[0];
   const pic = portraitOf(e);
 
   return (
@@ -53,8 +56,8 @@ export default function Record({ id }) {
 
       {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
         <>
-          <div className="tabs">{T.sections.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.label}{countOf(e, s)}</button>)}</div>
-          <div className="sec">
+          <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.label}{countOf(e, s)}</button>)}</div>
+          {sec === PARAMS_TAB ? <ParamsTab e={e} /> : <div className="sec">
             <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} onDraft={setDraft} /></div>
             <div className={sec.fields.length === 1 ? '' : 'grid2'}>
               {sec.fields.map((f) => (
@@ -63,7 +66,7 @@ export default function Record({ id }) {
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
         </>
       )}
       {draft && <DraftReview e={e} sec={sec} draft={draft} onClose={() => setDraft(null)} />}
@@ -73,6 +76,7 @@ export default function Record({ id }) {
   );
 }
 
+const PARAMS_TAB = { id: 'params', label: 'Parameters', fields: [] };
 const countOf = (e, s) => { const f = s.fields.length === 1 && s.fields[0].t === 'list' ? (e.data[s.fields[0].k] || []).length : 0; return f ? <span className="mute" style={{ marginLeft: 6 }}>{f}</span> : null; };
 
 function AiFill({ e, sec, onDraft }) {
@@ -95,11 +99,14 @@ function AiFill({ e, sec, onDraft }) {
 }
 
 function DraftReview({ e, sec, draft, onClose }) {
-  const { update, ents } = useStudio();
+  const { update, ents, create } = useStudio();
   const keys = sec.fields.map((f) => f.k).filter((k) => draft[k] !== undefined && JSON.stringify(draft[k]) !== JSON.stringify(e.data[k]));
   const [pick, setPick] = useState(() => new Set(keys));
   const show = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? x.name || x.hex || (x.target && ents[x.target]?.name) || x.rule || x.fact || '' : ents[x]?.name || x)).join(' · ') : ents[v]?.name || String(v ?? ''));
-  const apply = () => { update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...Object.fromEntries([...pick].map((k) => [k, draft[k]])) } })); onClose(); };
+  const apply = async () => {
+    const patch = await createMissingRefs(e.type, Object.fromEntries([...pick].map((k) => [k, draft[k]])), ents, create);
+    update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...patch } })); onClose();
+  };
   return (
     <Modal wide title="Review draft" icon={<Sparkles size={18} className="ai" />} onClose={onClose}
       footer={<><button className="btn ghost" onClick={onClose}>Discard</button><button className="btn pri" disabled={!pick.size} onClick={apply}><Check size={15} />Apply {pick.size} change{pick.size === 1 ? '' : 's'}</button></>}>
@@ -154,7 +161,7 @@ export function Linked({ text }) {
   return String(text).split(re).map((part, i) => (i % 2 && lookup[part] ? <a key={i} className="wl" onClick={() => nav(viewFor(lookup[part].type), lookup[part].id)}>{part}</a> : part));
 }
 
-function Ref({ id }) { const { ents, nav } = useStudio(); const x = ents[id]; return x ? <a className="wl" onClick={() => nav(viewFor(x.type), x.id)}>{x.name}</a> : null; }
+function Ref({ id }) { const { ents, nav } = useStudio(); const x = ents[id]; return x ? <a className="wl" onClick={() => nav(viewFor(x.type), x.id)}>{x.name}</a> : !isId(id) && id ? <span>{id}</span> : null; }
 const Refs = ({ ids }) => (ids || []).map((id, i) => <span key={id}>{i ? ', ' : ''}<Ref id={id} /></span>);
 
 function useAppearances(id) {
@@ -167,35 +174,105 @@ function useAppearances(id) {
   }, [byType, ents, id]);
 }
 
+// Short fields that sit in the side panel instead of the article.
+const CHAR_INFO = ['aliases', 'role', 'species', 'gender', 'age', 'birthday', 'status', 'origin', 'affiliation', 'occupation', 'height', 'palette'];
+const SHORT = ['text', 'select', 'ref', 'refs', 'tags', 'num'];
+const infoKeys = (type) => new Set(fieldsOf(type).filter((f) => (type === 'character' ? CHAR_INFO.includes(f.k) : [...SHORT, 'colors'].includes(f.t) && !f.quote)).map((f) => f.k));
+
+function Value({ f, v }) {
+  if (isEmpty(v)) return null;
+  if (f.t === 'ref') return <Ref id={v} />;
+  if (f.t === 'refs') return <Refs ids={v} />;
+  if (f.t === 'tags') return v.join(', ');
+  if (f.t === 'colors') return <Swatches list={v} />;
+  if (f.t === 'select') return v;
+  return <Linked text={String(v)} />;
+}
+
+const Swatches = ({ list, named }) => <span className="swatches">{list.map((c, i) => named && c.name
+  ? <span key={i} className="chip sw-chip"><span className="swatch" style={{ background: c.hex }} />{c.name}</span>
+  : <span key={i} title={c.name} className="sw" style={{ background: c.hex, width: 18, height: 18, borderRadius: 5 }} />)}</span>;
+
+const Quotes = ({ list }) => [].concat(list).filter(Boolean).map((c, i) => <div key={i} className="quote">“{c}”</div>);
+
+const unlockText = (u) => [u?.manga && `Ch. ${u.manga}`, u?.anime && `Ep. ${u.anime}`].filter(Boolean).join(' · ');
+
+function Entries({ f, items, onPic }) {
+  const solo = f.of.filter((s) => s.t !== 'unlock');
+  if (solo.length === 1) return <ul className="bul">{items.map((it) => <li key={it.id}><Linked text={it[solo[0].k]} /></li>)}</ul>;
+  const titleKey = ['name', 'rule', 'target'].find((k) => f.of.some((s) => s.k === k));
+  const chips = f.of.filter((s) => s.t === 'select');
+  const img = f.of.find((s) => s.t === 'images'), colors = f.of.find((s) => s.t === 'colors');
+  const body = f.of.filter((s) => s.k !== titleKey && !['select', 'images', 'unlock', 'colors'].includes(s.t));
+  const para = body.length === 1;
+  return items.map((it) => {
+    const pics = img ? (it[img.k] || []).filter((x) => x?.asset) : [];
+    const rest = body.filter((s) => !isEmpty(it[s.k]));
+    return (
+      <div key={it.id} className={'entry' + (pics.length ? ' has-pic' : '')}>
+        {pics.length > 0 && <figure className="entry-pic">{pics.map((x, i) => <img key={x.asset + i} src={assetUrl(x.asset)} alt="" onClick={() => onPic(assetUrl(x.asset))} />)}</figure>}
+        <h3 className="entry-t">{titleKey === 'target' ? <Ref id={it.target} /> : it[titleKey] || 'Untitled'}
+          {chips.map((s) => it[s.k] && <span key={s.k} className="chip">{it[s.k]}</span>)}
+          {unlockText(it.unlock) && <span className="chip vi">{unlockText(it.unlock)}</span>}</h3>
+        {para ? rest.map((s) => (s.quote ? <Quotes key={s.k} list={it[s.k]} /> : <p key={s.k}>{s.t === 'ref' ? <Ref id={it[s.k]} /> : <Linked text={it[s.k]} />}</p>))
+          : rest.length > 0 && <ul className="bul">{rest.map((s) => <li key={s.k}><b>{s.label}:</b> {s.quote ? <i>“{it[s.k]}”</i> : <Value f={s} v={it[s.k]} />}</li>)}</ul>}
+        {colors && it[colors.k]?.length > 0 && <Swatches list={it[colors.k]} named />}
+      </div>
+    );
+  });
+}
+
+function Section({ s, d, skip, shown, H, onPic }) {
+  const has = (f) => !skip.has(f.k) && f.t !== 'images' && f.t !== 'unlock' && !isEmpty(f.t === 'list' ? shown(d[f.k]) : d[f.k]);
+  const fields = s.fields.filter(has);
+  if (!fields.length) return null;
+  const short = fields.filter((f) => SHORT.includes(f.t) && !f.quote);
+  const firstShort = fields.indexOf(short[0]);
+  const longs = fields.filter((f) => f.t === 'long');
+  const label = (f) => fields.length > 1 && !(f.t === 'long' && longs.length === 1 && fields.indexOf(f) < firstShort) && f.label !== s.label;
+  const block = (f) => {
+    if (f.t === 'long') return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<p><Linked text={d[f.k]} /></p></div>;
+    if (f.t === 'colors') return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<Swatches list={d[f.k]} named /></div>;
+    if (f.quote) return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<Quotes list={d[f.k]} /></div>;
+    if (f.t === 'list') return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<Entries f={f} items={shown(d[f.k])} onPic={onPic} /></div>;
+    return null;
+  };
+  const before = firstShort < 0 ? fields : fields.slice(0, firstShort);
+  const after = firstShort < 0 ? [] : fields.slice(firstShort);
+  return (
+    <section className="wsec">
+      <H t={s.id}>{s.label}</H>
+      {before.map(block)}
+      {short.length > 0 && <dl>{short.flatMap((f) => [<dt key={f.k}>{f.label}</dt>, <dd key={f.k + 'v'}><Value f={f} v={d[f.k]} /></dd>])}</dl>}
+      {after.map(block)}
+    </section>
+  );
+}
+
 function Wiki({ e, onEdit }) {
   const [point, setPoint] = useState('');
+  const [zoom, setZoom] = useState(null);
   const pt = point ? { track: point[0] === 'm' ? 'manga' : 'anime', at: +point.slice(1) } : null;
-  const { byType } = useStudio();
+  const { byType, ents } = useStudio();
   const d = e.data, T = TYPES[e.type];
   const app = useAppearances(e.id);
   const shown = (list) => (list || []).filter((x) => revealed(x.unlock, pt));
   const order = fieldsOf(e.type).find((f) => f.k === 'views')?.slots || [];
   const views = (d.views || []).filter((v) => v.slot !== 'Sheet').sort((a, b) => (order.indexOf(a.slot) + 1 || 99) - (order.indexOf(b.slot) + 1 || 99));
-  const gallery = [...views, ...(d.images || []), ...shown(d.outfits).flatMap((o) => o.image || []), ...shown(d.forms).flatMap((o) => o.image || [])].map((v) => v.asset).filter(Boolean);
+  const gallery = [...views, ...(d.images || [])].map((v) => v.asset).filter(Boolean);
   const [pic, setPic] = useState(0);
-  const val = (f) => {
-    const v = d[f.k];
-    if (isEmpty(v)) return null;
-    if (f.t === 'ref') return <Ref id={v} />;
-    if (f.t === 'refs') return <Refs ids={v} />;
-    if (f.t === 'tags') return v.join(', ');
-    if (f.t === 'colors') return <span className="swatches">{v.map((c, i) => <span key={i} title={c.name} className="sw" style={{ background: c.hex, width: 18, height: 18, borderRadius: 5 }} />)}</span>;
-    return <Linked text={v} />;
-  };
-  const CHAR_INFO = ['aliases', 'role', 'species', 'gender', 'age', 'birthday', 'status', 'origin', 'affiliation', 'occupation', 'height', 'palette'];
-  const infoFields = fieldsOf(e.type).filter((f) => ['text', 'select', 'ref', 'refs', 'tags', 'colors'].includes(f.t) && !isEmpty(d[f.k]) && f.k !== 'epithet' && (e.type === 'character' ? CHAR_INFO.includes(f.k) : true));
-  const debutM = app.ch[0], debutA = app.ep[0];
   const isChar = e.type === 'character';
+  const info = infoKeys(e.type);
+  const infoFields = fieldsOf(e.type).filter((f) => info.has(f.k) && !isEmpty(d[f.k]));
+  const skip = new Set([...info, 'summary', 'epithet']);
+  const params = paramFacts(e, ents);
+  const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
+  const debutM = app.ch[0], debutA = app.ep[0];
   const H = ({ children, t }) => <h2 className="row">{children}<span className="sp" /><button className="btn ghost sm" onClick={() => onEdit(t)}><PencilLine size={13} />Edit</button></h2>;
-  const text = (k) => d[k] && <p><Linked text={d[k]} /></p>;
-  const longFields = T.sections.flatMap((s) => s.fields.filter((f) => f.t === 'long' && f.k !== 'summary' && !isEmpty(d[f.k])).map((f) => ({ f, s })));
-  const noContent = !d.summary && !longFields.length && !T.sections.some((s) => s.fields.some((f) => f.t === 'list' && d[f.k]?.length));
+  const sections = T.sections.map((s) => <Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} />);
+  const noContent = !d.summary && T.sections.every((s) => s.fields.every((f) => skip.has(f.k) || f.t === 'images' || f.t === 'unlock' || isEmpty(d[f.k])));
   const chs = byType.chapter || [], eps = byType.episode || [];
+  const pv = (v) => (Array.isArray(v) ? v.map((x) => <div key={x}>{x}</div>) : String(v));
 
   return (
     <div className="wiki">
@@ -210,54 +287,37 @@ function Wiki({ e, onEdit }) {
         </div>
         {noContent && <div className="empty" style={{ padding: 30 }}><p>This page is empty.</p><button className="btn pri" onClick={() => onEdit('core')}><PencilLine size={15} />Start writing</button></div>}
         {d.summary && <p className="lead"><b>{e.name}</b>{d.epithet ? <> (“{d.epithet}”)</> : null} — <Linked text={d.summary} /></p>}
-        {isChar ? (
-          <>
-            {(d.build || d.hair || d.eyes || d.marks || shown(d.outfits).length > 0) && <><H t="look">Appearance</H>
-              <dl>{[['Height', d.height], ['Build', d.build], ['Face', d.face], ['Hair', d.hair], ['Eyes', d.eyes], ['Skin', d.skin]].filter(([, v]) => v).flatMap(([k, v]) => [<dt key={k}>{k}</dt>, <dd key={k + 'v'}>{v}</dd>])}</dl>
-              {d.marks && <p>{d.marks}</p>}
-              {shown(d.outfits).map((o) => <div key={o.id}><h4>{o.name}</h4><p><Linked text={o.description} /></p></div>)}</>}
-            {(d.traits?.length || d.goals || d.speech) && <><H t="mind">Personality</H>
-              {d.traits?.length > 0 && <p>{e.name} is {d.traits.map((t) => t.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1')}.</p>}
-              {text('goals')}{d.fears && <p>Fears: {d.fears}</p>}{d.speech && <p>Speech: {d.speech}</p>}
-              {d.likes?.length > 0 && <p>Likes: {d.likes.join(', ')}{d.dislikes?.length ? `. Dislikes: ${d.dislikes.join(', ')}` : ''}</p>}
-              {(d.catchphrases || []).map((c) => <div key={c} className="quote">“{c}”</div>)}</>}
-            {shown(d.abilities).length > 0 && <><H t="abilities">Abilities</H>{shown(d.abilities).map((a) => (
-              <div key={a.id} className="ability"><div className="top"><b>{a.name}</b>{a.type && <span className="chip">{a.type}</span>}{a.rank && <span className="chip acc">Rank {a.rank}</span>}</div>
-                {a.description && <div><Linked text={a.description} /></div>}{a.visual && <div className="dim small" style={{ marginTop: 4 }}>{a.visual}</div>}
-                {a.limits && <div className="small" style={{ marginTop: 4, color: 'var(--warn)' }}>{a.limits}</div>}{a.chant && <div className="quote">“{a.chant}”</div>}</div>))}</>}
-            {shown(d.forms).length > 0 && <><H t="forms">Transformations</H>{shown(d.forms).map((f) => (
-              <div key={f.id} className="ability"><div className="top"><b>{f.name}</b>{f.trigger && <span className="chip vi">{f.trigger}</span>}</div>
-                {f.appearance && <div>{f.appearance}</div>}{f.effects && <div className="dim" style={{ marginTop: 4 }}>{f.effects}</div>}{f.cost && <div className="small" style={{ color: 'var(--warn)', marginTop: 4 }}>{f.cost}</div>}</div>))}</>}
-            {shown(d.relations).length > 0 && <><H t="bonds">Relationships</H>{shown(d.relations).map((r) => <div key={r.id} style={{ marginBottom: 8 }}><h4><Ref id={r.target} /> <span className="chip">{r.kind}</span></h4>{r.detail && <p><Linked text={r.detail} /></p>}</div>)}</>}
-            {(d.backstory || shown(d.arcs).length > 0) && <><H t="story">History</H>{text('backstory')}{shown(d.arcs).map((a) => <div key={a.id}><h4>{a.name}</h4><p><Linked text={a.detail} /></p></div>)}</>}
-            {d.trivia?.length > 0 && <><h2>Trivia</h2><ul>{d.trivia.map((t) => <li key={t.id}><Linked text={t.fact} /></li>)}</ul></>}
-          </>
-        ) : (
-          <>
-            {longFields.map(({ f, s }) => <div key={f.k}><H t={s.id}>{f.label}</H><p><Linked text={d[f.k]} /></p></div>)}
-            {T.sections.flatMap((s) => s.fields.filter((f) => f.t === 'list' && shown(d[f.k]).length).map((f) => (
-              <div key={f.k}><H t={s.id}>{f.label}</H>{shown(d[f.k]).map((it) => <div key={it.id} className="ability"><b>{it.name || it.rule}</b>{it.detail && <div><Linked text={it.detail} /></div>}</div>)}</div>)))}
-            {e.type === 'location' && <Children id={e.id} />}
-          </>
-        )}
-        {(app.ch.length > 0 || app.ep.length > 0) && <><h2>Appearances</h2>
+        {sections}
+        {e.type === 'location' && <Children id={e.id} />}
+        {e.type === 'faction' && <Members id={e.id} />}
+        {(app.ch.length > 0 || app.ep.length > 0) && <section className="wsec"><h2>Appearances</h2>
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
-          {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</>}
+          {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</section>}
       </article>
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
-        {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" /></div>
+        {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
           {gallery.length > 1 && <div className="thumbs">{gallery.map((g, i) => <img key={g + i} src={assetUrl(g)} className={i === pic ? 'on' : ''} onClick={() => setPic(i)} alt="" />)}</div>}</>}
         <table><tbody>
-          {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td>{val(f)}</td></tr>)}
+          {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td><Value f={f} v={d[f.k]} /></td></tr>)}
+          {groups.map((gname) => [
+            gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
+            ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td>{pv(value)}</td></tr>),
+          ])}
           {(debutM || debutA) && <><tr><td colSpan={2} className="grp">Debut</td></tr>
             {debutM && <tr><th>Manga</th><td>Chapter {debutM.data.number}: <Ref id={debutM.id} /></td></tr>}
             {debutA && <tr><th>Anime</th><td>Episode {debutA.data.number}: <Ref id={debutA.id} /></td></tr>}</>}
-          {isChar && d.voiceDesc && <><tr><td colSpan={2} className="grp">Voice</td></tr><tr><td colSpan={2} style={{ padding: '8px 14px' }} className="dim">{d.voiceDesc}</td></tr></>}
         </tbody></table>
       </aside>
+      {zoom && <Lightbox src={zoom} onClose={() => setZoom(null)} />}
     </div>
   );
+}
+
+function Members({ id }) {
+  const { byType } = useStudio();
+  const people = (byType.character || []).filter((c) => (c.data.affiliation || []).includes(id));
+  return people.length > 0 && <section className="wsec"><h2>Members</h2><ul className="bul">{people.map((c) => <li key={c.id}><Ref id={c.id} />{c.data.occupation ? <span className="dim"> · {c.data.occupation}</span> : null}</li>)}</ul></section>;
 }
 
 function Children({ id }) {

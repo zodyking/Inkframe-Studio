@@ -1,6 +1,6 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Check, Sun, Moon } from 'lucide-react';
+import { X, Check, Sun, Moon, Plus } from 'lucide-react';
 import { assetUrl } from '../lib/api.js';
 import { useStudio } from '../lib/store.jsx';
 
@@ -63,22 +63,26 @@ export function Img({ id, alt = '', ...p }) { return id ? <img src={assetUrl(id)
 export const Spinner = () => <div className="spin" />;
 
 // Searchable picker
-export function Picker({ anchor, onClose, items, onPick, placeholder = 'Search…', selected = [], onCreate, multi }) {
+export function Picker({ anchor, onClose, items, onPick, placeholder, selected = [], onCreate, multi }) {
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
-  const list = items.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
+  const t = q.trim();
+  const list = items.filter((i) => i.label.toLowerCase().includes(t.toLowerCase())).slice(0, 60);
+  const canCreate = !!(t && onCreate && !items.some((i) => i.label.toLowerCase() === t.toLowerCase()));
   const pick = (i) => { onPick(i); if (!multi) onClose(); };
+  const make = () => { onCreate(t); if (multi) setQ(''); else onClose(); };
+  const n = list.length + (canCreate ? 1 : 0);
   return (
     <Menu anchor={anchor} onClose={onClose} width={260}>
-      <input autoFocus className="inp" placeholder={placeholder} value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }}
-        onKeyDown={(e) => { if (e.key === 'ArrowDown') setHi((h) => Math.min(h + 1, list.length - 1)); if (e.key === 'ArrowUp') setHi((h) => Math.max(0, h - 1)); if (e.key === 'Enter') { if (list[hi]) pick(list[hi]); else if (q && onCreate) { onCreate(q); onClose(); } } }} />
-      {list.map((i, n) => (
-        <button key={i.id} className={n === hi ? 'hi' : ''} onMouseEnter={() => setHi(n)} onClick={() => pick(i)}>
+      <input autoFocus className="inp" placeholder={placeholder || (onCreate ? 'Find or create…' : 'Search…')} value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown') setHi((h) => Math.min(h + 1, n - 1)); if (e.key === 'ArrowUp') setHi((h) => Math.max(0, h - 1)); if (e.key === 'Enter') { e.preventDefault(); if (hi < list.length && list[hi]) pick(list[hi]); else if (canCreate) make(); } }} />
+      {list.map((i, k) => (
+        <button key={i.id} className={k === hi ? 'hi' : ''} onMouseEnter={() => setHi(k)} onClick={() => pick(i)}>
           {i.icon}<span style={{ flex: 1 }}>{i.label}</span>{i.hint && <span className="mute small">{i.hint}</span>}{selected.includes(i.id) && <Check size={14} />}
         </button>
       ))}
-      {!list.length && q && onCreate && <button onClick={() => { onCreate(q); onClose(); }}>Create “{q}”</button>}
-      {!list.length && !(q && onCreate) && <div className="mute small" style={{ padding: 10 }}>Nothing here yet</div>}
+      {canCreate && <button className={hi === list.length ? 'hi' : ''} onMouseEnter={() => setHi(list.length)} onClick={make}><Plus size={14} /><span style={{ flex: 1 }}>Create “{t}”</span></button>}
+      {!n && <div className="mute small" style={{ padding: 10 }}>{onCreate ? 'Type a name' : 'Nothing here yet'}</div>}
     </Menu>
   );
 }

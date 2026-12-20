@@ -60,7 +60,7 @@ export default function Home() {
   const n = (...t) => t.reduce((a, x) => a + (byType[x]?.length || 0), 0);
   const chs = byType.chapter || [], eps = byType.episode || [];
   const canon = [['character', 'characters', 'Characters', n('character')], ['world', 'world', 'Worlds', n('world')], ['location', 'world', 'Locations', n('location')], ['codex', 'codex', 'Codex', n('faction', 'item', 'lore')]];
-  const recent = Object.values(ents).filter((e) => e.type !== 'map').sort((a, b) => b.updated - a.updated).slice(0, 6);
+  const recent = Object.values(ents).filter((e) => e.type !== 'map' && e.type !== 'param').sort((a, b) => b.updated - a.updated).slice(0, 6);
   return (
     <div className="page">
       <div className="page-h ov-h">
