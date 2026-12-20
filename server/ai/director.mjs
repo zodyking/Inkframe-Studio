@@ -1,5 +1,4 @@
 // Director: spots music/SFX, plans media per delivery format and produces it in order.
-import { readFileSync } from 'node:fs';
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { formatOf } from '../../shared/schema.js';
 import { planJobs, frames, mediumOf, timeline } from '../../shared/director.js';
@@ -62,7 +61,7 @@ async function runJob(sid, e, j, signal) {
     if (!f?.image) throw new Error('Needs a still first');
     const still = Assets.get(f.image);
     const job = buildImageJob(sid, { id: e.id, frame: j.path });
-    const r = await video({ prompt: f.prompt || job.prompt, duration: Math.min(10, Math.max(5, Math.round(+f.duration || 5))), image: still ? { mime: still.mime, b64: readFileSync(still.path).toString('base64') } : null, signal });
+    const r = await video({ prompt: f.prompt || job.prompt, duration: Math.min(10, Math.max(5, Math.round(+f.duration || 5))), image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, signal });
     const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${j.path}`, meta: { model: r.model } });
     return patchEntity(e.id, (d, cur) => { const x = framePath({ ...cur, data: d }, j.path); if (x) x.video = a.id; });
   }
