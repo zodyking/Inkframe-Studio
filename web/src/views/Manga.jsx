@@ -6,7 +6,7 @@ import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync, Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { useStage, PipelineHeader, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
-import { approve, builtFrom, layoutFor, stageState } from '@shared/director.js';
+import { approve, builtFrom, layoutFor, stageState, planJobs } from '@shared/director.js';
 import { STAGES, formatOf } from '@shared/schema.js';
 
 export const STATUSES = ['Idea', 'Script', 'Thumbnails', 'Pencils', 'Inks', 'Done'];
@@ -37,6 +37,7 @@ export default function Manga({ id }) {
 }
 
 export function StageChip({ e }) {
+  if (e.type === 'episode') { const jobs = planJobs(e); return <span className="chip">{!(e.data.scenes || []).length ? 'Script' : jobs.length && jobs.every((j) => j.done) ? 'Ready' : 'Editing'}</span>; }
   const st = stageState(e);
   const cur = STAGES.find((x) => st[x.id].status !== 'approved') || STAGES.at(-1);
   return <span className="chip">{cur.label}</span>;

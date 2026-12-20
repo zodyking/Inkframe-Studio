@@ -12,6 +12,7 @@ import Record from './views/Record.jsx';
 import World from './views/World.jsx';
 import Manga from './views/Manga.jsx';
 import Anime from './views/Anime.jsx';
+import { animeMode } from './views/Editor.jsx';
 import Voice from './views/Voice.jsx';
 import Settings from './views/Settings.jsx';
 
@@ -79,9 +80,10 @@ function Shell() {
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
   const full = (view === 'manga' || view === 'anime') && id;
+  const editing = view === 'anime' && rec && animeMode(rec, route.sub) === 'edit';
   const compact = mini || full || narrow;
   return (
-    <div className={'app' + (compact ? ' compact' : '') + (assistant ? ' with-asst' : '')}>
+    <div className={'app' + (compact ? ' compact' : '') + (assistant && !editing ? ' with-asst' : '')}>
       <nav className="rail">
         <div className="brand">
           <img src="/logo.svg" alt="" onClick={() => nav('library')} />
@@ -103,11 +105,11 @@ function Shell() {
         <header className="topbar">
           <Crumbs />
           <span className="sp" />
-          <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title="Assistant (Ctrl J)"><Sparkles size={15} />Assistant</button>
+          <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} />{editing ? 'Director' : 'Assistant'}</button>
         </header>
         <div className={'body' + (full ? ' fixed' : '')}>{body}</div>
       </main>
-      {assistant && <Assistant />}
+      {assistant && !editing && <Assistant />}
       {palette && <Palette onClose={() => setPalette(false)} />}
       <Toasts />
     </div>

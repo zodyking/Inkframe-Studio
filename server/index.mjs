@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, createReadStream, statSync } from 'node:fs';
-import { join, extname, dirname } from 'node:path';
+import { readFileSync, existsSync, createReadStream, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -145,6 +145,27 @@ on('POST', '/api/series/:id/video', async ({ p, b }) => {
   return a;
 });
 
+// --- Renders: finished videos, captions and stills land in ~/Inkframe Studio/Exports/<series>
+const EXPORTS = join(HOME, 'Exports');
+const clean = (s) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
+on('POST', '/api/series/:id/renders', async ({ p, q, req }) => {
+  const s = Series.get(p.id); if (!s) throw Object.assign(new Error('not found'), { status: 404 });
+  const dir = join(EXPORTS, clean(s.name)); mkdirSync(dir, { recursive: true });
+  const name = clean(q.get('name')), ext = extname(name), stem = name.slice(0, name.length - ext.length);
+  let path = join(dir, name);
+  for (let i = 2; existsSync(path); i++) path = join(dir, `${stem} (${i})${ext}`);
+  writeFileSync(path, await body(req, true));
+  return { path, dir };
+});
+on('POST', '/api/reveal', ({ b }) => {
+  const path = resolve(String(b.path || EXPORTS));
+  if (path !== EXPORTS && !path.startsWith(EXPORTS + sep)) throw Object.assign(new Error('Not an export'), { status: 400 });
+  const file = existsSync(path) && statSync(path).isFile();
+  const c = process.platform === 'win32' ? ['explorer.exe', file ? [`/select,${path}`] : [path]] : process.platform === 'darwin' ? ['open', file ? ['-R', path] : [path]] : ['xdg-open', [file ? dirname(path) : path]];
+  try { spawn(c[0], c[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}
+  return { ok: true };
+});
+
 // --- Backup
 on('GET', '/api/series/:id/export', ({ p, res }) => {
   const s = Series.get(p.id), ents = Entities.all(p.id);
@@ -177,7 +198,7 @@ const server = createServer(async (req, res) => {
       const match = req.method === m && url.pathname.match(re);
       if (!match) continue;
       try {
-        const b = ['POST', 'PUT'].includes(m) && !/assets$|import$/.test(url.pathname) ? await body(req) : {};
+        const b = ['POST', 'PUT'].includes(m) && !/assets$|import$|renders$/.test(url.pathname) ? await body(req) : {};
         const out = await h({ p: match.groups || {}, q: url.searchParams, b, req, res });
         if (!res.headersSent && out !== undefined) send(res, 200, out ?? null);
       } catch (e) { if (!res.headersSent) fail(res, e); else res.end(); }
