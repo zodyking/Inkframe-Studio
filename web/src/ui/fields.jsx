@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Plus, X, Trash2, Copy, ChevronDown, ChevronRight, Upload, Sparkles, ImagePlus, ArrowUp, Scissors } from 'lucide-react';
 import SheetSplit from './SheetSplit.jsx';
 import { cutout } from '../lib/sheet.js';
-import { TYPES, kindFromName, isId } from '@shared/schema.js';
+import { TYPES, kindFromName, isId, isEmpty } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync, Modal } from './kit.jsx';
@@ -14,7 +14,7 @@ const uid = () => Math.random().toString(36).slice(2, 12);
 
 export function Field({ f, value, onChange, entity, compact }) {
   const body = <FieldInput f={f} value={value} onChange={onChange} entity={entity} />;
-  if (f.t === 'list' || (f.t === 'images' && !compact)) return body;
+  if (f.t === 'list' || (f.t === 'images' && !compact && !f.source)) return body;
   return <div><label className="f">{f.label}</label>{body}</div>;
 }
 
@@ -177,6 +177,7 @@ export function Images({ f, value, onChange, entity, part }) {
   if (f.slots) value = value.map((v) => (OLD_SLOTS[v.slot] ? { ...v, slot: OLD_SLOTS[v.slot] } : v));
   const { sid, toast, refresh, update } = useStudio();
   const canGen = useConnected('image');
+  const canWrite = useConnected('text');
   const [busy, setBusy] = useState(null);
   const [lb, setLb] = useState(null);
   const [drag, setDrag] = useState(null);
@@ -184,10 +185,26 @@ export function Images({ f, value, onChange, entity, part }) {
   const [ask, setAsk] = useState(null);
   const file = useRef(); const target = useRef(null);
   const isChar = entity?.type === 'character';
+  // First art for a character with a blank Appearance: the writer describes what was drawn.
+  const filling = useRef(false);
+  const fillLook = (views) => {
+    const d = entity?.data || {};
+    if (!f.sheet || !canWrite || filling.current || ['build', 'face', 'hair', 'eyes', 'skin', 'marks'].some((k) => String(d[k] || '').trim())) return;
+    filling.current = true;
+    api.post(`/series/${sid}/draft`, { id: entity.id, kind: 'section', section: 'look', art: views.filter((v) => v.asset), instruction: `Describe ${entity.name}'s appearance exactly as drawn.` })
+      .then((r) => {
+        if (!r.seen) return;
+        const add = Object.entries(r.patch || {}).filter(([k, v]) => k !== 'name' && !isEmpty(v));
+        if (!add.length) return;
+        update(entity.id, (cur) => ({ ...cur, data: { ...cur.data, ...Object.fromEntries(add.filter(([k]) => isEmpty(cur.data[k]))) } }));
+        toast('Appearance written from art');
+      })
+      .catch(() => {}).finally(() => { filling.current = false; });
+  };
   const upload = async (files, slot) => {
     for (let fl of files) {
       if (!fl.type.startsWith('image/')) continue;
-      if (isChar && slot !== 'Sheet') {
+      if (isChar && slot !== 'Sheet' && !f.source) {
         const url = URL.createObjectURL(fl);
         fl = (await keyed(url, fl.name.replace(/\.\w+$/, ''))) || fl;
         URL.revokeObjectURL(url);
@@ -198,6 +215,7 @@ export function Images({ f, value, onChange, entity, part }) {
       if (slot === 'Sheet') setSplit(a.id);
     }
     onChange(value);
+    if (slot && slot !== 'Sheet') fillLook(value);
   };
   const gen = async (slot, brief, notes) => {
     const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part };
@@ -208,8 +226,8 @@ export function Images({ f, value, onChange, entity, part }) {
         const ref = job.refs?.[0];
         const withImage = ref && (await copyWithImage(job.prompt, assetUrl(ref)).then(() => true, () => false));
         if (!withImage) await navigator.clipboard.writeText(job.prompt);
-        const refSlot = value.find((v) => v.asset === ref)?.slot || 'reference';
-        toast(withImage ? `Prompt and ${refSlot} image copied` : ref ? `Prompt copied. Attach the ${refSlot} view.` : 'Prompt copied to clipboard');
+        const refSlot = entity.data?.likeness?.some((x) => x?.asset === ref) ? 'likeness' : value.find((v) => v.asset === ref)?.slot || 'reference';
+        toast(withImage ? `Prompt and ${refSlot} ${refSlot === 'likeness' ? 'photo' : 'image'} copied` : ref ? `Prompt copied. Attach the ${refSlot} ${refSlot === 'likeness' ? 'photo' : 'view'}.` : 'Prompt copied to clipboard');
       } catch (e) { toast(e.message, 'error'); }
       return;
     }
@@ -226,7 +244,7 @@ export function Images({ f, value, onChange, entity, part }) {
       else if (f.sheet && r.asset) {
         // Single views come back keyed and trimmed, same as split views.
         const fl = await keyed(assetUrl(r.asset), `${entity.name} ${slot}`);
-        if (fl) { const a = await api.upload(sid, fl); await api.post(`/series/${sid}/attach`, { id: entity.id, slot, asset: a.id }); }
+        if (fl) { const a = await api.upload(sid, fl); await api.post(`/series/${sid}/attach`, { id: entity.id, slot, asset: a.id }); fillLook([...value.filter((v) => v.slot !== slot), { slot, asset: a.id }]); }
       }
       await refresh(entity.id);
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
@@ -266,6 +284,7 @@ export function Images({ f, value, onChange, entity, part }) {
       next = [...next.filter((v) => v.slot !== slot), { slot, asset: a.id }];
     }
     onChange(next);
+    fillLook(next);
   };
   const sheet = value.find((v) => v.slot === 'Sheet');
   const drop = (slot) => ({
@@ -273,7 +292,7 @@ export function Images({ f, value, onChange, entity, part }) {
     onDrop: (e) => { e.preventDefault(); setDrag(null); upload([...e.dataTransfer.files], slot); },
   });
   const pickFile = (slot) => { target.current = slot; file.current.click(); };
-  const canGenHere = entity && (isChar ? f.k !== 'image' || !!part : canGen && f.k !== 'image');
+  const canGenHere = entity && !f.source && (isChar ? f.k !== 'image' || !!part : canGen && f.k !== 'image');
   const input = <input ref={file} type="file" accept="image/*" multiple={!target.current} hidden onChange={(e) => { upload([...e.target.files], target.current); e.target.value = ''; }} />;
   if (f.slots) return (
     <div className="col" style={{ gap: 12 }}>

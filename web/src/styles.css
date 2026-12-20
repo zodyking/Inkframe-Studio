@@ -432,3 +432,7 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .param-h label.f { margin: 0; }
 .stack { display: grid; gap: 14px; }
 @media (max-width: 700px) { .wiki .entry-pic { float: none; width: 100%; margin: 6px 0; } }
+.like-drop { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: var(--r); background: var(--bg2); min-height: 52px; cursor: pointer; }
+.like-drop.drag { border-color: var(--acc2); }
+.like-drop.has { cursor: default; border-style: solid; }
+.like-drop img { height: 64px; width: 64px; object-fit: cover; border-radius: 8px; }

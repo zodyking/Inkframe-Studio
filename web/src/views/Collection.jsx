@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, Search, Sparkles, Wand2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Plus, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
 import { TYPES } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
@@ -55,15 +55,25 @@ export function NewRecord({ type, onClose, data = {} }) {
   const ai = useConnected('text');
   const [name, setName] = useState('');
   const [concept, setConcept] = useState('');
+  const [photo, setPhoto] = useState(null);
+  const [drag, setDrag] = useState(false);
+  const pick = useRef();
   const [busy, run] = useAsync();
   const T = TYPES[type];
+  const isChar = type === 'character';
+  useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
+  const takePhoto = (fl) => fl?.type.startsWith('image/') && setPhoto({ file: fl, url: URL.createObjectURL(fl) });
   const go = () => run(async () => {
-    const e = await create(type, name.trim() || (concept ? 'Untitled' : `New ${T.label.toLowerCase()}`), data);
-    if (concept.trim() && ai) {
-      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, type === 'character' ? 3 : 2);
+    // A likeness photo becomes the reference for the character's first art.
+    const like = photo ? [{ asset: (await api.upload(sid, photo.file)).id }] : null;
+    const e = await create(type, name.trim() || (concept || photo ? 'Untitled' : `New ${T.label.toLowerCase()}`), like ? { ...data, likeness: like } : data);
+    if ((concept.trim() || like) && ai) {
+      // With a photo, Appearance waits until the character is drawn; it is then described from the art.
+      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images') && !(like && s.id === 'look')).slice(0, isChar ? 3 : 2);
+      const idea = [concept.trim() && `Concept: ${concept.trim()}`, like && 'Based on the attached likeness photo'].filter(Boolean).join('. ');
       let merged = { ...data };
       for (const s of secs) {
-        const r = await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'section', section: s.id, instruction: `Concept: ${concept}${name ? '' : '. Also invent a fitting name; put it in "name".'}` });
+        const r = await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'section', section: s.id, instruction: `${idea}${name ? '' : '. Also invent a fitting name; put it in "name".'}` });
         const { name: n, ...patch } = r.patch; merged = { ...merged, ...patch };
         update(e.id, (cur) => ({ ...cur, name: !name.trim() && n ? n : cur.name, data: { ...cur.data, ...patch } }));
       }
@@ -72,11 +82,21 @@ export function NewRecord({ type, onClose, data = {} }) {
   });
   return (
     <Modal title={`New ${T.label.toLowerCase()}`} icon={<TypeIcon type={type} size={18} />} onClose={onClose}
-      footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || (!name.trim() && !concept.trim())} onClick={go}>{busy ? <Spinner /> : concept && ai ? <Wand2 size={15} /> : <Plus size={15} />}{concept && ai ? 'Create with AI' : 'Create'}</button></>}>
+      footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || (!name.trim() && !concept.trim() && !photo)} onClick={go}>{busy ? <Spinner /> : (concept || photo) && ai ? <Wand2 size={15} /> : <Plus size={15} />}{(concept || photo) && ai ? 'Create with AI' : 'Create'}</button></>}>
       <div className="col">
-        <div><label className="f">Name</label><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} /></div>
+        <div><label className="f">Name</label><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && !photo && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} /></div>
         {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><AutoText value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
-        {busy && concept && <div className="row dim small"><Spinner />Writing profile…</div>}
+        {isChar && <div>
+          <label className="f">Likeness photo</label>
+          <div className={'like-drop' + (drag ? ' drag' : '') + (photo ? ' has' : '')} onClick={() => !photo && pick.current.click()}
+            onDragOver={(ev) => { ev.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+            onDrop={(ev) => { ev.preventDefault(); setDrag(false); takePhoto(ev.dataTransfer.files[0]); }}>
+            {photo ? <><img src={photo.url} alt="" /><span className="dim small">{photo.file.name}</span><span className="sp" /><button className="btn sm icon ghost" aria-label="Remove photo" onClick={(ev) => { ev.stopPropagation(); setPhoto(null); }}><X size={14} /></button></>
+              : <><ImagePlus size={16} className="mute" /><span className="dim small">Person or existing character</span></>}
+          </div>
+          <input ref={pick} type="file" accept="image/*" hidden onChange={(ev) => { takePhoto(ev.target.files[0]); ev.target.value = ''; }} />
+        </div>}
+        {busy && (concept || photo) && <div className="row dim small"><Spinner />Writing profile…</div>}
       </div>
     </Modal>
   );
