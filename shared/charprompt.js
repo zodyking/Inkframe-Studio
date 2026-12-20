@@ -17,6 +17,11 @@ export const ISOLATE = 'isolated on a transparent background (PNG with alpha cha
 const CANVAS = { '16:9': 'landscape 16:9', '3:2': 'landscape 3:2', '2:3': 'portrait 2:3', '1:1': 'square 1:1' };
 
 const views = (e) => (e.data?.views || []).filter((v) => v.slot !== 'Sheet' && v.asset);
+// True when the Appearance section says enough to draw from without asking for a concept.
+export const hasLook = (e) => {
+  const d = e.data || {};
+  return ['build', 'face', 'hair', 'eyes', 'skin', 'marks'].some((k) => String(d[k] || '').trim()) || !!String(d.concept || '').trim();
+};
 export const hasArt = (e) => views(e).length > 0 || !!(e.data?.views || []).find((v) => v.slot === 'Sheet');
 
 // part: { list: 'forms' | 'outfits', index, item? } for a transformation or outfit image.

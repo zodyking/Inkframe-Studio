@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { characterJob, hasArt } from '../shared/charprompt.js';
+import { characterJob, hasArt, hasLook } from '../shared/charprompt.js';
 
 const series = { name: 'Tidebound', data: { logline: 'A diver hunts sunken gods', genre: ['Fantasy'], tone: 'wistful', artStyle: 'soft cel shading', coloring: 'sea-glass accents', negative: 'extra fingers' } };
 const char = (views = [], extra = {}) => ({ id: 'c1', type: 'character', name: 'Mira', data: { hair: 'teal bob', concept: 'wiry diver, scarred hands', views, forms: [{ id: 'f1', name: 'Abyss form', appearance: 'glowing gill lines' }], ...extra } });
@@ -29,4 +29,12 @@ test('transformation prompt uses the unsaved item and the base design', () => {
   const j = characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { part: { list: 'forms', index: 5, item }, brief: 'lightning cape' });
   for (const s of ['transformation design', 'Storm form', 'crackling eyes', 'lightning cape', 'transparent background']) assert.ok(j.prompt.includes(s), s);
   assert.deepEqual(j.refs, ['a1']);
+});
+
+test('written appearance counts as a brief', () => {
+  assert.equal(hasLook({ data: {} }), false);
+  assert.equal(hasLook({ data: { hair: 'teal bob' } }), true);
+  const g = { name: 'Genbei', type: 'character', data: { build: 'gaunt', face: 'angular', eyes: 'deep-set', skin: 'ashen', marks: 'age lines', palette: [{ hex: '#111111' }], outfits: [{ name: 'Robes', description: 'indigo kimono' }] } };
+  const j = characterJob(g, {}, series, { slot: 'Sheet' });
+  for (const s of ['gaunt', 'angular', 'deep-set', 'ashen', 'age lines', '#111111', 'indigo kimono']) assert.ok(j.prompt.includes(s), s);
 });

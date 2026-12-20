@@ -6,7 +6,7 @@ import { TYPES } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync, Modal } from './kit.jsx';
-import { hasArt } from '@shared/charprompt.js';
+import { hasArt, hasLook } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
 
@@ -198,7 +198,11 @@ export function Images({ f, value, onChange, entity, part }) {
   // a transformation asks what this image should show.
   const start = (slot, filled) => {
     if (!isChar || filled) return gen(slot);
-    if (!hasArt(entity)) return setAsk({ slot, concept: true, title: `Describe ${entity.name || 'the character'}`, text: entity.data?.concept || '', hint: 'Build, hair, outfit, colors, vibe' });
+    if (!hasArt(entity)) {
+      // Appearance already written (by hand or by AI): it is the brief, so generate straight away.
+      if (hasLook(entity)) return gen(slot);
+      return setAsk({ slot, concept: true, title: `Describe ${entity.name || 'the character'}`, text: entity.data?.concept || '', hint: 'Build, hair, outfit, colors, vibe' });
+    }
     if (part) return setAsk({ slot, title: part.item?.name || (part.list === 'forms' ? 'Transformation' : 'Outfit'), text: '', hint: part.list === 'forms' ? 'What changes: hair, eyes, aura, armor' : 'Garments, materials, accessories' });
     setAsk({ slot, title: `${slot} view`, text: '', hint: 'Pose, expression, or changes for this view' });
   };
