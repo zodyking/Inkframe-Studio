@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sparkles, ChevronsUpDown, Search } from 'lucide-react';
 import { StudioProvider, useStudio } from './lib/store.jsx';
-import { Toasts } from './ui/kit.jsx';
+import { Toasts, ThemeToggle } from './ui/kit.jsx';
 import { TypeIcon } from './ui/icons.jsx';
 import Assistant from './ui/Assistant.jsx';
 import Palette from './ui/Palette.jsx';
@@ -53,6 +53,7 @@ function Shell() {
         ))}</div>)}
         <div className="grow" />
         {!assistant && <button className="nav" onClick={() => setAssistant(true)}><Sparkles size={16} className="ai" /><span className="lbl">Assistant</span></button>}
+        <ThemeToggle nav />
         <button className={'nav' + (view === 'settings' ? ' on' : '')} onClick={() => nav('settings')}><TypeIcon type="settings" /><span className="lbl">Settings</span></button>
       </nav>
       <main className="main" style={full ? { overflow: 'hidden' } : null}>{body}</main>
