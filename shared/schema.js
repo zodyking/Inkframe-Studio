@@ -1,0 +1,198 @@
+// One schema drives the editor, the wiki view, AI tools and the context compiler.
+// Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story? }
+// t: text | long | num | select | tags | ref | refs | colors | list | images | unlock
+// Tags on a field say which AI tasks it matters to: visual (art), voice (speech), story (writing).
+
+const unlock = { k: 'unlock', label: 'Revealed at', t: 'unlock', story: 1 };
+
+export const TYPES = {
+  world: {
+    label: 'World', plural: 'Worlds', icon: 'globe',
+    sections: [
+      { id: 'core', label: 'Overview', fields: [
+        { k: 'summary', label: 'Summary', t: 'long', story: 1, visual: 1 },
+        { k: 'genre', label: 'Genre', t: 'tags', story: 1 },
+        { k: 'tone', label: 'Tone', t: 'text', story: 1, visual: 1 },
+        { k: 'era', label: 'Era / tech level', t: 'text', story: 1, visual: 1 },
+      ] },
+      { id: 'rules', label: 'Rules', fields: [
+        { k: 'powerSystem', label: 'Power system', t: 'long', story: 1 },
+        { k: 'cosmology', label: 'Cosmology', t: 'long', story: 1 },
+        { k: 'laws', label: 'Hard rules', t: 'list', story: 1, of: [
+          { k: 'rule', label: 'Rule', t: 'text' }, { k: 'detail', label: 'Detail', t: 'long' } ] },
+      ] },
+      { id: 'look', label: 'Look', fields: [
+        { k: 'visualStyle', label: 'Visual language', t: 'long', visual: 1 },
+        { k: 'palette', label: 'Palette', t: 'colors', visual: 1 },
+        { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
+      ] },
+    ],
+  },
+  location: {
+    label: 'Location', plural: 'Locations', icon: 'map-pin',
+    sections: [
+      { id: 'core', label: 'Overview', fields: [
+        { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Continent', 'Nation', 'Region', 'Province', 'City', 'Town', 'Village', 'District', 'Landmark', 'Building', 'Room', 'Wilderness', 'Ocean', 'Realm'] },
+        { k: 'world', label: 'World', t: 'ref', ref: 'world', story: 1 },
+        { k: 'parent', label: 'Part of', t: 'ref', ref: 'location', story: 1 },
+        { k: 'summary', label: 'Summary', t: 'long', story: 1, visual: 1 },
+        { k: 'climate', label: 'Climate', t: 'text', visual: 1, story: 1 },
+        { k: 'population', label: 'Population', t: 'text', story: 1 },
+        { k: 'government', label: 'Government', t: 'text', story: 1 },
+        { k: 'ruler', label: 'Ruler', t: 'ref', ref: 'character', story: 1 },
+      ] },
+      { id: 'culture', label: 'Culture', fields: [
+        { k: 'culture', label: 'Culture & customs', t: 'long', story: 1 },
+        { k: 'economy', label: 'Economy', t: 'long', story: 1 },
+        { k: 'history', label: 'History', t: 'long', story: 1 },
+        { k: 'factions', label: 'Factions present', t: 'refs', ref: 'faction', story: 1 },
+      ] },
+      { id: 'look', label: 'Look', fields: [
+        { k: 'architecture', label: 'Architecture', t: 'long', visual: 1 },
+        { k: 'landmarks', label: 'Landmarks', t: 'list', visual: 1, story: 1, of: [
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'detail', label: 'Detail', t: 'long' } ] },
+        { k: 'palette', label: 'Palette', t: 'colors', visual: 1 },
+        { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
+      ] },
+    ],
+  },
+  character: {
+    label: 'Character', plural: 'Characters', icon: 'user',
+    sections: [
+      { id: 'core', label: 'Profile', fields: [
+        { k: 'epithet', label: 'Epithet', t: 'text', story: 1 },
+        { k: 'aliases', label: 'Aliases', t: 'tags', story: 1 },
+        { k: 'role', label: 'Role', t: 'select', story: 1, opts: ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival', 'Mentor', 'Ally', 'Supporting', 'Minor', 'Background'] },
+        { k: 'species', label: 'Species', t: 'text', story: 1, visual: 1 },
+        { k: 'gender', label: 'Gender', t: 'text', story: 1, visual: 1, voice: 1 },
+        { k: 'age', label: 'Age', t: 'text', story: 1, visual: 1, voice: 1 },
+        { k: 'birthday', label: 'Birthday', t: 'text' },
+        { k: 'status', label: 'Status', t: 'select', story: 1, opts: ['Alive', 'Deceased', 'Unknown', 'Sealed'] },
+        { k: 'origin', label: 'Origin', t: 'ref', ref: 'location', story: 1 },
+        { k: 'affiliation', label: 'Affiliation', t: 'refs', ref: 'faction', story: 1 },
+        { k: 'occupation', label: 'Occupation', t: 'text', story: 1 },
+        { k: 'summary', label: 'Summary', t: 'long', story: 1 },
+      ] },
+      { id: 'look', label: 'Appearance', fields: [
+        { k: 'height', label: 'Height', t: 'text', visual: 1 },
+        { k: 'build', label: 'Build', t: 'text', visual: 1 },
+        { k: 'face', label: 'Face', t: 'text', visual: 1 },
+        { k: 'hair', label: 'Hair', t: 'text', visual: 1 },
+        { k: 'eyes', label: 'Eyes', t: 'text', visual: 1 },
+        { k: 'skin', label: 'Skin', t: 'text', visual: 1 },
+        { k: 'marks', label: 'Distinguishing marks', t: 'text', visual: 1 },
+        { k: 'palette', label: 'Signature colors', t: 'colors', visual: 1 },
+        { k: 'views', label: 'Reference sheet', t: 'images', visual: 1, slots: ['Front', 'Three-quarter', 'Side', 'Back', 'Face', 'Expressions'] },
+      ] },
+      { id: 'outfits', label: 'Outfits', fields: [
+        { k: 'outfits', label: 'Outfits', t: 'list', visual: 1, of: [
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Description', t: 'long' },
+          { k: 'colors', label: 'Colors', t: 'colors' }, { k: 'image', label: 'Image', t: 'images' }, unlock ] },
+      ] },
+      { id: 'abilities', label: 'Abilities', fields: [
+        { k: 'abilities', label: 'Abilities', t: 'list', story: 1, of: [
+          { k: 'name', label: 'Name', t: 'text' },
+          { k: 'type', label: 'Type', t: 'select', opts: ['Offensive', 'Defensive', 'Support', 'Movement', 'Sensory', 'Transformation', 'Passive', 'Ultimate', 'Skill'] },
+          { k: 'rank', label: 'Rank', t: 'text' },
+          { k: 'description', label: 'Effect', t: 'long' },
+          { k: 'visual', label: 'Visual effect', t: 'long', visual: 1 },
+          { k: 'limits', label: 'Cost & limits', t: 'text' },
+          { k: 'chant', label: 'Call-out', t: 'text', voice: 1 }, unlock ] },
+      ] },
+      { id: 'forms', label: 'Transformations', fields: [
+        { k: 'forms', label: 'Transformations', t: 'list', visual: 1, story: 1, of: [
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'trigger', label: 'Trigger', t: 'text' },
+          { k: 'appearance', label: 'Appearance changes', t: 'long', visual: 1 },
+          { k: 'effects', label: 'Power changes', t: 'long' }, { k: 'cost', label: 'Duration & cost', t: 'text' },
+          { k: 'image', label: 'Image', t: 'images' }, unlock ] },
+      ] },
+      { id: 'mind', label: 'Personality', fields: [
+        { k: 'traits', label: 'Traits', t: 'tags', story: 1, voice: 1 },
+        { k: 'goals', label: 'Goals', t: 'long', story: 1 },
+        { k: 'fears', label: 'Fears', t: 'text', story: 1 },
+        { k: 'likes', label: 'Likes', t: 'tags', story: 1 },
+        { k: 'dislikes', label: 'Dislikes', t: 'tags', story: 1 },
+        { k: 'speech', label: 'Speech style', t: 'text', story: 1, voice: 1 },
+        { k: 'catchphrases', label: 'Catchphrases', t: 'tags', story: 1, voice: 1 },
+      ] },
+      { id: 'bonds', label: 'Relationships', fields: [
+        { k: 'relations', label: 'Relationships', t: 'list', story: 1, of: [
+          { k: 'target', label: 'Character', t: 'ref', ref: 'character' },
+          { k: 'kind', label: 'Bond', t: 'select', opts: ['Family', 'Friend', 'Rival', 'Enemy', 'Mentor', 'Student', 'Partner', 'Love interest', 'Teammate', 'Subordinate', 'Superior', 'Other'] },
+          { k: 'detail', label: 'Detail', t: 'text' }, unlock ] },
+      ] },
+      { id: 'story', label: 'History', fields: [
+        { k: 'backstory', label: 'Backstory', t: 'long', story: 1 },
+        { k: 'arcs', label: 'Story arcs', t: 'list', story: 1, of: [
+          { k: 'name', label: 'Arc', t: 'text' }, { k: 'detail', label: 'What happens', t: 'long' }, unlock ] },
+        { k: 'trivia', label: 'Trivia', t: 'list', of: [{ k: 'fact', label: 'Fact', t: 'text' }] },
+      ] },
+      { id: 'voice', label: 'Voice', fields: [
+        { k: 'voiceDesc', label: 'Voice description', t: 'long', voice: 1 },
+        { k: 'voiceProvider', label: 'Provider', t: 'select', opts: ['elevenlabs', 'openai', 'gemini', 'browser'] },
+        { k: 'voiceId', label: 'Voice', t: 'text' },
+        { k: 'voiceSample', label: 'Sample line', t: 'text' },
+      ] },
+    ],
+  },
+  faction: {
+    label: 'Faction', plural: 'Factions', icon: 'flag',
+    sections: [{ id: 'core', label: 'Overview', fields: [
+      { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Nation', 'Clan', 'Guild', 'Order', 'Army', 'Crew', 'Cult', 'Company', 'School', 'Family', 'Other'] },
+      { k: 'summary', label: 'Summary', t: 'long', story: 1 },
+      { k: 'leader', label: 'Leader', t: 'ref', ref: 'character', story: 1 },
+      { k: 'base', label: 'Base', t: 'ref', ref: 'location', story: 1 },
+      { k: 'goals', label: 'Goals', t: 'long', story: 1 },
+      { k: 'emblem', label: 'Emblem & colors', t: 'text', visual: 1 },
+      { k: 'palette', label: 'Palette', t: 'colors', visual: 1 },
+      { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
+    ] }],
+  },
+  item: {
+    label: 'Item', plural: 'Items', icon: 'gem',
+    sections: [{ id: 'core', label: 'Overview', fields: [
+      { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Weapon', 'Armor', 'Artifact', 'Relic', 'Vehicle', 'Tool', 'Consumable', 'Document', 'Other'] },
+      { k: 'owner', label: 'Owner', t: 'ref', ref: 'character', story: 1 },
+      { k: 'summary', label: 'Summary', t: 'long', story: 1 },
+      { k: 'appearance', label: 'Appearance', t: 'long', visual: 1 },
+      { k: 'powers', label: 'Powers', t: 'long', story: 1 },
+      { k: 'images', label: 'Gallery', t: 'images', visual: 1 }, unlock,
+    ] }],
+  },
+  lore: {
+    label: 'Lore', plural: 'Lore', icon: 'scroll',
+    sections: [{ id: 'core', label: 'Entry', fields: [
+      { k: 'category', label: 'Category', t: 'select', story: 1, opts: ['History', 'Myth', 'Religion', 'Technology', 'Magic', 'Species', 'Language', 'Custom', 'Event', 'Other'] },
+      { k: 'world', label: 'World', t: 'ref', ref: 'world', story: 1 },
+      { k: 'summary', label: 'Summary', t: 'long', story: 1 },
+      { k: 'body', label: 'Full entry', t: 'long', story: 1 },
+      { k: 'images', label: 'Gallery', t: 'images' }, unlock,
+    ] }],
+  },
+};
+
+export const CANON = ['world', 'location', 'character', 'faction', 'item', 'lore'];
+export const PRODUCTION = { chapter: 'Manga chapter', episode: 'Anime episode' };
+
+export const fieldsOf = (type) => (TYPES[type]?.sections || []).flatMap((s) => s.fields);
+export const fieldOf = (type, k) => fieldsOf(type).find((f) => f.k === k);
+
+export function isEmpty(v) {
+  if (v == null || v === '') return true;
+  if (Array.isArray(v)) return v.length === 0;
+  if (typeof v === 'object') return Object.values(v).every(isEmpty);
+  return false;
+}
+
+// "Revealed at" check: is this fact canon at a given story point?
+// unlock = { manga: chapterNo, anime: episodeNo }; point = { track: 'manga'|'anime', at: n }
+export function revealed(unlockVal, point) {
+  if (!point || !unlockVal) return true;
+  const n = Number(unlockVal[point.track]);
+  return !n || n <= point.at;
+}
+
+export const SHOT_TYPES = ['Extreme wide', 'Wide', 'Full', 'Medium', 'Medium close-up', 'Close-up', 'Extreme close-up', 'Over-the-shoulder', 'POV', 'Insert'];
+export const ANGLES = ['Eye level', 'Low angle', 'High angle', "Bird's eye", "Worm's eye", 'Dutch'];
+export const MOVES = ['Static', 'Pan', 'Tilt', 'Push in', 'Pull out', 'Tracking', 'Crane', 'Handheld', 'Whip pan', 'Orbit'];
+export const PAGE_LAYOUTS = { '1': [[0, 0, 1, 1]], '2h': [[0, 0, 1, .5], [0, .5, 1, .5]], '3': [[0, 0, 1, .4], [0, .4, .5, .6], [.5, .4, .5, .6]], '4': [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]], '5': [[0, 0, 1, .3], [0, .3, .5, .35], [.5, .3, .5, .35], [0, .65, .6, .35], [.6, .65, .4, .35]], '6': [[0, 0, .5, .33], [.5, 0, .5, .33], [0, .33, .5, .34], [.5, .33, .5, .34], [0, .67, .5, .33], [.5, .67, .5, .33]], 'splash': [[0, 0, 1, 1]], 'spread3': [[0, 0, .62, .55], [.62, 0, .38, .55], [0, .55, 1, .45]] };

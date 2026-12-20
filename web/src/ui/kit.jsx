@@ -1,0 +1,102 @@
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { X, Check } from 'lucide-react';
+import { assetUrl } from '../lib/api.js';
+import { useStudio } from '../lib/store.jsx';
+
+export function Modal({ title, onClose, children, footer, wide, icon }) {
+  useEffect(() => { const k = (e) => e.key === 'Escape' && onClose?.(); addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [onClose]);
+  return createPortal(
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+      <div className={'modal' + (wide ? ' wide' : '')}>
+        <div className="modal-h">{icon}<h2>{title}</h2><button className="btn ghost icon sm" onClick={onClose} aria-label="Close"><X size={16} /></button></div>
+        <div className="modal-b">{children}</div>
+        {footer && <div className="modal-f">{footer}</div>}
+      </div>
+    </div>, document.body);
+}
+
+export function Lightbox({ src, onClose }) {
+  if (!src) return null;
+  return createPortal(<div className="overlay lightbox" onClick={onClose}>{/\.(mp4|webm)|video/.test(src.type || '') ? <video src={src.url} controls autoPlay /> : <img src={src.url || src} alt="" />}</div>, document.body);
+}
+
+export function Toasts() {
+  const { toasts, setToasts } = useStudio();
+  return createPortal(<div className="toasts">{toasts.map((t) => (
+    <div key={t.id} className={'toast ' + t.kind}><span>{t.text}</span>{t.action && <button onClick={() => { t.action.run(); setToasts((x) => x.filter((y) => y.id !== t.id)); }}>{t.action.label}</button>}</div>
+  ))}</div>, document.body);
+}
+
+// Anchored popover menu
+export function Menu({ anchor, onClose, children, width }) {
+  const ref = useRef();
+  const [pos, setPos] = useState(null);
+  useLayoutEffect(() => {
+    const r = anchor.getBoundingClientRect();
+    const h = ref.current?.offsetHeight || 300;
+    const top = r.bottom + 6 + h > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6;
+    setPos({ top, left: Math.min(r.left, innerWidth - (width || 240) - 8) });
+  }, [anchor, width]);
+  useEffect(() => {
+    const f = (e) => { if (!ref.current?.contains(e.target) && !anchor.contains(e.target)) onClose(); };
+    const k = (e) => e.key === 'Escape' && onClose();
+    setTimeout(() => addEventListener('mousedown', f));
+    addEventListener('keydown', k);
+    return () => { removeEventListener('mousedown', f); removeEventListener('keydown', k); };
+  }, [anchor, onClose]);
+  return createPortal(<div ref={ref} className="menu" style={{ ...pos, width, visibility: pos ? 'visible' : 'hidden' }}>{children}</div>, document.body);
+}
+
+export function useMenu() {
+  const [anchor, setAnchor] = useState(null);
+  return { anchor, open: (e) => setAnchor(e.currentTarget), close: useCallback(() => setAnchor(null), []) };
+}
+
+export function AutoText({ value, onChange, className = 'ta', ...p }) {
+  const ref = useRef();
+  useLayoutEffect(() => { const t = ref.current; if (!t) return; t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }, [value]);
+  return <textarea ref={ref} rows={1} className={className} value={value || ''} onChange={(e) => onChange(e.target.value)} {...p} />;
+}
+
+export function Img({ id, alt = '', ...p }) { return id ? <img src={assetUrl(id)} alt={alt} loading="lazy" draggable={false} {...p} /> : null; }
+export const Spinner = () => <div className="spin" />;
+
+// Searchable picker
+export function Picker({ anchor, onClose, items, onPick, placeholder = 'Search…', selected = [], onCreate, multi }) {
+  const [q, setQ] = useState('');
+  const [hi, setHi] = useState(0);
+  const list = items.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 60);
+  const pick = (i) => { onPick(i); if (!multi) onClose(); };
+  return (
+    <Menu anchor={anchor} onClose={onClose} width={260}>
+      <input autoFocus className="inp" placeholder={placeholder} value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown') setHi((h) => Math.min(h + 1, list.length - 1)); if (e.key === 'ArrowUp') setHi((h) => Math.max(0, h - 1)); if (e.key === 'Enter') { if (list[hi]) pick(list[hi]); else if (q && onCreate) { onCreate(q); onClose(); } } }} />
+      {list.map((i, n) => (
+        <button key={i.id} className={n === hi ? 'hi' : ''} onMouseEnter={() => setHi(n)} onClick={() => pick(i)}>
+          {i.icon}<span style={{ flex: 1 }}>{i.label}</span>{i.hint && <span className="mute small">{i.hint}</span>}{selected.includes(i.id) && <Check size={14} />}
+        </button>
+      ))}
+      {!list.length && q && onCreate && <button onClick={() => { onCreate(q); onClose(); }}>Create “{q}”</button>}
+      {!list.length && !(q && onCreate) && <div className="mute small" style={{ padding: 10 }}>Nothing here yet</div>}
+    </Menu>
+  );
+}
+
+export function Confirm({ title, body, ok = 'Delete', onOk, onClose }) {
+  return <Modal title={title} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" onClick={() => { onOk(); onClose(); }}>{ok}</button></>}><p className="dim" style={{ margin: 0 }}>{body}</p></Modal>;
+}
+
+export function useAsync() {
+  const [busy, setBusy] = useState(false);
+  const { toast } = useStudio();
+  const run = useCallback(async (fn, okMsg) => {
+    setBusy(true);
+    try { const r = await fn(); if (okMsg) toast(okMsg, 'ok'); return r; }
+    catch (e) { toast(e.status === 412 ? e.message : e.message || 'Something went wrong', 'error', e.status === 412 ? { label: 'Settings', run: () => { location.hash = location.hash.replace(/\/s\/([^/]+).*/, '/s/$1/settings'); } } : undefined); }
+    finally { setBusy(false); }
+  }, [toast]);
+  return [busy, run];
+}
+
+export const fileToDataUrl = (f) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });

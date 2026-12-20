@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState } from 'react';
+import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Square } from 'lucide-react';
+import { useStudio, useConnected } from '../lib/store.jsx';
+import { api } from '../lib/api.js';
+import { fileToDataUrl, Spinner } from './kit.jsx';
+import { TypeIcon } from './icons.jsx';
+import { viewFor } from './fields.jsx';
+
+const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art' };
+
+function suggestions(e, view) {
+  if (e?.type === 'character') return ['Write 3 signature abilities', 'Design a battle outfit and a transformation', 'Suggest relationships with the cast', 'Fill in everything missing'];
+  if (e?.type === 'location') return ['Write its history and culture', 'Add 3 landmarks', 'Create 3 notable residents'];
+  if (e?.type === 'chapter') return ['Storyboard this chapter', 'Punch up the dialogue', 'Add a cliffhanger final page'];
+  if (e?.type === 'episode') return ['Adapt the linked chapters', 'Add an anime-original scene', 'Write voice directions for every line'];
+  if (view === 'world') return ['Create 3 nations with distinct cultures', 'Write the power system rules'];
+  return ['Create a rival for the protagonist', 'Outline chapters 2–5', 'Who is in the most scenes?'];
+}
+
+export default function Assistant() {
+  const { sid, route, ents, setAssistant, refresh, nav, toast } = useStudio();
+  const on = useConnected('text');
+  const [msgs, setMsgs] = useState([]);
+  const [text, setText] = useState('');
+  const [imgs, setImgs] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [steps, setSteps] = useState([]);
+  const end = useRef(), inp = useRef(), file = useRef(), stop = useRef(null);
+  const open = route.id && ents[route.id];
+  useEffect(() => { api.get(`/series/${sid}/chat`).then(setMsgs).catch(() => {}); }, [sid]);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs, steps]);
+  useEffect(() => { const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'j') { e.preventDefault(); inp.current?.focus(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+
+  const send = async (t = text) => {
+    if (!t.trim() || busy) return;
+    setText(''); setBusy(true); setSteps([]);
+    const sent = imgs; setImgs([]);
+    setMsgs((m) => [...m, { role: 'user', content: t, images: sent }]);
+    let changed = false, reply = null;
+    const ac = new AbortController(); stop.current = ac;
+    try {
+      await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: { view: route.view, id: route.id } }, (ev) => {
+        if (ev.type === 'tool') setSteps((s) => [...s, ev]);
+        if (ev.type === 'changed') { changed = true; refresh(ev.id).catch(() => {}); }
+        if (ev.type === 'navigate') { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id); else if (ev.view) nav(ev.view); }
+        if (ev.type === 'reply') reply = ev;
+        if (ev.type === 'error') reply = { text: ev.error, error: true, code: ev.code };
+      });
+    } catch (e) { reply = { text: e.message, error: true }; }
+    setSteps((s) => { setMsgs((m) => [...m, { role: 'assistant', content: reply?.text || '', changes: reply?.changes, steps: s, error: reply?.error }]); return []; });
+    if (changed) refresh();
+    setBusy(false);
+  };
+  const undo = async (i) => { await api.post('/undo', { changes: msgs[i].changes }); setMsgs((m) => m.map((x, j) => (j === i ? { ...x, undone: true } : x))); refresh(); toast('Changes undone'); };
+
+  return (
+    <aside className="asst">
+      <div className="asst-h"><Sparkles size={17} className="ai" /><b>Assistant</b>
+        {msgs.length > 0 && <button className="btn ghost sm icon" title="Clear chat" onClick={() => { api.del(`/series/${sid}/chat`); setMsgs([]); }}><Eraser size={14} /></button>}
+        <button className="btn ghost sm icon" onClick={() => setAssistant(false)} aria-label="Close"><X size={15} /></button></div>
+      {open && <div className="asst-ctx"><span className="chip vi"><TypeIcon type={open.type} size={12} />{open.name}</span></div>}
+      <div className="msgs">
+        {!msgs.length && <div className="dim" style={{ padding: '30px 6px', textAlign: 'center' }}><Sparkles size={26} className="ai" /><p>Ask for anything in your series. I can read, write, organize and illustrate it.</p></div>}
+        {msgs.map((m, i) => (
+          <div key={i} className={'msg ' + m.role} style={m.error ? { borderColor: '#ff5d6c66' } : null}>
+            {m.content}
+            {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
+            {m.steps?.filter((s) => s.name !== 'search' && s.name !== 'get').length > 0 && <div className="steps">{m.steps.filter((s) => s.name !== 'search' && s.name !== 'get').map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
+            {m.changes?.length > 0 && <div className="foot">{m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
+            {m.error && m.code === 'no_provider' && <div className="foot"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
+          </div>
+        ))}
+        {busy && <div className="msg assistant"><div className="row"><Spinner /><span className="dim">{steps.length ? `${VERB[steps.at(-1).name] || 'Working'}…` : 'Thinking…'}</span></div>
+          {steps.length > 0 && <div className="steps">{steps.map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}</span>)}</div>}</div>}
+        <div ref={end} />
+      </div>
+      {!busy && on && <div className="sugs">{suggestions(open, route.view).map((s) => <span key={s} className="chip click" onClick={() => send(s)}>{s}</span>)}</div>}
+      <div className="compose">
+        {!on ? <button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => nav('settings')}>Connect AI to start</button> : (
+          <div className="box">
+            {imgs.length > 0 && <div className="row" style={{ padding: 4 }}>{imgs.map((u, k) => <img key={k} src={u} onClick={() => setImgs(imgs.filter((_, j) => j !== k))} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, cursor: 'pointer' }} alt="" />)}</div>}
+            <textarea ref={inp} rows={2} value={text} placeholder={open ? `Ask about ${open.name}…` : 'Ask or tell me to do something…'} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+              onPaste={async (e) => { const f = [...e.clipboardData.files].filter((x) => x.type.startsWith('image/')); if (f.length) setImgs([...imgs, ...(await Promise.all(f.map(fileToDataUrl)))]); }} />
+            <div className="row">
+              <input ref={file} type="file" accept="image/*" hidden multiple onChange={async (e) => { setImgs([...imgs, ...(await Promise.all([...e.target.files].map(fileToDataUrl)))]); e.target.value = ''; }} />
+              <button className="btn ghost sm icon" onClick={() => file.current.click()} title="Attach image"><Paperclip size={15} /></button>
+              <span className="sp" /><kbd>Ctrl J</kbd>
+              <button className="btn sm pri icon" disabled={busy || !text.trim()} onClick={() => send()} aria-label="Send"><Send size={14} /></button>
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

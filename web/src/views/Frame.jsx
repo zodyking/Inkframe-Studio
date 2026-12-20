@@ -1,0 +1,146 @@
+// Shared shot/panel inspector for manga panels and anime shots.
+import { useMemo, useRef, useState } from 'react';
+import { Plus, X, Sparkles, Copy, Upload, Play, Mic, Film, Trash2 } from 'lucide-react';
+import { SHOT_TYPES, ANGLES, MOVES } from '@shared/schema.js';
+import { framePrompt, tokens, sceneContext } from '@shared/compile.js';
+import { useStudio, useConnected } from '../lib/store.jsx';
+import { api, assetUrl } from '../lib/api.js';
+import { AutoText, Picker, useMenu, Spinner, useAsync } from '../ui/kit.jsx';
+import { RefField } from '../ui/fields.jsx';
+import { portraitOf } from './Record.jsx';
+
+const uid = () => Math.random().toString(36).slice(2, 12);
+
+export function FrameInspector({ e, path, frame, scene, onChange, medium }) {
+  const set = (k, v) => onChange({ ...frame, [k]: v });
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      <FrameImage e={e} path={path} frame={frame} medium={medium} onChange={onChange} scene={scene} />
+      <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div><label className="f">Shot</label><select className="sel" value={frame.shot || ''} onChange={(ev) => set('shot', ev.target.value)}><option value="">—</option>{SHOT_TYPES.map((s) => <option key={s}>{s}</option>)}</select></div>
+        <div><label className="f">Angle</label><select className="sel" value={frame.angle || ''} onChange={(ev) => set('angle', ev.target.value)}><option value="">—</option>{ANGLES.map((s) => <option key={s}>{s}</option>)}</select></div>
+        {medium === 'anime' && <>
+          <div><label className="f">Camera</label><select className="sel" value={frame.move || ''} onChange={(ev) => set('move', ev.target.value)}><option value="">—</option>{MOVES.map((s) => <option key={s}>{s}</option>)}</select></div>
+          <div><label className="f">Seconds</label><input className="inp" type="number" min="0.5" step="0.5" value={frame.duration ?? 3} onChange={(ev) => set('duration', +ev.target.value)} /></div>
+        </>}
+      </div>
+      <div><label className="f">Action</label><AutoText value={frame.action} onChange={(v) => set('action', v)} placeholder="What we see" /></div>
+      <div><label className="f">Location{scene?.location && !frame.location ? ' (from scene)' : ''}</label><RefField type="location" value={frame.location} onChange={(v) => set('location', v)} /></div>
+      <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+        <div><label className="f">Time</label><input className="inp" value={frame.time || ''} onChange={(ev) => set('time', ev.target.value)} placeholder={scene?.time || 'Dusk'} /></div>
+        <div><label className="f">Mood</label><input className="inp" value={frame.mood || ''} onChange={(ev) => set('mood', ev.target.value)} placeholder={scene?.mood || 'Tense'} /></div>
+      </div>
+      <CastEditor cast={frame.cast || []} onChange={(v) => set('cast', v)} />
+      <DialogueEditor lines={frame.dialogue || []} cast={frame.cast || []} medium={medium} onChange={(v) => set('dialogue', v)} />
+    </div>
+  );
+}
+
+export function CastEditor({ cast, onChange }) {
+  const { byType, ents } = useStudio();
+  const m = useMenu();
+  const chars = (byType.character || []).map((c) => ({ id: c.id, label: c.name, hint: c.data.role }));
+  const setC = (i, k, v) => onChange(cast.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
+  return (
+    <div>
+      <label className="f">Cast</label>
+      <div className="col" style={{ gap: 8 }}>
+        {cast.map((c, i) => { const ch = ents[c.id]; if (!ch) return null; const p = portraitOf(ch); return (
+          <div key={c.id} className="item" style={{ margin: 0, padding: 10 }}>
+            <div className="row">
+              <div style={{ width: 28, height: 28, borderRadius: 8, overflow: 'hidden', background: 'var(--panel2)', flex: 'none' }}>{p && <img src={assetUrl(p)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />}</div>
+              <b className="sp">{ch.name}</b>
+              <button className="btn ghost sm icon" onClick={() => onChange(cast.filter((_, j) => j !== i))}><X size={13} /></button>
+            </div>
+            {(ch.data.outfits?.length > 0 || ch.data.forms?.length > 0) && <div className="row" style={{ marginTop: 8 }}>
+              {ch.data.outfits?.length > 0 && <select className="sel" value={c.outfit || ''} onChange={(ev) => setC(i, 'outfit', ev.target.value)}><option value="">Default outfit</option>{ch.data.outfits.map((o) => <option key={o.id}>{o.name}</option>)}</select>}
+              {ch.data.forms?.length > 0 && <select className="sel" value={c.form || ''} onChange={(ev) => setC(i, 'form', ev.target.value)}><option value="">Base form</option>{ch.data.forms.map((o) => <option key={o.id}>{o.name}</option>)}</select>}
+            </div>}
+            {ch.data.abilities?.length > 0 && <div className="row wrap" style={{ marginTop: 8, gap: 4 }}>{ch.data.abilities.map((a) => {
+              const on = (c.abilities || []).includes(a.name);
+              return <span key={a.id} className={'chip click' + (on ? ' acc' : '')} onClick={() => setC(i, 'abilities', on ? c.abilities.filter((x) => x !== a.name) : [...(c.abilities || []), a.name])}>{a.name}</span>;
+            })}</div>}
+          </div>); })}
+        <button className="btn sm" onClick={m.open} style={{ alignSelf: 'flex-start' }}><Plus size={14} />Add character</button>
+        {m.anchor && <Picker anchor={m.anchor} onClose={m.close} items={chars.filter((x) => !cast.some((c) => c.id === x.id))} onPick={(x) => onChange([...cast, { id: x.id }])} />}
+      </div>
+    </div>
+  );
+}
+
+const KINDS = ['speech', 'thought', 'caption', 'sfx'];
+export function DialogueEditor({ lines, cast, medium, onChange }) {
+  const { ents, byType, sid, toast } = useStudio();
+  const voiceOn = useConnected('voice');
+  const [busy, setBusy] = useState(null);
+  const speakers = cast.length ? cast.map((c) => ents[c.id]).filter(Boolean) : byType.character || [];
+  const setL = (i, k, v) => onChange(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+  const voice = async (i) => {
+    const l = lines[i]; setBusy(i);
+    try { const a = await api.post(`/series/${sid}/voice`, { text: l.text, character: l.speaker, direction: l.direction }); setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
+    catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
+  };
+  return (
+    <div>
+      <label className="f">{medium === 'anime' ? 'Dialogue' : 'Lettering'}</label>
+      <div className="col" style={{ gap: 8 }}>
+        {lines.map((l, i) => (
+          <div key={l.id || i} className="item" style={{ margin: 0, padding: 10 }}>
+            <div className="row">
+              {(l.kind || 'speech') !== 'caption' && (l.kind || 'speech') !== 'sfx' && <select className="sel" style={{ flex: 1 }} value={l.speaker || ''} onChange={(ev) => setL(i, 'speaker', ev.target.value)}><option value="">Speaker</option>{speakers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+              {medium === 'manga' && <select className="sel" style={{ width: 110 }} value={l.kind || 'speech'} onChange={(ev) => setL(i, 'kind', ev.target.value)}>{KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select>}
+              <button className="btn ghost sm icon" onClick={() => onChange(lines.filter((_, j) => j !== i))}><Trash2 size={13} /></button>
+            </div>
+            <AutoText className="ta" value={l.text} onChange={(v) => setL(i, 'text', v)} placeholder="Line" style={{ marginTop: 6 }} />
+            {medium === 'anime' && <div className="row" style={{ marginTop: 6 }}>
+              <input className="inp" value={l.direction || ''} onChange={(ev) => setL(i, 'direction', ev.target.value)} placeholder="Delivery — e.g. whispering, afraid" />
+              {l.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(l.audio)).play()} title="Play"><Play size={13} /></button>}
+              {voiceOn && l.text && <button className="btn sm ai-btn" disabled={busy === i} onClick={() => voice(i)} title="Generate voice">{busy === i ? <Spinner /> : <Mic size={13} />}</button>}
+            </div>}
+          </div>
+        ))}
+        <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange([...lines, { id: uid(), kind: 'speech', speaker: cast[0]?.id || '', text: '' }])}><Plus size={14} />Add line</button>
+      </div>
+    </div>
+  );
+}
+
+export function FrameImage({ e, path, frame, medium, onChange, scene }) {
+  const { sid, ents, series, refresh, toast } = useStudio();
+  const canImg = useConnected('image'), canVid = useConnected('video');
+  const [busy, setBusy] = useState(null);
+  const [showP, setShowP] = useState(false);
+  const inp = useRef();
+  const point = { track: medium, at: e.data.number || 0 };
+  const prompt = useMemo(() => framePrompt(ents, { series, frame: { ...frame, location: frame.location || scene?.location, time: frame.time || scene?.time, mood: frame.mood || scene?.mood }, medium, point }), [ents, series, frame, scene, medium]);
+  const full = useMemo(() => sceneContext(ents, { series, cast: frame.cast || [], loc: frame.location || scene?.location, focus: 'all' }), [ents, series, frame, scene]);
+  const gen = async (kind) => {
+    setBusy(kind);
+    try { await api.post(`/series/${sid}/${kind}`, { id: e.id, frame: path, prompt: frame.prompt || undefined }); await refresh(e.id); }
+    catch (err) { toast(err.message, 'error'); } finally { setBusy(null); }
+  };
+  const aspect = medium === 'anime' ? '16/9' : '4/3';
+  return (
+    <div>
+      <div className="slot" style={{ aspectRatio: aspect, borderStyle: frame.image ? 'solid' : 'dashed' }}>
+        {frame.video ? <video src={assetUrl(frame.video)} controls loop style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : frame.image ? <img src={assetUrl(frame.image)} alt="" /> : <span className="small">No art yet</span>}
+        {busy && <div className="busy"><Spinner /></div>}
+      </div>
+      <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); onChange({ ...frame, [f.type.startsWith('video') ? 'video' : 'image']: a.id, takes: [...(frame.takes || []), a.id] }); ev.target.value = ''; }} />
+      <div className="row wrap" style={{ marginTop: 8 }}>
+        {canImg && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => gen('image')}><Sparkles size={14} />{frame.image ? 'New take' : 'Generate'}</button>}
+        {medium === 'anime' && canVid && frame.image && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => gen('video')}><Film size={14} />Animate</button>}
+        <button className="btn sm" onClick={() => inp.current.click()}><Upload size={14} />Upload</button>
+        <span className="sp" />
+        <button className="btn sm ghost" onClick={() => setShowP(!showP)}>{showP ? 'Hide prompt' : 'Prompt'}</button>
+      </div>
+      {frame.takes?.length > 1 && <div className="row" style={{ marginTop: 8, overflowX: 'auto' }}>{frame.takes.filter((t) => t).map((t) => <img key={t} src={assetUrl(t)} onClick={() => onChange({ ...frame, image: t })} style={{ width: 56, height: 42, objectFit: 'cover', borderRadius: 6, cursor: 'pointer', outline: frame.image === t ? '2px solid var(--acc)' : 'none', flex: 'none' }} alt="" />)}</div>}
+      {showP && <div style={{ marginTop: 8 }}>
+        <AutoText className="ta mono" value={frame.prompt ?? prompt} onChange={(v) => onChange({ ...frame, prompt: v === prompt ? undefined : v })} />
+        <div className="meter"><span>{tokens(frame.prompt ?? prompt)} tokens</span><span><b>{Math.max(0, Math.round(100 - tokens(frame.prompt ?? prompt) / Math.max(1, tokens(full)) * 100))}%</b> smaller than full sheets</span>
+          {frame.prompt !== undefined && <a className="wl" onClick={() => onChange({ ...frame, prompt: undefined })}>Reset</a>}
+          <a className="wl" onClick={() => { navigator.clipboard.writeText(frame.prompt ?? prompt); toast('Prompt copied'); }}><Copy size={11} /> Copy</a></div>
+      </div>}
+    </div>
+  );
+}

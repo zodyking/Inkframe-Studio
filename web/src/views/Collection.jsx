@@ -1,0 +1,83 @@
+import { useState } from 'react';
+import { Plus, Search, Sparkles, Wand2 } from 'lucide-react';
+import { TYPES } from '@shared/schema.js';
+import { useStudio, useConnected } from '../lib/store.jsx';
+import { api, assetUrl } from '../lib/api.js';
+import { Modal, Spinner, useAsync, AutoText } from '../ui/kit.jsx';
+import { TypeIcon } from '../ui/icons.jsx';
+import { portraitOf } from './Record.jsx';
+import { viewFor } from '../ui/fields.jsx';
+
+export default function Collection({ types, title }) {
+  const { byType, nav } = useStudio();
+  const [type, setType] = useState(types[0]);
+  const [q, setQ] = useState('');
+  const [filter, setFilter] = useState('');
+  const [adding, setAdding] = useState(false);
+  const T = TYPES[type];
+  const facet = type === 'character' ? 'role' : 'kind';
+  const all = byType[type] || [];
+  const facets = [...new Set(all.map((e) => e.data[facet]).filter(Boolean))];
+  const list = all.filter((e) => (!filter || e.data[facet] === filter) && (e.name + ' ' + (e.data.aliases || []).join(' ') + ' ' + (e.data.epithet || '')).toLowerCase().includes(q.toLowerCase()));
+  const wide = type !== 'character';
+  return (
+    <div className="page">
+      <div className="page-h">
+        <h1>{title || T.plural}</h1>
+        {types.length > 1 && <div className="seg">{types.map((t) => <button key={t} className={t === type ? 'on' : ''} onClick={() => { setType(t); setFilter(''); }}><TypeIcon type={t} size={14} />{TYPES[t].plural}</button>)}</div>}
+        <span className="sp" />
+        <div className="row" style={{ position: 'relative' }}><Search size={15} style={{ position: 'absolute', left: 10 }} className="mute" /><input className="inp" style={{ paddingLeft: 32, width: 220 }} placeholder={`Search ${T.plural.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button>
+      </div>
+      {facets.length > 1 && <div className="row wrap" style={{ marginBottom: 16 }}>
+        <span className={'chip click' + (!filter ? ' acc' : '')} onClick={() => setFilter('')}>All {all.length}</span>
+        {facets.map((f) => <span key={f} className={'chip click' + (filter === f ? ' acc' : '')} onClick={() => setFilter(f)}>{f} {all.filter((e) => e.data[facet] === f).length}</span>)}
+      </div>}
+      {!all.length ? (
+        <div className="empty"><div className="ico"><TypeIcon type={type} size={28} /></div><h3>No {T.plural.toLowerCase()} yet</h3><p>Every {T.label.toLowerCase()} you add becomes canon the AI can draw on.</p><button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button></div>
+      ) : (
+        <div className="cards" style={wide ? { gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' } : null}>
+          {list.map((e) => { const p = portraitOf(e); return (
+            <div key={e.id} className="ecard" onClick={() => nav(viewFor(type), e.id)}>
+              <div className={'art' + (wide ? ' wide' : '')}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
+              <div className="meta"><b>{e.name}</b><span>{[e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
+            </div>); })}
+          <div className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>
+        </div>
+      )}
+      {adding && <NewRecord type={type} onClose={() => setAdding(false)} />}
+    </div>
+  );
+}
+
+export function NewRecord({ type, onClose, data = {} }) {
+  const { create, nav, sid, update } = useStudio();
+  const ai = useConnected('text');
+  const [name, setName] = useState('');
+  const [concept, setConcept] = useState('');
+  const [busy, run] = useAsync();
+  const T = TYPES[type];
+  const go = () => run(async () => {
+    const e = await create(type, name.trim() || (concept ? 'Untitled' : `New ${T.label.toLowerCase()}`), data);
+    if (concept.trim() && ai) {
+      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, type === 'character' ? 3 : 2);
+      let merged = { ...data };
+      for (const s of secs) {
+        const r = await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'section', section: s.id, instruction: `Concept: ${concept}${name ? '' : '. Also invent a fitting name; put it in "name".'}` });
+        const { name: n, ...patch } = r.patch; merged = { ...merged, ...patch };
+        update(e.id, (cur) => ({ ...cur, name: !name.trim() && n ? n : cur.name, data: { ...cur.data, ...patch } }));
+      }
+    }
+    onClose(); nav(viewFor(type), e.id);
+  });
+  return (
+    <Modal title={`New ${T.label.toLowerCase()}`} icon={<TypeIcon type={type} size={18} />} onClose={onClose}
+      footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || (!name.trim() && !concept.trim())} onClick={go}>{busy ? <Spinner /> : concept && ai ? <Wand2 size={15} /> : <Plus size={15} />}{concept && ai ? 'Create with AI' : 'Create'}</button></>}>
+      <div className="col">
+        <div><label className="f">Name</label><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} /></div>
+        {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><AutoText value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
+        {busy && concept && <div className="row dim small"><Spinner />Writing profile…</div>}
+      </div>
+    </Modal>
+  );
+}

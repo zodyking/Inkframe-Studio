@@ -1,0 +1,359 @@
+import { Secrets, Settings, Usage } from '../db.mjs';
+import * as chatgpt from './chatgpt.mjs';
+
+// Catalog. kind decides the wire protocol; caps decides which tasks can route here.
+export const PROVIDERS = {
+  openrouter: { name: 'OpenRouter', kind: 'openai', base: 'https://openrouter.ai/api/v1', caps: ['text', 'image'], key: 'https://openrouter.ai/settings/keys' },
+  anthropic: { name: 'Anthropic', kind: 'anthropic', base: 'https://api.anthropic.com/v1', caps: ['text'], key: 'https://console.anthropic.com/settings/keys' },
+  openai: { name: 'OpenAI', kind: 'openai', base: 'https://api.openai.com/v1', caps: ['text', 'image', 'voice'], key: 'https://platform.openai.com/api-keys' },
+  chatgpt: { name: 'ChatGPT', kind: 'chatgpt', caps: ['text'], signin: true },
+  gemini: { name: 'Google Gemini', kind: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai', native: 'https://generativelanguage.googleapis.com/v1beta', caps: ['text', 'image', 'voice'], key: 'https://aistudio.google.com/apikey' },
+  elevenlabs: { name: 'ElevenLabs', kind: 'elevenlabs', base: 'https://api.elevenlabs.io/v1', caps: ['voice'], key: 'https://elevenlabs.io/app/settings/api-keys' },
+  fal: { name: 'fal', kind: 'fal', base: 'https://queue.fal.run', caps: ['image', 'video'], key: 'https://fal.ai/dashboard/keys' },
+  ollama: { name: 'Ollama', kind: 'openai', base: 'http://127.0.0.1:11434/v1', caps: ['text'], local: true },
+  lmstudio: { name: 'LM Studio', kind: 'openai', base: 'http://127.0.0.1:1234/v1', caps: ['text'], local: true },
+  comfyui: { name: 'ComfyUI', kind: 'comfy', base: 'http://127.0.0.1:8188', caps: ['image'], local: true },
+  custom: { name: 'Custom (OpenAI-compatible)', kind: 'openai', base: '', caps: ['text'], custom: true },
+};
+
+export const TASKS = {
+  agent: { label: 'Assistant', cap: 'text' },
+  write: { label: 'Writing', cap: 'text' },
+  quick: { label: 'Quick tasks', cap: 'text' },
+  image: { label: 'Images', cap: 'image' },
+  voice: { label: 'Voice', cap: 'voice' },
+  video: { label: 'Video', cap: 'video' },
+};
+
+// Preferred models per provider/task/mode: [regex against live list, fallback id]
+const P = (re, id) => [re, id];
+const PRESETS = {
+  anthropic: {
+    agent: { best: P(/^claude-fable/, 'claude-fable-5-2'), balanced: P(/^claude-sonnet/, 'claude-sonnet-5-5'), cheap: P(/^claude-haiku/, 'claude-haiku-5-5') },
+    write: { best: P(/^claude-opus/, 'claude-opus-5-5'), balanced: P(/^claude-sonnet/, 'claude-sonnet-5-5'), cheap: P(/^claude-haiku/, 'claude-haiku-5-5') },
+    quick: { best: P(/^claude-haiku/, 'claude-haiku-5-5'), balanced: P(/^claude-haiku/, 'claude-haiku-5-5'), cheap: P(/^claude-haiku/, 'claude-haiku-5-5') },
+  },
+  openrouter: {
+    agent: { best: P(/^anthropic\/claude-fable/, 'anthropic/claude-fable-5.2'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash') },
+    write: { best: P(/^anthropic\/claude-opus/, 'anthropic/claude-opus-5.5'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^deepseek\/deepseek-chat|^google\/gemini-[\d.]+-flash$/, 'deepseek/deepseek-chat') },
+    quick: { best: P(/^anthropic\/claude-haiku/, 'anthropic/claude-haiku-5.5'), balanced: P(/flash-lite/, 'google/gemini-3.5-flash-lite'), cheap: P(/flash-lite/, 'google/gemini-3.5-flash-lite') },
+    image: { best: P(/^openai\/gpt-image/, 'openai/gpt-image-2'), balanced: P(/^google\/gemini.*image/, 'google/gemini-2.5-flash-image'), cheap: P(/^google\/gemini.*image/, 'google/gemini-2.5-flash-image') },
+  },
+  openai: {
+    agent: { best: P(/^gpt-6\.\d+-astra$/, 'gpt-6.3-astra'), balanced: P(/^gpt-6-luna$/, 'gpt-6-luna'), cheap: P(/^gpt-6-luna$/, 'gpt-6-luna') },
+    write: { best: P(/^gpt-6\.\d+-astra$/, 'gpt-6.3-astra'), balanced: P(/^gpt-6-luna$/, 'gpt-6-luna'), cheap: P(/^gpt-6-luna$/, 'gpt-6-luna') },
+    quick: { best: P(/^gpt-6-luna$/, 'gpt-6-luna'), balanced: P(/^gpt-6-luna$/, 'gpt-6-luna'), cheap: P(/^gpt-6-luna$/, 'gpt-6-luna') },
+    image: { best: P(/^gpt-image-[\d.]+-sunburst$/, 'gpt-image-2.6-sunburst'), balanced: P(/^gpt-image-[\d.]+-flare$/, 'gpt-image-2.6-flare'), cheap: P(/^gpt-image-[\d.]+-flare$/, 'gpt-image-2.6-flare') },
+    voice: { best: P(/tts/, 'gpt-4o-mini-tts'), balanced: P(/tts/, 'gpt-4o-mini-tts'), cheap: P(/tts/, 'gpt-4o-mini-tts') },
+  },
+  gemini: {
+    agent: { best: P(/^gemini-4/, 'gemini-4-argon'), balanced: P(/^gemini-[\d.]+-flash$/, 'gemini-3.8-flash'), cheap: P(/flash-lite$/, 'gemini-3.5-flash-lite') },
+    write: { best: P(/^gemini-4/, 'gemini-4-argon'), balanced: P(/^gemini-[\d.]+-flash$/, 'gemini-3.8-flash'), cheap: P(/flash-lite$/, 'gemini-3.5-flash-lite') },
+    quick: { best: P(/^gemini-[\d.]+-flash$/, 'gemini-3.8-flash'), balanced: P(/flash-lite$/, 'gemini-3.5-flash-lite'), cheap: P(/flash-lite$/, 'gemini-3.5-flash-lite') },
+    image: { best: P(/nano-banana|image/, 'gemini-nano-banana-2.1'), balanced: P(/nano-banana|image/, 'gemini-nano-banana-2.1'), cheap: P(/nano-banana|image/, 'gemini-nano-banana-2.1') },
+    voice: { best: P(/flash-tts$/, 'gemini-3.8-flash-tts'), balanced: P(/lite-tts$/, 'gemini-3.8-flash-lite-tts'), cheap: P(/lite-tts$/, 'gemini-3.8-flash-lite-tts') },
+  },
+  chatgpt: { agent: {}, write: {}, quick: {} },
+  elevenlabs: { voice: { best: P(/^eleven_v\d$/, 'eleven_v3'), balanced: P(/multilingual_v2/, 'eleven_multilingual_v2'), cheap: P(/flash_v2_5/, 'eleven_flash_v2_5') } },
+  fal: {
+    image: { best: P(/flux.*pro/, 'fal-ai/flux-pro/kontext'), balanced: P(/flux.*dev/, 'fal-ai/flux/dev'), cheap: P(/schnell/, 'fal-ai/flux/schnell') },
+    video: { best: P(/kling.*master|veo/, 'fal-ai/kling-video/v2.1/master/image-to-video'), balanced: P(/kling/, 'fal-ai/kling-video/v2.1/standard/image-to-video'), cheap: P(/wan|ltx/, 'fal-ai/wan-i2v') },
+  },
+};
+// Order to try when the user hasn't pinned a provider. Cost-first in cheap mode.
+const ORDER = {
+  best: ['anthropic', 'openrouter', 'openai', 'chatgpt', 'gemini', 'elevenlabs', 'fal', 'custom', 'ollama', 'lmstudio', 'comfyui'],
+  balanced: ['openrouter', 'anthropic', 'chatgpt', 'gemini', 'openai', 'elevenlabs', 'fal', 'custom', 'ollama', 'lmstudio', 'comfyui'],
+  cheap: ['ollama', 'lmstudio', 'chatgpt', 'openrouter', 'gemini', 'openai', 'anthropic', 'fal', 'elevenlabs', 'custom', 'comfyui'],
+};
+
+const cfg = (id) => ({ ...PROVIDERS[id], ...(Settings.get('providers', {})[id] || {}) });
+export const keyOf = (id) => Secrets.get('key:' + id);
+
+export async function connected(id) {
+  const p = cfg(id);
+  if (p.signin) return (await chatgpt.session()).status === 'connected';
+  if (p.local) return !!p.enabled;
+  if (p.custom) return !!p.base && !!p.enabled;
+  return !!keyOf(id);
+}
+
+export async function status() {
+  const out = {};
+  for (const id of Object.keys(PROVIDERS)) out[id] = { ...cfg(id), connected: await connected(id), hasKey: !!keyOf(id) };
+  return out;
+}
+
+const modelCache = new Map();
+export async function listModels(id, force) {
+  const hit = modelCache.get(id);
+  if (hit && !force && Date.now() - hit.at < 36e5) return hit.list;
+  const p = cfg(id), key = keyOf(id);
+  let list = [];
+  if (p.kind === 'chatgpt') list = (await chatgpt.models()).map((m) => ({ id: m.slug, name: m.displayName }));
+  else if (p.kind === 'anthropic') {
+    const r = await jfetch(`${p.base}/models?limit=100`, { headers: anthHeaders(key) });
+    list = r.data.map((m) => ({ id: m.id, name: m.display_name || m.id }));
+  } else if (p.kind === 'elevenlabs') {
+    const r = await jfetch(`${p.base}/models`, { headers: { 'xi-api-key': key } });
+    list = r.filter((m) => m.can_do_text_to_speech).map((m) => ({ id: m.model_id, name: m.name }));
+  } else if (id === 'gemini') {
+    const r = await jfetch(`${p.native}/models?pageSize=200&key=${encodeURIComponent(key)}`);
+    list = r.models.map((m) => ({ id: m.name.replace('models/', ''), name: m.displayName }));
+  } else if (p.kind === 'openai') {
+    const r = await jfetch(`${p.base}/models`, { headers: bearer(key) });
+    list = (r.data || []).map((m) => ({ id: m.id, name: m.name || m.id, price: m.pricing }));
+    if (id === 'openrouter') {
+      const im = await jfetch(`${p.base}/models?output_modalities=image`, { headers: bearer(key) }).catch(() => ({ data: [] }));
+      const ids = new Set(list.map((m) => m.id));
+      for (const m of im.data || []) if (!ids.has(m.id)) list.push({ id: m.id, name: m.name, price: m.pricing });
+    }
+  } else if (p.kind === 'fal') {
+    list = Object.values(PRESETS.fal).flatMap((t) => Object.values(t).map(([, f]) => ({ id: f, name: f })));
+  }
+  modelCache.set(id, { at: Date.now(), list });
+  return list;
+}
+
+// Resolve provider + model for a task: user pin > mode preset (matched against live list) > fallback.
+export async function route(task, override = {}) {
+  const r = Settings.get('routing', {});
+  const mode = override.mode || r.mode || 'balanced';
+  const pin = { ...(r[task] || {}), ...override };
+  const cap = TASKS[task]?.cap || 'text';
+  const candidates = pin.provider ? [pin.provider] : ORDER[mode];
+  for (const id of candidates) {
+    if (!cfg(id).caps?.includes(cap) || !(await connected(id))) continue;
+    if (pin.provider === id && pin.model) return { provider: id, model: pin.model, mode };
+    const pre = PRESETS[id]?.[task]?.[mode];
+    let model = pre?.[1] || cfg(id).model || '';
+    if (pre) {
+      const live = await listModels(id).catch(() => []);
+      const m = live.map((x) => x.id).filter((x) => pre[0].test(x)).sort().reverse()[0];
+      if (m) model = m;
+    }
+    if (!model && (cfg(id).local || cfg(id).custom || id === 'chatgpt')) {
+      const live = await listModels(id).catch(() => []);
+      model = live[0]?.id || '';
+    }
+    if (model) return { provider: id, model, mode };
+  }
+  return null;
+}
+
+// ---------------- Text ----------------
+const bearer = (k) => (k ? { Authorization: `Bearer ${k}` } : {});
+const anthHeaders = (k) => ({ 'x-api-key': k, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' });
+async function jfetch(url, opt = {}) {
+  const res = await fetch(url, { ...opt, signal: opt.signal || AbortSignal.timeout(opt.timeout || 180000) });
+  const txt = await res.text();
+  let body; try { body = JSON.parse(txt); } catch { body = txt; }
+  if (!res.ok) {
+    const msg = body?.error?.message || body?.error || body?.detail?.message || body?.message || (typeof body === 'string' ? body.slice(0, 200) : res.statusText);
+    const e = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg)); e.status = res.status; throw e;
+  }
+  return body;
+}
+
+// messages: [{role:'user'|'assistant'|'tool', content, toolCalls?, toolCallId?, images?:[dataUrl]}]
+// tools: [{name, description, parameters}] -> { text, toolCalls:[{id,name,args}] }
+export async function chat({ task = 'write', provider, model, system, messages, tools, json, signal, maxTokens = 4096 }) {
+  const rt = provider ? { provider, model } : await route(task);
+  if (!rt) { const e = new Error('Connect an AI provider in Settings to use this.'); e.code = 'no_provider'; throw e; }
+  const p = cfg(rt.provider), key = keyOf(rt.provider);
+  let out;
+  if (p.kind === 'anthropic') out = await anthropicChat(p, key, rt.model, { system, messages, tools, signal, maxTokens });
+  else if (p.kind === 'chatgpt') out = await chatgptChat(rt.model, { system, messages, tools, signal });
+  else out = await openaiChat(rt.provider, p, key, rt.model, { system, messages, tools, json, signal, maxTokens });
+  Usage.log({ task, provider: rt.provider, model: rt.model, ...out.usage });
+  return { ...out, provider: rt.provider, model: rt.model };
+}
+
+async function openaiChat(id, p, key, model, { system, messages, tools, json, signal, maxTokens }) {
+  const msgs = [];
+  if (system) msgs.push({ role: 'system', content: system });
+  for (const m of messages) {
+    if (m.role === 'tool') msgs.push({ role: 'tool', tool_call_id: m.toolCallId, content: m.content });
+    else if (m.role === 'assistant') msgs.push({ role: 'assistant', content: m.content || null, ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args) } })) } : {}) });
+    else msgs.push({ role: 'user', content: m.images?.length ? [{ type: 'text', text: m.content }, ...m.images.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : m.content });
+  }
+  const body = { model, messages: msgs, max_tokens: maxTokens };
+  if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: t }));
+  if (json && !tools?.length) body.response_format = { type: 'json_object' };
+  if (id === 'openrouter') body.usage = { include: true };
+  const r = await jfetch(`${p.base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), ...(id === 'openrouter' ? { 'X-Title': 'Tsumugi' } : {}) }, body: JSON.stringify(body) });
+  const msg = r.choices?.[0]?.message || {};
+  return {
+    text: msg.content || '',
+    toolCalls: (msg.tool_calls || []).map((t) => ({ id: t.id, name: t.function.name, args: safeJSON(t.function.arguments) })),
+    usage: { tin: r.usage?.prompt_tokens, tout: r.usage?.completion_tokens, cost: r.usage?.cost },
+  };
+}
+
+async function anthropicChat(p, key, model, { system, messages, tools, signal, maxTokens }) {
+  const msgs = [];
+  for (const m of messages) {
+    if (m.role === 'tool') {
+      const block = { type: 'tool_result', tool_use_id: m.toolCallId, content: m.content };
+      const last = msgs.at(-1);
+      if (last?.role === 'user' && Array.isArray(last.content) && last.content[0]?.type === 'tool_result') last.content.push(block);
+      else msgs.push({ role: 'user', content: [block] });
+    } else if (m.role === 'assistant') {
+      const c = [];
+      if (m.content) c.push({ type: 'text', text: m.content });
+      for (const t of m.toolCalls || []) c.push({ type: 'tool_use', id: t.id, name: t.name, input: t.args || {} });
+      msgs.push({ role: 'assistant', content: c.length ? c : [{ type: 'text', text: '…' }] });
+    } else {
+      const c = [{ type: 'text', text: m.content || '…' }];
+      for (const u of m.images || []) { const [, mt, data] = u.match(/^data:(.+?);base64,(.+)$/) || []; if (data) c.unshift({ type: 'image', source: { type: 'base64', media_type: mt, data } }); }
+      msgs.push({ role: 'user', content: c });
+    }
+  }
+  const body = { model, max_tokens: maxTokens, messages: msgs, ...(system ? { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] } : {}) };
+  if (tools?.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+  const r = await jfetch(`${p.base}/messages`, { method: 'POST', signal, headers: anthHeaders(key), body: JSON.stringify(body) });
+  return {
+    text: r.content.filter((b) => b.type === 'text').map((b) => b.text).join(''),
+    toolCalls: r.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, args: b.input })),
+    usage: { tin: r.usage?.input_tokens, tout: r.usage?.output_tokens },
+  };
+}
+
+// ChatGPT sign-in has no native tool calling: tools are described in the prompt and
+// the model answers with a JSON envelope we parse back into tool calls.
+async function chatgptChat(model, { system, messages, tools, signal }) {
+  let sys = system || '';
+  if (tools?.length) sys += `\n\nTOOLS. To act, reply with ONLY JSON: {"calls":[{"name":"tool","args":{...}}]}. When finished, reply with ONLY JSON: {"reply":"text for the user"}.\n` + tools.map((t) => `- ${t.name}: ${t.description} args=${JSON.stringify(t.parameters.properties)}`).join('\n');
+  const input = messages.map((m) => ({
+    role: m.role === 'assistant' ? 'assistant' : 'user',
+    content: m.role === 'tool' ? `TOOL RESULT ${m.name || ''}: ${m.content}` : m.role === 'assistant' && m.toolCalls?.length ? JSON.stringify({ calls: m.toolCalls.map(({ name, args }) => ({ name, args })) }) : m.content || '',
+  }));
+  const { text } = await chatgpt.respond({ model, input, instructions: sys, signal });
+  if (!tools?.length) return { text, toolCalls: [], usage: {} };
+  const j = safeJSON(text.replace(/^```(json)?|```$/g, '').trim());
+  if (j?.calls?.length) return { text: '', toolCalls: j.calls.map((c, i) => ({ id: `c${Date.now()}${i}`, name: c.name, args: c.args || {} })), usage: {} };
+  return { text: j?.reply ?? text, toolCalls: [], usage: {} };
+}
+
+const safeJSON = (s) => { try { return typeof s === 'string' ? JSON.parse(s || '{}') : s || {}; } catch { const m = String(s).match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : {}; } catch { return {}; } } };
+export { safeJSON };
+
+// ---------------- Images ----------------
+// refs: [{mime, b64}] reference images for consistency. Returns [{mime, buf}]
+export async function image({ prompt, refs = [], aspect = '1:1', provider, model, signal }) {
+  const rt = provider ? { provider, model } : await route('image');
+  if (!rt) throw Object.assign(new Error('Connect an image provider in Settings, or copy the prompt to use elsewhere.'), { code: 'no_provider' });
+  const p = cfg(rt.provider), key = keyOf(rt.provider);
+  let out = [];
+  if (rt.provider === 'openrouter') {
+    const r = await jfetch(`${p.base}/images`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key) }, body: JSON.stringify({ model: rt.model, prompt, aspect_ratio: aspect, ...(refs.length ? { images: refs.map((x) => `data:${x.mime};base64,${x.b64}`) } : {}) }) });
+    out = (r.data || []).map((d) => ({ mime: d.media_type || 'image/png', buf: Buffer.from(d.b64_json, 'base64') }));
+  } else if (rt.provider === 'openai') {
+    const size = { '1:1': '1024x1024', '16:9': '1536x1024', '3:2': '1536x1024', '2:3': '1024x1536', '9:16': '1024x1536' }[aspect] || 'auto';
+    let r;
+    if (refs.length) {
+      const fd = new FormData();
+      fd.set('model', rt.model); fd.set('prompt', prompt); fd.set('size', size);
+      refs.forEach((x, i) => fd.append('image[]', new Blob([Buffer.from(x.b64, 'base64')], { type: x.mime }), `ref${i}.png`));
+      r = await jfetch(`${p.base}/images/edits`, { method: 'POST', signal, headers: bearer(key), body: fd });
+    } else r = await jfetch(`${p.base}/images/generations`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key) }, body: JSON.stringify({ model: rt.model, prompt, size }) });
+    out = r.data.map((d) => ({ mime: 'image/png', buf: Buffer.from(d.b64_json, 'base64') }));
+  } else if (rt.provider === 'gemini') {
+    const parts = [...refs.map((x) => ({ inline_data: { mime_type: x.mime, data: x.b64 } })), { text: prompt }];
+    const r = await jfetch(`${p.native}/models/${rt.model}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } } }) });
+    for (const part of r.candidates?.[0]?.content?.parts || []) { const d = part.inlineData || part.inline_data; if (d) out.push({ mime: d.mimeType || d.mime_type, buf: Buffer.from(d.data, 'base64') }); }
+  } else if (rt.provider === 'fal') {
+    const r = await falRun(key, rt.model, { prompt, aspect_ratio: aspect, ...(refs[0] ? { image_url: `data:${refs[0].mime};base64,${refs[0].b64}` } : {}) }, signal);
+    for (const im of r.images || []) out.push(await fetchMedia(im.url));
+  } else if (rt.provider === 'comfyui') {
+    out = await comfyRun(p, prompt, signal);
+  }
+  if (!out.length) throw new Error('The image service returned no image. Try again or switch model.');
+  Usage.log({ task: 'image', provider: rt.provider, model: rt.model });
+  return { images: out, provider: rt.provider, model: rt.model };
+}
+
+async function fetchMedia(url) { const r = await fetch(url); return { mime: r.headers.get('content-type') || 'application/octet-stream', buf: Buffer.from(await r.arrayBuffer()) }; }
+
+async function falRun(key, model, input, signal) {
+  const h = { Authorization: `Key ${key}`, 'content-type': 'application/json' };
+  const q = await jfetch(`https://queue.fal.run/${model}`, { method: 'POST', signal, headers: h, body: JSON.stringify(input) });
+  for (let i = 0; i < 400; i++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    const s = await jfetch(q.status_url, { headers: h, signal });
+    if (s.status === 'COMPLETED') return jfetch(q.response_url, { headers: h, signal });
+    if (s.status === 'FAILED' || s.error) throw new Error(s.error || 'Generation failed');
+  }
+  throw new Error('Timed out waiting for fal');
+}
+
+async function comfyRun(p, prompt, signal) {
+  if (!p.workflow) throw new Error('Paste a ComfyUI API workflow in Settings › ComfyUI.');
+  const wf = JSON.parse(String(p.workflow).replaceAll('{{prompt}}', JSON.stringify(prompt).slice(1, -1)).replaceAll('"{{seed}}"', String(Math.floor(Math.random() * 1e12))));
+  const { prompt_id } = await jfetch(`${p.base}/prompt`, { method: 'POST', signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt: wf }) });
+  for (let i = 0; i < 600; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const h = (await jfetch(`${p.base}/history/${prompt_id}`, { signal }))[prompt_id];
+    if (!h) continue;
+    const imgs = Object.values(h.outputs || {}).flatMap((o) => o.images || []);
+    return Promise.all(imgs.map((im) => fetchMedia(`${p.base}/view?filename=${encodeURIComponent(im.filename)}&subfolder=${encodeURIComponent(im.subfolder || '')}&type=${im.type}`)));
+  }
+  throw new Error('Timed out waiting for ComfyUI');
+}
+
+// ---------------- Video ----------------
+export async function video({ prompt, image: still, duration = 5, aspect = '16:9', signal }) {
+  const rt = await route('video');
+  if (!rt) throw Object.assign(new Error('Connect a video provider (fal) in Settings.'), { code: 'no_provider' });
+  const key = keyOf(rt.provider);
+  const r = await falRun(key, rt.model, { prompt, duration: String(duration), aspect_ratio: aspect, ...(still ? { image_url: `data:${still.mime};base64,${still.b64}` } : {}) }, signal);
+  const url = r.video?.url || r.videos?.[0]?.url;
+  if (!url) throw new Error('No video returned');
+  Usage.log({ task: 'video', provider: rt.provider, model: rt.model });
+  return { ...(await fetchMedia(url)), provider: rt.provider, model: rt.model };
+}
+
+// ---------------- Voice ----------------
+export async function voices(provider) {
+  const key = keyOf(provider);
+  if (provider === 'elevenlabs') {
+    const r = await jfetch('https://api.elevenlabs.io/v2/voices?page_size=100', { headers: { 'xi-api-key': key } });
+    return r.voices.map((v) => ({ id: v.voice_id, name: v.name, preview: v.preview_url, tags: Object.values(v.labels || {}).join(', ') }));
+  }
+  if (provider === 'openai') return ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse'].map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1) }));
+  if (provider === 'gemini') return ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Gacrux', 'Achernar', 'Sadachbia', 'Sulafat'].map((id) => ({ id, name: id }));
+  return [];
+}
+
+// direction: delivery note e.g. "whispering, afraid"
+export async function speak({ text, provider, voiceId, direction, signal }) {
+  let rt = provider ? { provider } : await route('voice');
+  if (!rt) throw Object.assign(new Error('Connect a voice provider in Settings.'), { code: 'no_provider' });
+  if (!rt.model) rt = { ...rt, ...((await route('voice', { provider: rt.provider })) || {}) };
+  const key = keyOf(rt.provider);
+  let res;
+  if (rt.provider === 'elevenlabs') {
+    const say = direction && /v3|v4/.test(rt.model) ? `[${direction}] ${text}` : text;
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId || 'JBFqnCBsd6RMkjVDRZzb')}?output_format=mp3_44100_128`, { method: 'POST', signal, headers: { 'xi-api-key': key, 'content-type': 'application/json' }, body: JSON.stringify({ text: say, model_id: rt.model }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.detail?.message || `ElevenLabs error ${r.status}`);
+    res = { mime: 'audio/mpeg', buf: Buffer.from(await r.arrayBuffer()) };
+  } else if (rt.provider === 'openai') {
+    const r = await fetch('https://api.openai.com/v1/audio/speech', { method: 'POST', signal, headers: { ...bearer(key), 'content-type': 'application/json' }, body: JSON.stringify({ model: rt.model, voice: voiceId || 'alloy', input: text, ...(direction ? { instructions: direction } : {}), response_format: 'mp3' }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error?.message || `OpenAI error ${r.status}`);
+    res = { mime: 'audio/mpeg', buf: Buffer.from(await r.arrayBuffer()) };
+  } else if (rt.provider === 'gemini') {
+    const r = await jfetch(`${PROVIDERS.gemini.native}/models/${rt.model}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts: [{ text: direction ? `Say ${direction}: ${text}` : text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceId || 'Kore' } } } } }) });
+    const pcm = Buffer.from(r.candidates[0].content.parts[0].inlineData.data, 'base64');
+    res = { mime: 'audio/wav', buf: wav(pcm, 24000) };
+  } else throw new Error('This voice provider is not supported for generation.');
+  Usage.log({ task: 'voice', provider: rt.provider, model: rt.model, tin: text.length });
+  return { ...res, provider: rt.provider, model: rt.model };
+}
+
+function wav(pcm, rate) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28);
+  h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}

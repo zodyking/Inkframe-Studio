@@ -1,0 +1,180 @@
+// Studio assistant: an agent with tools over the whole database and UI.
+import { Entities, Series, db, uid } from '../db.mjs';
+import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
+import { entityBlock, tokens } from '../../shared/compile.js';
+import { chat } from './providers.mjs';
+import { generateFor } from './media.mjs';
+
+const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map'];
+
+const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
+  + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
+  + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
+  + `\nseries bible (update_series): logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative`;
+
+const TOOLS = [
+  { name: 'search', description: 'Find records by name, alias or content across the series. Use before acting on anything named by the user.', parameters: { type: 'object', properties: { query: { type: 'string' }, type: { type: 'string', enum: ALL_TYPES } }, required: ['query'] } },
+  { name: 'get', description: 'Read a record in full.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  { name: 'create', description: 'Create a record. data uses schema field keys. Ref fields accept ids or exact names.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ALL_TYPES }, name: { type: 'string' }, data: { type: 'object' } }, required: ['type', 'name'] } },
+  { name: 'update', description: 'Change a record. set replaces fields; append adds items to list fields (abilities, outfits, forms, relations, arcs, laws, landmarks, trivia, pages, scenes).', parameters: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, set: { type: 'object' }, append: { type: 'object' } }, required: ['id'] } },
+  { name: 'delete', description: 'Delete a record (restorable from history). Only when the user clearly asks.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+  { name: 'update_series', description: 'Update the series bible / style guide.', parameters: { type: 'object', properties: { name: { type: 'string' }, set: { type: 'object' } } } },
+  { name: 'open', description: 'Show something in the app: a record id, or a view (home, characters, world, manga, anime, voice, library, settings).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' } } } },
+  { name: 'generate_image', description: 'Generate artwork for a record: character reference slot (Front, Three-quarter, Side, Back, Face, Expressions), location/world/item gallery, or a manga panel / anime shot (pass frame path like "p0.f2" for page 0 panel 2 or "s1.f0" for scene 1 shot 0).', parameters: { type: 'object', properties: { id: { type: 'string' }, slot: { type: 'string' }, frame: { type: 'string' }, extra: { type: 'string', description: 'extra art direction' } }, required: ['id'] } },
+];
+
+function resolveRef(sid, refType, v) {
+  if (!v || typeof v !== 'string') return v;
+  if (Entities.get(v)) return v;
+  const r = db.prepare('SELECT id FROM entities WHERE series_id=? AND type=? AND lower(name)=lower(?)').get(sid, refType, v.trim());
+  return r?.id || v;
+}
+
+function normalize(sid, type, k, v) {
+  const f = fieldOf(type, k);
+  if (!f) return v;
+  const norm = (fd, val) => {
+    if (fd.t === 'tags') return Array.isArray(val) ? val.map(String) : String(val).split(',').map((s) => s.trim()).filter(Boolean);
+    if (fd.t === 'colors') return (Array.isArray(val) ? val : [val]).map((c) => (typeof c === 'string' ? { hex: c.match(/#[0-9a-f]{3,8}/i)?.[0] || '#888888', name: c.replace(/#[0-9a-f]{3,8}/i, '').trim() } : c));
+    if (fd.t === 'ref') return resolveRef(sid, fd.ref, val);
+    if (fd.t === 'refs') return (Array.isArray(val) ? val : [val]).map((x) => resolveRef(sid, fd.ref, x));
+    if (fd.t === 'num') return Number(val);
+    if (fd.t === 'list') return (Array.isArray(val) ? val : [val]).map((it) => {
+      const o = { id: it.id || uid() };
+      for (const s of fd.of) if (it[s.k] !== undefined) o[s.k] = norm(s, it[s.k]);
+      return o;
+    });
+    return typeof val === 'string' ? val : val && typeof val === 'object' && fd.t !== 'unlock' ? JSON.stringify(val) : val;
+  };
+  return norm(f, v);
+}
+
+const withIds = (arr) => (arr || []).map((x) => (x && typeof x === 'object' && !x.id ? { id: uid(), ...x } : x));
+function fixProduction(type, d) {
+  if (type === 'chapter' && d.pages) d.pages = withIds(d.pages).map((p) => ({ layout: '4', ...p, panels: withIds(p.panels).map((f) => ({ ...f, dialogue: withIds(f.dialogue) })) }));
+  if (type === 'episode' && d.scenes) d.scenes = withIds(d.scenes).map((s) => ({ ...s, shots: withIds(s.shots).map((f) => ({ ...f, dialogue: withIds(f.dialogue) })) }));
+  return d;
+}
+
+function search(sid, q, type) {
+  const terms = String(q).toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = Entities.all(sid).filter((e) => !type || e.type === type);
+  const scored = rows.map((e) => {
+    const name = (e.name + ' ' + (e.data.aliases || []).join(' ') + ' ' + (e.data.epithet || '')).toLowerCase();
+    const body = JSON.stringify(e.data).toLowerCase();
+    const compact = name.replace(/[^a-z0-9]/g, '');
+    let s = 0;
+    for (const t of terms) { if (name.includes(t)) s += 10; else if (compact.includes(t.replace(/[^a-z0-9]/g, ''))) s += 8; else if (body.includes(t)) s += 2; }
+    if (name.trim() === String(q).toLowerCase()) s += 20;
+    return { e, s };
+  }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 8);
+  return scored.map(({ e }) => ({ id: e.id, type: e.type, name: e.name, summary: (e.data.summary || e.data.synopsis || '').slice(0, 120) }));
+}
+
+function indexOf(sid) {
+  const by = {};
+  for (const e of Entities.all(sid)) (by[e.type] ||= []).push(`${e.name}${e.type === 'chapter' || e.type === 'episode' ? ` #${e.data.number ?? ''}` : ''} [${e.id}]`);
+  return Object.entries(by).map(([t, l]) => `${t}: ${l.slice(0, 120).join('; ')}${l.length > 120 ? ` …+${l.length - 120}` : ''}`).join('\n');
+}
+
+export async function runAgent({ seriesId, messages, focus, emit, signal }) {
+  const series = Series.get(seriesId);
+  const graph = Object.fromEntries(Entities.all(seriesId).map((e) => [e.id, e]));
+  const open = focus?.id && graph[focus.id];
+  const system = `You are the built-in assistant of Tsumugi, an anime & manga production studio. You operate the app for the user through tools: you can read, create and edit every record (characters, worlds, locations, factions, items, lore, manga chapters, anime episodes, the series bible), navigate the UI and generate artwork.
+Rules:
+- "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
+- Write rich, specific, canon-consistent content grounded in the records. Respect "Hard rules" of the world and the power system.
+- Prefer one update with many fields over many small calls. Fill lists with complete items.
+- Never invent ids. Keep replies short: say what you changed, no markdown headings.
+Series: ${series?.name} — ${series?.data?.logline || ''}
+User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}
+${open ? `OPEN RECORD [${open.id}]:\n${open.type === 'chapter' || open.type === 'episode' ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : 'No record open.'}
+INDEX:\n${indexOf(seriesId)}
+SCHEMA:\n${schemaDigest()}`;
+
+  const convo = messages.map((m) => ({ role: m.role, content: m.content, images: m.images }));
+  const changes = [];
+  for (let step = 0; step < 14; step++) {
+    const r = await chat({ task: 'agent', system, messages: convo, tools: TOOLS, signal, maxTokens: 8000 });
+    if (!r.toolCalls.length) { emit({ type: 'reply', text: r.text, model: r.model, changes }); return { text: r.text, changes }; }
+    convo.push({ role: 'assistant', content: r.text, toolCalls: r.toolCalls });
+    if (r.text) emit({ type: 'thinking', text: r.text });
+    for (const call of r.toolCalls) {
+      let result;
+      try { result = await exec(seriesId, call.name, call.args || {}, { emit, changes, signal }); }
+      catch (e) { result = { error: e.message }; }
+      emit({ type: 'tool', name: call.name, args: call.args, ok: !result?.error });
+      convo.push({ role: 'tool', toolCallId: call.id, name: call.name, content: JSON.stringify(result).slice(0, 12000) });
+    }
+  }
+  const text = 'Done.';
+  emit({ type: 'reply', text, changes });
+  return { text, changes };
+}
+
+const lastHist = (id) => db.prepare('SELECT max(id) h FROM history WHERE entity_id=?').get(id)?.h;
+
+async function exec(sid, name, a, { emit, changes, signal }) {
+  switch (name) {
+    case 'search': return search(sid, a.query, a.type);
+    case 'get': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
+      const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
+      return { id: e.id, type: e.type, name: e.name, facts: TYPES[e.type] ? entityBlock(e, g, { focus: 'all' }) : undefined, data: e.data };
+    }
+    case 'create': {
+      const data = {};
+      for (const [k, v] of Object.entries(a.data || {})) data[k] = TYPES[a.type] ? normalize(sid, a.type, k, v) : v;
+      const e = Entities.create(sid, a.type, a.name, fixProduction(a.type, data), 'ai');
+      changes.push({ id: e.id, created: true });
+      emit({ type: 'changed', id: e.id });
+      return { id: e.id, name: e.name };
+    }
+    case 'update': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
+      const data = { ...e.data };
+      for (const [k, v] of Object.entries(a.set || {})) data[k] = TYPES[e.type] ? normalize(sid, e.type, k, v) : v;
+      for (const [k, v] of Object.entries(a.append || {})) {
+        const add = TYPES[e.type] ? normalize(sid, e.type, k, Array.isArray(v) ? v : [v]) : withIds(Array.isArray(v) ? v : [v]);
+        data[k] = [...(data[k] || []), ...add];
+      }
+      Entities.update(e.id, { name: a.name, data: fixProduction(e.type, data) }, { source: 'ai' });
+      changes.push({ id: e.id, hist: lastHist(e.id) });
+      emit({ type: 'changed', id: e.id });
+      return { ok: true, id: e.id };
+    }
+    case 'delete': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
+      Entities.remove(e.id); changes.push({ id: e.id, deleted: true, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id, deleted: true });
+      return { ok: true };
+    }
+    case 'update_series': {
+      const s = Series.get(sid);
+      Series.update(sid, { name: a.name, data: { ...s.data, ...(a.set || {}) } });
+      emit({ type: 'changed', series: true });
+      return { ok: true };
+    }
+    case 'open': emit({ type: 'navigate', id: a.id, view: a.view, etype: a.id && Entities.get(a.id)?.type }); return { ok: true };
+    case 'generate_image': {
+      const r = await generateFor(sid, a, signal);
+      changes.push({ id: a.id, hist: lastHist(a.id) });
+      emit({ type: 'changed', id: a.id });
+      return r;
+    }
+  }
+  return { error: 'unknown tool' };
+}
+
+// Undo a batch of assistant changes.
+export function undo(changes) {
+  for (const c of [...changes].reverse()) {
+    if (c.created) Entities.remove(c.id);
+    else if (c.deleted) {
+      const h = db.prepare('SELECT data FROM history WHERE id=?').get(c.hist);
+      const old = h && JSON.parse(h.data).__deleted;
+      if (old) db.prepare('INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?)').run(old.id, old.seriesId, old.type, old.name, JSON.stringify(old.data), old.created, Date.now());
+    } else if (c.hist) Entities.restore(c.id, c.hist);
+  }
+}
+export { search, tokens };

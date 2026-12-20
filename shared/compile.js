@@ -1,0 +1,169 @@
+// Context compiler + lossless prompt optimizer.
+// Picks only the facts a task needs (relevance), then packs them densely (compaction),
+// then proves nothing selected was dropped (verification).
+import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
+
+export const tokens = (s) => Math.ceil(String(s || '').length / 4);
+
+const flat = (v, g) => {
+  if (isEmpty(v)) return '';
+  if (Array.isArray(v)) return v.map((x) => (typeof x === 'object' ? [x.name, x.hex].filter(Boolean).join(' ') : refName(g, x))).filter(Boolean).join(', ');
+  if (typeof v === 'object') return v.hex || '';
+  return refName(g, v);
+};
+const refName = (g, v) => (typeof v === 'string' && g?.[v] ? g[v].name : String(v));
+
+// facts: [[label, value]] restricted to fields tagged for the given focus
+export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilities } = {}) {
+  if (!e) return [];
+  const d = e.data || {};
+  const want = (f) => focus === 'all' || f[focus];
+  const out = [];
+  for (const f of fieldsOf(e.type)) {
+    if (!want(f) || isEmpty(d[f.k]) || f.t === 'images' || f.k === 'unlock') continue;
+    if (f.t === 'list') {
+      let items = (d[f.k] || []).filter((x) => revealed(x.unlock, point));
+      if (f.k === 'outfits') { items = outfit ? items.filter((x) => x.name === outfit) : items.slice(0, 1); }
+      if (f.k === 'forms') { if (!form) continue; items = items.filter((x) => x.name === form); }
+      if (f.k === 'abilities' && abilities?.length) items = items.filter((x) => abilities.includes(x.name));
+      if (f.k === 'relations') continue; // handled by scene-level relation pass
+      for (const it of items) {
+        const sub = f.of.filter((s) => s.t !== 'images' && s.t !== 'unlock' && !isEmpty(it[s.k]) && (focus !== 'visual' || ['name', 'description', 'appearance', 'visual', 'colors'].includes(s.k)));
+        const name = it.name || it.rule || it.fact || '';
+        const rest = sub.filter((s) => s.k !== 'name' && s.k !== 'rule').map((s) => flat(it[s.k], g)).filter(Boolean).join('; ');
+        out.push([TYPES[e.type].sections.find((s) => s.fields.includes(f)).label.replace(/s$/, ''), [name, rest].filter(Boolean).join(': ')]);
+      }
+      continue;
+    }
+    const v = flat(d[f.k], g);
+    if (v) out.push([f.label, v]);
+  }
+  return out;
+}
+
+const packFacts = (facts) => {
+  // merge repeated labels: "Ability: A; Ability: B" -> "Abilities: A | B"
+  const m = new Map();
+  for (const [k, v] of facts) m.set(k, m.has(k) ? m.get(k) + ' | ' + v : v);
+  return [...m].map(([k, v]) => `${k}: ${v}`).join('\n');
+};
+
+export function entityBlock(e, g, opts) {
+  const facts = entityFacts(e, g, opts);
+  const head = e.name + (e.data?.epithet ? ` "${e.data.epithet}"` : '') + ` (${TYPES[e.type]?.label || e.type})`;
+  return `## ${head}\n${packFacts(facts)}`.trim();
+}
+
+export function locationChain(id, g) {
+  const chain = [];
+  let cur = g[id]; const seen = new Set();
+  while (cur && !seen.has(cur.id)) { seen.add(cur.id); chain.push(cur); cur = g[cur.data?.parent]; }
+  return chain;
+}
+
+// Build context for any scene-like task.
+// cast: [{id, outfit, form, abilities}], loc: id, focus, point
+export function sceneContext(g, { series, cast = [], loc, focus = 'story', point, extra = [] }) {
+  const parts = [];
+  if (series?.data) {
+    const s = series.data;
+    const bits = focus === 'visual' ? [s.artStyle, s.lineWork, s.coloring] : [s.logline, s.tone, s.genre?.join?.(', ')];
+    const line = bits.filter(Boolean).join(' | ');
+    if (line) parts.push(`# ${series.name}\n${line}`);
+  }
+  const present = new Set(cast.map((c) => c.id));
+  for (const c of cast) if (g[c.id]) parts.push(entityBlock(g[c.id], g, { focus, point, ...c }));
+  if (focus !== 'visual') {
+    const rel = [];
+    for (const c of cast) for (const r of g[c.id]?.data?.relations || []) {
+      if (present.has(r.target) && revealed(r.unlock, point)) rel.push(`${g[c.id].name} → ${g[r.target]?.name}: ${[r.kind, r.detail].filter(Boolean).join(', ')}`);
+    }
+    if (rel.length) parts.push(`## Relationships\n${rel.join('\n')}`);
+  }
+  if (loc && g[loc]) {
+    const [here, ...up] = locationChain(loc, g);
+    parts.push(entityBlock(here, g, { focus, point }) + (up.length ? `\nWithin: ${up.map((x) => x.name).join(' › ')}` : ''));
+    const world = g[here.data?.world] || up.map((x) => g[x.data?.world]).find(Boolean);
+    if (world && focus !== 'voice') parts.push(entityBlock(world, g, { focus, point }));
+  }
+  for (const id of extra) if (g[id]) parts.push(entityBlock(g[id], g, { focus, point }));
+  return parts.filter(Boolean).join('\n\n');
+}
+
+// ---------- Lossless optimizer ----------
+const FILLER = [
+  /\b(please|kindly)\b[,]?\s*/gi,
+  /\b(i want you to|i would like you to|i need you to|can you|could you|make sure (to|that)|be sure to|try to)\s+/gi,
+  /\b(very|really|extremely|super|highly) (detailed)\b/gi,
+  /\b(basically|actually|just|simply)\s+/gi,
+];
+const STOP = new Set('a an the and or of to in on at for with by from is are be as it its this that these those into over under very really just please kindly basically actually simply i you we can could would like want need make sure try'.split(' '));
+const words = (s) => (String(s).toLowerCase().match(/[\p{L}\p{N}#'-]+/gu) || []).filter((w) => !STOP.has(w));
+
+export function optimizePrompt(input) {
+  let s = String(input || '').replace(/\r/g, '');
+  for (const re of FILLER) s = s.replace(re, (m, a, b, c) => (/detailed/i.test(m) ? 'highly detailed' : ''));
+  // dedupe identical lines, then identical comma phrases within a line
+  const seenLine = new Set();
+  s = s.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trim()).filter((l) => {
+    const key = l.toLowerCase();
+    if (!l) return true;
+    if (seenLine.has(key)) return false;
+    seenLine.add(key); return true;
+  }).map((l) => {
+    const seen = new Set();
+    return l.split(/,\s*/).filter((p) => { const k = p.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).join(', ');
+  }).join('\n').replace(/\n{3,}/g, '\n\n').replace(/\s+([.,;:])/g, '$1').trim();
+  const before = new Set(words(input)), after = new Set(words(s));
+  const missing = [...before].filter((w) => !after.has(w));
+  if (missing.length) return { text: String(input).trim(), before: tokens(input), after: tokens(input), lossless: true, missing: [] };
+  return { text: s, before: tokens(input), after: tokens(s), lossless: true, missing };
+}
+
+// Every selected fact must survive into the final prompt.
+export function verify(prompt, facts) {
+  const low = prompt.toLowerCase();
+  const missing = facts.filter(([, v]) => v && !low.includes(String(v).toLowerCase().slice(0, 40)));
+  return { ok: !missing.length, missing };
+}
+
+// ---------- Prompt builders ----------
+const castVisual = (g, cast, point) => cast.filter((c) => g[c.id]).map((c) => {
+  const e = g[c.id];
+  const f = entityFacts(e, g, { focus: 'visual', point, ...c });
+  return `${e.name}: ${f.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}`;
+});
+
+export function framePrompt(g, { series, frame, medium = 'manga', point }) {
+  const s = series?.data || {};
+  const style = medium === 'manga'
+    ? [s.mangaStyle || 'black and white manga, screentone shading, clean inked lineart', s.artStyle]
+    : [s.animeStyle || 'anime key visual, cel shading, cinematic lighting', s.artStyle, s.coloring];
+  const loc = frame.location && g[frame.location];
+  const locFacts = loc ? entityFacts(loc, g, { focus: 'visual', point }).map(([, v]) => v) : [];
+  const lines = [
+    style.filter(Boolean).join(', '),
+    [frame.shot && (/shot|view|pov|insert|over/i.test(frame.shot) ? frame.shot : frame.shot + ' shot'), frame.angle, medium === 'anime' && frame.move && frame.move !== 'Static' ? `${frame.move} camera` : ''].filter(Boolean).join(', '),
+    frame.action,
+    ...castVisual(g, frame.cast || [], point),
+    loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
+    frame.mood ? `Mood: ${frame.mood}` : '',
+    s.negative ? `Avoid: ${s.negative}` : '',
+  ];
+  return optimizePrompt(lines.filter(Boolean).join('\n')).text;
+}
+
+export function refImages(g, frame) {
+  const out = [];
+  for (const c of frame.cast || []) {
+    const e = g[c.id]; if (!e) continue;
+    const views = e.data?.views || [];
+    const o = (e.data?.outfits || []).find((x) => x.name === c.outfit);
+    const fm = (e.data?.forms || []).find((x) => x.name === c.form);
+    const pick = (fm?.image?.[0]) || (o?.image?.[0]) || views.find((v) => v.slot === 'Front') || views[0];
+    if (pick) out.push(pick.asset || pick);
+  }
+  const loc = g[frame.location];
+  if (loc?.data?.images?.[0]) out.push(loc.data.images[0].asset || loc.data.images[0]);
+  return out.filter(Boolean).slice(0, 6);
+}
