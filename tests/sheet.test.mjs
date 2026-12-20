@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { backgroundMask, findCuts, contentBox, keyOut } from '../web/src/lib/sheet.js';
+
+// White sheet with dark figures at the given column ranges; each figure has a white "eye" inside.
+function sheet(w, h, figs, alpha = false) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set(alpha ? [0, 0, 0, 0] : [250, 250, 250, 255], i * 4);
+  for (const [a, b, top = 10] of figs) for (let y = top; y < h - 10; y++) for (let x = a; x < b; x++) data.set([40, 50, 90, 255], (y * w + x) * 4);
+  for (const [a, b, top = 10] of figs) { const x = (a + b) >> 1, y = top + 5; data.set([255, 255, 255, 255], (y * w + x) * 4); }
+  return { data, width: w, height: h };
+}
+const figs = [[10, 40], [60, 90], [110, 140], [160, 190], [215, 235, 60]];
+
+test('finds five figures on an opaque sheet and keeps white inside them', () => {
+  const img = sheet(250, 120, figs);
+  const m = backgroundMask(img);
+  assert.equal(m.transparent, false);
+  const cuts = findCuts(m.bg, 250, 120, 5);
+  assert.equal(cuts.length, 6);
+  figs.forEach(([a, b], i) => assert.ok(cuts[i] * 250 <= a && cuts[i + 1] * 250 >= b, `segment ${i}`));
+  assert.equal(m.bg[15 * 250 + 25], 0, 'interior white is not background');
+  const box = contentBox(m.bg, 250, 120, Math.round(cuts[4] * 250), 250, 0);
+  assert.deepEqual(box, { x: 215, y: 60, w: 20, h: 50 });
+  keyOut(img, m.bg, m.color);
+  assert.equal(img.data[3], 0);
+  assert.equal(img.data[(50 * 250 + 25) * 4 + 3], 255);
+});
+
+test('uses alpha on transparent sheets and merges extra blobs down to the count', () => {
+  const img = sheet(250, 120, [[10, 20], [24, 40], ...figs.slice(1)], true);
+  const m = backgroundMask(img);
+  assert.equal(m.transparent, true);
+  assert.equal(findCuts(m.bg, 250, 120, 5).length, 6);
+});
+
+test('falls back to even cuts when nothing is found', () => {
+  const img = sheet(100, 50, []);
+  assert.deepEqual(findCuts(backgroundMask(img).bg, 100, 50, 4), [0, 0.25, 0.5, 0.75, 1]);
+});

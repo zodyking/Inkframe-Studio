@@ -162,7 +162,7 @@ export function refImages(g, frame) {
     const views = e.data?.views || [];
     const o = (e.data?.outfits || []).find((x) => x.name === c.outfit);
     const fm = (e.data?.forms || []).find((x) => x.name === c.form);
-    const pick = (fm?.image?.[0]) || (o?.image?.[0]) || views.find((v) => v.slot === 'Front') || views[0];
+    const pick = (fm?.image?.[0]) || (o?.image?.[0]) || views.find((v) => v.slot === 'Front') || views.find((v) => v.slot !== 'Sheet');
     if (pick) out.push(pick.asset || pick);
   }
   const loc = g[frame.location];
