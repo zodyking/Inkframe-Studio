@@ -7,6 +7,7 @@ import { Modal, Spinner, useAsync, AutoText } from '../ui/kit.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
+import { NameGen } from '../ui/names.jsx';
 
 export default function Collection({ types, title }) {
   const { byType, nav } = useStudio();
@@ -74,7 +75,7 @@ export function NewRecord({ type, onClose, data = {} }) {
     <Modal title={`New ${T.label.toLowerCase()}`} icon={<TypeIcon type={type} size={18} />} onClose={onClose}
       footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || (!name.trim() && !concept.trim())} onClick={go}>{busy ? <Spinner /> : concept && ai ? <Wand2 size={15} /> : <Plus size={15} />}{concept && ai ? 'Create with AI' : 'Create'}</button></>}>
       <div className="col">
-        <div><label className="f">Name</label><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} /></div>
+        <div><label className="f">Name</label><div className="name-wrap inp-wrap"><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} />{type === 'character' && <NameGen data={data} concept={concept} onPick={setName} />}</div></div>
         {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><AutoText value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
         {busy && concept && <div className="row dim small"><Spinner />Writing profile…</div>}
       </div>

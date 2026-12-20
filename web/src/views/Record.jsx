@@ -9,6 +9,7 @@ import { Field } from '../ui/fields.jsx';
 import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, AutoText, Lightbox } from '../ui/kit.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { viewFor, createMissingRefs } from '../ui/fields.jsx';
+import { NameGen, Say } from '../ui/names.jsx';
 
 export function portraitOf(e) {
   const d = e?.data || {};
@@ -41,7 +42,11 @@ export default function Record({ id }) {
         </div>}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="epi">{[e.data.epithet, e.data.kind || e.data.role || T.label].filter(Boolean).join(' · ')}</div>
-          <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />
+          <div className="name-wrap">
+            <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />
+            {e.type === 'character' && <NameGen id={id} onPick={(n) => update(id, { name: n })} />}
+          </div>
+          {e.type === 'character' && mode === 'wiki' && <Say e={e} />}
         </div>
         <div className="seg">
           <button className={mode === 'wiki' ? 'on' : ''} onClick={() => setMode2('wiki')}><BookOpenText size={15} />Wiki</button>
@@ -264,7 +269,7 @@ function Wiki({ e, onEdit }) {
   const isChar = e.type === 'character';
   const info = infoKeys(e.type);
   const infoFields = fieldsOf(e.type).filter((f) => info.has(f.k) && !isEmpty(d[f.k]));
-  const skip = new Set([...info, 'summary', 'epithet']);
+  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation']);
   const params = paramFacts(e, ents);
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const debutM = app.ch[0], debutA = app.ep[0];

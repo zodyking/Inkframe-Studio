@@ -64,6 +64,7 @@ export const TYPES = {
       { id: 'core', label: 'Profile', fields: [
         { k: 'epithet', label: 'Epithet', t: 'text', story: 1 },
         { k: 'aliases', label: 'Aliases', t: 'tags', story: 1 },
+        { k: 'pronunciation', label: 'Pronunciation', t: 'text', voice: 1, auto: 'say' },
         { k: 'role', label: 'Role', t: 'select', story: 1, opts: ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival', 'Mentor', 'Ally', 'Supporting', 'Minor', 'Background'] },
         { k: 'species', label: 'Species', t: 'text', story: 1, visual: 1 },
         { k: 'gender', label: 'Gender', t: 'text', story: 1, visual: 1, voice: 1 },

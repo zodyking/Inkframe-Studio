@@ -9,7 +9,9 @@ import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync, Modal } fr
 import { hasArt, hasLook } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
+import { pronounce } from '@shared/pronounce.js';
 
+const autoSay = (e) => (e.data.sayAuto?.name === e.name ? e.data.sayAuto.text : pronounce(e.name)?.text) || '—';
 const uid = () => Math.random().toString(36).slice(2, 12);
 
 export function Field({ f, value, onChange, entity, compact }) {
@@ -30,7 +32,7 @@ export function FieldInput({ f, value, onChange, entity, part }) {
     case 'list': return <ListField f={f} value={value || []} onChange={onChange} entity={entity} />;
     case 'images': return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
     case 'unlock': return <Unlock value={value || {}} onChange={onChange} />;
-    default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder="—" />;
+    default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder={f.auto === 'say' && entity ? autoSay(entity) : '—'} />;
   }
 }
 
