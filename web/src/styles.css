@@ -398,6 +398,8 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .sheet-bar.drag { border-color: var(--acc2); }
 .slot.view img { position: absolute; inset: 0; object-fit: contain; padding: 30px 8px 8px; box-sizing: border-box; }
 .slot.view .lbl { z-index: 1; }
+.slot.ph img { position: absolute; inset: 0; object-fit: contain; padding: 30px 8px 8px; box-sizing: border-box; opacity: .35; cursor: default; }
+.slot.ph .acts { position: absolute; inset: auto 0 0 0; z-index: 1; }
 .split-wrap { width: fit-content; max-width: 100%; margin: 0 auto; }
 .sheet-bar img { height: 72px; max-width: 50%; object-fit: contain; border-radius: 8px; cursor: zoom-in; }
 .split-stage { position: relative; border-radius: var(--r); overflow: hidden; user-select: none; touch-action: none; }

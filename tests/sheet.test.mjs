@@ -38,3 +38,11 @@ test('falls back to even cuts when nothing is found', () => {
   const img = sheet(100, 50, []);
   assert.deepEqual(findCuts(backgroundMask(img).bg, 100, 50, 4), [0, 0.25, 0.5, 0.75, 1]);
 });
+
+test('splits a six-panel sheet with a wider close-up at the end', () => {
+  const six = [[10, 40], [60, 90], [110, 140], [160, 190], [210, 240], [262, 320, 30]];
+  const m = backgroundMask(sheet(330, 120, six));
+  const cuts = findCuts(m.bg, 330, 120, 6);
+  assert.equal(cuts.length, 7);
+  six.forEach(([a, b], i) => assert.ok(cuts[i] * 330 <= a && cuts[i + 1] * 330 >= b, `segment ${i}`));
+});

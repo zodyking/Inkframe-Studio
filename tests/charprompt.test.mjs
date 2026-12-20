@@ -7,7 +7,7 @@ const char = (views = [], extra = {}) => ({ id: 'c1', type: 'character', name: '
 
 test('sheet prompt carries series look, canon and transparency', () => {
   const j = characterJob(char(), {}, series, { slot: 'Sheet' });
-  for (const s of ['Tidebound', 'A diver hunts sunken gods', 'Fantasy', 'soft cel shading', 'sea-glass accents', 'teal bob', 'wiry diver', 'transparent background', 'extra fingers', 'five separate views']) assert.ok(j.prompt.includes(s), s);
+  for (const s of ['Tidebound', 'A diver hunts sunken gods', 'Fantasy', 'soft cel shading', 'sea-glass accents', 'teal bob', 'wiry diver', 'transparent background', 'extra fingers', 'six separate panels', '5. Back:', '6. Close-up:', 'do not skip the back view']) assert.ok(j.prompt.includes(s), s);
   assert.equal(j.aspect, '16:9'); assert.equal(j.transparent, true); assert.deepEqual(j.refs, []);
   assert.ok(!j.prompt.includes('Abyss form'), 'forms stay out of base sheet');
 });
@@ -45,4 +45,11 @@ test('views are neutral; expression sheet is head shots from neutral plus chibi'
   assert.ok(!j.prompt.includes('Neutral expression,'));
   for (const s of ['close-up head shots only', 'starting with neutral: neutral, happy', 'scared', 'chibi']) assert.ok(j.prompt.includes(s), s);
   assert.equal(j.aspect, '1:1');
+});
+
+test('expression sheet draws from the face close-up when there is one', () => {
+  const j = characterJob(char([{ slot: 'Front', asset: 'a1' }, { slot: 'Close-up', asset: 'c1' }]), {}, series, { slot: 'Expressions' });
+  assert.deepEqual(j.refs, ['c1']);
+  assert.ok(j.prompt.includes('approved Close-up design'));
+  assert.deepEqual(characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { slot: 'Expressions' }).refs, ['a1']);
 });
