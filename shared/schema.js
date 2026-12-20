@@ -74,6 +74,7 @@ export const TYPES = {
         { k: 'summary', label: 'Summary', t: 'long', story: 1 },
       ] },
       { id: 'look', label: 'Appearance', fields: [
+        { k: 'concept', label: 'Concept', t: 'long', visual: 1 },
         { k: 'height', label: 'Height', t: 'text', visual: 1 },
         { k: 'build', label: 'Build', t: 'text', visual: 1 },
         { k: 'face', label: 'Face', t: 'text', visual: 1 },

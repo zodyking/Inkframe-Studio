@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { characterJob, hasArt } from '../shared/charprompt.js';
+
+const series = { name: 'Tidebound', data: { logline: 'A diver hunts sunken gods', genre: ['Fantasy'], tone: 'wistful', artStyle: 'soft cel shading', coloring: 'sea-glass accents', negative: 'extra fingers' } };
+const char = (views = [], extra = {}) => ({ id: 'c1', type: 'character', name: 'Mira', data: { hair: 'teal bob', concept: 'wiry diver, scarred hands', views, forms: [{ id: 'f1', name: 'Abyss form', appearance: 'glowing gill lines' }], ...extra } });
+
+test('sheet prompt carries series look, canon and transparency', () => {
+  const j = characterJob(char(), {}, series, { slot: 'Sheet' });
+  for (const s of ['Tidebound', 'A diver hunts sunken gods', 'Fantasy', 'soft cel shading', 'sea-glass accents', 'teal bob', 'wiry diver', 'transparent background', 'extra fingers', 'five separate views']) assert.ok(j.prompt.includes(s), s);
+  assert.equal(j.aspect, '16:9'); assert.equal(j.transparent, true); assert.deepEqual(j.refs, []);
+  assert.ok(!j.prompt.includes('Abyss form'), 'forms stay out of base sheet');
+});
+
+test('concept brief is not repeated once saved', () => {
+  const j = characterJob(char(), {}, series, { slot: 'Sheet', brief: 'wiry diver, scarred hands' });
+  assert.equal(j.prompt.split('wiry diver').length, 2);
+});
+
+test('missing view uses the front view as reference and the brief', () => {
+  const j = characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { slot: 'Back', brief: 'harpoon slung across back' });
+  assert.deepEqual(j.refs, ['a1']);
+  assert.ok(j.prompt.includes('harpoon slung') && j.prompt.includes('approved Front design'));
+  assert.ok(hasArt(char([{ slot: 'Front', asset: 'a1' }])) && !hasArt(char()));
+});
+
+test('transformation prompt uses the unsaved item and the base design', () => {
+  const item = { name: 'Storm form', appearance: 'white hair, crackling eyes' };
+  const j = characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { part: { list: 'forms', index: 5, item }, brief: 'lightning cape' });
+  for (const s of ['transformation design', 'Storm form', 'crackling eyes', 'lightning cape', 'transparent background']) assert.ok(j.prompt.includes(s), s);
+  assert.deepEqual(j.refs, ['a1']);
+});
