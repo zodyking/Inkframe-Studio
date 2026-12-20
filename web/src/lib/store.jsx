@@ -14,7 +14,7 @@ export function StudioProvider({ children }) {
   const [series, setSeries] = useState(null);
   const [ents, setEnts] = useState({});
   const [toasts, setToasts] = useState([]);
-  const [assistant, setAssistant] = useState(() => localStorage.getItem('ink.assistant') !== '0');
+  const [assistant, setAssistant] = useState(() => localStorage.getItem('ink.assistant') === '1');
   const [settings, setSettings] = useState(null);
   const timers = useRef({}), pending = useRef({}), live = useRef({});
   live.current = ents;
