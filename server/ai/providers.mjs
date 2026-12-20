@@ -181,7 +181,7 @@ async function openaiChat(id, p, key, model, { system, messages, tools, json, si
   if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: t }));
   if (json && !tools?.length) body.response_format = { type: 'json_object' };
   if (id === 'openrouter') body.usage = { include: true };
-  const r = await jfetch(`${p.base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), ...(id === 'openrouter' ? { 'X-Title': 'Tsumugi' } : {}) }, body: JSON.stringify(body) });
+  const r = await jfetch(`${p.base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), ...(id === 'openrouter' ? { 'X-Title': 'Inkframe Studio' } : {}) }, body: JSON.stringify(body) });
   const msg = r.choices?.[0]?.message || {};
   return {
     text: msg.content || '',

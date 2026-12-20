@@ -13,8 +13,8 @@ import { seed } from './seed.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const WEB = join(ROOT, '..', 'web', 'dist');
-const TOKEN = process.env.TSUMUGI_TOKEN || randomBytes(24).toString('base64url');
-const PORT = Number(process.env.PORT || 0) || (process.env.TSUMUGI_DESKTOP ? 0 : 8797);
+const TOKEN = process.env.INKFRAME_TOKEN || randomBytes(24).toString('base64url');
+const PORT = Number(process.env.PORT || 0) || (process.env.INKFRAME_DESKTOP ? 0 : 8797);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
@@ -26,7 +26,7 @@ async function body(req, raw) {
   return raw ? b : b.length ? JSON.parse(b.toString('utf8')) : {};
 }
 const authed = (req) => {
-  const c = (req.headers.cookie || '').match(/tsu=([\w-]+)/)?.[1] || req.headers['x-tsumugi'] || '';
+  const c = (req.headers.cookie || '').match(/ink=([\w-]+)/)?.[1] || req.headers['x-inkframe'] || '';
   return c.length === TOKEN.length && timingSafeEqual(Buffer.from(c), Buffer.from(TOKEN));
 };
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
@@ -132,12 +132,12 @@ on('POST', '/api/series/:id/video', async ({ p, b }) => {
 on('GET', '/api/series/:id/export', ({ p, res }) => {
   const s = Series.get(p.id), ents = Entities.all(p.id);
   const assets = Assets.list(p.id).map((a) => { const f = Assets.get(a.id); return existsSync(f.path) ? { ...a, b64: readFileSync(f.path).toString('base64') } : null; }).filter(Boolean);
-  res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${s.name.replace(/[^\w -]/g, '')}.tsumugi"` });
-  res.end(JSON.stringify({ format: 'tsumugi', version: 1, series: s, entities: ents, assets }));
+  res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${s.name.replace(/[^\w -]/g, '')}.inkframe"` });
+  res.end(JSON.stringify({ format: 'inkframe', version: 1, series: s, entities: ents, assets }));
 });
 on('POST', '/api/import', async ({ req }) => {
   const b = await body(req);
-  if (b.format !== 'tsumugi') throw Object.assign(new Error('Not a Tsumugi backup'), { status: 400 });
+  if (b.format !== 'inkframe') throw Object.assign(new Error('Not an Inkframe Studio backup'), { status: 400 });
   const s = Series.create(b.series.name + (Series.list().some((x) => x.name === b.series.name) ? ' (imported)' : ''), b.series.data);
   const amap = {}, emap = {};
   for (const a of b.assets || []) amap[a.id] = Assets.add(s.id, { kind: a.kind, mime: a.mime, buf: Buffer.from(a.b64, 'base64'), name: a.name, meta: a.meta }).id;
@@ -152,10 +152,10 @@ const server = createServer(async (req, res) => {
   if (!['127.0.0.1', 'localhost'].includes(host)) return send(res, 421, { error: 'bad host' });
   const url = new URL(req.url, 'http://x');
   if (url.searchParams.get('t') === TOKEN) {
-    res.writeHead(302, { 'set-cookie': `tsu=${TOKEN}; HttpOnly; SameSite=Strict; Path=/`, location: '/' }); return res.end();
+    res.writeHead(302, { 'set-cookie': `ink=${TOKEN}; HttpOnly; SameSite=Strict; Path=/`, location: '/' }); return res.end();
   }
   if (url.pathname.startsWith('/api/')) {
-    if (!authed(req)) return send(res, 401, { error: 'Open Tsumugi from its launcher.' });
+    if (!authed(req)) return send(res, 401, { error: 'Open Inkframe Studio from its launcher.' });
     for (const [m, re, h] of routes) {
       const match = req.method === m && url.pathname.match(re);
       if (!match) continue;
@@ -168,7 +168,7 @@ const server = createServer(async (req, res) => {
     }
     return send(res, 404, { error: 'not found' });
   }
-  if (!authed(req)) return send(res, 401, '<!doctype html><meta charset=utf-8><title>Tsumugi</title><body style="font:15px system-ui;background:#0e0f13;color:#ccc;display:grid;place-items:center;height:100vh">Open Tsumugi from its launcher.', 'text/html');
+  if (!authed(req)) return send(res, 401, '<!doctype html><meta charset=utf-8><title>Inkframe Studio</title><body style="font:15px system-ui;background:#0e0f13;color:#ccc;display:grid;place-items:center;height:100vh">Open Inkframe Studio from its launcher.', 'text/html');
   let f = join(WEB, url.pathname === '/' ? 'index.html' : url.pathname.replace(/\.\./g, ''));
   if (!existsSync(f) || statSync(f).isDirectory()) f = join(WEB, 'index.html');
   if (!existsSync(f)) return send(res, 503, 'UI not built. Run: npm run build', 'text/plain');
@@ -178,12 +178,12 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/?t=${TOKEN}`;
-  console.log(`TSUMUGI_URL ${url}`);
+  console.log(`INKFRAME_URL ${url}`);
   console.log(`Data: ${HOME}`);
-  if (!process.env.TSUMUGI_DESKTOP && !process.env.TSUMUGI_NO_OPEN) {
+  if (!process.env.INKFRAME_DESKTOP && !process.env.INKFRAME_NO_OPEN) {
     const c = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
     try { spawn(c[0], c[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}
   }
 });
 // Desktop shell closes our stdin to ask us to exit.
-if (process.env.TSUMUGI_DESKTOP) { process.stdin.on('end', () => process.exit(0)); process.stdin.resume(); }
+if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => process.exit(0)); process.stdin.resume(); }

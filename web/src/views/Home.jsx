@@ -20,8 +20,8 @@ export function Library() {
   return (
     <div className="lib">
       <div className="hero">
-        <div className="row" style={{ marginBottom: 40 }}><img src="/logo.svg" width="34" alt="" /><b style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>Tsumugi</b></div>
-        <h1>Weave your <em>world</em>.</h1>
+        <div className="row" style={{ marginBottom: 40 }}><img src="/logo.svg" width="34" alt="" /><b style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>Inkframe Studio</b></div>
+        <h1>From first <em>ink</em> to final <em>frame</em>.</h1>
         <p className="dim" style={{ fontSize: 16, margin: '10px 0 30px' }}>Characters, worlds, manga and anime — one canon, one studio.</p>
         {!list ? <Spinner /> : (
           <div className="cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
@@ -30,7 +30,7 @@ export function Library() {
             {!list.some((s) => s.name === 'Tidebound') && <div className="scard" onClick={() => !busy && make({ sample: true })}><span className="chip acc" style={{ alignSelf: 'flex-start', marginBottom: 10 }}>Sample</span><h3>Tidebound</h3><p>Explore a finished setup: characters, a mapped world, a storyboarded chapter and its anime adaptation.</p></div>}
           </div>
         )}
-        <input ref={file} type="file" accept=".tsumugi,application/json" hidden onChange={(e) => e.target.files[0] && imp(e.target.files[0])} />
+        <input ref={file} type="file" accept=".inkframe,application/json" hidden onChange={(e) => e.target.files[0] && imp(e.target.files[0])} />
         <button className="btn ghost" style={{ marginTop: 20 }} onClick={() => file.current.click()}><Upload size={15} />Import backup</button>
       </div>
     </div>

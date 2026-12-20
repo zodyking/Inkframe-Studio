@@ -11,9 +11,9 @@ import { TypeIcon } from '../ui/icons.jsx';
 export default function World() {
   const { byType, create, nav, sid } = useStudio();
   const worlds = byType.world || [];
-  const [wid, setWid] = useState(() => localStorage.getItem('tsu.world.' + sid));
+  const [wid, setWid] = useState(() => localStorage.getItem('ink.world.' + sid));
   const world = worlds.find((w) => w.id === wid) || worlds[0];
-  useEffect(() => { if (world) localStorage.setItem('tsu.world.' + sid, world.id); }, [world, sid]);
+  useEffect(() => { if (world) localStorage.setItem('ink.world.' + sid, world.id); }, [world, sid]);
   const [adding, setAdding] = useState(null);
   if (!world) return (
     <div className="page"><div className="empty"><div className="ico"><Globe size={28} /></div><h3>Build your first world</h3><p>Worlds hold maps, nations, cities and the rules your story obeys.</p>

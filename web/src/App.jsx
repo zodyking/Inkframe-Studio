@@ -45,7 +45,7 @@ function Shell() {
   return (
     <div className={'app' + (full ? ' compact' : '')}>
       <nav className="rail">
-        <div className="brand" onClick={() => nav('library')}><img src="/logo.svg" alt="" /><b>Tsumugi</b></div>
+        <div className="brand" onClick={() => nav('library')}><img src="/logo.svg" alt="" /><b>Inkframe Studio</b></div>
         <div className="series-pill" onClick={() => nav('library')} title="Switch series"><span>{series.name}</span><ChevronsUpDown size={14} className="mute" /></div>
         <button className="nav" onClick={() => setPalette(true)}><Search size={16} /><span className="lbl">Search</span><span className="n"><kbd>Ctrl K</kbd></span></button>
         {NAV.map(([h, items]) => <div key={h}><div className="nav-h">{h}</div>{items.map(([v, icon, label]) => (

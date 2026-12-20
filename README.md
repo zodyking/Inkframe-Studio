@@ -1,6 +1,6 @@
-# Tsumugi
+# Inkframe Studio
 
-**Weave your world.** Tsumugi is a production studio for anime and manga series: one canon database for characters, worlds and lore, with manga and anime pipelines that share it, and AI that knows all of it.
+**From first ink to final frame.** Inkframe Studio is a production studio for anime and manga series: one canon database for characters, worlds and lore, with manga and anime pipelines that share it, and AI that knows all of it.
 
 ## What's inside
 
@@ -42,11 +42,11 @@ npm run build
 npm start          # opens http://127.0.0.1:8797 in your browser
 ```
 
-Development: `npm run dev` (Vite on :5173 with the API on :8797). Tests: `npm test`. Data lives in `~/Tsumugi` (override with `TSUMUGI_HOME`).
+Development: `npm run dev` (Vite on :5173 with the API on :8797). Tests: `npm test`. Data lives in `~/Inkframe Studio` (override with `INKFRAME_HOME`).
 
 ### Windows app
 
-`sh desktop/build.sh` produces `dist/Tsumugi.exe`, a portable app that bundles Node and opens in a native window (needs the Microsoft Edge WebView2 Runtime, preinstalled on Windows 10/11). Data is kept in `TsumugiData` next to the exe. GitHub Actions builds it on every push.
+`sh desktop/build.sh` produces `dist/InkframeStudio.exe`, a portable app that bundles Node and opens in a native window (needs the Microsoft Edge WebView2 Runtime, preinstalled on Windows 10/11). Data is kept in `InkframeData` next to the exe. GitHub Actions builds it on every push.
 
 ## Layout
 

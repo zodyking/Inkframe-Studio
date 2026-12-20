@@ -1,12 +1,12 @@
 {
-  "name": "tsumugi",
+  "name": "inkframe-studio",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Tsumugi — an AI production studio for anime and manga series.",
+  "description": "Inkframe Studio — an AI production studio for anime and manga series.",
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.mjs",
-    "dev": "concurrently -k \"TSUMUGI_NO_OPEN=1 PORT=8797 TSUMUGI_TOKEN=dev node server/index.mjs\" \"vite web\"",
+    "dev": "concurrently -k \"INKFRAME_NO_OPEN=1 PORT=8797 INKFRAME_TOKEN=dev node server/index.mjs\" \"vite web\"",
     "build": "vite build web",
     "test": "node --test tests/*.test.mjs"
   },

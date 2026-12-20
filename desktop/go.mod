@@ -1,4 +1,4 @@
-module tsumugi.studio/desktop
+module inkframe.studio/desktop
 
 go 1.24
 

@@ -17,7 +17,7 @@ export function portraitOf(e) {
 export default function Record({ id }) {
   const { ents, update, setField, remove, nav } = useStudio();
   const e = ents[id];
-  const [mode, setMode] = useState(() => localStorage.getItem('tsu.mode') || 'wiki');
+  const [mode, setMode] = useState(() => localStorage.getItem('ink.mode') || 'wiki');
   const [tab, setTab] = useState('core');
   const [draft, setDraft] = useState(null);
   const [hist, setHist] = useState(false);
@@ -25,7 +25,7 @@ export default function Record({ id }) {
   const more = useMenu();
   if (!e) return <div className="empty"><h3>Not found</h3><p>This record was deleted.</p></div>;
   const T = TYPES[e.type];
-  const setMode2 = (m) => { setMode(m); localStorage.setItem('tsu.mode', m); };
+  const setMode2 = (m) => { setMode(m); localStorage.setItem('ink.mode', m); };
   const sec = T.sections.find((s) => s.id === tab) || T.sections[0];
   const pic = portraitOf(e);
 

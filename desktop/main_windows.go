@@ -1,4 +1,4 @@
-// Tsumugi desktop shell: unpacks the bundled app + Node runtime, starts the local
+// Inkframe Studio desktop shell: unpacks the bundled app + Node runtime, starts the local
 // studio service on loopback, and hosts the UI in a native WebView2 window.
 package main
 
@@ -26,7 +26,7 @@ var payload []byte
 
 func dataDir() string {
 	exe, _ := os.Executable()
-	d := filepath.Join(filepath.Dir(exe), "TsumugiData")
+	d := filepath.Join(filepath.Dir(exe), "InkframeData")
 	if os.MkdirAll(d, 0700) == nil {
 		if f, e := os.CreateTemp(d, "w"); e == nil {
 			f.Close()
@@ -34,7 +34,7 @@ func dataDir() string {
 			return d
 		}
 	}
-	d = filepath.Join(os.Getenv("APPDATA"), "Tsumugi")
+	d = filepath.Join(os.Getenv("APPDATA"), "Inkframe Studio")
 	os.MkdirAll(d, 0700)
 	return d
 }
@@ -97,7 +97,7 @@ func run() error {
 	cmd := exec.Command(filepath.Join(app, "runtime", "node.exe"), "--disable-warning=ExperimentalWarning", filepath.Join(app, "server", "index.mjs"))
 	cmd.Dir = app
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Env = append(os.Environ(), "TSUMUGI_DESKTOP=1", "TSUMUGI_HOME="+filepath.Join(data, "Studio"), "NODE_OPTIONS=", "NODE_PATH=")
+	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_HOME="+filepath.Join(data, "Studio"), "NODE_OPTIONS=", "NODE_PATH=")
 	cmd.Stderr = log
 	stdin, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
@@ -120,8 +120,8 @@ func run() error {
 		for s.Scan() {
 			line := s.Text()
 			fmt.Fprintln(log, line)
-			if strings.HasPrefix(line, "TSUMUGI_URL ") {
-				ready <- strings.TrimPrefix(line, "TSUMUGI_URL ")
+			if strings.HasPrefix(line, "INKFRAME_URL ") {
+				ready <- strings.TrimPrefix(line, "INKFRAME_URL ")
 			}
 		}
 		close(ready)
@@ -132,11 +132,11 @@ func run() error {
 	case <-time.After(40 * time.Second):
 	}
 	if url == "" {
-		return fmt.Errorf("Tsumugi could not start. Details are in %s", filepath.Join(data, "startup.log"))
+		return fmt.Errorf("Inkframe Studio could not start. Details are in %s", filepath.Join(data, "startup.log"))
 	}
-	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(data, "WebView"), WindowOptions: web.WindowOptions{Title: "Tsumugi", Width: 1480, Height: 940, Center: true, IconId: 2}})
+	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(data, "WebView"), WindowOptions: web.WindowOptions{Title: "Inkframe Studio", Width: 1480, Height: 940, Center: true, IconId: 2}})
 	if w == nil {
-		return fmt.Errorf("Tsumugi needs the Microsoft Edge WebView2 Runtime. Install it from microsoft.com/edge/webview2 and open Tsumugi again.")
+		return fmt.Errorf("Inkframe Studio needs the Microsoft Edge WebView2 Runtime. Install it from microsoft.com/edge/webview2 and open Inkframe Studio again.")
 	}
 	defer w.Destroy()
 	w.SetSize(1100, 700, web.HintMin)
@@ -148,7 +148,7 @@ func run() error {
 
 func main() {
 	if e := run(); e != nil {
-		t, _ := syscall.UTF16PtrFromString("Tsumugi")
+		t, _ := syscall.UTF16PtrFromString("Inkframe Studio")
 		m, _ := syscall.UTF16PtrFromString(e.Error())
 		syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), 0x10)
 		os.Exit(1)

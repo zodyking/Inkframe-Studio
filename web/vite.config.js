@@ -5,6 +5,6 @@ export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [react()],
   resolve: { alias: { '@shared': fileURLToPath(new URL('../shared', import.meta.url)) } },
-  server: { port: 5173, proxy: { '/api': { target: 'http://127.0.0.1:8797', headers: { 'x-tsumugi': 'dev' } } } },
+  server: { port: 5173, proxy: { '/api': { target: 'http://127.0.0.1:8797', headers: { 'x-inkframe': 'dev' } } } },
   build: { outDir: 'dist', emptyOutDir: true, chunkSizeWarningLimit: 1500 },
 });

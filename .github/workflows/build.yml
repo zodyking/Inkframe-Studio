@@ -15,4 +15,4 @@ jobs:
       - run: npm ci && npm test
       - run: sh desktop/build.sh
       - uses: actions/upload-artifact@v4
-        with: { name: Tsumugi-windows-x64, path: dist/Tsumugi.exe }
+        with: { name: InkframeStudio-windows-x64, path: dist/InkframeStudio.exe }

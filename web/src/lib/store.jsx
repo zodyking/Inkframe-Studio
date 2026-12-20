@@ -14,13 +14,13 @@ export function StudioProvider({ children }) {
   const [series, setSeries] = useState(null);
   const [ents, setEnts] = useState({});
   const [toasts, setToasts] = useState([]);
-  const [assistant, setAssistant] = useState(() => localStorage.getItem('tsu.assistant') !== '0');
+  const [assistant, setAssistant] = useState(() => localStorage.getItem('ink.assistant') !== '0');
   const [settings, setSettings] = useState(null);
   const timers = useRef({}), pending = useRef({}), live = useRef({});
   live.current = ents;
 
   useEffect(() => { const f = () => setRoute(parseHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
-  useEffect(() => localStorage.setItem('tsu.assistant', assistant ? '1' : '0'), [assistant]);
+  useEffect(() => localStorage.setItem('ink.assistant', assistant ? '1' : '0'), [assistant]);
 
   const toast = useCallback((text, kind = 'info', action) => {
     const id = Math.random();

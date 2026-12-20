@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { homedir } from 'node:os';
 
-export const HOME = process.env.TSUMUGI_HOME || join(homedir(), 'Tsumugi');
+export const HOME = process.env.INKFRAME_HOME || join(homedir(), 'Inkframe Studio');
 export const ASSETS = join(HOME, 'assets');
 mkdirSync(ASSETS, { recursive: true });
 

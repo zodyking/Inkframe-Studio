@@ -10,9 +10,9 @@ async function get() {
   try {
     const { createChatGPT } = await import('../vendor/chatgpt-devkit/index.js');
     client = createChatGPT({
-      appId: 'tsumugi-studio', appName: 'Tsumugi', sendHostId: true, redirectPort: 0,
+      appId: 'inkframe-studio', appName: 'Inkframe Studio', sendHostId: true, redirectPort: 0,
       storageDir: join(HOME, 'account'),
-      credentialEncryption: { id: 'tsumugi-aes-v1', isAvailable: () => true, encrypt: seal, decrypt: unseal },
+      credentialEncryption: { id: 'inkframe-aes-v1', isAvailable: () => true, encrypt: seal, decrypt: unseal },
       openBrowser: (url) => {
         if (new URL(url).origin !== 'https://auth.openai.com') throw Error('Unexpected sign-in destination');
         const cmd = process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
