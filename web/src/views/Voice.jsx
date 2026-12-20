@@ -42,7 +42,7 @@ export default function Voice() {
 }
 
 function CastPanel({ c, lines }) {
-  const { setField, sid, settings, update, toast } = useStudio();
+  const { setField, sid, settings, update, toast, nav } = useStudio();
   const textOn = useConnected('text');
   const provs = Object.entries(settings?.providers || {}).filter(([, p]) => p.connected && p.caps.includes('voice')).map(([id, p]) => ({ id, name: p.name }));
   const provider = c.data.voiceProvider || provs[0]?.id || 'browser';
@@ -80,12 +80,12 @@ function CastPanel({ c, lines }) {
             {textOn && voices.length > 0 && <button className="btn icon ai-btn" title="Cast with AI" disabled={busy} onClick={suggest}><Sparkles size={15} /></button>}</div></div>
           <div style={{ gridColumn: '1/-1' }}><label className="f">Audition line</label><div className="row"><input className="inp" value={c.data.voiceSample || ''} placeholder={sample} onChange={(e) => setField(c.id, 'voiceSample', e.target.value)} /><button className="btn pri" disabled={busy} onClick={audition}>{busy ? <Spinner /> : <Play size={15} />}Audition</button></div></div>
         </div>
-        {!provs.length && <p className="small mute" style={{ marginBottom: 0 }}>Connect ElevenLabs, OpenAI or Gemini in Settings for studio-quality voices.</p>}
+        {!provs.length && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => nav('settings')}>Add a voice provider</button>}
       </div>
       <div className="card pad">
         <div className="row" style={{ marginBottom: 10 }}><b className="sp">Lines · {lines.length}</b>
           {missing.length > 0 && provider !== 'browser' && <button className="btn sm ai-btn" disabled={!!gen} onClick={async () => { for (const l of missing) await lineGen(l); }}><Wand2 size={14} />Record {missing.length} missing</button>}</div>
-        {!lines.length && <p className="dim small">Lines this character speaks in anime episodes appear here.</p>}
+        {!lines.length && <p className="mute small" style={{ margin: 0 }}>No lines yet</p>}
         {lines.map((l) => (
           <div key={`${l.ep.id}${l.si}${l.fi}${l.di}`} className="row" style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
             <span className="chip" style={{ flex: 'none' }}>Ep {l.ep.data.number} · {l.si + 1}.{l.fi + 1}</span>
