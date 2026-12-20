@@ -10,10 +10,11 @@
 
 <br><br>
 
+<img src="docs/promo/character-editor.webp" alt="Design every character" width="100%">
 <img src="docs/promo/character.webp" alt="Build a cast fans remember" width="100%">
 <img src="docs/promo/world.webp" alt="Map whole worlds" width="100%">
 <img src="docs/promo/manga.webp" alt="Storyboard manga pages" width="100%">
-<img src="docs/promo/anime.webp" alt="Direct anime shot by shot" width="100%">
+<img src="docs/promo/anime.webp" alt="Edit episodes on a timeline" width="100%">
 <img src="docs/promo/voice.webp" alt="Give every character a voice" width="100%">
 <img src="docs/promo/connections.webp" alt="Use the AI you already have" width="100%">
 

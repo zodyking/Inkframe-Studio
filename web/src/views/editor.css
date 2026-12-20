@@ -67,7 +67,7 @@
 .tlx-clip.sel { outline: 2px solid var(--acc); outline-offset: 0; z-index: 2; }
 .tlx-clip.pic { padding: 0; background: var(--media); border-color: #ffffff18; }
 .tlx-clip.pic img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.tlx-clip.pic .ph-art { padding: 6px 8px; font-size: 10px; color: #ffffff80; white-space: normal; line-height: 1.3; height: 100%; overflow: hidden; }
+.tlx-clip.pic .ph-art { padding: 6px 8px; font-size: 10px; color: #ffffff80; white-space: normal; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tlx-clip.pic .lbl { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 6px 3px; font-size: 10.5px; font-weight: 600; color: #fff; background: linear-gradient(transparent, #000b); overflow: hidden; text-overflow: ellipsis; }
 .tlx-clip.pic.key { box-shadow: inset 0 0 0 2px var(--acc2); }
 .tlx-clip .badge { position: absolute; right: 9px; top: 4px; color: #fff; filter: drop-shadow(0 1px 2px #000); }

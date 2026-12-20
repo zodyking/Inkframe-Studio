@@ -1,5 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { approve, builtFrom } from '../shared/director.js';
-import { Series, Entities, uid } from './db.mjs';
+import { Series, Entities, Assets, uid } from './db.mjs';
+
+const SAMPLE = new URL('./sample/', import.meta.url);
+// Reference sheet plus its split, transparent views, stored as the series' own assets.
+function sheetViews(sid, key, name) {
+  const add = (file, label) => Assets.add(sid, { kind: 'image', mime: 'image/webp', buf: readFileSync(new URL(file, SAMPLE)), name: `${name} · ${label}` }).id;
+  return [['Sheet', 'sheet'], ['Front', 'front'], ['Left', 'left'], ['Right', 'right'], ['Back', 'back']]
+    .map(([slot, f]) => ({ slot, asset: add(`${key}-${f}.webp`, slot) }));
+}
 
 // An original sample series so a new user sees a living studio, not an empty form.
 export function seed() {
@@ -45,6 +54,36 @@ export function seed() {
     traits: ['Disciplined', 'Proud', 'Secretly kind'], speech: 'Formal, clipped, never uses contractions', goals: 'Earn the rank of High Warden', fears: 'That the Synod is lying',
     voiceDesc: 'Calm low tenor, precise diction',
   });
+  const crew = E('faction', 'The Spiral Crew', { kind: 'Salvage crew', summary: 'Lanternwake\'s loudest salvage crew. Swords for sea-raiders, ropes for everything else.', base: harbor.id, goals: 'Keep the crew fed and the Synod out of their nets.', emblem: 'A red spiral, painted on every back and sail' });
+  const goro = E('character', 'Goro Akabane', {
+    epithet: 'The Laughing Blade', role: 'Mentor', species: 'Human', gender: 'Male', age: '52', status: 'Alive', origin: harbor.id, affiliation: [crew.id], occupation: 'Salvage captain',
+    summary: 'Captain of the Spiral Crew and the man who raised Nami. Laughs through storms, and through sword fights.',
+    concept: 'A giant, round, crimson-maned swordsman who is always grinning',
+    height: '188 cm', build: 'Huge and round-bellied, heavily muscled arms and shoulders', hair: 'Wild spiky crimson hair swept back into a long ponytail, a white streak above the forehead', face: 'Broad, ruddy, permanent ear-to-ear grin', eyes: 'Always squeezed shut in a grin', skin: 'Weathered tan', marks: 'Thick crimson eyebrows, short crimson goatee and sideburns',
+    palette: [{ hex: '#b3262c', name: 'crimson hair' }, { hex: '#d4b48c', name: 'tan vest' }, { hex: '#2c3e44', name: 'slate' }, { hex: '#a8323a', name: 'red sash' }],
+    outfits: [{ id: uid(), name: 'Crew vest', description: 'Sleeveless tan wrap vest over a short-sleeved dark slate shirt, wide red sash, baggy slate trousers, black wristbands, bandaged shins, black sandals, katana at his left hip, red spiral on the back', colors: [{ hex: '#d4b48c', name: 'tan' }, { hex: '#2c3e44', name: 'slate' }, { hex: '#a8323a', name: 'red' }] }],
+    abilities: [{ id: uid(), name: 'Breaker Draw', type: 'Offensive', rank: 'A', description: 'One quick-draw cut strong enough to split an incoming wave.', visual: 'A single white arc, then the sea parts in a long trench', limits: 'He has to stop laughing first', chant: 'Hold still, sea!' },
+      { id: uid(), name: 'Iron Belly', type: 'Passive', rank: 'B', description: 'Shrugs off blows and cold water that would drop anyone else.', visual: 'Impacts ripple off him like a drum' }],
+    traits: ['Jolly', 'Loud', 'Fiercely protective', 'Terrible singer'], goals: 'See Nami grow up free of the Synod.', fears: 'Losing another crewmate to the sea', speech: 'Booming, hearty, laughs mid-sentence, calls everyone "kid"', catchphrases: ['Ha! Is that all?'],
+    backstory: 'Pulled a nine-year-old Nami out of a wreck the night her mother vanished and never let her go back to the orphan docks.',
+    voiceDesc: 'Deep, booming baritone with a rolling laugh', voiceSample: 'Ha! Is that all? Kid, grab the rope, I\'ll handle the warden.',
+    views: sheetViews(id, 'goro', 'Goro Akabane'),
+  });
+  const kaede = E('character', 'Kaede Akabane', {
+    epithet: 'Twin Current', role: 'Deuteragonist', species: 'Human', gender: 'Female', age: '22', status: 'Alive', origin: harbor.id, affiliation: [crew.id], occupation: 'Crew swordswoman',
+    summary: 'Goro\'s daughter and the Spiral Crew\'s best blade. Calm where her father is loud, and twice as fast.',
+    concept: 'A cool twin-sword fighter with knee-length crimson hair and a sly smile',
+    height: '170 cm', build: 'Athletic, strong legs', hair: 'Very long straight crimson hair down to her knees, loose bangs', face: 'Sharp, confident half-smile', eyes: 'Green, half-lidded and amused', skin: 'Fair', marks: 'Red spiral crest on her left chest',
+    palette: [{ hex: '#b3262c', name: 'crimson hair' }, { hex: '#4f9a6e', name: 'green eyes' }, { hex: '#d4b48c', name: 'tan top' }, { hex: '#2c3e44', name: 'slate' }],
+    outfits: [{ id: uid(), name: 'Crew wrap', description: 'Sleeveless tan wrap top with red trim over a high-collared slate undershirt, red obi sash, slate shorts, black arm guards, bandaged shins, black sandals, a katana sheathed at each hip', colors: [{ hex: '#d4b48c', name: 'tan' }, { hex: '#a8323a', name: 'red' }, { hex: '#2c3e44', name: 'slate' }] }],
+    abilities: [{ id: uid(), name: 'Twin Current', type: 'Offensive', rank: 'A', description: 'Two-sword style that moves like a riptide: one blade pulls, the other cuts.', visual: 'Crossing red-white streaks that spiral around her', limits: 'Tires fast on land' },
+      { id: uid(), name: 'Riptide Step', type: 'Movement', rank: 'B', description: 'Crosses a deck in a blink by riding the roll of the waves.', visual: 'Her hair trails a long crimson ribbon behind her' }],
+    traits: ['Cool-headed', 'Teasing', 'Loyal', 'Competitive'], goals: 'Beat her father in a real duel.', fears: 'Being the one who couldn\'t protect Nami', speech: 'Dry, teasing, short sentences', catchphrases: ['Too slow.'],
+    voiceDesc: 'Smooth low alto, unhurried, a smile in every line', voiceSample: 'Too slow. Step back, warden, she\'s with us.',
+    views: sheetViews(id, 'kaede', 'Kaede Akabane'),
+  });
+  Entities.update(goro.id, { data: { ...goro.data, relations: [{ id: uid(), target: kaede.id, kind: 'Family', detail: 'Daughter' }, { id: uid(), target: nami.id, kind: 'Family', detail: 'Raised her as his own' }] } });
+  Entities.update(kaede.id, { data: { ...kaede.data, relations: [{ id: uid(), target: goro.id, kind: 'Family', detail: 'Father; her sparring partner and her rival' }, { id: uid(), target: nami.id, kind: 'Family', detail: 'Big sister in everything but blood' }] } });
   Entities.update(nami.id, { data: { ...nami.data, relations: [{ id: uid(), target: kai.id, kind: 'Rival', detail: 'He wants her glass; she thinks he is a stuck-up bell-ringer' }] } });
   Entities.update(kai.id, { data: { ...kai.data, relations: [{ id: uid(), target: nami.id, kind: 'Rival', detail: 'Ordered to take the Last Memory from her' }] } });
   E('item', 'The Last Memory', { kind: 'Relic', owner: nami.id, summary: 'A tideglass shard that holds the memory of the Drowning, the day the old world sank.', appearance: 'Thumb-sized shard of clouded glass that turns clear and black when warm', powers: 'Shows the Drowning to whoever holds it' });
@@ -55,6 +94,7 @@ export function seed() {
       { id: uid(), kind: 'caption', text: 'Everyone who dies at sea leaves something behind.' },
       { id: uid(), kind: 'action', text: 'Lanternwake at dawn on the back of a colossal sleeping leviathan. Fishing boats slip out of the harbor.' },
       { id: uid(), kind: 'line', speaker: nami.id, text: 'Tide\'s turning! I\'m going in!', direction: 'excited, shouting over wind' },
+      { id: uid(), kind: 'line', speaker: goro.id, text: 'Ha! Bring me back something shiny, kid!', direction: 'booming, from the wheel' },
     ] },
     { id: uid(), heading: 'The wreck', time: 'Day', summary: 'She finds a shard that sings.', beats: [
       { id: uid(), kind: 'action', text: 'Underwater, Nami swims toward a sunken galleon lit by drifting glowing glass.' },
@@ -64,6 +104,9 @@ export function seed() {
     { id: uid(), heading: 'Salvage boat deck', location: harbor.id, time: 'Day', summary: 'Kaito demands the glass.', beats: [
       { id: uid(), kind: 'action', text: 'A tall warden in a blue coat waits on deck with his hand out.' },
       { id: uid(), kind: 'line', speaker: kai.id, text: 'By order of the Synod, that glass belongs to us.', direction: 'cold, formal' },
+      { id: uid(), kind: 'action', text: 'Kaede steps between them, both hands resting on her swords.' },
+      { id: uid(), kind: 'line', speaker: kaede.id, text: 'Too slow. She\'s with us.', direction: 'dry, amused' },
+      { id: uid(), kind: 'line', speaker: goro.id, text: 'Ha! Is that all?', direction: 'laughing' },
     ] },
   ] };
   const ch1 = E('chapter', 'The Glass That Sang', {
@@ -82,6 +125,12 @@ export function seed() {
     { id: uid(), location: harbor.id, time: 'Dawn', mood: 'Hopeful', summary: 'Cold open on the harbor', shots: [
       { id: uid(), shot: 'Extreme wide', angle: "Bird's eye", move: 'Crane', duration: 6, action: 'Camera descends over the leviathan city as lanterns go out one by one', cast: [], dialogue: [] },
       { id: uid(), shot: 'Medium', angle: 'Eye level', move: 'Push in', duration: 3, action: 'Nami snaps her goggles down and dives', cast: [cast(nami, { outfit: 'Diving gear' })], dialogue: [{ id: uid(), speaker: nami.id, text: 'Tide\'s turning! I\'m going in!', direction: 'excited, shouting over wind' }] },
+      { id: uid(), shot: 'Medium', angle: 'Low angle', move: 'Static', duration: 3, action: 'Goro roars with laughter at the wheel, ponytail whipping in the wind', cast: [cast(goro, { outfit: 'Crew vest' })], dialogue: [{ id: uid(), speaker: goro.id, text: 'Ha! Bring me back something shiny, kid!', direction: 'booming' }] },
+    ] },
+    { id: uid(), location: harbor.id, time: 'Day', mood: 'Tense', summary: 'Standoff on deck', shots: [
+      { id: uid(), shot: 'Full', angle: 'High angle', move: 'Pan', duration: 4, action: 'Kaito waits on deck with his hand out', cast: [cast(kai, { outfit: 'Warden coat' }), cast(nami)], dialogue: [{ id: uid(), speaker: kai.id, text: 'By order of the Synod, that glass belongs to us.', direction: 'cold, formal' }] },
+      { id: uid(), shot: 'Medium', angle: 'Eye level', move: 'Push in', duration: 3, action: 'Kaede steps between them, hands on both swords', cast: [cast(kaede, { outfit: 'Crew wrap' }), cast(kai)], dialogue: [{ id: uid(), speaker: kaede.id, text: 'Too slow. She\'s with us.', direction: 'dry, amused' }] },
+      { id: uid(), shot: 'Wide', angle: 'Low angle', move: 'Static', duration: 3, action: 'Goro lands on deck behind Kaito, grinning, hand on his sword', cast: [cast(goro, { outfit: 'Crew vest' }), cast(kai)], dialogue: [{ id: uid(), speaker: goro.id, text: 'Ha! Is that all?', direction: 'laughing' }] },
     ] },
   ] });
   // Script and storyboard approved, so the sample opens at production.
@@ -91,7 +140,7 @@ export function seed() {
     cur = { ...cur, data: { ...cur.data, stages: builtFrom(cur) } };
     const shots = cur.data.scenes?.[0]?.shots || [];
     const cues = shots.length ? [
-      { id: uid(), kind: 'music', label: 'Lanternwake theme', at: shots[0].id, offset: 0, duration: 9, prompt: 'Gentle orchestral dawn theme, celesta and strings, 72 bpm, hopeful swell', volume: 0.6 },
+      { id: uid(), kind: 'music', label: 'Lanternwake theme', at: shots[0].id, offset: 0, duration: 12, prompt: 'Gentle orchestral dawn theme, celesta and strings, 72 bpm, hopeful swell', volume: 0.6 },
       { id: uid(), kind: 'ambience', label: 'Harbor morning', at: shots[0].id, offset: 0, duration: 9, prompt: 'Harbor at dawn, gulls, creaking wood, soft waves', volume: 0.5 },
       { id: uid(), kind: 'sfx', label: 'Dive splash', at: shots[1].id, offset: 2.4, duration: 1.5, prompt: 'Body diving into calm sea water, close splash', volume: 0.9 },
     ] : undefined;
