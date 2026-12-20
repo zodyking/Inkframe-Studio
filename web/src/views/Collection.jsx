@@ -69,8 +69,7 @@ export function NewRecord({ type, onClose, data = {} }) {
     const like = photo ? [{ asset: (await api.upload(sid, photo.file)).id }] : null;
     const e = await create(type, name.trim() || (concept || photo ? 'Untitled' : `New ${T.label.toLowerCase()}`), like ? { ...data, likeness: like } : data);
     if ((concept.trim() || like) && ai) {
-      // With a photo, Appearance waits until the character is drawn; it is then described from the art.
-      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images') && !(like && s.id === 'look')).slice(0, isChar ? 3 : 2);
+      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, isChar ? 3 : 2);
       const idea = [concept.trim() && `Concept: ${concept.trim()}`, like && 'Based on the attached likeness photo'].filter(Boolean).join('. ');
       let merged = { ...data };
       for (const s of secs) {

@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { normalizeData, fieldsOf, kindFromName, isId } from '../shared/schema.js';
+import { mirrorRelations } from '../shared/relations.js';
 
 const win = process.platform === 'win32';
 export const HOME = process.env.INKFRAME_HOME || join(win ? join(process.env.USERPROFILE || homedir(), 'Documents') : join(homedir(), 'Documents'), 'InkFrame Studio');
@@ -150,7 +151,19 @@ export const Entities = {
     const data = patch.data ? patch.data : cur.data;
     db.prepare('UPDATE entities SET name=?, data=?, updated=? WHERE id=?').run(E(patch.name ?? cur.name), E(data), now(), id);
     Series.touch(cur.seriesId);
-    return this.get(id);
+    const out = this.get(id);
+    // Characters on the other end of a relationship get the matching entry.
+    if (cur.type === 'character' && patch.data) out.linked = this.link(cur, out);
+    return out;
+  },
+  // Write mirrored relationships; returns the changed records.
+  link(before, after) {
+    return mirrorRelations(before, after, (x) => this.get(x)).map(({ id, relations }) => {
+      const o = this.get(id);
+      snap(id, o.name, o.data, 'link');
+      db.prepare('UPDATE entities SET data=?, updated=? WHERE id=?').run(E({ ...o.data, relations }), now(), id);
+      return this.get(id);
+    });
   },
   // Put back a whole record (undo of a delete).
   put(e) {
@@ -190,6 +203,18 @@ export function materializeRefs(sid, type, data, source = 'user') {
     }).filter(Boolean))];
   }
   return out;
+}
+
+// Once per library: relationships written before they were two-sided get their other side.
+export function linkAllRelations() {
+  if (Settings.get('relations.linked')) return 0;
+  let n = 0;
+  for (const { id } of db.prepare("SELECT id FROM entities WHERE type='character'").all()) {
+    const e = Entities.get(id);
+    n += Entities.link({ ...e, data: { ...e.data, relations: [] } }, e).length;
+  }
+  Settings.set('relations.linked', true);
+  return n;
 }
 
 // Rewrite records saved in shapes the UI can't render (old AI drafts). The original

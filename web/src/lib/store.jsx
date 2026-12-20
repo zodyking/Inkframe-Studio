@@ -50,7 +50,12 @@ export function StudioProvider({ children }) {
     delete pending.current[id];
     try {
       const r = await api.put(`/entities/${id}`, { name: e.name, data: e.data, expect: e.updated });
-      setEnts((s) => (s[id] ? { ...s, [id]: { ...s[id], updated: r.updated } } : s));
+      setEnts((s) => {
+        const n = s[id] ? { ...s, [id]: { ...s[id], updated: r.updated } } : { ...s };
+        // Other characters whose relationships were linked by this save.
+        for (const x of r.linked || []) if (!pending.current[x.id]) n[x.id] = x;
+        return n;
+      });
     } catch (err) {
       if (err.status === 409) { setEnts((s) => ({ ...s, [id]: err.data.current })); toast('This record changed elsewhere and was reloaded.', 'warn'); }
       else toast(`Couldn't save: ${err.message}`, 'error');

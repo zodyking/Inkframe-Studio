@@ -22,8 +22,6 @@ export function lookArt(e) {
 export const picturedLists = (type) => fieldsOf(type).filter((f) => f.t === 'list' && f.of.some((s) => s.t === 'images'));
 const imgKey = (f) => f.of.find((s) => s.t === 'images')?.k;
 export const itemArt = (f, it) => ids(it?.[imgKey(f)]);
-// Sub-fields that describe how a pictured item looks.
-const lookKeys = (f) => f.of.filter((s) => s.visual || s.t === 'colors' || (s.k === 'description' && f.visual && !f.story)).map((s) => s.k);
 // Top-level fields that only describe looks (appearance, architecture, palette...).
 const lookOnly = (f) => f.visual && !f.story && f.t !== 'list' && f.t !== 'images';
 
@@ -50,17 +48,17 @@ export function artRules(e, sec, shown, { seen }) {
   if (seen && shown.length) {
     lines.push(`ART. Attached images, in order: ${shown.map((x, i) => `${i + 1}. ${x.label}`).join('; ')}.`);
     if (look) lines.push('These images are the approved design. Every visual detail you write (build, face, hair, eyes, skin, marks, colors, clothing) must describe exactly what the images show. Never invent or change a look the art already fixes.');
-    else if (shown.some((x) => x.likeness)) lines.push(`The likeness photo shows who ${e.name} is based on. Use it for apparent age, gender and build only; their drawn appearance is written once their art exists.`);
-  } else if (look || pictured.length) lines.push(`${e.name} already has approved art you cannot see. Do not write or change any appearance detail it fixes.`);
+    else if (shown.some((x) => x.likeness)) lines.push(`The likeness photo shows who ${e.name} is based on. Describe their look as an anime character drawn in this person's likeness (age, build, face, hair, eyes, skin).`);
+  } else if (look || pictured.length) lines.push(`${e.name} already has approved art you cannot see. Never change an appearance detail that is already written. Fill blank appearance fields only, staying true to every written detail (concept, palette, outfits, other fields).`);
   if (pictured.length) lines.push(`Already drawn, keep exactly as they are (describe from their image only where blank): ${pictured.join(', ')}. You may add new items; they will be drawn later.`);
   return lines.join('\n');
 }
 
-// Keep pictured list items: never dropped, image kept, existing values kept; AI only fills blanks
-// (look fields only when it could see the art). New items come in without images.
+// Keep pictured list items: never dropped, image kept, existing values kept; AI only fills blanks.
+// New items come in without images.
 export function guardList(f, cur = [], next = [], { seen } = {}) {
   if (!Array.isArray(next)) return cur;
-  const ik = imgKey(f), looks = lookKeys(f);
+  const ik = imgKey(f);
   const used = new Set();
   const match = (old) => {
     let i = next.findIndex((x, j) => !used.has(j) && x?.id && x.id === old.id);
@@ -73,7 +71,7 @@ export function guardList(f, cur = [], next = [], { seen } = {}) {
     const m = { ...old };
     if (nu) for (const s of f.of) {
       if (s.k === ik || s.k === 'name' || s.t === 'unlock') continue;
-      if (isEmpty(old[s.k]) && !isEmpty(nu[s.k]) && (seen || !looks.includes(s.k))) m[s.k] = nu[s.k];
+      if (isEmpty(old[s.k]) && !isEmpty(nu[s.k])) m[s.k] = nu[s.k];
     }
     return m;
   });
@@ -81,7 +79,8 @@ export function guardList(f, cur = [], next = [], { seen } = {}) {
   return [...kept, ...added];
 }
 
-// Apply all art rules to a section draft patch.
+// Apply all art rules to a section draft patch. A writer that cannot see the art (or only has a
+// likeness photo) fills blank appearance fields but never rewrites one already written.
 export function guardDraft(e, sec, patch, { seen } = {}) {
   const d = e.data || {}, out = { ...patch };
   const look = lookArt(e).length > 0, likeOnly = !look && likenessOf(e).length > 0;
@@ -90,7 +89,7 @@ export function guardDraft(e, sec, patch, { seen } = {}) {
     if (!(f.k in out)) continue;
     if (f.t === 'images') delete out[f.k];
     else if (lists.includes(f)) out[f.k] = guardList(f, d[f.k] || [], out[f.k], { seen });
-    else if (lookOnly(f) && ((look && !seen) || (likeOnly && e.type === 'character'))) delete out[f.k];
+    else if (lookOnly(f) && ((look && !seen) || (likeOnly && e.type === 'character')) && !isEmpty(d[f.k])) delete out[f.k];
   }
   return out;
 }

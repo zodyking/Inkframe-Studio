@@ -193,6 +193,9 @@ label.f { display: block; font-size: 12px; color: var(--dim); margin-bottom: 5px
 
 /* wiki */
 .wiki { display: grid; grid-template-columns: 1fr 320px; gap: 34px; align-items: start; }
+.wiki > article { grid-column: 1; grid-row: 1; min-width: 0; }
+.wiki > .infobox { grid-column: 2; grid-row: 1; }
+.wiki dl > div { display: contents; }
 .wiki article { font-size: 15px; line-height: 1.7; color: var(--text2); }
 .wiki article h2 { font-family: var(--serif); font-size: 22px; font-weight: 600; margin: 30px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); color: var(--text); }
 .wiki article h4 { margin: 14px 0 4px; font-size: 15px; color: var(--text); }
@@ -325,7 +328,7 @@ label.f { display: block; font-size: 12px; color: var(--dim); margin-bottom: 5px
 .diff .k { color: var(--dim); }
 .diff .v { white-space: pre-wrap; background: color-mix(in srgb, var(--ok) 8%, transparent); border-left: 2px solid var(--ok); padding: 4px 8px; border-radius: 4px; }
 kbd { font: 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 5px; background: var(--panel2); border: 1px solid var(--line2); color: var(--dim); }
-@media (max-width: 1100px) { .asst { width: 320px; } .page { padding: 24px 24px 60px; } .wiki { grid-template-columns: 1fr; } .split { grid-template-columns: 160px 1fr 300px; } }
+@media (max-width: 1100px) { .asst { width: 320px; } .page { padding: 24px 24px 60px; } .wiki { grid-template-columns: 1fr; } .wiki > .infobox { grid-column: 1; grid-row: 2; } .split { grid-template-columns: 160px 1fr 300px; } }
 
 .app.compact .asst { width: 340px; }
 .split { grid-template-columns: 210px minmax(380px, 1fr) 340px; }
@@ -466,34 +469,89 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .gw-t p { margin: 4px 0 0; font-size: 13px; color: var(--text2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .gw-t .gw-ab { color: var(--dim); font-size: 12px; }
 .print-band { display: none; }
-@page { size: A4; margin: 14mm 13mm 16mm; @bottom-left { content: "Inkframe Studio"; font: 8pt 'Inter Variable', sans-serif; color: #9a95ad; } @bottom-right { content: counter(page) " / " counter(pages); font: 8pt 'Inter Variable', sans-serif; color: #9a95ad; } }
+/* Model sheet: every view side by side, expressions full width */
+.ms-views { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.model-sheet figure { margin: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; cursor: zoom-in; display: flex; flex-direction: column; }
+.ms-views img { height: 210px; width: 100%; object-fit: contain; padding: 10px 6px 4px; box-sizing: border-box; }
+.ms-wide { margin-bottom: 12px !important; }
+.ms-wide img { width: 100%; max-height: 440px; object-fit: contain; padding: 8px; box-sizing: border-box; }
+.model-sheet figcaption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim); text-align: center; padding: 5px; background: var(--panel); border-top: 1px solid var(--line); }
+
+/* PDF: dense, magazine-style profile. Infobox floats right on page one; text flows full width after it. */
+@page { size: A4; margin: 11mm 11mm 13mm; @bottom-left { content: "Inkframe Studio"; font: 7pt 'Inter Variable', sans-serif; color: #9a95ad; } @bottom-right { content: counter(page) " / " counter(pages); font: 7pt 'Inter Variable', sans-serif; color: #9a95ad; } }
 @media print {
   html, body, #root, .app, .main, .body { height: auto !important; overflow: visible !important; display: block !important; background: #fff !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .rail, .topbar, .asst, .assistant, .toasts, .rec-h, .wiki .btn, .wiki select, .wiki-tools { display: none !important; }
   .page { padding: 0 !important; max-width: none !important; }
-  .print-band { display: block; position: relative; margin: 0 0 7mm; padding: 7mm 8mm 6mm; border-radius: 4mm; color: #fff; background: linear-gradient(120deg, #221d33 0%, #3b2a5c 55%, #7a3f6e 100%); overflow: hidden; break-inside: avoid; }
-  .print-band::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2mm; background: var(--grad); }
-  .print-band .pb-top { display: flex; justify-content: space-between; font-size: 8pt; letter-spacing: .18em; text-transform: uppercase; opacity: .75; }
-  .print-band h1 { font-family: var(--serif); font-size: 34pt; line-height: 1.05; margin: 4mm 0 1mm; font-weight: 650; }
-  .print-band .say { color: #e9e4ff; font-size: 11pt; }
-  .print-band .say .ipa { color: #c9c1ff; }
-  .print-band .pb-sub { margin-top: 2mm; font-size: 9pt; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #ffb3c3; }
-  .wiki { display: grid !important; grid-template-columns: minmax(0, 1fr) 60mm; gap: 6mm; align-items: start; }
-  .wiki article { display: block; font-size: 9.5pt; line-height: 1.55; color: #2a2540; }
-  .wiki .infobox { position: static !important; border: 1px solid #ddd8ea; border-radius: 3mm; break-inside: avoid; }
-  .wiki .infobox .pic.tall img { max-height: 95mm; filter: none; }
+  .print-band { display: block; position: relative; margin: 0 0 4mm; padding: 4.5mm 6mm 4mm; border-radius: 3mm; color: #fff; background: linear-gradient(120deg, #221d33 0%, #3b2a5c 55%, #7a3f6e 100%); overflow: hidden; break-inside: avoid; }
+  .print-band::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.2mm; background: var(--grad); }
+  .print-band .pb-top { display: flex; justify-content: space-between; font-size: 6.5pt; letter-spacing: .18em; text-transform: uppercase; opacity: .75; }
+  .print-band h1 { font-family: var(--serif); font-size: 22pt; line-height: 1.05; margin: 2mm 0 .6mm; font-weight: 650; }
+  .print-band .say { color: #e9e4ff; font-size: 8.5pt; margin: 0; }
+  .print-band .say .ipa { color: #c9c1ff; font-size: 8pt; }
+  .print-band .pb-sub { margin-top: 1.2mm; font-size: 7pt; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #ffb3c3; }
+
+  .wiki { display: block !important; }
+  .wiki article { display: block; font-size: 8.4pt; line-height: 1.42; color: #2a2540; }
+  .wiki article p { margin: 0 0 1.6mm; }
+  .wiki .lead { font-size: 9pt; line-height: 1.45; margin-bottom: 2mm; }
+
+  .wiki .infobox { float: right; width: 64mm; margin: 0 0 3mm 5mm; position: static !important; border: 0.3mm solid #ddd8ea; border-radius: 2.5mm; overflow: visible; }
+  .wiki .infobox .ttl { padding: 2mm 2.5mm; font-size: 10.5pt; border-radius: 2.5mm 2.5mm 0 0; }
+  .wiki .infobox .ttl small { font-size: 6pt; }
+  .wiki .infobox .pic.tall { padding: 2.5mm 2mm 1.5mm; }
+  .wiki .infobox .pic.tall img { max-height: 78mm; filter: none; }
   .wiki .infobox .thumbs { display: none; }
-  .wiki .infobox table { font-size: 8pt; }
-  .wiki .infobox th, .wiki .infobox td { padding: 1.6mm 2.5mm; }
-  .wiki .lead { font-size: 10.5pt; }
-  .wiki .wsec { break-inside: auto; }
-  .wiki .wsec h2 { font-family: var(--serif); font-size: 15pt; color: #221d33; border-bottom: 0.4mm solid #ece8f5; padding: 0 0 1mm 3mm; border-left: 1.2mm solid var(--acc); margin: 6mm 0 2.5mm; break-after: avoid; }
-  .wiki .wsec h3 { break-after: avoid; }
-  .wiki .entry, .gear-w, .quote, .wiki dl { break-inside: avoid; }
-  .wiki .entry-pic img { max-height: 60mm; }
+  .wiki .infobox table { font-size: 7pt; line-height: 1.3; }
+  .wiki .infobox th, .wiki .infobox td { padding: .9mm 2mm; }
+  .wiki .infobox th { width: 36%; }
+  .wiki .infobox td { padding-left: 0; }
+  .wiki .infobox tr { break-inside: avoid; }
+  .wiki .infobox .grp { font-size: 6.2pt; padding: .9mm; }
+  .wiki .infobox .swatches { gap: 1mm; }
+  .wiki .infobox .sw { width: 3.4mm !important; height: 3.4mm !important; border-radius: .8mm !important; }
+
+  .wiki .wsec { display: block; break-inside: auto; }
+  .wiki .wsec h2, .wiki article > h2 { font-family: var(--serif); font-size: 11.5pt; font-weight: 650; color: #221d33; border-bottom: 0.3mm solid #ece8f5; padding: 0 0 .6mm 2.2mm; border-left: 1mm solid var(--acc); margin: 4mm 0 1.8mm; break-after: avoid; }
+  .wiki article h3 { font-size: 8.8pt; margin: 2mm 0 .8mm; break-after: avoid; }
+  .wiki .bul { margin: .5mm 0 1.6mm; padding-left: 4mm; }
+  .wiki .bul li { margin: .4mm 0; }
+  .wiki .bul.cols { columns: 2; column-gap: 6mm; }
+  .wiki .quote { margin: 1.4mm 0; padding: .8mm 3mm; border-left-width: .6mm; }
+
+  /* short facts: two columns of label-over-value */
+  .wiki dl { display: block; columns: 2; column-gap: 6mm; margin: 0 0 2mm; }
+  .wiki dl > div { display: block; break-inside: avoid; margin: 0 0 1.6mm; }
+  .wiki dt { font-size: 6.4pt; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: #8a83a3; }
+  .wiki dd { margin: .2mm 0 0; }
+
+  /* list entries: two columns when unpictured, cards with a side image when pictured */
+  .wiki .entries:not(.pics) { columns: 2; column-gap: 6mm; }
+  .wiki .entry { padding: 0 0 1.6mm; break-inside: avoid; }
+  .wiki .entry + .entry { padding-top: 1.6mm; border-top: 0.25mm dashed #e3dff0; }
+  .wiki .entry-t { gap: 1.5mm; margin: 0 0 .8mm !important; }
+  .wiki .entry .chip { font-size: 6.4pt; padding: .2mm 1.8mm; }
+  .wiki .entries.pics .entry { display: flow-root; }
+  .wiki .entry-pic { width: 34mm; margin: 0 0 1.5mm 4mm; gap: 1.5mm; }
+  .wiki .entry-pic img { max-height: 58mm; padding: 1.2mm; border-radius: 2mm; }
+  .wiki .entry .swatches { display: block; margin-top: 1mm; }
+  .wiki .sw-chip { display: inline-flex; margin: 0 1mm 1mm 0; font-size: 6.4pt; padding: .3mm 1.8mm; gap: 1.2mm; }
+  .wiki .sw-chip .swatch { width: 2.4mm; height: 2.4mm; border-radius: .6mm; }
+
+  /* model sheet */
+  .model-sheet { clear: both; break-inside: avoid; }
+  .ms-views { gap: 2mm; margin: 1mm 0 2.5mm; }
+  .ms-views img { height: 52mm; padding: 1.5mm 1mm .5mm; }
+  .model-sheet figure { border-color: #e3dff0; border-radius: 2mm; }
+  .model-sheet figcaption { font-size: 5.8pt; padding: .7mm; }
+  .ms-wide { break-inside: avoid; margin-bottom: 2.5mm !important; }
+  .ms-wide img { max-height: 105mm; padding: 1.5mm; }
+
   .wiki .checker, .gw-pic { background: #f6f4fb !important; }
-  .gear-wiki { grid-template-columns: 1fr 1fr; gap: 3mm; }
-  .gear-w { border-color: #e3dff0; }
+  .gear-wiki { grid-template-columns: repeat(3, 1fr); gap: 2mm; margin: 1mm 0 2mm; }
+  .gear-w { gap: 2mm; padding: 1.8mm; border-color: #e3dff0; border-radius: 2mm; break-inside: avoid; }
+  .gw-pic { width: 14mm; height: 14mm; border-radius: 1.5mm; }
+  .gw-t b { font-size: 8pt; } .gw-t small { font-size: 5.8pt; } .gw-t p { font-size: 7pt; margin-top: .5mm; }
   .wl { color: #6a4fd8 !important; border-bottom: 0 !important; }
 }

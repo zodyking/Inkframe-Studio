@@ -105,7 +105,8 @@ export function seed() {
     voiceDesc: 'Calm low tenor, precise diction',
   });
   const { goro, kaede } = addCrew(id, { harbor, nami });
-  Entities.update(nami.id, { data: { ...nami.data, relations: [{ id: uid(), target: kai.id, kind: 'Rival', detail: 'He wants her glass; she thinks he is a stuck-up bell-ringer' }] } });
+  const namiNow = Entities.get(nami.id).data; // already holds the crew's linked relationships
+  Entities.update(nami.id, { data: { ...namiNow, relations: [...(namiNow.relations || []), { id: uid(), target: kai.id, kind: 'Rival', detail: 'He wants her glass; she thinks he is a stuck-up bell-ringer' }] } });
   Entities.update(kai.id, { data: { ...kai.data, relations: [{ id: uid(), target: nami.id, kind: 'Rival', detail: 'Ordered to take the Last Memory from her' }] } });
   E('item', 'The Last Memory', { kind: 'Relic', owner: nami.id, summary: 'A tideglass shard that holds the memory of the Drowning, the day the old world sank.', appearance: 'Thumb-sized shard of clouded glass that turns clear and black when warm', powers: 'Shows the Drowning to whoever holds it' });
   E('map', 'Maremond', { world: world.id, procedural: { seed: 7, sea: 0.56, style: 'parchment' } });
