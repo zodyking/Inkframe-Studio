@@ -6,8 +6,10 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -19,24 +21,101 @@ import (
 	"unsafe"
 
 	web "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows"
 )
 
 //go:embed payload.zip
 var payload []byte
 
-func dataDir() string {
-	exe, _ := os.Executable()
-	d := filepath.Join(filepath.Dir(exe), "InkframeData")
-	if os.MkdirAll(d, 0700) == nil {
-		if f, e := os.CreateTemp(d, "w"); e == nil {
-			f.Close()
-			os.Remove(f.Name())
-			return d
-		}
+// Machine-local runtime: unpacked app, WebView profile, DPAPI-protected device key, logs.
+func stateDir() string {
+	base := os.Getenv("LOCALAPPDATA")
+	if base == "" {
+		base, _ = os.UserCacheDir()
 	}
-	d = filepath.Join(os.Getenv("APPDATA"), "Inkframe Studio")
+	d := filepath.Join(base, "InkFrame Studio")
 	os.MkdirAll(d, 0700)
 	return d
+}
+
+// Projects live in Documents\InkFrame Studio (follows a redirected or OneDrive Documents folder).
+func projectsDir() string {
+	docs, e := windows.KnownFolderPath(windows.FOLDERID_Documents, windows.KF_FLAG_CREATE)
+	if e != nil || docs == "" {
+		home, _ := os.UserHomeDir()
+		docs = filepath.Join(home, "Documents")
+	}
+	d := filepath.Join(docs, "InkFrame Studio")
+	os.MkdirAll(d, 0700)
+	return d
+}
+
+// Older builds kept a plain-text library in InkframeData next to the exe (or %APPDATA%).
+// The studio service moves it into the encrypted vault and deletes the Studio folder.
+func legacyRoots() []string {
+	exe, _ := os.Executable()
+	home, _ := os.UserHomeDir()
+	c := []string{filepath.Join(filepath.Dir(exe), "InkframeData")}
+	if home != "" {
+		c = append(c, filepath.Join(home, "Downloads", "InkframeData"), filepath.Join(home, "Desktop", "InkframeData"))
+	}
+	if a := os.Getenv("APPDATA"); a != "" {
+		c = append(c, filepath.Join(a, "Inkframe Studio"))
+	}
+	seen, out := map[string]bool{}, []string{}
+	for _, d := range c {
+		k := strings.ToLower(filepath.Clean(d))
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if _, e := os.Stat(filepath.Join(d, "Studio", "studio.db")); e == nil {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func dpapi(in []byte, protect bool) ([]byte, error) {
+	if len(in) == 0 {
+		return nil, fmt.Errorf("empty key")
+	}
+	blob, out := windows.DataBlob{Size: uint32(len(in)), Data: &in[0]}, windows.DataBlob{}
+	var e error
+	if protect {
+		e = windows.CryptProtectData(&blob, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
+	} else {
+		e = windows.CryptUnprotectData(&blob, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
+	}
+	if e != nil {
+		return nil, e
+	}
+	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
+	return append([]byte(nil), unsafe.Slice(out.Data, out.Size)...), nil
+}
+
+// The device key unlocks the vault's data key; DPAPI ties it to this Windows account.
+func deviceKey(dir string) (string, error) {
+	f := filepath.Join(dir, "device.key")
+	if b, e := os.ReadFile(f); e == nil {
+		k, e := dpapi(b, false)
+		if e != nil || len(k) != 32 {
+			return "", fmt.Errorf("InkFrame Studio could not unlock its library for this Windows account.")
+		}
+		return hex.EncodeToString(k), nil
+	}
+	k := make([]byte, 32)
+	if _, e := rand.Read(k); e != nil {
+		return "", e
+	}
+	p, e := dpapi(k, true)
+	if e != nil {
+		return "", e
+	}
+	if e = os.WriteFile(f, p, 0600); e != nil {
+		return "", e
+	}
+	return hex.EncodeToString(k), nil
 }
 
 func unpack(root string) (string, error) {
@@ -87,17 +166,34 @@ func unpack(root string) (string, error) {
 }
 
 func run() error {
-	data := dataDir()
+	data := stateDir()
+	projects := projectsDir()
+	legacy := legacyRoots()
+	if _, e := os.Stat(filepath.Join(data, "WebView")); e != nil {
+		for _, l := range legacy {
+			if os.Rename(filepath.Join(l, "WebView"), filepath.Join(data, "WebView")) == nil {
+				break
+			}
+		}
+	}
+	key, e := deviceKey(data)
+	if e != nil {
+		return e
+	}
 	app, e := unpack(data)
 	if e != nil {
 		return e
+	}
+	studios := make([]string, len(legacy))
+	for i, l := range legacy {
+		studios[i] = filepath.Join(l, "Studio")
 	}
 	log, _ := os.Create(filepath.Join(data, "startup.log"))
 	defer log.Close()
 	cmd := exec.Command(filepath.Join(app, "runtime", "node.exe"), "--disable-warning=ExperimentalWarning", filepath.Join(app, "server", "index.mjs"))
 	cmd.Dir = app
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_HOME="+filepath.Join(data, "Studio"), "NODE_OPTIONS=", "NODE_PATH=")
+	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_HOME="+projects, "INKFRAME_STATE="+data, "INKFRAME_KEY="+key, "INKFRAME_LEGACY="+strings.Join(studios, string(os.PathListSeparator)), "NODE_OPTIONS=", "NODE_PATH=")
 	cmd.Stderr = log
 	stdin, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
@@ -129,10 +225,16 @@ func run() error {
 	var url string
 	select {
 	case url = <-ready:
-	case <-time.After(40 * time.Second):
+	case <-time.After(180 * time.Second):
 	}
 	if url == "" {
 		return fmt.Errorf("Inkframe Studio could not start. Details are in %s", filepath.Join(data, "startup.log"))
+	}
+	// Old folders whose library has been moved into the vault only hold caches now.
+	for _, l := range legacy {
+		if _, e := os.Stat(filepath.Join(l, "Studio")); os.IsNotExist(e) {
+			os.RemoveAll(l)
+		}
 	}
 	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(data, "WebView"), WindowOptions: web.WindowOptions{Title: "Inkframe Studio", Width: 1480, Height: 940, Center: true, IconId: 2}})
 	if w == nil {

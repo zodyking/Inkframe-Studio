@@ -1,59 +1,142 @@
+// The whole studio lives in one encrypted file: Documents/InkFrame Studio/InkFrame Studio.vault.
+// It is a SQLite database whose every record, setting, chat and media byte is sealed with
+// AES-256-GCM. The data key is wrapped by a per-device key (Windows: DPAPI, passed in by
+// the desktop shell), so the vault opens only for this Windows account on this computer.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, existsSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
-import { join } from 'node:path';
-import { randomUUID, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { mkdirSync, existsSync, readFileSync, writeFileSync, cpSync, rmSync } from 'node:fs';
+import { join, resolve, delimiter } from 'node:path';
+import { Readable } from 'node:stream';
+import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { normalizeData, fieldsOf, kindFromName, isId } from '../shared/schema.js';
 
-export const HOME = process.env.INKFRAME_HOME || join(homedir(), 'Inkframe Studio');
-export const ASSETS = join(HOME, 'assets');
-mkdirSync(ASSETS, { recursive: true });
+const win = process.platform === 'win32';
+export const HOME = process.env.INKFRAME_HOME || join(win ? join(process.env.USERPROFILE || homedir(), 'Documents') : join(homedir(), 'Documents'), 'InkFrame Studio');
+// Machine-local state (device key, ChatGPT session). Never synced with the Documents folder.
+export const STATE = process.env.INKFRAME_STATE || (win ? join(process.env.LOCALAPPDATA || homedir(), 'InkFrame Studio') : join(homedir(), '.local', 'share', 'inkframe-studio'));
+export const VAULT = join(HOME, 'InkFrame Studio.vault');
+export const EXPORTS = join(HOME, 'Exports');
+mkdirSync(HOME, { recursive: true });
+mkdirSync(STATE, { recursive: true });
 
-export const db = new DatabaseSync(join(HOME, 'studio.db'));
+// --- Crypto
+const sealWith = (key, buf, aad) => {
+  const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv);
+  if (aad) c.setAAD(Buffer.from(aad));
+  const ct = Buffer.concat([c.update(buf), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]);
+};
+const openWith = (key, u8, aad) => {
+  const b = Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength), d = createDecipheriv('aes-256-gcm', key, b.subarray(0, 12));
+  if (aad) d.setAAD(Buffer.from(aad));
+  d.setAuthTag(b.subarray(12, 28));
+  return Buffer.concat([d.update(b.subarray(28)), d.final()]);
+};
+
+function deviceKey() {
+  const env = process.env.INKFRAME_KEY; delete process.env.INKFRAME_KEY;
+  if (env && /^[0-9a-f]{64}$/i.test(env)) return Buffer.from(env, 'hex');
+  const f = join(STATE, 'device.key');
+  if (!existsSync(f)) writeFileSync(f, randomBytes(32), { mode: 0o600 });
+  return readFileSync(f);
+}
+
+// Old installs kept a plain database + loose asset files (next to the exe, or in ~/Inkframe Studio).
+const LEGACY = [...new Set([
+  ...(process.env.INKFRAME_LEGACY || '').split(delimiter),
+  ...(process.env.INKFRAME_HOME ? [] : [join(homedir(), 'Inkframe Studio')]),
+].filter(Boolean).map((d) => resolve(d)))].filter((d) => d.toLowerCase() !== resolve(HOME).toLowerCase() && existsSync(join(d, 'studio.db')));
+
+export const db = new DatabaseSync(VAULT);
 db.exec(`
-PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
-CREATE TABLE IF NOT EXISTS series(id TEXT PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', created INTEGER, updated INTEGER);
-CREATE TABLE IF NOT EXISTS entities(id TEXT PRIMARY KEY, series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE, type TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL DEFAULT '{}', created INTEGER, updated INTEGER);
+PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v BLOB);
+CREATE TABLE IF NOT EXISTS series(id TEXT PRIMARY KEY, name BLOB, data BLOB, created INTEGER, updated INTEGER);
+CREATE TABLE IF NOT EXISTS entities(id TEXT PRIMARY KEY, series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE, type TEXT NOT NULL, name BLOB, data BLOB, created INTEGER, updated INTEGER);
 CREATE INDEX IF NOT EXISTS ent_series ON entities(series_id, type);
-CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, entity_id TEXT NOT NULL, name TEXT, data TEXT NOT NULL, source TEXT, at INTEGER);
+CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY AUTOINCREMENT, entity_id TEXT NOT NULL, name BLOB, data BLOB, source TEXT, at INTEGER);
 CREATE INDEX IF NOT EXISTS hist_ent ON history(entity_id, at);
-CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, series_id TEXT, kind TEXT, mime TEXT, file TEXT, name TEXT, meta TEXT DEFAULT '{}', created INTEGER);
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS chats(series_id TEXT PRIMARY KEY, messages TEXT NOT NULL DEFAULT '[]', updated INTEGER);
+CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, series_id TEXT, kind TEXT, mime TEXT, size INTEGER, name BLOB, meta BLOB, created INTEGER);
+CREATE INDEX IF NOT EXISTS asset_series ON assets(series_id, kind);
+CREATE TABLE IF NOT EXISTS asset_chunks(asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(asset_id, n));
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value BLOB);
+CREATE TABLE IF NOT EXISTS chats(series_id TEXT PRIMARY KEY, messages BLOB, updated INTEGER);
 CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, task TEXT, provider TEXT, model TEXT, tin INTEGER, tout INTEGER, cost REAL);
 `);
 
-const j = (s, d = {}) => { try { return JSON.parse(s); } catch { return d; } };
+const DEVICE = deviceKey();
+let KEY, adoptedFrom;
+{
+  const wrapped = db.prepare("SELECT v FROM meta WHERE k='key.device'").get()?.v;
+  if (wrapped) {
+    try { KEY = openWith(DEVICE, wrapped, 'key.device'); }
+    catch { throw new Error(`${VAULT} is locked to another computer or Windows account.`); }
+  } else {
+    // First run: keep the old install's key so its saved sign-ins still open.
+    adoptedFrom = LEGACY.find((d) => existsSync(join(d, '.key')) && readFileSync(join(d, '.key')).length === 32);
+    KEY = adoptedFrom ? readFileSync(join(adoptedFrom, '.key')) : randomBytes(32);
+    db.prepare('INSERT INTO meta VALUES(?,?)').run('key.device', sealWith(DEVICE, KEY, 'key.device'));
+    db.prepare('INSERT OR REPLACE INTO meta VALUES(?,?)').run('version', Buffer.from('1'));
+  }
+}
+
+const E = (v) => sealWith(KEY, Buffer.from(typeof v === 'string' ? v : JSON.stringify(v ?? null), 'utf8'));
+const S = (b) => { if (b == null) return ''; try { return openWith(KEY, b).toString('utf8'); } catch { return ''; } };
+const J = (b, d = {}) => { try { return JSON.parse(S(b)); } catch { return d; } };
+export const seal = (text) => new Uint8Array(sealWith(KEY, Buffer.from(text, 'utf8')));
+export const unseal = (u8) => openWith(KEY, u8).toString('utf8');
+
+let depth = 0;
+export function tx(fn) {
+  if (depth++) { try { return fn(); } finally { depth--; } }
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
+  finally { depth--; }
+}
+
 const now = () => Date.now();
 export const uid = () => randomUUID().replace(/-/g, '').slice(0, 16);
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
-const rowS = (r) => r && { id: r.id, name: r.name, data: j(r.data), created: r.created, updated: r.updated };
-const rowE = (r) => r && { id: r.id, seriesId: r.series_id, type: r.type, name: String(r.name ?? ''), data: normalizeData(r.type, j(r.data)), created: r.created, updated: r.updated };
+const rowS = (r) => r && { id: r.id, name: S(r.name), data: J(r.data), created: r.created, updated: r.updated };
+const rowE = (r) => r && { id: r.id, seriesId: r.series_id, type: r.type, name: S(r.name), data: normalizeData(r.type, J(r.data)), created: r.created, updated: r.updated };
+const byName = (list) => list.sort((a, b) => cmp(a.type, b.type) || cmp(a.name, b.name));
+const snap = (id, name, data, source) => db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(id, E(name), E(data), source, now());
 
 export const Series = {
   list: () => db.prepare('SELECT s.*, (SELECT COUNT(*) FROM entities e WHERE e.series_id=s.id AND e.type=\'character\') chars FROM series s ORDER BY updated DESC').all().map((r) => ({ ...rowS(r), chars: r.chars })),
   get: (id) => rowS(db.prepare('SELECT * FROM series WHERE id=?').get(id)),
   create(name, data = {}) {
     const id = uid(), t = now();
-    db.prepare('INSERT INTO series VALUES(?,?,?,?,?)').run(id, name, JSON.stringify(data), t, t);
+    db.prepare('INSERT INTO series VALUES(?,?,?,?,?)').run(id, E(name), E(data), t, t);
     return this.get(id);
   },
   update(id, { name, data }) {
     const cur = this.get(id); if (!cur) return null;
-    db.prepare('UPDATE series SET name=?, data=?, updated=? WHERE id=?').run(name ?? cur.name, JSON.stringify(data ?? cur.data), now(), id);
+    db.prepare('UPDATE series SET name=?, data=?, updated=? WHERE id=?').run(E(name ?? cur.name), E(data ?? cur.data), now(), id);
     return this.get(id);
   },
   touch: (id) => db.prepare('UPDATE series SET updated=? WHERE id=?').run(now(), id),
-  remove: (id) => db.prepare('DELETE FROM series WHERE id=?').run(id),
+  remove: (id) => tx(() => {
+    db.prepare('DELETE FROM assets WHERE series_id=?').run(id);
+    db.prepare('DELETE FROM chats WHERE series_id=?').run(id);
+    db.prepare('DELETE FROM series WHERE id=?').run(id);
+  }),
 };
 
 export const Entities = {
-  all: (sid) => db.prepare('SELECT * FROM entities WHERE series_id=? ORDER BY type, name').all(sid).map(rowE),
+  all: (sid) => byName(db.prepare('SELECT * FROM entities WHERE series_id=?').all(sid).map(rowE)),
   get: (id) => rowE(db.prepare('SELECT * FROM entities WHERE id=?').get(id)),
-  byType: (sid, type) => db.prepare('SELECT * FROM entities WHERE series_id=? AND type=? ORDER BY name').all(sid, type).map(rowE),
+  byType: (sid, type) => byName(db.prepare('SELECT * FROM entities WHERE series_id=? AND type=?').all(sid, type).map(rowE)),
+  findByName(sid, type, name) {
+    const want = String(name).trim().toLowerCase();
+    for (const r of db.prepare('SELECT id, name FROM entities WHERE series_id=? AND type=?').all(sid, type)) if (S(r.name).toLowerCase() === want) return r.id;
+    return null;
+  },
   create(sid, type, name, data = {}, source = 'user') {
     const id = uid(), t = now();
-    db.prepare('INSERT INTO entities VALUES(?,?,?,?,?,?,?)').run(id, sid, type, name || 'Untitled', JSON.stringify(data), t, t);
+    db.prepare('INSERT INTO entities VALUES(?,?,?,?,?,?,?)').run(id, sid, type, E(name || 'Untitled'), E(data), t, t);
     Series.touch(sid);
     return this.get(id);
   },
@@ -63,24 +146,32 @@ export const Entities = {
     if (expect && cur.updated !== expect) return { error: 'conflict', current: cur };
     const last = db.prepare('SELECT at, source FROM history WHERE entity_id=? ORDER BY at DESC LIMIT 1').get(id);
     // snapshot at most once per 2 minutes of user typing, always for AI edits
-    if (source !== 'user' || !last || now() - last.at > 120000 || last.source !== 'user')
-      db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(id, cur.name, JSON.stringify(cur.data), source, now());
+    if (source !== 'user' || !last || now() - last.at > 120000 || last.source !== 'user') snap(id, cur.name, cur.data, source);
     const data = patch.data ? patch.data : cur.data;
-    db.prepare('UPDATE entities SET name=?, data=?, updated=? WHERE id=?').run(patch.name ?? cur.name, JSON.stringify(data), now(), id);
+    db.prepare('UPDATE entities SET name=?, data=?, updated=? WHERE id=?').run(E(patch.name ?? cur.name), E(data), now(), id);
     Series.touch(cur.seriesId);
     return this.get(id);
   },
+  // Put back a whole record (undo of a delete).
+  put(e) {
+    db.prepare('INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?)').run(e.id, e.seriesId, e.type, E(e.name), E(e.data), e.created, now());
+  },
   remove(id) {
     const cur = this.get(id); if (!cur) return;
-    db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(id, cur.name, JSON.stringify({ __deleted: cur }), 'delete', now());
+    snap(id, cur.name, { __deleted: cur }, 'delete');
     db.prepare('DELETE FROM entities WHERE id=?').run(id);
   },
-  history: (id) => db.prepare('SELECT id, name, source, at FROM history WHERE entity_id=? ORDER BY at DESC LIMIT 50').all(id),
+  history: (id) => db.prepare('SELECT id, name, source, at FROM history WHERE entity_id=? ORDER BY at DESC LIMIT 50').all(id).map((h) => ({ ...h, name: S(h.name) })),
   restore(id, hid) {
-    const h = db.prepare('SELECT * FROM history WHERE id=? AND entity_id=?').get(hid, id);
-    if (!h) return { error: 'not_found' };
-    return this.update(id, { name: h.name, data: j(h.data) }, { source: 'restore' });
+    const h = History.get(hid);
+    if (!h || h.entityId !== id) return { error: 'not_found' };
+    return this.update(id, { name: h.name, data: h.data }, { source: 'restore' });
   },
+};
+
+export const History = {
+  get: (hid) => { const h = db.prepare('SELECT * FROM history WHERE id=?').get(hid); return h && { id: h.id, entityId: h.entity_id, name: S(h.name), data: J(h.data), source: h.source, at: h.at }; },
+  last: (id) => db.prepare('SELECT max(id) h FROM history WHERE entity_id=?').get(id)?.h,
 };
 
 // Typed names in ref fields marked `create` (affiliations) become real records.
@@ -92,8 +183,8 @@ export function materializeRefs(sid, type, data, source = 'user') {
       if (typeof v !== 'string' || !v.trim()) return null;
       if (isId(v)) return v;
       const name = v.trim();
-      const hit = db.prepare('SELECT id FROM entities WHERE series_id=? AND type=? AND lower(name)=lower(?)').get(sid, f.ref, name);
-      if (hit) return hit.id;
+      const hit = Entities.findByName(sid, f.ref, name);
+      if (hit) return hit;
       const kind = kindFromName(f.ref, name);
       return Entities.create(sid, f.ref, name, kind ? { kind } : {}, source).id;
     }).filter(Boolean))];
@@ -106,39 +197,64 @@ export function materializeRefs(sid, type, data, source = 'user') {
 export function repairEntities() {
   let n = 0;
   for (const r of db.prepare('SELECT id, series_id, type, name, data FROM entities').all()) {
-    const raw = j(r.data, null);
+    const rawText = S(r.data), rawName = S(r.name);
+    let raw = null; try { raw = JSON.parse(rawText); } catch {}
     const fixed = materializeRefs(r.series_id, r.type, normalizeData(r.type, raw), 'repair');
-    const name = typeof r.name === 'string' && r.name.trim() ? r.name : 'Untitled';
+    const name = rawName.trim() ? rawName : 'Untitled';
     const out = JSON.stringify(fixed);
-    if (out === r.data && name === r.name) continue;
-    db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(r.id, r.name, typeof r.data === 'string' ? r.data : '{}', 'repair', now());
-    db.prepare('UPDATE entities SET name=?, data=? WHERE id=?').run(name, out, r.id);
+    if (out === rawText && name === rawName) continue;
+    db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(r.id, E(rawName), E(rawText || '{}'), 'repair', now());
+    db.prepare('UPDATE entities SET name=?, data=? WHERE id=?').run(E(name), E(out), r.id);
     n++;
   }
   return n;
 }
 
+// Media is stored inside the vault in 1 MiB sealed chunks; each chunk is bound to its asset and index.
+const CHUNK = 1 << 20;
+const chunkAt = db.prepare('SELECT data FROM asset_chunks WHERE asset_id=? AND n=?');
+const rowA = (r) => r && { id: r.id, series_id: r.series_id, kind: r.kind, mime: r.mime, size: r.size, name: S(r.name), meta: J(r.meta), created: r.created };
 export const Assets = {
-  add(sid, { kind, mime, buf, name, meta = {} }) {
-    const id = uid();
-    const ext = (mime.split('/')[1] || 'bin').replace('jpeg', 'jpg').replace('mpeg', 'mp3').replace(/[^a-z0-9]/g, '');
-    const file = `${id}.${ext}`;
-    writeFileSync(join(ASSETS, file), buf);
-    db.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?,?)').run(id, sid || null, kind, mime, file, name || file, JSON.stringify(meta), now());
-    return { id, kind, mime, name: name || file, meta };
+  add(sid, { kind, mime, buf, name, meta = {} }, id = uid()) {
+    const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+    name = name || `${kind || 'file'}-${id}`;
+    tx(() => {
+      db.prepare('INSERT INTO assets VALUES(?,?,?,?,?,?,?,?)').run(id, sid || null, kind, mime, b.length, E(name), E(meta), now());
+      const put = db.prepare('INSERT INTO asset_chunks VALUES(?,?,?)');
+      for (let n = 0, o = 0; o < b.length || n === 0; n++, o += CHUNK) put.run(id, n, sealWith(KEY, b.subarray(o, o + CHUNK), `${id}:${n}`));
+    });
+    return { id, kind, mime, name, meta };
   },
-  get: (id) => { const r = db.prepare('SELECT * FROM assets WHERE id=?').get(id); return r && { ...r, meta: j(r.meta), path: join(ASSETS, r.file) }; },
-  list: (sid, kind) => db.prepare(`SELECT id, kind, mime, name, meta, created FROM assets WHERE series_id=? ${kind ? 'AND kind=?' : ''} ORDER BY created DESC`).all(...[sid, kind].filter(Boolean)).map((r) => ({ ...r, meta: j(r.meta) })),
+  get: (id) => rowA(db.prepare('SELECT * FROM assets WHERE id=?').get(id)),
+  list: (sid, kind) => db.prepare(`SELECT * FROM assets WHERE series_id=? ${kind ? 'AND kind=?' : ''} ORDER BY created DESC`).all(...[sid, kind].filter(Boolean)).map((r) => { const { series_id, size, ...a } = rowA(r); return a; }),
+  chunk: (id, n) => { const r = chunkAt.get(id, n); return r ? openWith(KEY, r.data, `${id}:${n}`) : null; },
+  bytes(id) {
+    const a = this.get(id); if (!a) return null;
+    const parts = []; for (let n = 0; n * CHUNK < a.size; n++) parts.push(this.chunk(id, n));
+    return Buffer.concat(parts);
+  },
+  b64: (id) => Assets.bytes(id)?.toString('base64'),
+  // Inclusive byte range, decrypted lazily so large videos stream without loading whole.
+  stream(id, start, end) {
+    const self = this;
+    return Readable.from((function* () {
+      for (let n = Math.floor(start / CHUNK); n <= Math.floor(end / CHUNK); n++) {
+        const c = self.chunk(id, n); if (!c) return;
+        const o = n * CHUNK;
+        yield c.subarray(Math.max(0, start - o), Math.min(c.length, end - o + 1));
+      }
+    })(), { objectMode: false });
+  },
 };
 
 export const Settings = {
-  get(key, d) { const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key); return r ? j(r.value, d) : d; },
-  set(key, v) { db.prepare('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, JSON.stringify(v)); },
+  get(key, d) { const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key); return r ? J(r.value, d) : d; },
+  set(key, v) { db.prepare('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, E(v)); },
 };
 
 export const Chats = {
-  get: (sid) => j(db.prepare('SELECT messages FROM chats WHERE series_id=?').get(sid)?.messages, []),
-  set: (sid, m) => db.prepare('INSERT INTO chats VALUES(?,?,?) ON CONFLICT(series_id) DO UPDATE SET messages=excluded.messages, updated=excluded.updated').run(sid, JSON.stringify(m.slice(-80)), now()),
+  get: (sid) => J(db.prepare('SELECT messages FROM chats WHERE series_id=?').get(sid)?.messages, []),
+  set: (sid, m) => db.prepare('INSERT INTO chats VALUES(?,?,?) ON CONFLICT(series_id) DO UPDATE SET messages=excluded.messages, updated=excluded.updated').run(sid, E(m.slice(-80)), now()),
 };
 
 export const Usage = {
@@ -146,30 +262,70 @@ export const Usage = {
   summary: () => db.prepare('SELECT provider, model, COUNT(*) calls, SUM(tin) tin, SUM(tout) tout, SUM(cost) cost FROM usage WHERE at > ? GROUP BY provider, model ORDER BY calls DESC').all(now() - 30 * 864e5),
 };
 
-// Secrets: AES-256-GCM with a per-install key kept outside the database.
-const KEYFILE = join(HOME, '.key');
-if (!existsSync(KEYFILE)) { writeFileSync(KEYFILE, randomBytes(32)); try { chmodSync(KEYFILE, 0o600); } catch {} }
-const KEY = readFileSync(KEYFILE);
-export const seal = (text) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', KEY, iv); const enc = Buffer.concat([c.update(text, 'utf8'), c.final()]); return new Uint8Array(Buffer.concat([iv, c.getAuthTag(), enc])); };
-export const unseal = (u8) => { const b = Buffer.from(u8), d = createDecipheriv('aes-256-gcm', KEY, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); };
+// API keys: sealed again inside the (already sealed) settings row.
 export const Secrets = {
   set(name, value) {
     const all = Settings.get('secrets', {});
     if (!value) delete all[name];
-    else {
-      const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', KEY, iv);
-      const enc = Buffer.concat([c.update(value, 'utf8'), c.final()]);
-      all[name] = Buffer.concat([iv, c.getAuthTag(), enc]).toString('base64');
-    }
+    else all[name] = Buffer.from(seal(value)).toString('base64');
     Settings.set('secrets', all);
   },
   get(name) {
     const v = Settings.get('secrets', {})[name]; if (!v) return '';
-    try {
-      const b = Buffer.from(v, 'base64'), d = createDecipheriv('aes-256-gcm', KEY, b.subarray(0, 12));
-      d.setAuthTag(b.subarray(12, 28));
-      return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
-    } catch { return ''; }
+    try { return unseal(Buffer.from(v, 'base64')); } catch { return ''; }
   },
   has: () => Object.keys(Settings.get('secrets', {})),
 };
+
+// --- One-time move of an old plain-text install into the vault. Verified before the old copy is removed.
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+export function migrateLegacy(dir) {
+  const L = new DatabaseSync(join(dir, 'studio.db'));
+  const LK = existsSync(join(dir, '.key')) ? readFileSync(join(dir, '.key')) : null;
+  const lj = (s, d) => { try { return JSON.parse(s); } catch { return d; } };
+  const rows = (t) => L.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t) ? L.prepare(`SELECT * FROM ${t}`).all() : [];
+  const str = (v) => String(v ?? '');
+  const files = [];
+  const series = rows('series'), entities = rows('entities');
+  tx(() => {
+    for (const r of series) db.prepare('INSERT OR IGNORE INTO series VALUES(?,?,?,?,?)').run(r.id, E(str(r.name)), E(str(r.data) || '{}'), r.created, r.updated);
+    for (const r of entities) db.prepare('INSERT OR IGNORE INTO entities VALUES(?,?,?,?,?,?,?)').run(r.id, r.series_id, r.type, E(str(r.name)), E(str(r.data) || '{}'), r.created, r.updated);
+    for (const r of rows('history')) {
+      const ins = db.prepare('INSERT OR IGNORE INTO history VALUES(?,?,?,?,?,?)').run(r.id, r.entity_id, E(str(r.name)), E(str(r.data)), r.source, r.at);
+      if (!ins.changes && !db.prepare('SELECT 1 FROM history WHERE id=? AND entity_id=? AND at=?').get(r.id, r.entity_id, r.at))
+        db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(r.entity_id, E(str(r.name)), E(str(r.data)), r.source, r.at);
+    }
+    for (const r of rows('assets')) {
+      const f = join(dir, 'assets', str(r.file));
+      if (!r.file || !existsSync(f) || db.prepare('SELECT 1 FROM assets WHERE id=?').get(r.id)) continue;
+      const buf = readFileSync(f);
+      Assets.add(r.series_id, { kind: r.kind, mime: r.mime || 'application/octet-stream', buf, name: r.name, meta: lj(r.meta, {}) }, r.id);
+      db.prepare('UPDATE assets SET created=? WHERE id=?').run(r.created, r.id);
+      files.push([r.id, sha(buf)]);
+    }
+    for (const r of rows('settings')) {
+      if (r.key !== 'secrets') { db.prepare('INSERT OR IGNORE INTO settings VALUES(?,?)').run(r.key, E(str(r.value))); continue; }
+      const have = Settings.get('secrets', {});
+      for (const [name, v] of Object.entries(lj(r.value, {}))) {
+        if (have[name] || !LK) continue;
+        try { have[name] = Buffer.from(seal(openWith(LK, Buffer.from(v, 'base64')).toString('utf8'))).toString('base64'); } catch {}
+      }
+      Settings.set('secrets', have);
+    }
+    for (const r of rows('chats')) db.prepare('INSERT OR IGNORE INTO chats VALUES(?,?,?)').run(r.series_id, E(str(r.messages) || '[]'), r.updated);
+    for (const r of rows('usage')) db.prepare('INSERT OR IGNORE INTO usage VALUES(?,?,?,?,?,?,?,?)').run(r.id, r.at, r.task, r.provider, r.model, r.tin, r.tout, r.cost);
+  });
+  L.close();
+  for (const r of series) if (!db.prepare('SELECT 1 FROM series WHERE id=?').get(r.id)) throw new Error(`Series ${r.id} did not copy`);
+  for (const r of entities) if (!db.prepare('SELECT 1 FROM entities WHERE id=?').get(r.id)) throw new Error(`Record ${r.id} did not copy`);
+  for (const [id, h] of files) if (sha(Assets.bytes(id)) !== h) throw new Error(`File ${id} did not copy`);
+  if (existsSync(join(dir, 'Exports'))) cpSync(join(dir, 'Exports'), EXPORTS, { recursive: true, force: false });
+  if (dir === adoptedFrom && existsSync(join(dir, 'account')) && !existsSync(join(STATE, 'account'))) cpSync(join(dir, 'account'), join(STATE, 'account'), { recursive: true });
+  rmSync(dir, { recursive: true, force: true });
+  return { series: series.length, records: entities.length, files: files.length };
+}
+
+for (const d of LEGACY) {
+  try { const r = migrateLegacy(d); console.log(`Moved ${r.series} series, ${r.records} records, ${r.files} files from ${d} into ${VAULT}`); }
+  catch (e) { console.error(`Could not move ${d}: ${e.message}`); }
+}

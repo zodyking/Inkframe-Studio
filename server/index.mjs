@@ -1,10 +1,10 @@
 import { createServer } from 'node:http';
-import { readFileSync, existsSync, createReadStream, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, HOME, repairEntities } from './db.mjs';
+import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities } from './db.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, video, keyOf } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
@@ -60,15 +60,17 @@ on('POST', '/api/series/:id/assets', async ({ p, req }) => {
 });
 on('GET', '/api/series/:id/assets', ({ p, q }) => Assets.list(p.id, q.get('kind')));
 on('GET', '/api/assets/:id', ({ p, req, res }) => {
-  const a = Assets.get(p.id); if (!a || !existsSync(a.path)) return send(res, 404, { error: 'missing' });
-  const size = statSync(a.path).size, range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
-  if (range) {
-    const s = +range[1] || 0, e = range[2] ? +range[2] : size - 1;
+  const a = Assets.get(p.id); if (!a) return send(res, 404, { error: 'missing' });
+  const size = a.size, range = req.headers.range?.match(/bytes=(\d*)-(\d*)/);
+  if (range && size) {
+    const s = Math.min(+range[1] || 0, size - 1), e = Math.min(range[2] ? +range[2] : size - 1, size - 1);
+    if (e < s) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
     res.writeHead(206, { 'content-type': a.mime, 'content-range': `bytes ${s}-${e}/${size}`, 'accept-ranges': 'bytes', 'content-length': e - s + 1 });
-    return createReadStream(a.path, { start: s, end: e }).pipe(res);
+    return Assets.stream(a.id, s, e).pipe(res);
   }
   res.writeHead(200, { 'content-type': a.mime, 'content-length': size, 'cache-control': 'private, max-age=31536000, immutable', 'accept-ranges': 'bytes' });
-  createReadStream(a.path).pipe(res);
+  if (!size) return res.end();
+  Assets.stream(a.id, 0, size - 1).pipe(res);
 });
 
 // --- Settings & providers
@@ -139,14 +141,13 @@ on('POST', '/api/series/:id/video', async ({ p, b }) => {
   const e = Entities.get(b.id); const f = framePath(e, b.frame);
   const still = f?.image && Assets.get(f.image);
   const job = buildImageJob(p.id, b);
-  const r = await video({ prompt: b.prompt || job.prompt, duration: f?.duration || 5, image: still ? { mime: still.mime, b64: readFileSync(still.path).toString('base64') } : null });
+  const r = await video({ prompt: b.prompt || job.prompt, duration: f?.duration || 5, image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null });
   const a = Assets.add(p.id, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${b.frame}`, meta: { model: r.model } });
   const d = structuredClone(e.data); framePath({ ...e, data: d }, b.frame).video = a.id; Entities.update(e.id, { data: d }, { source: 'ai' });
   return a;
 });
 
-// --- Renders: finished videos, captions and stills land in ~/Inkframe Studio/Exports/<series>
-const EXPORTS = join(HOME, 'Exports');
+// --- Renders: finished videos, captions and stills land in Documents/InkFrame Studio/Exports/<series>
 const clean = (s) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
 on('POST', '/api/series/:id/renders', async ({ p, q, req }) => {
   const s = Series.get(p.id); if (!s) throw Object.assign(new Error('not found'), { status: 404 });
@@ -169,7 +170,7 @@ on('POST', '/api/reveal', ({ b }) => {
 // --- Backup
 on('GET', '/api/series/:id/export', ({ p, res }) => {
   const s = Series.get(p.id), ents = Entities.all(p.id);
-  const assets = Assets.list(p.id).map((a) => { const f = Assets.get(a.id); return existsSync(f.path) ? { ...a, b64: readFileSync(f.path).toString('base64') } : null; }).filter(Boolean);
+  const assets = Assets.list(p.id).map((a) => ({ ...a, b64: Assets.b64(a.id) }));
   res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${s.name.replace(/[^\w -]/g, '')}.inkframe"` });
   res.end(JSON.stringify({ format: 'inkframe', version: 1, series: s, entities: ents, assets }));
 });
@@ -220,7 +221,7 @@ try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`);
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/?t=${TOKEN}`;
   console.log(`INKFRAME_URL ${url}`);
-  console.log(`Data: ${HOME}`);
+  console.log(`Data: ${VAULT}`);
   if (!process.env.INKFRAME_DESKTOP && !process.env.INKFRAME_NO_OPEN) {
     const c = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
     try { spawn(c[0], c[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}

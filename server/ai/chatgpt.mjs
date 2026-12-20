@@ -2,7 +2,7 @@
 // Loaded lazily so the app runs even if the DevKit or its dependencies are absent.
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { HOME, seal, unseal } from '../db.mjs';
+import { STATE, seal, unseal } from '../db.mjs';
 
 let client, failed;
 async function get() {
@@ -11,7 +11,7 @@ async function get() {
     const { createChatGPT } = await import('../vendor/chatgpt-devkit/index.js');
     client = createChatGPT({
       appId: 'inkframe-studio', appName: 'Inkframe Studio', sendHostId: true, redirectPort: 0,
-      storageDir: join(HOME, 'account'),
+      storageDir: join(STATE, 'account'),
       credentialEncryption: { id: 'inkframe-aes-v1', isAvailable: () => true, encrypt: seal, decrypt: unseal },
       openBrowser: (url) => {
         if (new URL(url).origin !== 'https://auth.openai.com') throw Error('Unexpected sign-in destination');

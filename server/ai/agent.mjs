@@ -1,5 +1,5 @@
 // Studio assistant: an agent with tools over the whole database and UI.
-import { Entities, Series, db, uid, materializeRefs } from '../db.mjs';
+import { Entities, Series, History, uid, materializeRefs } from '../db.mjs';
 import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KINDS } from '../../shared/params.js';
 import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
@@ -41,8 +41,7 @@ const TOOLS = [
 function resolveRef(sid, refType, v) {
   if (!v || typeof v !== 'string') return v;
   if (Entities.get(v)) return v;
-  const r = db.prepare('SELECT id FROM entities WHERE series_id=? AND type=? AND lower(name)=lower(?)').get(sid, refType, v.trim());
-  return r?.id || v;
+  return Entities.findByName(sid, refType, v) || v;
 }
 
 function normalize(sid, type, k, v) {
@@ -139,7 +138,7 @@ SCHEMA:\n${schemaDigest()}`;
   return { text, changes };
 }
 
-const lastHist = (id) => db.prepare('SELECT max(id) h FROM history WHERE entity_id=?').get(id)?.h;
+const lastHist = (id) => History.last(id);
 
 async function exec(sid, name, a, { emit, changes, signal }) {
   switch (name) {
@@ -275,9 +274,8 @@ export function undo(changes) {
   for (const c of [...changes].reverse()) {
     if (c.created) Entities.remove(c.id);
     else if (c.deleted) {
-      const h = db.prepare('SELECT data FROM history WHERE id=?').get(c.hist);
-      const old = h && JSON.parse(h.data).__deleted;
-      if (old) db.prepare('INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?)').run(old.id, old.seriesId, old.type, old.name, JSON.stringify(old.data), old.created, Date.now());
+      const old = History.get(c.hist)?.data?.__deleted;
+      if (old) Entities.put(old);
     } else if (c.hist) Entities.restore(c.id, c.hist);
   }
 }
