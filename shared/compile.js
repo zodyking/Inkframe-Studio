@@ -2,6 +2,7 @@
 // Picks only the facts a task needs (relevance), then packs them densely (compaction),
 // then proves nothing selected was dropped (verification).
 import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
+import { paramFacts, paramText } from './params.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -38,6 +39,9 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
     }
     const v = flat(d[f.k], g);
     if (v) out.push([f.label, v]);
+  }
+  if (g && (focus === 'all' || focus === 'story' || focus === 'visual')) {
+    for (const { p, value } of paramFacts(e, g)) if (focus !== 'visual' || p.data.visual) out.push([p.name, paramText(value)]);
   }
   return out;
 }

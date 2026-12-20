@@ -1,3 +1,5 @@
+import { normalizeParam } from './params.js';
+
 // One schema drives the editor, the wiki view, AI tools and the context compiler.
 // Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story? }
 // t: text | long | num | select | tags | ref | refs | colors | list | images | unlock
@@ -45,7 +47,7 @@ export const TYPES = {
         { k: 'culture', label: 'Culture & customs', t: 'long', story: 1 },
         { k: 'economy', label: 'Economy', t: 'long', story: 1 },
         { k: 'history', label: 'History', t: 'long', story: 1 },
-        { k: 'factions', label: 'Factions present', t: 'refs', ref: 'faction', story: 1 },
+        { k: 'factions', label: 'Factions present', t: 'refs', ref: 'faction', story: 1, create: 1 },
       ] },
       { id: 'look', label: 'Look', fields: [
         { k: 'architecture', label: 'Architecture', t: 'long', visual: 1 },
@@ -69,7 +71,7 @@ export const TYPES = {
         { k: 'birthday', label: 'Birthday', t: 'text' },
         { k: 'status', label: 'Status', t: 'select', story: 1, opts: ['Alive', 'Deceased', 'Unknown', 'Sealed'] },
         { k: 'origin', label: 'Origin', t: 'ref', ref: 'location', story: 1 },
-        { k: 'affiliation', label: 'Affiliation', t: 'refs', ref: 'faction', story: 1 },
+        { k: 'affiliation', label: 'Affiliation', t: 'refs', ref: 'faction', story: 1, create: 1 },
         { k: 'occupation', label: 'Occupation', t: 'text', story: 1 },
         { k: 'summary', label: 'Summary', t: 'long', story: 1 },
       ] },
@@ -98,7 +100,7 @@ export const TYPES = {
           { k: 'description', label: 'Effect', t: 'long' },
           { k: 'visual', label: 'Visual effect', t: 'long', visual: 1 },
           { k: 'limits', label: 'Cost & limits', t: 'text' },
-          { k: 'chant', label: 'Call-out', t: 'text', voice: 1 }, unlock ] },
+          { k: 'chant', label: 'Call-out', t: 'text', voice: 1, quote: 1 }, unlock ] },
       ] },
       { id: 'forms', label: 'Transformations', fields: [
         { k: 'forms', label: 'Transformations', t: 'list', visual: 1, story: 1, of: [
@@ -114,7 +116,7 @@ export const TYPES = {
         { k: 'likes', label: 'Likes', t: 'tags', story: 1 },
         { k: 'dislikes', label: 'Dislikes', t: 'tags', story: 1 },
         { k: 'speech', label: 'Speech style', t: 'text', story: 1, voice: 1 },
-        { k: 'catchphrases', label: 'Catchphrases', t: 'tags', story: 1, voice: 1 },
+        { k: 'catchphrases', label: 'Catchphrases', t: 'tags', story: 1, voice: 1, quote: 1 },
       ] },
       { id: 'bonds', label: 'Relationships', fields: [
         { k: 'relations', label: 'Relationships', t: 'list', story: 1, of: [
@@ -132,7 +134,7 @@ export const TYPES = {
         { k: 'voiceDesc', label: 'Voice description', t: 'long', voice: 1 },
         { k: 'voiceProvider', label: 'Provider', t: 'select', opts: ['elevenlabs', 'openai', 'gemini', 'browser'] },
         { k: 'voiceId', label: 'Voice', t: 'text' },
-        { k: 'voiceSample', label: 'Sample line', t: 'text' },
+        { k: 'voiceSample', label: 'Sample line', t: 'text', quote: 1 },
       ] },
     ],
   },
@@ -178,6 +180,16 @@ export const PRODUCTION = { chapter: 'Manga chapter', episode: 'Anime episode' }
 
 export const fieldsOf = (type) => (TYPES[type]?.sections || []).flatMap((s) => s.fields);
 export const fieldOf = (type, k) => fieldsOf(type).find((f) => f.k === k);
+
+// A record created from a typed name gets its kind from the name ("Uchiha Clan" -> Clan).
+export function kindFromName(type, name) {
+  const opts = fieldOf(type, 'kind')?.opts || [];
+  const words = String(name || '').toLowerCase().split(/[^\p{L}]+/u);
+  return opts.find((o) => words.includes(o.toLowerCase())) || '';
+}
+
+// Ref values are ids; a typed name that was never created stays as text until it is.
+export const isId = (v) => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
 
 export function isEmpty(v) {
   if (v == null || v === '') return true;
@@ -279,6 +291,7 @@ function coerce(f, v) {
 
 export function normalizeData(type, data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+  if (type === 'param') return normalizeParam(data);
   const fields = fieldsOf(type);
   if (!fields.length) return data;
   const out = { ...data };
@@ -287,5 +300,6 @@ export function normalizeData(type, data) {
     const c = coerce(f, out[f.k]);
     if (c === undefined) delete out[f.k]; else out[f.k] = c;
   }
+  if (type === 'character' && 'params' in out && (!out.params || typeof out.params !== 'object' || Array.isArray(out.params))) out.params = {};
   return out;
 }

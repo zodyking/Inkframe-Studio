@@ -14,7 +14,7 @@ export default function Palette({ onClose }) {
   const [hi, setHi] = useState(0);
   const items = useMemo(() => {
     const s = q.toLowerCase().trim();
-    const recs = Object.values(ents).filter((e) => e.type !== 'map' && (!s || e.name.toLowerCase().includes(s) || (e.data.aliases || []).some((a) => a.toLowerCase().includes(s))))
+    const recs = Object.values(ents).filter((e) => e.type !== 'map' && e.type !== 'param' && (!s || e.name.toLowerCase().includes(s) || (e.data.aliases || []).some((a) => a.toLowerCase().includes(s))))
       .slice(0, 30).map((e) => ({ k: e.id, icon: <TypeIcon type={e.type} />, label: e.name, hint: TYPES[e.type]?.label || e.type, run: () => nav(viewFor(e.type), e.id) }));
     const views = VIEWS.filter(([, l]) => !s || l.toLowerCase().includes(s)).map(([v, l]) => ({ k: v, icon: <TypeIcon type={v === 'characters' ? 'character' : v} />, label: l, hint: 'Go to', run: () => nav(v) }));
     const acts = s ? [

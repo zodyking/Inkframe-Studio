@@ -3,7 +3,7 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync, chmodSync } from 'n
 import { join } from 'node:path';
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { homedir } from 'node:os';
-import { normalizeData } from '../shared/schema.js';
+import { normalizeData, fieldsOf, kindFromName, isId } from '../shared/schema.js';
 
 export const HOME = process.env.INKFRAME_HOME || join(homedir(), 'Inkframe Studio');
 export const ASSETS = join(HOME, 'assets');
@@ -83,13 +83,31 @@ export const Entities = {
   },
 };
 
+// Typed names in ref fields marked `create` (affiliations) become real records.
+export function materializeRefs(sid, type, data, source = 'user') {
+  const out = { ...data };
+  for (const f of fieldsOf(type)) {
+    if (!f.create || f.t !== 'refs' || !Array.isArray(out[f.k])) continue;
+    out[f.k] = [...new Set(out[f.k].map((v) => {
+      if (typeof v !== 'string' || !v.trim()) return null;
+      if (isId(v)) return v;
+      const name = v.trim();
+      const hit = db.prepare('SELECT id FROM entities WHERE series_id=? AND type=? AND lower(name)=lower(?)').get(sid, f.ref, name);
+      if (hit) return hit.id;
+      const kind = kindFromName(f.ref, name);
+      return Entities.create(sid, f.ref, name, kind ? { kind } : {}, source).id;
+    }).filter(Boolean))];
+  }
+  return out;
+}
+
 // Rewrite records saved in shapes the UI can't render (old AI drafts). The original
 // is kept in history so nothing is lost.
 export function repairEntities() {
   let n = 0;
-  for (const r of db.prepare('SELECT id, type, name, data FROM entities').all()) {
+  for (const r of db.prepare('SELECT id, series_id, type, name, data FROM entities').all()) {
     const raw = j(r.data, null);
-    const fixed = normalizeData(r.type, raw);
+    const fixed = materializeRefs(r.series_id, r.type, normalizeData(r.type, raw), 'repair');
     const name = typeof r.name === 'string' && r.name.trim() ? r.name : 'Untitled';
     const out = JSON.stringify(fixed);
     if (out === r.data && name === r.name) continue;

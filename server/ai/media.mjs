@@ -132,9 +132,10 @@ function resolveNames(sid, kind, out, type) {
   for (const k of ['origin', 'parent', 'base']) if (typeof fix[k] === 'string') fix[k] = find('location', fix[k]) || '';
   for (const k of ['leader', 'owner', 'ruler']) if (typeof fix[k] === 'string') fix[k] = find('character', fix[k]) || '';
   if (fix.world && typeof fix.world === 'string') fix.world = find('world', fix.world) || '';
-  if (fix.affiliation != null) fix.affiliation = [].concat(fix.affiliation).map((n) => find('faction', n)).filter(Boolean);
+  // Unknown affiliations stay as names; the editor creates them when the draft is applied.
+  if (fix.affiliation != null) fix.affiliation = [].concat(fix.affiliation).map((n) => find('faction', n) || (typeof n === 'string' ? n.trim() : '')).filter(Boolean);
   if (fix.territory != null) fix.territory = [].concat(fix.territory).map((n) => find('location', n)).filter(Boolean);
-  if (fix.factions != null) fix.factions = [].concat(fix.factions).map((n) => find('faction', n)).filter(Boolean);
+  if (fix.factions != null) fix.factions = [].concat(fix.factions).map((n) => find('faction', n) || (typeof n === 'string' ? n.trim() : '')).filter(Boolean);
   const { name, ...rest } = fix;
   return { ...normalizeData(type, rest), ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}) };
 }

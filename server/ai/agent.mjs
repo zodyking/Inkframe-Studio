@@ -1,5 +1,6 @@
 // Studio assistant: an agent with tools over the whole database and UI.
-import { Entities, Series, db, uid } from '../db.mjs';
+import { Entities, Series, db, uid, materializeRefs } from '../db.mjs';
+import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KINDS } from '../../shared/params.js';
 import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
 import { chat } from './providers.mjs';
@@ -9,12 +10,13 @@ import { approve, builtFrom, planJobs, jobSummary, stageState, fitDurations } fr
 import { FORMATS } from '../../shared/schema.js';
 import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
 
-const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map'];
+const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map', 'param'];
 
 const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
   + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. Stages: script → storyboard → production → delivery.`
   + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
   + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
+  + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts). Character values are set with set_param.`
   + `\nseries bible (update_series): logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative`;
 
 const TOOLS = [
@@ -22,6 +24,7 @@ const TOOLS = [
   { name: 'get', description: 'Read a record in full.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'create', description: 'Create a record. data uses schema field keys. Ref fields accept ids or exact names.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ALL_TYPES }, name: { type: 'string' }, data: { type: 'object' } }, required: ['type', 'name'] } },
   { name: 'update', description: 'Change a record. set replaces fields; append adds items to list fields (abilities, outfits, forms, relations, arcs, laws, landmarks, trivia, pages, scenes).', parameters: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, set: { type: 'object' }, append: { type: 'object' } }, required: ['id'] } },
+  { name: 'set_param', description: 'Set a Smart Parameter value on a character. Creates the parameter (and any new options) when missing. Use for story-specific traits the schema lacks (chakra nature, blood type, rank, element, quirk, house...). value: string, number or array of strings for kind "many".', parameters: { type: 'object', properties: { character: { type: 'string', description: 'character id' }, param: { type: 'string', description: 'parameter id or name' }, value: {}, kind: { type: 'string', enum: PARAM_KINDS.map((k) => k[0]) }, scope: { type: 'string', enum: ['series', 'faction', 'character'] }, target: { type: 'string', description: 'faction id for scope faction' }, options: { type: 'array', items: { type: 'string' } }, group: { type: 'string' } }, required: ['character', 'param', 'value'] } },
   { name: 'delete', description: 'Delete a record (restorable from history). Only when the user clearly asks.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'update_series', description: 'Update the series bible / style guide.', parameters: { type: 'object', properties: { name: { type: 'string' }, set: { type: 'object' } } } },
   { name: 'open', description: 'Show something in the app: a record id, or a view (home, characters, world, manga, anime, voice, library, settings). For a chapter, stage opens script|board|production|delivery; for an episode, script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
@@ -106,6 +109,7 @@ export async function runAgent({ seriesId, messages, focus, emit, signal }) {
 Rules:
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
 - Write rich, specific, canon-consistent content grounded in the records. Respect "Hard rules" of the world and the power system.
+- Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
 - Chapters follow script → storyboard → production → delivery; episodes follow script → editor (the cut is scenes/shots, edited in the video editor, exported from there). Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
 - Never invent ids. Keep replies short: say what you changed, no markdown headings.
@@ -148,7 +152,8 @@ async function exec(sid, name, a, { emit, changes, signal }) {
     case 'create': {
       const data = {};
       for (const [k, v] of Object.entries(a.data || {})) data[k] = TYPES[a.type] ? normalize(sid, a.type, k, v) : v;
-      const e = Entities.create(sid, a.type, a.name, fixProduction(a.type, data), 'ai');
+      const clean = a.type === 'param' ? normalizeParam(data) : materializeRefs(sid, a.type, fixProduction(a.type, data), 'ai');
+      const e = Entities.create(sid, a.type, a.name, clean, 'ai');
       changes.push({ id: e.id, created: true });
       emit({ type: 'changed', id: e.id });
       return { id: e.id, name: e.name };
@@ -161,10 +166,29 @@ async function exec(sid, name, a, { emit, changes, signal }) {
         const add = TYPES[e.type] ? normalize(sid, e.type, k, Array.isArray(v) ? v : [v]) : withIds(Array.isArray(v) ? v : [v]);
         data[k] = [...(data[k] || []), ...add];
       }
-      Entities.update(e.id, { name: a.name, data: fixProduction(e.type, data) }, { source: 'ai' });
+      const clean = e.type === 'param' ? normalizeParam(data) : materializeRefs(sid, e.type, fixProduction(e.type, data), 'ai');
+      Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });
       emit({ type: 'changed', id: e.id });
       return { ok: true, id: e.id };
+    }
+    case 'set_param': {
+      const ch = Entities.get(a.character); if (!ch || ch.seriesId !== sid || ch.type !== 'character') return { error: 'character not found' };
+      const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
+      let p = findParam(g, a.param);
+      if (!p) {
+        const kind = a.kind || (Array.isArray(a.value) ? 'many' : typeof a.value === 'number' ? 'number' : 'one');
+        const target = a.scope === 'character' ? ch.id : a.scope === 'faction' ? resolveRef(sid, 'faction', a.target) : '';
+        p = Entities.create(sid, 'param', String(a.param).trim(), normalizeParam({ kind, scope: a.scope, target, options: a.options, group: a.group }), 'ai');
+        changes.push({ id: p.id, created: true }); emit({ type: 'changed', id: p.id });
+      }
+      const value = paramValue(p, a.value);
+      const pd = withOptions(p, value);
+      if (JSON.stringify(pd) !== JSON.stringify(p.data)) { Entities.update(p.id, { data: pd }, { source: 'ai' }); changes.push({ id: p.id, hist: lastHist(p.id) }); emit({ type: 'changed', id: p.id }); }
+      Entities.update(ch.id, { data: { ...ch.data, params: { ...(ch.data.params || {}), [p.id]: value } } }, { source: 'ai' });
+      changes.push({ id: ch.id, hist: lastHist(ch.id) }); emit({ type: 'changed', id: ch.id });
+      const applies = paramsFor(Entities.get(ch.id), { ...g, [p.id]: Entities.get(p.id) }).some((x) => x.id === p.id);
+      return { ok: true, param: p.id, value, ...(applies ? {} : { note: 'parameter scope does not include this character; value saved but hidden' }) };
     }
     case 'delete': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };

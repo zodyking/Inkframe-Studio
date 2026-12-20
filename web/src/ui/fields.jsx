@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Plus, X, Trash2, Copy, ChevronDown, ChevronRight, Upload, Sparkles, ImagePlus, ArrowUp, Scissors } from 'lucide-react';
 import SheetSplit from './SheetSplit.jsx';
 import { cutout } from '../lib/sheet.js';
-import { TYPES } from '@shared/schema.js';
+import { TYPES, kindFromName, isId } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync, Modal } from './kit.jsx';
@@ -53,18 +53,41 @@ export function RefField({ type, value, onChange, multi, exclude }) {
     icon: type === 'location' ? (isRegion(e) ? <span className="swatch" style={{ background: colorOf(e) }} /> : <TypeIcon type="location" size={13} className="mute" />) : null }));
   if (type === 'location') items.sort((a, b) => isRegion(ents[b.id]) - isRegion(ents[a.id]) || a.label.localeCompare(b.label));
   const ids = multi ? value : value ? [value] : [];
+  const make = async (name) => { const kind = kindFromName(type, name); return (await create(type, name.trim(), kind ? { kind } : {})).id; };
+  const swap = (from, to) => onChange(multi ? [...new Set(value.map((x) => (x === from ? to : x)))] : to);
   return (
     <div className="tags" style={{ cursor: 'pointer' }} onClick={(e) => e.target === e.currentTarget && m.open(e)}>
-      {ids.map((id) => ents[id] && (
+      {ids.map((id) => ents[id] ? (
         <span key={id} className="chip click vi" onClick={() => nav(viewFor(type), id)}>{type === 'location' && isRegion(ents[id]) ? <span className="swatch" style={{ background: colorOf(ents[id]) }} /> : <TypeIcon type={type} size={12} />}{ents[id].name}{type === 'location' && ents[ents[id].data.parent] ? <span className="mute">· {ents[ents[id].data.parent].name}</span> : null}
           <button onClick={(e) => { e.stopPropagation(); onChange(multi ? value.filter((x) => x !== id) : ''); }}><X size={12} /></button></span>
+      ) : !isId(id) && (
+        <span key={id} className="chip click pend" title={`Create ${TYPES[type].label.toLowerCase()}`} onClick={async () => swap(id, await make(id))}><Plus size={12} />{id}
+          <button onClick={(e) => { e.stopPropagation(); onChange(multi ? value.filter((x) => x !== id) : ''); }}><X size={12} /></button></span>
       ))}
-      {(multi || !ids.length) && <button className="btn ghost sm" onClick={m.open}><Plus size={14} />{ids.length ? '' : `Choose ${TYPES[type].label.toLowerCase()}`}</button>}
+      {(multi || !ids.length) && <button className="btn ghost sm" onClick={m.open}><Plus size={14} />{ids.length ? '' : `Add ${TYPES[type].label.toLowerCase()}`}</button>}
       {m.anchor && <Picker anchor={m.anchor} onClose={m.close} items={items} selected={ids} multi={multi}
         onPick={(i) => onChange(multi ? (ids.includes(i.id) ? value.filter((x) => x !== i.id) : [...value, i.id]) : i.id)}
-        onCreate={async (name) => { const e = await create(type, name); onChange(multi ? [...value, e.id] : e.id); }} />}
+        onCreate={async (name) => { const id = await make(name); onChange(multi ? [...value, id] : id); }} />}
     </div>
   );
+}
+
+// Typed names left in ref fields (AI drafts) become records, so every chip links somewhere.
+export async function createMissingRefs(type, data, ents, create) {
+  const out = { ...data };
+  for (const f of (TYPES[type]?.sections || []).flatMap((s) => s.fields)) {
+    if (f.t !== 'refs' || !f.create || !Array.isArray(out[f.k])) continue;
+    const ids = [];
+    for (const v of out[f.k]) {
+      if (ents[v] || isId(v)) { ids.push(v); continue; }
+      const hit = Object.values(ents).find((x) => x.type === f.ref && x.name.toLowerCase() === String(v).trim().toLowerCase());
+      if (hit) { ids.push(hit.id); continue; }
+      const kind = kindFromName(f.ref, v);
+      ids.push((await create(f.ref, String(v).trim(), kind ? { kind } : {})).id);
+    }
+    out[f.k] = [...new Set(ids)];
+  }
+  return out;
 }
 export const viewFor = (type) => ({ character: 'characters', location: 'world', world: 'world', faction: 'codex', item: 'codex', lore: 'codex', chapter: 'manga', episode: 'anime' }[type] || 'codex');
 
