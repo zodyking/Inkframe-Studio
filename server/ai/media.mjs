@@ -6,6 +6,8 @@ import { chat, image, safeJSON } from './providers.mjs';
 import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
 
+const SHEET_ORDER = ['Front', 'Left', 'Right', 'Three-quarter', 'Close-up'];
+const SHEET_FRAMING = { Front: 'full body, front view, neutral A-pose', Left: 'full body, left side profile, facing left', Right: 'full body, right side profile, facing right', 'Three-quarter': 'full body, three-quarter perspective view', 'Close-up': 'head and shoulders close-up, front, neutral expression', Back: 'full body, back view', Expressions: 'expression sheet, 6 head shots: neutral, happy, angry, sad, surprised, determined' };
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
 const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: readFileSync(a.path).toString('base64') }));
 
@@ -21,7 +23,7 @@ export function buildImageJob(sid, { id, slot, frame, extra }) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
-  let prompt, refs = [], aspect = '1:1';
+  let prompt, refs = [], aspect = '1:1', transparent = false;
   if (frame) {
     const f = framePath(e, frame); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
@@ -33,11 +35,15 @@ export function buildImageJob(sid, { id, slot, frame, extra }) {
   } else if (e.type === 'character') {
     const which = slot || 'Front';
     const look = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
-    const framing = { Front: 'full body, front view, neutral A-pose', 'Three-quarter': 'full body, three-quarter view', Side: 'full body, side profile view', Back: 'full body, back view', Face: 'head and shoulders portrait, front, neutral expression', Expressions: 'expression sheet, 6 head shots: neutral, happy, angry, sad, surprised, determined' }[which] || which;
-    prompt = [`Character reference sheet of ${e.name}, ${framing}, plain light grey background, consistent proportions`, s.artStyle || 'anime character design, clean lineart, flat colors', look].join('\n');
+    const framing = SHEET_FRAMING[which] || which;
+    const isolate = 'single character only, isolated on a transparent background, no scenery, no floor, no cast shadow, no text, no labels, no frame';
+    prompt = which === 'Sheet'
+      ? [`Character turnaround model sheet of ${e.name}: exactly five separate views of the same character in ONE horizontal row, left to right: ${SHEET_ORDER.map((k) => SHEET_FRAMING[k]).join('; ')}. Same character, same outfit, same scale and eye line in every full-body view, feet on the same baseline, clear empty space between views, no view overlapping another`, isolate.replace('single character only', 'one character drawn five times'), s.artStyle || 'anime character design, clean lineart, flat colors', look].join('\n')
+      : [`Character reference of ${e.name}, ${framing}, consistent proportions`, isolate, s.artStyle || 'anime character design, clean lineart, flat colors', look].join('\n');
     const front = (e.data.views || []).find((v) => v.slot === 'Front');
     if (front && which !== 'Front') refs = [front.asset];
-    aspect = which === 'Face' ? '1:1' : which === 'Expressions' ? '3:2' : '2:3';
+    aspect = which === 'Sheet' ? '16:9' : which === 'Close-up' ? '1:1' : which === 'Expressions' ? '3:2' : '2:3';
+    transparent = true;
   } else {
     const look = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
     const kind = e.type === 'location' ? `establishing shot of ${e.name}, ${e.data.kind || 'place'}, environment concept art, no characters` : e.type === 'item' ? `prop design of ${e.name}, isolated object` : `concept art of ${e.name}`;
@@ -45,13 +51,13 @@ export function buildImageJob(sid, { id, slot, frame, extra }) {
     aspect = e.type === 'location' || e.type === 'world' ? '16:9' : '1:1';
   }
   if (extra) prompt += `\n${extra}`;
-  return { prompt: optimizePrompt(prompt).text, refs, aspect };
+  return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
 export async function generateFor(sid, args, signal) {
   const job = buildImageJob(sid, args);
   const prompt = args.prompt || job.prompt;
-  const r = await image({ prompt, refs: refData(job.refs), aspect: job.aspect, signal });
+  const r = await image({ prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
   attach(args, asset.id);
   return { ok: true, asset: asset.id };

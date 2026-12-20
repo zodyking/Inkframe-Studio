@@ -82,7 +82,7 @@ export const TYPES = {
         { k: 'skin', label: 'Skin', t: 'text', visual: 1 },
         { k: 'marks', label: 'Distinguishing marks', t: 'text', visual: 1 },
         { k: 'palette', label: 'Signature colors', t: 'colors', visual: 1 },
-        { k: 'views', label: 'Reference sheet', t: 'images', visual: 1, slots: ['Front', 'Three-quarter', 'Side', 'Back', 'Face', 'Expressions'] },
+        { k: 'views', label: 'Reference sheet', t: 'images', visual: 1, slots: ['Front', 'Left', 'Right', 'Three-quarter', 'Close-up', 'Back', 'Expressions'], sheet: 1 },
       ] },
       { id: 'outfits', label: 'Outfits', fields: [
         { k: 'outfits', label: 'Outfits', t: 'list', visual: 1, of: [

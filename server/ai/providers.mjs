@@ -248,23 +248,30 @@ export { safeJSON };
 
 // ---------------- Images ----------------
 // refs: [{mime, b64}] reference images for consistency. Returns [{mime, buf}]
-export async function image({ prompt, refs = [], aspect = '1:1', provider, model, signal }) {
+export async function image({ prompt, refs = [], aspect = '1:1', transparent, provider, model, signal }) {
   const rt = provider ? { provider, model } : await route('image');
   if (!rt) throw Object.assign(new Error('Connect an image provider in Settings, or copy the prompt to use elsewhere.'), { code: 'no_provider' });
   const p = cfg(rt.provider), key = keyOf(rt.provider);
   let out = [];
+  // Only OpenAI returns real alpha; other models get a flat white backdrop that the importer keys out.
+  if (transparent && rt.provider !== 'openai') prompt = prompt.replace(/isolated on a transparent background/g, 'isolated on a flat pure white #FFFFFF background (no checkerboard pattern)');
   if (rt.provider === 'openrouter') {
     const r = await jfetch(`${p.base}/images`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key) }, body: JSON.stringify({ model: rt.model, prompt, aspect_ratio: aspect, ...(refs.length ? { images: refs.map((x) => `data:${x.mime};base64,${x.b64}`) } : {}) }) });
     out = (r.data || []).map((d) => ({ mime: d.media_type || 'image/png', buf: Buffer.from(d.b64_json, 'base64') }));
   } else if (rt.provider === 'openai') {
     const size = { '1:1': '1024x1024', '16:9': '1536x1024', '3:2': '1536x1024', '2:3': '1024x1536', '9:16': '1024x1536' }[aspect] || 'auto';
-    let r;
+    let r, gen;
     if (refs.length) {
-      const fd = new FormData();
-      fd.set('model', rt.model); fd.set('prompt', prompt); fd.set('size', size);
-      refs.forEach((x, i) => fd.append('image[]', new Blob([Buffer.from(x.b64, 'base64')], { type: x.mime }), `ref${i}.png`));
-      r = await jfetch(`${p.base}/images/edits`, { method: 'POST', signal, headers: bearer(key), body: fd });
-    } else r = await jfetch(`${p.base}/images/generations`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key) }, body: JSON.stringify({ model: rt.model, prompt, size }) });
+      const fd = (extra) => {
+        const f = new FormData();
+        for (const [k, v] of Object.entries({ model: rt.model, prompt, size, ...extra })) f.set(k, v);
+        refs.forEach((x, i) => f.append('image[]', new Blob([Buffer.from(x.b64, 'base64')], { type: x.mime }), `ref${i}.png`));
+        return f;
+      };
+      gen = (extra) => jfetch(`${p.base}/images/edits`, { method: 'POST', signal, headers: bearer(key), body: fd(extra) });
+    } else gen = (extra) => jfetch(`${p.base}/images/generations`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key) }, body: JSON.stringify({ model: rt.model, prompt, size, ...extra }) });
+    // Ask for real alpha; models without it fall back to an opaque image the importer keys out.
+    r = transparent ? await gen({ background: 'transparent', output_format: 'png' }).catch((e) => (/background|output_format|transparen/i.test(e.message) ? gen({}) : Promise.reject(e))) : await gen({});
     out = r.data.map((d) => ({ mime: 'image/png', buf: Buffer.from(d.b64_json, 'base64') }));
   } else if (rt.provider === 'gemini') {
     const parts = [...refs.map((x) => ({ inline_data: { mime_type: x.mime, data: x.b64 } })), { text: prompt }];

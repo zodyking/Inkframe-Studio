@@ -10,7 +10,8 @@ import { viewFor } from '../ui/fields.jsx';
 
 export function portraitOf(e) {
   const d = e?.data || {};
-  const v = (d.views || []).find((x) => x.slot === 'Face') || (d.views || []).find((x) => x.slot === 'Front') || d.views?.[0] || d.images?.[0];
+  const views = (d.views || []).filter((x) => x.slot !== 'Sheet');
+  const v = views.find((x) => x.slot === 'Close-up' || x.slot === 'Face') || views.find((x) => x.slot === 'Front') || views[0] || d.images?.[0];
   return v?.asset;
 }
 
@@ -32,9 +33,9 @@ export default function Record({ id }) {
   return (
     <div className="page">
       <div className="rec-h">
-        <div className="portrait" onClick={() => { setMode2('edit'); setTab(T.sections.find((s) => s.fields.some((f) => f.t === 'images'))?.id || 'core'); }}>
+        {mode !== 'wiki' && <div className="portrait" onClick={() => { setMode2('edit'); setTab(T.sections.find((s) => s.fields.some((f) => f.t === 'images'))?.id || 'core'); }}>
           {pic ? <img src={assetUrl(pic)} alt="" /> : <TypeIcon type={e.type} size={36} className="mute" />}
-        </div>
+        </div>}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="epi">{[e.data.epithet, e.data.kind || e.data.role || T.label].filter(Boolean).join(' · ')}</div>
           <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />
@@ -167,7 +168,9 @@ function Wiki({ e, onEdit }) {
   const d = e.data, T = TYPES[e.type];
   const app = useAppearances(e.id);
   const shown = (list) => (list || []).filter((x) => revealed(x.unlock, pt));
-  const gallery = [...(d.views || []), ...(d.images || []), ...shown(d.outfits).flatMap((o) => o.image || []), ...shown(d.forms).flatMap((o) => o.image || [])].map((v) => v.asset).filter(Boolean);
+  const order = fieldsOf(e.type).find((f) => f.k === 'views')?.slots || [];
+  const views = (d.views || []).filter((v) => v.slot !== 'Sheet').sort((a, b) => (order.indexOf(a.slot) + 1 || 99) - (order.indexOf(b.slot) + 1 || 99));
+  const gallery = [...views, ...(d.images || []), ...shown(d.outfits).flatMap((o) => o.image || []), ...shown(d.forms).flatMap((o) => o.image || [])].map((v) => v.asset).filter(Boolean);
   const [pic, setPic] = useState(0);
   const val = (f) => {
     const v = d[f.k];
@@ -235,9 +238,9 @@ function Wiki({ e, onEdit }) {
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
           {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</>}
       </article>
-      <aside className="infobox">
+      <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
-        {gallery.length > 0 && <><div className="pic"><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" /></div>
+        {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" /></div>
           {gallery.length > 1 && <div className="thumbs">{gallery.map((g, i) => <img key={g + i} src={assetUrl(g)} className={i === pic ? 'on' : ''} onClick={() => setPic(i)} alt="" />)}</div>}</>}
         <table><tbody>
           {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td>{val(f)}</td></tr>)}
