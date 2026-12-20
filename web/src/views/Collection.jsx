@@ -34,7 +34,7 @@ export default function Collection({ types, title }) {
         {facets.map((f) => <span key={f} className={'chip click' + (filter === f ? ' acc' : '')} onClick={() => setFilter(f)}>{f} {all.filter((e) => e.data[facet] === f).length}</span>)}
       </div>}
       {!all.length ? (
-        <div className="empty"><div className="ico"><TypeIcon type={type} size={28} /></div><h3>No {T.plural.toLowerCase()} yet</h3><p>Every {T.label.toLowerCase()} you add becomes canon the AI can draw on.</p><button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button></div>
+        <div className="empty"><div className="ico"><TypeIcon type={type} size={28} /></div><h3>No {T.plural.toLowerCase()} yet</h3><button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button></div>
       ) : (
         <div className="cards" style={wide ? { gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' } : null}>
           {list.map((e) => { const p = portraitOf(e); return (

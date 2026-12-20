@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Upload, Sparkles, Download, Trash2, MoreHorizontal, Image as ImageIcon, Music, Film } from 'lucide-react';
+import { Plus, Upload, Download, Trash2, MoreHorizontal, ChevronRight, Image as ImageIcon, Music, Film } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Spinner, Confirm, Menu, useMenu, Lightbox, ThemeToggle } from '../ui/kit.jsx';
@@ -37,6 +37,19 @@ export function Library() {
   );
 }
 
+const dur = (eps) => { const t = eps.reduce((a, e) => a + (e.data.scenes || []).reduce((b, sc) => b + (sc.shots || []).reduce((c, f) => c + (+f.duration || 0), 0), 0), 0); return `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`; };
+const latest = (list) => [...(list || [])].sort((a, b) => b.updated - a.updated)[0];
+
+function Track({ icon, title, stats, last, onOpen, onLast }) {
+  return (
+    <div className="track card">
+      <div className="track-h"><span className="track-ico"><TypeIcon type={icon} size={18} /></span><h3>{title}</h3><span className="sp" /><button className="btn sm" onClick={onOpen}>Open<ChevronRight size={14} /></button></div>
+      <div className="track-stats">{stats.map(([v, l]) => <div key={l}><b>{v}</b><span>{l}</span></div>)}</div>
+      {last ? <button className="track-last" onClick={onLast}><span className="mute small">Continue</span><b>{last.name}</b><ChevronRight size={15} className="mute" /></button> : <button className="track-last" onClick={onOpen}><span className="mute small">Start</span><b>New {icon === 'chapter' ? 'chapter' : 'episode'}</b><Plus size={15} className="mute" /></button>}
+    </div>
+  );
+}
+
 export default function Home() {
   const { series, saveSeries, byType, nav, sid, ents } = useStudio();
   const [confirm, setConfirm] = useState(false);
@@ -44,43 +57,64 @@ export default function Home() {
   if (!series) return null;
   const d = series.data;
   const set = (k, v) => saveSeries({ data: { [k]: v } });
-  const stats = [['character', 'characters', 'Characters'], ['location', 'world', 'Locations'], ['world', 'world', 'Worlds'], ['chapter', 'manga', 'Chapters'], ['episode', 'anime', 'Episodes'], ['faction', 'codex', 'Codex']];
-  const recent = Object.values(ents).filter((e) => e.type !== 'map').sort((a, b) => b.updated - a.updated).slice(0, 8);
+  const n = (...t) => t.reduce((a, x) => a + (byType[x]?.length || 0), 0);
+  const chs = byType.chapter || [], eps = byType.episode || [];
+  const canon = [['character', 'characters', 'Characters', n('character')], ['world', 'world', 'Worlds', n('world')], ['location', 'world', 'Locations', n('location')], ['codex', 'codex', 'Codex', n('faction', 'item', 'lore')]];
+  const recent = Object.values(ents).filter((e) => e.type !== 'map').sort((a, b) => b.updated - a.updated).slice(0, 6);
   return (
     <div className="page">
-      <div className="page-h">
-        <input className="name" style={{ fontFamily: 'var(--serif)', fontSize: 34, fontWeight: 600, background: 'none', border: 0, outline: 'none', flex: 1 }} value={series.name} onChange={(e) => saveSeries({ name: e.target.value })} />
+      <div className="page-h ov-h">
+        <input className="ov-name" value={series.name} onChange={(e) => saveSeries({ name: e.target.value })} aria-label="Series name" />
         <a className="btn" href={`/api/series/${sid}/export`}><Download size={15} />Back up</a>
-        <button className="btn icon ghost" onClick={more.open}><MoreHorizontal size={18} /></button>
+        <button className="btn icon ghost" onClick={more.open} aria-label="More"><MoreHorizontal size={18} /></button>
         {more.anchor && <Menu anchor={more.anchor} onClose={more.close}><button onClick={() => { more.close(); setConfirm(true); }}><Trash2 size={15} />Delete series</button></Menu>}
       </div>
-      <AutoText className="ta bare" style={{ fontSize: 17, marginBottom: 24 }} value={d.logline} onChange={(v) => set('logline', v)} placeholder="One-line pitch for your series" />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 12, marginBottom: 30 }}>
-        {stats.map(([t, v, l]) => <div key={t} className="stat" onClick={() => nav(v)}><b>{t === 'faction' ? (byType.faction?.length || 0) + (byType.item?.length || 0) + (byType.lore?.length || 0) : byType[t]?.length || 0}</b><span>{l}</span></div>)}
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr', gap: 24, alignItems: 'start' }}>
-        <div className="card pad">
-          <div className="sec-h"><h3>Series bible</h3></div>
-          <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr' }}>
-            <div><label className="f">Genre</label><Tags value={d.genre || []} onChange={(v) => set('genre', v)} /></div>
-            <div><label className="f">Audience</label><input className="inp" value={d.audience || ''} onChange={(e) => set('audience', e.target.value)} placeholder="Shonen" /></div>
-            <div style={{ gridColumn: '1/-1' }}><label className="f">Tone</label><input className="inp" value={d.tone || ''} onChange={(e) => set('tone', e.target.value)} placeholder="Wistful, bright, with sudden dread" /></div>
-            <div style={{ gridColumn: '1/-1' }}><label className="f">Art style (all media)</label><AutoText value={d.artStyle} onChange={(v) => set('artStyle', v)} placeholder="Line weight, shading, proportions, signature look" /></div>
-            <div><label className="f">Manga finish</label><AutoText value={d.mangaStyle} onChange={(v) => set('mangaStyle', v)} placeholder="Black and white, screentones" /></div>
-            <div><label className="f">Anime finish</label><AutoText value={d.animeStyle} onChange={(v) => set('animeStyle', v)} placeholder="Cel shading, cinematic lighting" /></div>
-            <div><label className="f">Color script</label><input className="inp" value={d.coloring || ''} onChange={(e) => set('coloring', e.target.value)} /></div>
-            <div><label className="f">Never draw</label><input className="inp" value={d.negative || ''} onChange={(e) => set('negative', e.target.value)} placeholder="text, watermark" /></div>
-          </div>
+      <AutoText className="ta bare ov-log" value={d.logline} onChange={(v) => set('logline', v)} placeholder="Logline" />
+      <div className="ov">
+        <div className="col" style={{ gap: 24, minWidth: 0 }}>
+          <section>
+            <div className="sec-h"><h3>Production</h3></div>
+            <div className="tracks">
+              <Track icon="chapter" title="Manga" stats={[[chs.length, chs.length === 1 ? 'Chapter' : 'Chapters'], [chs.reduce((a, c) => a + (c.data.pages?.length || 0), 0), 'Pages']]} last={latest(chs)} onOpen={() => nav('manga')} onLast={() => nav('manga', latest(chs).id)} />
+              <Track icon="episode" title="Anime" stats={[[eps.length, eps.length === 1 ? 'Episode' : 'Episodes'], [dur(eps), 'Runtime']]} last={latest(eps)} onOpen={() => nav('anime')} onLast={() => nav('anime', latest(eps).id)} />
+            </div>
+          </section>
+          <section className="card">
+            <div className="bible-g"><h4>Story</h4>
+              <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                <div><label className="f">Genre</label><Tags value={d.genre || []} onChange={(v) => set('genre', v)} /></div>
+                <div><label className="f">Audience</label><input className="inp" value={d.audience || ''} onChange={(e) => set('audience', e.target.value)} placeholder="Shonen" /></div>
+                <div style={{ gridColumn: '1/-1' }}><label className="f">Tone</label><input className="inp" value={d.tone || ''} onChange={(e) => set('tone', e.target.value)} placeholder="Wistful, bright, with sudden dread" /></div>
+              </div>
+            </div>
+            <div className="bible-g"><h4>Look</h4>
+              <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                <div style={{ gridColumn: '1/-1' }}><label className="f">Art style</label><AutoText value={d.artStyle} onChange={(v) => set('artStyle', v)} placeholder="Line weight, shading, proportions" /></div>
+                <div><label className="f">Manga finish</label><AutoText value={d.mangaStyle} onChange={(v) => set('mangaStyle', v)} placeholder="Black and white, screentones" /></div>
+                <div><label className="f">Anime finish</label><AutoText value={d.animeStyle} onChange={(v) => set('animeStyle', v)} placeholder="Cel shading, cinematic lighting" /></div>
+                <div><label className="f">Color script</label><input className="inp" value={d.coloring || ''} onChange={(e) => set('coloring', e.target.value)} /></div>
+                <div><label className="f">Never draw</label><input className="inp" value={d.negative || ''} onChange={(e) => set('negative', e.target.value)} placeholder="text, watermark" /></div>
+              </div>
+            </div>
+          </section>
         </div>
-        <div className="card pad">
-          <div className="sec-h"><h3>Recently edited</h3></div>
-          {!recent.length && <p className="dim small">Nothing yet. Start with a character or a world.</p>}
-          {recent.map((e) => { const p = portraitOf(e); return (
-            <div key={e.id} className="row" style={{ padding: '7px 0', cursor: 'pointer' }} onClick={() => nav(viewFor(e.type), e.id)}>
-              <div style={{ width: 34, height: 34, borderRadius: 10, overflow: 'hidden', background: 'var(--panel2)', display: 'grid', placeItems: 'center', flex: 'none' }}>{p ? <img src={assetUrl(p)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" /> : <TypeIcon type={e.type} size={15} className="mute" />}</div>
-              <span className="sp">{e.name}</span><span className="small mute">{new Date(e.updated).toLocaleDateString()}</span>
-            </div>); })}
-        </div>
+        <aside className="col" style={{ gap: 24 }}>
+          <section>
+            <div className="sec-h"><h3>Canon</h3></div>
+            <div className="card list">{canon.map(([t, v, l, c]) => <button key={t} className="li" onClick={() => nav(v)}><span className="li-ico"><TypeIcon type={t} size={15} /></span><span className="sp">{l}</span><b>{c}</b><ChevronRight size={15} className="mute" /></button>)}</div>
+          </section>
+          <section>
+            <div className="sec-h"><h3>Recent</h3></div>
+            <div className="card list">
+              {!recent.length && <div className="li mute">Nothing yet</div>}
+              {recent.map((e) => { const p = portraitOf(e); return (
+                <button key={e.id} className="li" onClick={() => nav(viewFor(e.type), e.id)}>
+                  <span className="li-ico">{p ? <img src={assetUrl(p)} alt="" /> : <TypeIcon type={e.type} size={15} />}</span>
+                  <span className="sp ell">{e.name}</span><span className="small mute">{new Date(e.updated).toLocaleDateString()}</span>
+                </button>); })}
+            </div>
+          </section>
+        </aside>
       </div>
       {confirm && <Confirm title={`Delete ${series.name}?`} body="This removes the series and all its records. Back it up first if you might need it." onOk={async () => { await api.del(`/series/${sid}`); location.hash = ''; }} onClose={() => setConfirm(false)} />}
     </div>
@@ -96,7 +130,7 @@ export function Assets() {
   return (
     <div className="page">
       <div className="page-h"><h1>Library</h1><div className="seg">{[['image', ImageIcon, 'Images'], ['audio', Music, 'Audio'], ['video', Film, 'Video']].map(([k, I, l]) => <button key={k} className={k === kind ? 'on' : ''} onClick={() => setKind(k)}><I size={14} />{l}</button>)}</div></div>
-      {!list ? <Spinner /> : !list.length ? <div className="empty"><h3>Nothing here yet</h3><p>Generated and uploaded {kind} files collect here.</p></div> : kind === 'audio' ? (
+      {!list ? <Spinner /> : !list.length ? <div className="empty"><div className="ico"><ImageIcon size={28} /></div><h3>No {kind === 'image' ? 'images' : kind} yet</h3></div> : kind === 'audio' ? (
         <div className="card">{list.map((a) => <div key={a.id} className="row" style={{ padding: '10px 16px', borderTop: '1px solid var(--line)' }}><span className="sp">{a.name}</span><span className="small mute">{a.meta?.model}</span><audio src={assetUrl(a.id)} controls style={{ height: 32 }} /></div>)}</div>
       ) : (
         <div className="cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
