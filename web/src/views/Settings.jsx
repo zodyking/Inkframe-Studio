@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, LogIn, LogOut, Check, RefreshCw, Gauge, Crown, Coins } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
-import { Spinner, useAsync, AutoText } from '../ui/kit.jsx';
+import { Spinner, useAsync, AutoText, ThemeToggle } from '../ui/kit.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
 const GROUPS = [['Accounts', ['chatgpt']], ['Cloud', ['openrouter', 'anthropic', 'openai', 'gemini', 'elevenlabs', 'fal']], ['On this computer', ['ollama', 'lmstudio', 'comfyui', 'custom']]];
@@ -14,7 +14,7 @@ export default function Settings() {
   if (!settings) return <div className="page"><Spinner /></div>;
   return (
     <div className="page" style={{ maxWidth: 1100 }}>
-      <div className="page-h"><h1>Settings</h1></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
+      <div className="page-h"><h1>Settings</h1><div className="sp" /><ThemeToggle /></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
       <div className="tabs">{[['ai', 'Defaults'], ['conn', 'Connections'], ['usage', 'Usage']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
       {tab === 'ai' && <Defaults settings={settings} reload={loadSettings} />}
       {tab === 'conn' && GROUPS.map(([g, ids]) => <div key={g} className="sec"><div className="sec-h"><h3>{g}</h3></div><div className="prov">{ids.map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div></div>)}

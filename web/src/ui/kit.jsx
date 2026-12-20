@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Check } from 'lucide-react';
+import { X, Check, Sun, Moon } from 'lucide-react';
 import { assetUrl } from '../lib/api.js';
 import { useStudio } from '../lib/store.jsx';
 
@@ -100,3 +100,26 @@ export function useAsync() {
 }
 
 export const fileToDataUrl = (f) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
+
+const getTheme = () => document.documentElement.dataset.theme || 'light';
+export function useTheme() {
+  const [theme, set] = useState(getTheme);
+  useEffect(() => { const f = () => set(getTheme()); addEventListener('ink-theme', f); return () => removeEventListener('ink-theme', f); }, []);
+  const setTheme = (t) => {
+    const root = document.documentElement;
+    root.classList.add('theming');
+    root.dataset.theme = t; localStorage.setItem('ink.theme', t);
+    dispatchEvent(new Event('ink-theme'));
+    setTimeout(() => root.classList.remove('theming'), 300);
+  };
+  return [theme, setTheme];
+}
+export function ThemeToggle({ nav }) {
+  const [theme, setTheme] = useTheme();
+  const dark = theme === 'dark';
+  const Icon = dark ? Sun : Moon;
+  const flip = () => setTheme(dark ? 'light' : 'dark');
+  const label = dark ? 'Light mode' : 'Dark mode';
+  if (nav) return <button className="nav theme-tg" onClick={flip}><Icon size={16} /><span className="lbl">{label}</span></button>;
+  return <button className="btn ghost icon theme-tg" onClick={flip} title={label} aria-label={label}><Icon size={17} /></button>;
+}

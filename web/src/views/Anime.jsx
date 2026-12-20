@@ -94,7 +94,7 @@ function EpisodeEditor({ id }) {
             <div className="shots">
               {scene.shots.map((f, j) => (
                 <div key={f.id} className={'shot' + (j === fi ? ' on' : '')} onClick={() => setFi(j)}>
-                  <div className="art">{f.image ? <img src={assetUrl(f.image)} alt="" /> : <Clapperboard size={20} />}<span className="chip" style={{ position: 'absolute', right: 6, bottom: 6, background: '#000a' }}>{f.duration || 3}s</span></div>
+                  <div className="art">{f.image ? <img src={assetUrl(f.image)} alt="" /> : <Clapperboard size={20} />}<span className="chip" style={{ position: 'absolute', right: 6, bottom: 6, background: '#000a', color: '#fff', borderColor: 'transparent' }}>{f.duration || 3}s</span></div>
                   <div className="meta"><b>{j + 1}. {f.shot || 'Shot'}</b><div className="dim" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.action || '—'}</div></div>
                 </div>
               ))}
@@ -158,7 +158,7 @@ function Animatic({ e, onClose }) {
     <Modal wide title={`${e.name} — animatic`} onClose={onClose}>
       <div style={{ aspectRatio: '16/9', background: '#000', borderRadius: 12, overflow: 'hidden', position: 'relative', display: 'grid', placeItems: 'center' }}>
         {f.video ? <video src={assetUrl(f.video)} autoPlay muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : f.image ? <img src={assetUrl(f.image)} style={{ width: '100%', height: '100%', objectFit: 'cover', animation: f.move && f.move !== 'Static' ? `kb ${f.duration || 3}s linear` : 'none' }} alt="" /> : <span className="dim">{f.action}</span>}
-        {(f.dialogue || [])[0]?.text && <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, textAlign: 'center', fontSize: 18, textShadow: '0 2px 6px #000' }}>{f.dialogue[0].text}</div>}
+        {(f.dialogue || [])[0]?.text && <div style={{ position: 'absolute', bottom: 18, left: 0, right: 0, textAlign: 'center', fontSize: 18, color: '#fff', textShadow: '0 2px 6px #000' }}>{f.dialogue[0].text}</div>}
       </div>
       <style>{'@keyframes kb{from{transform:scale(1)}to{transform:scale(1.08)}}'}</style>
       <div className="row" style={{ marginTop: 12 }}>

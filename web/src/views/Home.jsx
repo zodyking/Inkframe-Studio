@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, Upload, Sparkles, Download, Trash2, MoreHorizontal, Image as ImageIcon, Music, Film } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { AutoText, Spinner, Confirm, Menu, useMenu, Lightbox } from '../ui/kit.jsx';
+import { AutoText, Spinner, Confirm, Menu, useMenu, Lightbox, ThemeToggle } from '../ui/kit.jsx';
 import { Tags } from '../ui/fields.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
@@ -20,7 +20,7 @@ export function Library() {
   return (
     <div className="lib">
       <div className="hero">
-        <div className="row" style={{ marginBottom: 40 }}><img src="/logo.svg" width="34" alt="" /><b style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>Inkframe Studio</b></div>
+        <div className="row" style={{ marginBottom: 40 }}><img src="/logo.svg" width="34" alt="" /><b style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>Inkframe Studio</b><div className="sp" /><ThemeToggle /></div>
         <h1>From first <em>ink</em> to final <em>frame</em>.</h1>
         <p className="dim" style={{ fontSize: 16, margin: '10px 0 30px' }}>Characters, worlds, manga and anime — one canon, one studio.</p>
         {!list ? <Spinner /> : (
