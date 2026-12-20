@@ -2,13 +2,17 @@ import { readFileSync } from 'node:fs';
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf, normalizeData } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
-import { chat, image, safeJSON } from './providers.mjs';
+import { chat, image, safeJSON, route, PROVIDERS } from './providers.mjs';
+import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
 const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: readFileSync(a.path).toString('base64') }));
+// Art the writer can look at: formats every vision model reads, under the 5 MB per-image limit.
+const VISION = /^image\/(png|jpe?g|webp|gif)$/;
+const visionData = (list) => list.map((x) => ({ ...x, data: refData([x.asset])[0] })).filter((x) => x.data && VISION.test(x.data.mime) && x.data.b64.length < 5e6);
 
 export function framePath(e, path) {
   const [a, b] = String(path).split('.');
@@ -68,16 +72,24 @@ export function attach({ id, slot, frame, part }, assetId) {
 const JSON_RULE = 'Reply with JSON only. No commentary.';
 
 // Drafts: AI writes structured content for review. Returns a patch; nothing is saved here.
-export async function draft(sid, { id, kind, section, instruction = '', revise, scope, signal }) {
-  const g = graphOf(sid), e = g[id], series = Series.get(sid);
+export async function draft(sid, { id, kind, section, instruction = '', revise, scope, art, signal }) {
+  const g = graphOf(sid), series = Series.get(sid);
+  let e = g[id];
   if (!e) throw new Error('Record not found');
   const bible = `Series: ${series.name}. ${series.data?.logline || ''} Tone: ${series.data?.tone || ''}`;
-  let system, user, task = 'write';
+  let system, user, task = 'write', sec, shown = [], seen = false, rt;
   if (kind === 'section') {
-    const sec = TYPES[e.type].sections.find((s) => s.id === section);
+    sec = TYPES[e.type].sections.find((s) => s.id === section);
+    if (!sec) throw new Error('Unknown section');
+    // The writer looks at the record's art (and likeness photo) and describes it instead of inventing.
+    // art: views just made in the editor and not saved yet ([{ slot, asset }]).
+    if (Array.isArray(art) && art.length) e = { ...e, data: { ...e.data, [e.type === 'character' ? 'views' : 'images']: art.filter((x) => x?.asset) } };
+    rt = await route(task);
+    shown = visionData(artFor(e, sec));
+    seen = !!rt && PROVIDERS[rt.provider]?.kind !== 'chatgpt' && shown.length > 0;
     const spec = sec.fields.filter((f) => f.t !== 'images').map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((s) => s.t !== 'images' && s.t !== 'unlock').map((s) => `"${s.k}"${s.opts ? `: one of ${s.opts.join('|')}` : ''}`).join(', ')}}]` : `"${f.k}": ${f.t === 'tags' ? '[strings]' : f.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}` : f.opts ? `one of ${f.opts.join('|')}` : 'string'}`).join(',\n');
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
-    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. Keep existing values unless asked; fill blanks with specific, vivid, production-usable detail. For list sections, return the complete list (existing items kept, new ones added). ${JSON_RULE}\nShape:\n{${spec}}`;
+    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. Keep existing values unless asked; fill blanks with specific, vivid, production-usable detail. For list sections, return the complete list (existing items kept, new ones added). ${JSON_RULE}\n${artRules(e, sec, shown, { seen })}\nShape:\n{${spec}}`;
     user = `${entityBlock(e, g, { focus: 'all' })}\n\n${sceneContext(g, { cast: related.map((x) => ({ id: x })), focus: 'story' })}\n\nCurrent ${sec.label} JSON: ${JSON.stringify(Object.fromEntries(sec.fields.map((f) => [f.k, e.data[f.k]])))}\n${instruction ? 'Direction: ' + instruction : ''}`;
   } else if (kind === 'script') {
     const medium = mediumOf(e);
@@ -107,9 +119,20 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     system = `You are an anime series director. ${bible}\n${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark shots that need real animation with "key": true; keep the rest as held stills with camera moves.' : ''} Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
     user = `Episode ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
-  const r = await chat({ task, system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens: 12000 });
+  const ask = (imgs) => chat({ task, ...(rt || {}), system, messages: [{ role: 'user', content: user, ...(imgs ? { images: shown.map((x) => `data:${x.data.mime};base64,${x.data.b64}`) } : {}) }], json: true, signal, maxTokens: 12000 });
+  let r;
+  try { r = await ask(seen); }
+  catch (err) {
+    // Text-only model: retry blind, so the art rules keep pictured details untouched.
+    if (!seen || err.code === 'no_provider' || signal?.aborted) throw err;
+    seen = false;
+    system = system.replace(artRules(e, sec, shown, { seen: true }), artRules(e, sec, shown, { seen: false }));
+    r = await ask(false);
+  }
   const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, ''));
-  return { patch: resolveNames(sid, kind, out, e.type), model: r.model, scope: Number.isInteger(scope) ? scope : undefined };
+  let patch = resolveNames(sid, kind, out, e.type);
+  if (sec) patch = guardDraft(e, sec, patch, { seen });
+  return { patch, model: r.model, seen, scope: Number.isInteger(scope) ? scope : undefined };
 }
 
 // Names instead of ids, no media, for compact prompts.

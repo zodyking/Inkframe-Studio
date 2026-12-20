@@ -2,6 +2,7 @@
 // Carries the series look (style, line work, coloring, avoid list) and the character's visual canon,
 // and always asks for a transparent background.
 import { entityBlock, colorText } from './compile.js';
+import { likenessOf } from './seen.js';
 
 const bare = (t) => String(t || '').trim().replace(/[.;,\s]+$/, '');
 
@@ -26,7 +27,7 @@ const views = (e) => (e.data?.views || []).filter((v) => v.slot !== 'Sheet' && v
 // True when the Appearance section says enough to draw from without asking for a concept.
 export const hasLook = (e) => {
   const d = e.data || {};
-  return ['build', 'face', 'hair', 'eyes', 'skin', 'marks'].some((k) => String(d[k] || '').trim()) || !!String(d.concept || '').trim();
+  return ['build', 'face', 'hair', 'eyes', 'skin', 'marks'].some((k) => String(d[k] || '').trim()) || !!String(d.concept || '').trim() || likenessOf(e).length > 0;
 };
 export const hasArt = (e) => views(e).length > 0 || !!(e.data?.views || []).find((v) => v.slot === 'Sheet');
 
@@ -45,7 +46,10 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
   // Expressions are drawn from the face close-up; everything else from the Front view.
   const want = which === 'Expressions' ? ['Close-up', 'Front'] : ['Front'];
   const front = want.map((k) => views(e).find((v) => v.slot === k)).find(Boolean) || views(e).find((v) => v.slot !== which);
-  const refs = front && (part || which !== 'Front') ? [front.asset] : [];
+  const like = likenessOf(e)[0];
+  // No approved design yet: draw from the likeness photo instead.
+  const refs = front && (part || which !== 'Front') ? [front.asset] : like ? [like] : [];
+  const fromLike = !!like && refs[0] === like;
 
   let task;
   if (part) task = `Create a ${part.list === 'forms' ? 'transformation' : 'outfit'} design of ${e.name}${item.name ? ` in "${item.name}"` : ''}: ${SHEET_FRAMING.Front}, one character only.`;
@@ -70,7 +74,8 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
     focus && `${part.list === 'forms' ? 'Transformation' : 'Outfit'}:\n${focus}`,
     brief && brief !== d.concept && `${part || which !== 'Sheet' ? 'This image' : 'Concept'}: ${brief}`,
     designNotes(notes),
-    refs.length && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
+    fromLike && `The attached photo is the likeness reference. Draw ${e.name} in its likeness: keep the recognizable face shape, features, hairstyle, hair and eye color, skin tone and build, redrawn as an original character in the art style above${part ? '' : ' with the clothing described above, or the clothing in the photo if none is described'}.`,
+    refs.length && !fromLike && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
     `Background: ${which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
     `Canvas: ${CANVAS[aspect]}.`,
     `Avoid: ${[...new Set([s.negative, 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).map(bare).filter(Boolean))].join(', ')}.`,
