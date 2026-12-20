@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf, normalizeData } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
@@ -9,7 +8,7 @@ import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
-const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: readFileSync(a.path).toString('base64') }));
+const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: Assets.b64(a.id) }));
 // Art the writer can look at: formats every vision model reads, under the 5 MB per-image limit.
 const VISION = /^image\/(png|jpe?g|webp|gif)$/;
 const visionData = (list) => list.map((x) => ({ ...x, data: refData([x.asset])[0] })).filter((x) => x.data && VISION.test(x.data.mime) && x.data.b64.length < 5e6);
