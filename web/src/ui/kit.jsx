@@ -129,13 +129,17 @@ export class Boundary extends Component {
   state = { err: null };
   static getDerivedStateFromError(err) { return { err }; }
   componentDidCatch(err, info) { console.error(err, info?.componentStack); }
+  componentDidUpdate(prev) { if (this.state.err && prev.resetKey !== this.props.resetKey) this.setState({ err: null }); }
   render() {
     if (!this.state.err) return this.props.children;
     return (
       <div className="empty" style={{ padding: 48, textAlign: 'center' }}>
         <b>This page couldn't load</b>
         <div className="dim small" style={{ margin: '8px 0 16px' }}>{String(this.state.err?.message || this.state.err)}</div>
-        <button className="btn" onClick={() => this.setState({ err: null })}>Try again</button>
+        <div className="row" style={{ justifyContent: 'center', gap: 8 }}>
+          {this.props.extra}
+          <button className="btn" onClick={() => this.setState({ err: null })}>Try again</button>
+        </div>
       </div>
     );
   }

@@ -117,7 +117,7 @@ function DraftReview({ e, sec, draft, onClose }) {
   );
 }
 
-function HistoryModal({ e, onClose }) {
+export function HistoryModal({ e, onClose }) {
   const { refresh } = useStudio();
   const [list, setList] = useState(null);
   const [busy, run] = useAsync();
@@ -133,6 +133,12 @@ function HistoryModal({ e, onClose }) {
       ))}
     </Modal>
   );
+}
+
+// Shown when a record page fails to render: roll back to a saved version.
+export function RecoverRecord({ id }) {
+  const [open, setOpen] = useState(false);
+  return <><button className="btn pri" onClick={() => setOpen(true)}><History size={14} />Restore a version</button>{open && <HistoryModal e={{ id }} onClose={() => setOpen(false)} />}</>;
 }
 
 // ---------------- Wiki ----------------

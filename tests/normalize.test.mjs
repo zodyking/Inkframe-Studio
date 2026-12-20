@@ -28,3 +28,8 @@ test('valid data passes through unchanged', () => {
   assert.deepEqual(normalizeData('character', data), data);
   assert.deepEqual(normalizeData('chapter', { pages: [1] }), { pages: [1] });
 });
+
+test('normalizing is stable, so startup repair runs once per record', () => {
+  const once = normalizeData('character', { aliases: 'A, B', outfits: ['Coat'], palette: ['red'], relations: [{ target: 'x' }], hair: { c: 1 } });
+  assert.equal(JSON.stringify(normalizeData('character', once)), JSON.stringify(once));
+});
