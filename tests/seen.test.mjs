@@ -22,16 +22,16 @@ test('appearance draft is shown the views; outfits draft is shown outfit art', (
   assert.match(rules, /Tide coat/); assert.match(rules, /1\. Outfit "Tide coat"/);
 });
 
-test('blind writer cannot change appearance of drawn characters', () => {
+test('blind writer fills blank appearance but never rewrites it', () => {
   const p = guardDraft(drawn(), sec('look'), { hair: 'long blue', height: '180 cm' }, { seen: false });
-  assert.deepEqual(p, {});
+  assert.deepEqual(p, { height: '180 cm' });
   const q = guardDraft(drawn(), sec('look'), { hair: 'spiky red, short' }, { seen: true });
   assert.equal(q.hair, 'spiky red, short');
 });
 
-test('likeness-only character: appearance waits for art', () => {
-  const e = { id: 'c2', type: 'character', name: 'Ann', data: { likeness: [{ asset: 'L' }] } };
-  assert.deepEqual(guardDraft(e, sec('look'), { hair: 'brown' }, { seen: true }), {});
+test('likeness-only character: appearance fills blanks only', () => {
+  const e = { id: 'c2', type: 'character', name: 'Ann', data: { likeness: [{ asset: 'L' }], eyes: 'green' } };
+  assert.deepEqual(guardDraft(e, sec('look'), { hair: 'brown', eyes: 'blue' }, { seen: true }), { hair: 'brown' });
   assert.equal(guardDraft(e, sec('core'), { age: '20s' }, { seen: true }).age, '20s');
   assert.ok(artFor(e, sec('core'))[0].likeness);
   assert.ok(hasLook(e));
@@ -41,7 +41,7 @@ test('pictured outfits are kept, never redesigned; new outfits come without imag
   const cur = drawn().data.outfits;
   const next = [{ id: 'o1', name: 'Tide coat', description: 'navy coat', colors: [{ hex: '#002244', name: 'navy' }] }, { name: 'Festival yukata', description: 'red yukata', image: [{ asset: 'X' }] }];
   const blind = guardList(outfitsF, cur, next, { seen: false });
-  assert.equal(blind[0].description, ''); assert.deepEqual(blind[0].image, [{ asset: 'O1' }]);
+  assert.equal(blind[0].description, 'navy coat', 'blank filled'); assert.deepEqual(blind[0].image, [{ asset: 'O1' }]);
   assert.equal(blind[1].name, 'Sleepwear', 'dropped items come back');
   assert.equal(blind[2].name, 'Festival yukata'); assert.deepEqual(blind[2].image, []);
   const seen = guardList(outfitsF, cur, next, { seen: true });

@@ -4,7 +4,7 @@ import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities } from './db.mjs';
+import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations } from './db.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, video, keyOf } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
@@ -220,6 +220,7 @@ const server = createServer(async (req, res) => {
 
 try { upgradeSamples(); } catch (e) { console.error('Sample upgrade failed:', e.message); }
 try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`); } catch (e) { console.error('Record repair failed:', e.message); }
+try { linkAllRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }
 
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/?t=${TOKEN}`;

@@ -208,13 +208,13 @@ const unlockText = (u) => [u?.manga && `Ch. ${u.manga}`, u?.anime && `Ep. ${u.an
 
 function Entries({ f, items, onPic }) {
   const solo = f.of.filter((s) => s.t !== 'unlock');
-  if (solo.length === 1) return <ul className="bul">{items.map((it) => <li key={it.id}><Linked text={it[solo[0].k]} /></li>)}</ul>;
+  if (solo.length === 1) return <ul className="bul cols">{items.map((it) => <li key={it.id}><Linked text={it[solo[0].k]} /></li>)}</ul>;
   const titleKey = ['name', 'rule', 'target'].find((k) => f.of.some((s) => s.k === k));
   const chips = f.of.filter((s) => s.t === 'select');
   const img = f.of.find((s) => s.t === 'images'), colors = f.of.find((s) => s.t === 'colors');
   const body = f.of.filter((s) => s.k !== titleKey && !['select', 'images', 'unlock', 'colors'].includes(s.t));
   const para = body.length === 1;
-  return items.map((it) => {
+  return <div className={'entries' + (img && items.some((it) => (it[img.k] || []).some((x) => x?.asset)) ? ' pics' : '')}>{items.map((it) => {
     const pics = img ? (it[img.k] || []).filter((x) => x?.asset) : [];
     const rest = body.filter((s) => !isEmpty(it[s.k]));
     return (
@@ -228,7 +228,7 @@ function Entries({ f, items, onPic }) {
         {colors && it[colors.k]?.length > 0 && <Swatches list={it[colors.k]} named />}
       </div>
     );
-  });
+  })}</div>;
 }
 
 function Section({ s, d, skip, shown, H, onPic }) {
@@ -249,10 +249,10 @@ function Section({ s, d, skip, shown, H, onPic }) {
   const before = firstShort < 0 ? fields : fields.slice(0, firstShort);
   const after = firstShort < 0 ? [] : fields.slice(firstShort);
   return (
-    <section className="wsec">
+    <section className={'wsec s-' + s.id}>
       <H t={s.id}>{s.label}</H>
       {before.map(block)}
-      {short.length > 0 && <dl>{short.flatMap((f) => [<dt key={f.k}>{f.label}</dt>, <dd key={f.k + 'v'}><Value f={f} v={d[f.k]} /></dd>])}</dl>}
+      {short.length > 0 && <dl>{short.map((f) => <div key={f.k}><dt>{f.label}</dt><dd><Value f={f} v={d[f.k]} /></dd></div>)}</dl>}
       {after.map(block)}
     </section>
   );
@@ -278,14 +278,30 @@ function Wiki({ e, onEdit }) {
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const debutM = app.ch[0], debutA = app.ep[0];
   const H = ({ children, t }) => <h2 className="row">{children}<span className="sp" /><button className="btn ghost sm" onClick={() => onEdit(t)}><PencilLine size={13} />Edit</button></h2>;
-  const sections = T.sections.map((s) => <Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} />);
+  const sections = T.sections.flatMap((s) => [<Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} />,
+    isChar && s.id === 'look' && <ModelSheet key="sheet" views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} H={H} onPic={setZoom} />]);
   const noContent = !d.summary && T.sections.every((s) => s.fields.every((f) => skip.has(f.k) || f.t === 'images' || f.t === 'unlock' || isEmpty(d[f.k])));
   const chs = byType.chapter || [], eps = byType.episode || [];
 
   return (
     <div className="wiki">
+      <PrintBand e={e} series={series} />
+      <aside className={'infobox' + (isChar ? ' char' : '')}>
+        <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
+        {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
+          {gallery.length > 1 && <div className="thumbs">{gallery.map((g, i) => <img key={g + i} src={assetUrl(g)} className={i === pic ? 'on' : ''} onClick={() => setPic(i)} alt="" />)}</div>}</>}
+        <table><tbody>
+          {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td><Value f={f} v={d[f.k]} /></td></tr>)}
+          {groups.map((gname) => [
+            gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
+            ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td><ParamValue p={p} value={value} /></td></tr>),
+          ])}
+          {(debutM || debutA) && <><tr><td colSpan={2} className="grp">Debut</td></tr>
+            {debutM && <tr><th>Manga</th><td>Chapter {debutM.data.number}: <Ref id={debutM.id} /></td></tr>}
+            {debutA && <tr><th>Anime</th><td>Episode {debutA.data.number}: <Ref id={debutA.id} /></td></tr>}</>}
+        </tbody></table>
+      </aside>
       <article>
-        <PrintBand e={e} series={series} />
         <div className="row wiki-tools" style={{ marginBottom: 12 }}>
           <Eye size={14} className="mute" />
           <select className="sel" style={{ width: 'auto', height: 30, padding: '2px 28px 2px 10px', fontSize: 12 }} value={point} onChange={(ev) => setPoint(ev.target.value)}>
@@ -308,23 +324,25 @@ function Wiki({ e, onEdit }) {
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
           {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</section>}
       </article>
-      <aside className={'infobox' + (isChar ? ' char' : '')}>
-        <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
-        {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
-          {gallery.length > 1 && <div className="thumbs">{gallery.map((g, i) => <img key={g + i} src={assetUrl(g)} className={i === pic ? 'on' : ''} onClick={() => setPic(i)} alt="" />)}</div>}</>}
-        <table><tbody>
-          {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td><Value f={f} v={d[f.k]} /></td></tr>)}
-          {groups.map((gname) => [
-            gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
-            ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td><ParamValue p={p} value={value} /></td></tr>),
-          ])}
-          {(debutM || debutA) && <><tr><td colSpan={2} className="grp">Debut</td></tr>
-            {debutM && <tr><th>Manga</th><td>Chapter {debutM.data.number}: <Ref id={debutM.id} /></td></tr>}
-            {debutA && <tr><th>Anime</th><td>Episode {debutA.data.number}: <Ref id={debutA.id} /></td></tr>}</>}
-        </tbody></table>
-      </aside>
       {zoom && <Lightbox src={zoom} onClose={() => setZoom(null)} />}
     </div>
+  );
+}
+
+// Every drawn view side by side, then the expressions sheet full width.
+function ModelSheet({ views, sheet, H, onPic }) {
+  const shots = views.filter((v) => v.asset && v.slot !== 'Expressions');
+  const faces = views.find((v) => v.asset && v.slot === 'Expressions');
+  const wide = [!shots.length && sheet && { ...sheet, slot: 'Reference sheet' }, faces].filter(Boolean);
+  if (!shots.length && !wide.length) return null;
+  return (
+    <section className="wsec model-sheet">
+      <H t="look">Model sheet</H>
+      {shots.length > 0 && <div className="ms-views" style={{ '--n': Math.max(4, shots.length) }}>{shots.map((v) => (
+        <figure key={v.asset} className="checker" onClick={() => onPic(assetUrl(v.asset))}><img src={assetUrl(v.asset)} alt="" /><figcaption>{v.slot}</figcaption></figure>
+      ))}</div>}
+      {wide.map((v) => <figure key={v.asset} className="ms-wide checker" onClick={() => onPic(assetUrl(v.asset))}><img src={assetUrl(v.asset)} alt="" /><figcaption>{v.slot}</figcaption></figure>)}
+    </section>
   );
 }
 
