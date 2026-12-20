@@ -1,7 +1,9 @@
 // Character art prompts: one builder for API generation and for copy-to-ChatGPT.
 // Carries the series look (style, line work, coloring, avoid list) and the character's visual canon,
 // and always asks for a transparent background.
-import { entityBlock } from './compile.js';
+import { entityBlock, colorText } from './compile.js';
+
+const bare = (t) => String(t || '').trim().replace(/[.;,\s]+$/, '');
 
 // Model sheet panels, left to right. The splitter uses the same order.
 export const SHEET_ORDER = ['Front', 'Left', 'Right', 'Three-quarter', 'Back', 'Close-up'];
@@ -55,9 +57,9 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
 
   const aspect = part ? '2:3' : which === 'Sheet' ? '16:9' : which === 'Close-up' ? '1:1' : which === 'Expressions' ? '1:1' : '2:3';
   const show = [series?.name && `Series: ${series.name}${s.logline ? ` — ${String(s.logline).replace(/[.\s]+$/, '')}` : ''}`, s.genre?.length && `Genre: ${[].concat(s.genre).join(', ')}`, s.tone && `Tone: ${s.tone}`].filter(Boolean).join('. ');
-  const style = [s.artStyle || 'anime character design, clean lineart, flat cel colors', s.lineWork && `line work: ${s.lineWork}`, s.coloring && `coloring: ${s.coloring}`].filter(Boolean).join('; ');
+  const style = [bare(s.artStyle) || 'anime character design, clean lineart, flat cel colors', s.lineWork && `line work: ${bare(s.lineWork)}`, s.coloring && `coloring: ${bare(s.coloring)}`].filter(Boolean).join('; ');
   const canon = entityBlock(e, g, { focus: 'visual', ...(part?.list === 'forms' ? { form: item.name } : {}), ...(part?.list === 'outfits' ? { outfit: item.name } : {}) }).split('\n').slice(1).join('\n');
-  const focus = part ? [item.description, item.appearance, item.colors?.length && `Colors: ${item.colors.map((c) => [c.name, c.hex].filter(Boolean).join(' ')).join(', ')}`].filter(Boolean).join('\n') : '';
+  const focus = part ? [item.description, item.appearance, item.colors?.length && `Colors: ${item.colors.map(colorText).join(', ')}`].filter(Boolean).join('\n') : '';
 
   const prompt = [
     task,
@@ -71,7 +73,7 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
     refs.length && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
     `Background: ${which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
     `Canvas: ${CANVAS[aspect]}.`,
-    `Avoid: ${[...new Set([s.negative, 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).filter(Boolean))].join(', ')}.`,
+    `Avoid: ${[...new Set([s.negative, 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).map(bare).filter(Boolean))].join(', ')}.`,
   ].filter(Boolean).join('\n');
   return { prompt, refs, aspect, transparent: true };
 }

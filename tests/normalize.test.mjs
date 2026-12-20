@@ -33,3 +33,8 @@ test('normalizing is stable, so startup repair runs once per record', () => {
   const once = normalizeData('character', { aliases: 'A, B', outfits: ['Coat'], palette: ['red'], relations: [{ target: 'x' }], hair: { c: 1 } });
   assert.equal(JSON.stringify(normalizeData('character', once)), JSON.stringify(once));
 });
+
+test('a hex written inside a color name becomes the swatch', () => {
+  const d = normalizeData('character', { palette: ['Charcoal black (#242429) – haori', { name: 'Ink #1B1B20', hex: '#888888' }, { name: 'Gold #ffcc00', hex: '#123456' }] });
+  assert.deepEqual(d.palette.map((c) => [c.name, c.hex]), [['Charcoal black – haori', '#242429'], ['Ink', '#1b1b20'], ['Gold #ffcc00', '#123456']]);
+});
