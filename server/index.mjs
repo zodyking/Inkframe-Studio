@@ -9,7 +9,7 @@ import { PROVIDERS, TASKS, status, listModels, route, voices, speak, video, keyO
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach, framePath } from './ai/media.mjs';
-import { seed } from './seed.mjs';
+import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import * as director from './ai/director.mjs';
 
@@ -213,6 +213,8 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': MIME[extname(f)] || 'application/octet-stream', 'cache-control': f.endsWith('index.html') ? 'no-store' : 'public, max-age=31536000, immutable' });
   createReadStream(f).pipe(res);
 });
+
+try { upgradeSamples(); } catch (e) { console.error('Sample upgrade failed:', e.message); }
 
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/?t=${TOKEN}`;
