@@ -226,3 +226,58 @@ export const FORMATS = {
 export const formatOf = (medium, id) => FORMATS[medium].find((f) => f.id === id) || FORMATS[medium][medium === 'manga' ? 0 : 1];
 export const BEAT_KINDS = ['action', 'line', 'thought', 'caption', 'sfx', 'music', 'transition'];
 export const CUE_KINDS = ['music', 'sfx', 'ambience'];
+
+// Coerce record data to the shapes its fields expect. AI drafts and old saves can
+// hold a string where a list belongs (or an object where text belongs); the UI
+// assumes schema shapes, so everything is normalized on read and on AI write.
+const str = (v) => {
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return v.map(str).filter(Boolean).join(', ');
+  if (typeof v === 'object') return Object.values(v).map(str).filter(Boolean).join('; ');
+  return '';
+};
+const idOf = (v) => (typeof v === 'string' ? v : v && typeof v === 'object' && typeof v.id === 'string' ? v.id : '');
+const arr = (v) => (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]);
+const nid = () => Math.random().toString(36).slice(2, 10);
+
+function coerce(f, v) {
+  switch (f.t) {
+    case 'text': case 'long': case 'select': return str(v);
+    case 'num': { const n = Number(v); return v === '' || v == null || Number.isNaN(n) ? '' : n; }
+    case 'tags': return (typeof v === 'string' ? v.split(/[,;\n]/) : arr(v)).map((x) => str(x).trim()).filter(Boolean);
+    case 'ref': return idOf(v);
+    case 'refs': return arr(v).map(idOf).filter(Boolean);
+    case 'colors': return arr(v).map((c) => {
+      if (typeof c === 'string') return /^#[0-9a-f]{3,8}$/i.test(c.trim()) ? { hex: c.trim(), name: '' } : { hex: '#888888', name: c };
+      return c && typeof c === 'object' ? { ...c, hex: typeof c.hex === 'string' ? c.hex : '#888888', name: str(c.name) } : null;
+    }).filter(Boolean);
+    case 'images': return arr(v).filter((x) => x && typeof x === 'object');
+    case 'unlock': return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined;
+    case 'list': {
+      const first = f.of.find((s) => s.t === 'text' || s.t === 'long' || s.t === 'ref')?.k;
+      return arr(v).map((it) => {
+        if (it == null) return null;
+        const o = typeof it === 'object' && !Array.isArray(it) ? it : { [first]: str(it) };
+        const out = { ...o, id: typeof o.id === 'string' && o.id ? o.id : nid() };
+        for (const s of f.of) if (s.k in o) { const c = coerce(s, o[s.k]); if (c === undefined) delete out[s.k]; else out[s.k] = c; }
+        return out;
+      }).filter(Boolean);
+    }
+    default: return v;
+  }
+}
+
+export function normalizeData(type, data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+  const fields = fieldsOf(type);
+  if (!fields.length) return data;
+  const out = { ...data };
+  for (const f of fields) {
+    if (!(f.k in out) || out[f.k] == null) continue;
+    const c = coerce(f, out[f.k]);
+    if (c === undefined) delete out[f.k]; else out[f.k] = c;
+  }
+  return out;
+}

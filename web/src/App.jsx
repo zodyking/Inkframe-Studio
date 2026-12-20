@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Sparkles, ChevronsUpDown, Search, PanelLeftClose, PanelLeftOpen, ChevronRight, Check, LayoutGrid, Plus } from 'lucide-react';
 import { StudioProvider, useStudio } from './lib/store.jsx';
 import { api } from './lib/api.js';
-import { Toasts, ThemeToggle, Menu, useMenu } from './ui/kit.jsx';
+import { Toasts, ThemeToggle, Menu, useMenu, Boundary } from './ui/kit.jsx';
 import { TypeIcon } from './ui/icons.jsx';
 import Assistant from './ui/Assistant.jsx';
 import Palette from './ui/Palette.jsx';
@@ -107,9 +107,9 @@ function Shell() {
           <span className="sp" />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} />{editing ? 'Director' : 'Assistant'}</button>
         </header>
-        <div className={'body' + (full ? ' fixed' : '')}>{body}</div>
+        <div className={'body' + (full ? ' fixed' : '')}><Boundary key={`${view}/${id || ''}`}>{body}</Boundary></div>
       </main>
-      {assistant && !editing && <Assistant />}
+      {assistant && !editing && <Boundary><Assistant /></Boundary>}
       {palette && <Palette onClose={() => setPalette(false)} />}
       <Toasts />
     </div>

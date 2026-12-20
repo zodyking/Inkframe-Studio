@@ -3,6 +3,7 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync, chmodSync } from 'n
 import { join } from 'node:path';
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
 import { homedir } from 'node:os';
+import { normalizeData } from '../shared/schema.js';
 
 export const HOME = process.env.INKFRAME_HOME || join(homedir(), 'Inkframe Studio');
 export const ASSETS = join(HOME, 'assets');
@@ -27,7 +28,7 @@ const now = () => Date.now();
 export const uid = () => randomUUID().replace(/-/g, '').slice(0, 16);
 
 const rowS = (r) => r && { id: r.id, name: r.name, data: j(r.data), created: r.created, updated: r.updated };
-const rowE = (r) => r && { id: r.id, seriesId: r.series_id, type: r.type, name: r.name, data: j(r.data), created: r.created, updated: r.updated };
+const rowE = (r) => r && { id: r.id, seriesId: r.series_id, type: r.type, name: String(r.name ?? ''), data: normalizeData(r.type, j(r.data)), created: r.created, updated: r.updated };
 
 export const Series = {
   list: () => db.prepare('SELECT s.*, (SELECT COUNT(*) FROM entities e WHERE e.series_id=s.id AND e.type=\'character\') chars FROM series s ORDER BY updated DESC').all().map((r) => ({ ...rowS(r), chars: r.chars })),
