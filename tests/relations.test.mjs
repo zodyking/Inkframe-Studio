@@ -31,3 +31,22 @@ test('a mirror the user retyped keeps its kind', () => {
   const a0 = ch('a', [{ id: 'r1', target: 'b', kind: 'Rival' }]), a1 = ch('a', [{ id: 'r1', target: 'b', kind: 'Enemy' }]);
   assert.deepEqual(mirrorRelations(a0, a1, world(a1, b)), []);
 });
+
+test('family terms reverse by the other character\'s gender', () => {
+  const lily0 = { ...ch('lily'), data: { gender: 'Female', relations: [] } };
+  const lily1 = { ...lily0, data: { gender: 'Female', relations: [{ id: 'r', target: 'mark', kind: 'Father' }] } };
+  const mark = { ...ch('mark'), data: { gender: 'Male', relations: [] } };
+  const [u] = mirrorRelations(lily0, lily1, world(lily1, mark));
+  assert.equal(u.relations[0].kind, 'Daughter');
+  assert.equal(inverseKind('Aunt', 'male'), 'Nephew');
+  assert.equal(inverseKind('Grandmother', ''), 'Grandchild');
+  assert.equal(inverseKind('Wife', 'Male'), 'Husband');
+  assert.equal(inverseKind('Stepmother', 'girl'), 'Stepdaughter');
+});
+
+test('changing gender rewords the other side', () => {
+  const mark = { ...ch('mark'), data: { gender: 'Male', relations: [{ id: 'm', target: 'kim', kind: 'Child', mirror: true }] } };
+  const kim0 = { ...ch('kim'), data: { gender: '', relations: [{ id: 'r', target: 'mark', kind: 'Father' }] } };
+  const kim1 = { ...kim0, data: { ...kim0.data, gender: 'Male' } };
+  assert.equal(mirrorRelations(kim0, kim1, world(kim1, mark))[0].relations[0].kind, 'Son');
+});

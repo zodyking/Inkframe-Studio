@@ -1,4 +1,5 @@
 import { normalizeParam } from './params.js';
+import { RELATION_KINDS, RELATION_GROUPS } from './relations.js';
 
 // One schema drives the editor, the wiki view, AI tools and the context compiler.
 // Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story? }
@@ -67,7 +68,7 @@ export const TYPES = {
         { k: 'pronunciation', label: 'Pronunciation', t: 'text', voice: 1, auto: 'say' },
         { k: 'role', label: 'Role', t: 'select', story: 1, opts: ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival', 'Mentor', 'Ally', 'Supporting', 'Minor', 'Background'] },
         { k: 'species', label: 'Species', t: 'text', story: 1, visual: 1 },
-        { k: 'gender', label: 'Gender', t: 'text', story: 1, visual: 1, voice: 1 },
+        { k: 'gender', label: 'Gender', t: 'select', opts: ['Male', 'Female', 'Non-binary', 'Genderless', 'Unknown'], story: 1, visual: 1, voice: 1 },
         { k: 'age', label: 'Age', t: 'text', story: 1, visual: 1, voice: 1 },
         { k: 'birthday', label: 'Birthday', t: 'text' },
         { k: 'status', label: 'Status', t: 'select', story: 1, opts: ['Alive', 'Deceased', 'Unknown', 'Sealed'] },
@@ -126,7 +127,7 @@ export const TYPES = {
       { id: 'bonds', label: 'Relationships', fields: [
         { k: 'relations', label: 'Relationships', t: 'list', story: 1, of: [
           { k: 'target', label: 'Character', t: 'ref', ref: 'character' },
-          { k: 'kind', label: 'Bond', t: 'select', opts: ['Family', 'Friend', 'Rival', 'Enemy', 'Mentor', 'Student', 'Partner', 'Love interest', 'Teammate', 'Subordinate', 'Superior', 'Other'] },
+          { k: 'kind', label: 'They are', t: 'select', opts: RELATION_KINDS, groups: RELATION_GROUPS },
           { k: 'detail', label: 'Detail', t: 'text' }, unlock ] },
       ] },
       { id: 'story', label: 'History', fields: [
