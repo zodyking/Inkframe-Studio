@@ -104,6 +104,9 @@ export const TYPES = {
           { k: 'limits', label: 'Cost & limits', t: 'text' },
           { k: 'chant', label: 'Call-out', t: 'text', voice: 1, quote: 1 }, unlock ] },
       ] },
+      { id: 'gear', label: 'Weapons & Tools', fields: [
+        { k: 'gear', label: 'Weapons & tools', t: 'refs', ref: 'item', create: 1, story: 1, visual: 1 },
+      ] },
       { id: 'forms', label: 'Transformations', fields: [
         { k: 'forms', label: 'Transformations', t: 'list', visual: 1, story: 1, of: [
           { k: 'name', label: 'Name', t: 'text' }, { k: 'trigger', label: 'Trigger', t: 'text' },
@@ -156,19 +159,33 @@ export const TYPES = {
   },
   item: {
     label: 'Item', plural: 'Items', icon: 'gem',
-    sections: [{ id: 'core', label: 'Overview', fields: [
-      { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Weapon', 'Armor', 'Artifact', 'Relic', 'Vehicle', 'Tool', 'Consumable', 'Document', 'Other'] },
-      { k: 'owner', label: 'Owner', t: 'ref', ref: 'character', story: 1 },
-      { k: 'summary', label: 'Summary', t: 'long', story: 1 },
-      { k: 'appearance', label: 'Appearance', t: 'long', visual: 1 },
-      { k: 'powers', label: 'Powers', t: 'long', story: 1 },
-      { k: 'images', label: 'Gallery', t: 'images', visual: 1 }, unlock,
-    ] }],
+    sections: [
+      { id: 'core', label: 'Overview', fields: [
+        { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Weapon', 'Tool', 'Armor', 'Artifact', 'Relic', 'Vehicle', 'Consumable', 'Document', 'Other'] },
+        { k: 'owner', label: 'Owner', t: 'ref', ref: 'character', story: 1 },
+        { k: 'summary', label: 'Summary', t: 'long', story: 1 },
+        { k: 'description', label: 'Description', t: 'long', story: 1 },
+        { k: 'powers', label: 'History & lore', t: 'long', story: 1 }, unlock,
+      ] },
+      { id: 'abilities', label: 'Abilities', fields: [
+        { k: 'abilities', label: 'Abilities', t: 'list', story: 1, of: [
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Effect', t: 'long' },
+          { k: 'visual', label: 'Visual effect', t: 'long', visual: 1 }, { k: 'limits', label: 'Cost & limits', t: 'text' }, unlock ] },
+      ] },
+      { id: 'look', label: 'Design', fields: [
+        { k: 'appearance', label: 'Appearance', t: 'long', visual: 1 },
+        { k: 'materials', label: 'Materials', t: 'text', visual: 1 },
+        { k: 'size', label: 'Size', t: 'text', visual: 1 },
+        { k: 'palette', label: 'Colors', t: 'colors', visual: 1 },
+        { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
+      ] },
+    ],
   },
   lore: {
     label: 'Lore', plural: 'Lore', icon: 'scroll',
     sections: [{ id: 'core', label: 'Entry', fields: [
-      { k: 'category', label: 'Category', t: 'select', story: 1, opts: ['History', 'Myth', 'Religion', 'Technology', 'Magic', 'Species', 'Language', 'Custom', 'Event', 'Other'] },
+      { k: 'category', label: 'Category', t: 'select', story: 1, opts: ['History', 'Myth', 'Religion', 'Technology', 'Magic', 'Species', 'Language', 'Custom', 'Event', 'Parameter', 'Other'] },
+      { k: 'topic', label: 'Topic', t: 'text', story: 1 },
       { k: 'world', label: 'World', t: 'ref', ref: 'world', story: 1 },
       { k: 'summary', label: 'Summary', t: 'long', story: 1 },
       { k: 'body', label: 'Full entry', t: 'long', story: 1 },

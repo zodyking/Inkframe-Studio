@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Wand2, Check, Eye } from 'lucide-react';
+import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Wand2, Check, Eye, FileDown } from 'lucide-react';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
 import { paramFacts } from '@shared/params.js';
 import { ParamsTab } from './Params.jsx';
@@ -10,6 +10,7 @@ import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, AutoText, Lightbox } 
 import { TypeIcon } from '../ui/icons.jsx';
 import { viewFor, createMissingRefs } from '../ui/fields.jsx';
 import { NameGen, Say } from '../ui/names.jsx';
+import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 
 export function portraitOf(e) {
   const d = e?.data || {};
@@ -41,7 +42,7 @@ export default function Record({ id }) {
           {pic ? <img src={assetUrl(pic)} alt="" /> : <TypeIcon type={e.type} size={36} className="mute" />}
         </div>}
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="epi">{[e.data.epithet, e.data.kind || e.data.role || T.label].filter(Boolean).join(' · ')}</div>
+          <div className="epi">{[e.data.epithet, e.data.topic || e.data.kind || e.data.role || T.label].filter(Boolean).join(' · ')}</div>
           <div className="name-wrap">
             <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />
             {e.type === 'character' && <NameGen id={id} onPick={(n) => update(id, { name: n })} />}
@@ -61,16 +62,16 @@ export default function Record({ id }) {
 
       {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
         <>
-          <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.label}{countOf(e, s)}</button>)}</div>
+          <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.label}{countOf(e, s, ents)}</button>)}</div>
           <div className="sec">
             <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} onDraft={setDraft} /></div>
-            <div className={sec.fields.length === 1 ? '' : 'grid2'}>
+            {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : <div className={sec.fields.length === 1 ? '' : 'grid2'}>
               {sec.fields.map((f) => (
                 <div key={f.k} style={f.t === 'long' || f.t === 'list' || f.t === 'images' || f.t === 'colors' ? { gridColumn: '1/-1' } : null}>
                   <Field f={f} value={e.data[f.k]} onChange={(v) => setField(id, f.k, v)} entity={e} />
                 </div>
               ))}
-            </div>
+            </div>}
           </div>
           {e.type === 'character' && sec.id === 'core' && <ParamsTab e={e} />}
         </>
@@ -82,7 +83,10 @@ export default function Record({ id }) {
   );
 }
 
-const countOf = (e, s) => { const f = s.fields.length === 1 && s.fields[0].t === 'list' ? (e.data[s.fields[0].k] || []).length : 0; return f ? <span className="mute" style={{ marginLeft: 6 }}>{f}</span> : null; };
+const countOf = (e, s, ents) => {
+  const n = s.id === 'gear' && e.type === 'character' ? gearOf(e, ents).length : s.fields.length === 1 && s.fields[0].t === 'list' ? (e.data[s.fields[0].k] || []).length : 0;
+  return n ? <span className="mute" style={{ marginLeft: 6 }}>{n}</span> : null;
+};
 
 function AiFill({ e, sec, onDraft }) {
   const { sid } = useStudio();
@@ -258,7 +262,7 @@ function Wiki({ e, onEdit }) {
   const [point, setPoint] = useState('');
   const [zoom, setZoom] = useState(null);
   const pt = point ? { track: point[0] === 'm' ? 'manga' : 'anime', at: +point.slice(1) } : null;
-  const { byType, ents } = useStudio();
+  const { byType, ents, series } = useStudio();
   const d = e.data, T = TYPES[e.type];
   const app = useAppearances(e.id);
   const shown = (list) => (list || []).filter((x) => revealed(x.unlock, pt));
@@ -269,7 +273,7 @@ function Wiki({ e, onEdit }) {
   const isChar = e.type === 'character';
   const info = infoKeys(e.type);
   const infoFields = fieldsOf(e.type).filter((f) => info.has(f.k) && !isEmpty(d[f.k]));
-  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation']);
+  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear']);
   const params = paramFacts(e, ents);
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const debutM = app.ch[0], debutA = app.ep[0];
@@ -277,24 +281,29 @@ function Wiki({ e, onEdit }) {
   const sections = T.sections.map((s) => <Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} />);
   const noContent = !d.summary && T.sections.every((s) => s.fields.every((f) => skip.has(f.k) || f.t === 'images' || f.t === 'unlock' || isEmpty(d[f.k])));
   const chs = byType.chapter || [], eps = byType.episode || [];
-  const pv = (v) => (Array.isArray(v) ? v.map((x) => <div key={x}>{x}</div>) : String(v));
 
   return (
     <div className="wiki">
       <article>
-        <div className="row" style={{ marginBottom: 12 }}>
+        <PrintBand e={e} series={series} />
+        <div className="row wiki-tools" style={{ marginBottom: 12 }}>
           <Eye size={14} className="mute" />
           <select className="sel" style={{ width: 'auto', height: 30, padding: '2px 28px 2px 10px', fontSize: 12 }} value={point} onChange={(ev) => setPoint(ev.target.value)}>
             <option value="">All canon</option>
             {chs.map((c) => <option key={c.id} value={'m' + c.data.number}>Up to manga ch. {c.data.number}</option>)}
             {eps.map((c) => <option key={c.id} value={'a' + c.data.number}>Up to anime ep. {c.data.number}</option>)}
           </select>
+          <span className="sp" />
+          <button className="btn sm" onClick={() => exportPdf(e, series)}><FileDown size={14} />Export PDF</button>
         </div>
         {noContent && <div className="empty" style={{ padding: 30 }}><p>This page is empty.</p><button className="btn pri" onClick={() => onEdit('core')}><PencilLine size={15} />Start writing</button></div>}
         {d.summary && <p className="lead"><b>{e.name}</b>{d.epithet ? <> (“{d.epithet}”)</> : null} — <Linked text={d.summary} /></p>}
         {sections}
         {e.type === 'location' && <Children id={e.id} />}
         {e.type === 'faction' && <Members id={e.id} />}
+        {isChar && <GearWiki e={e} />}
+        {e.type === 'item' && <Wielders id={e.id} />}
+        {e.type === 'lore' && d.param && <Holders e={e} />}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="wsec"><h2>Appearances</h2>
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
           {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</section>}
@@ -307,7 +316,7 @@ function Wiki({ e, onEdit }) {
           {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td><Value f={f} v={d[f.k]} /></td></tr>)}
           {groups.map((gname) => [
             gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
-            ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td>{pv(value)}</td></tr>),
+            ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td><ParamValue p={p} value={value} /></td></tr>),
           ])}
           {(debutM || debutA) && <><tr><td colSpan={2} className="grp">Debut</td></tr>
             {debutM && <tr><th>Manga</th><td>Chapter {debutM.data.number}: <Ref id={debutM.id} /></td></tr>}
@@ -317,6 +326,45 @@ function Wiki({ e, onEdit }) {
       {zoom && <Lightbox src={zoom} onClose={() => setZoom(null)} />}
     </div>
   );
+}
+
+// PDF: the wiki page printed through a print stylesheet (light theme, band header, page numbers).
+function exportPdf(e, series) {
+  const html = document.documentElement, theme = html.dataset.theme, title = document.title;
+  html.dataset.theme = 'light';
+  html.classList.add('printing');
+  document.title = `${e.name}${series?.name ? ' — ' + series.name : ''}`;
+  const done = () => { if (theme) html.dataset.theme = theme; else delete html.dataset.theme; html.classList.remove('printing'); document.title = title; removeEventListener('afterprint', done); };
+  addEventListener('afterprint', done);
+  setTimeout(() => print(), 50);
+}
+
+function PrintBand({ e, series }) {
+  const T = TYPES[e.type], d = e.data;
+  return (
+    <header className="print-band">
+      <div className="pb-top"><span>{series?.name}</span><span>{d.topic || T.label} Profile</span></div>
+      <h1>{e.name}</h1>
+      {e.type === 'character' && <Say e={e} />}
+      <div className="pb-sub">{[d.epithet, d.role || d.kind || d.category].filter(Boolean).join(' · ')}</div>
+    </header>
+  );
+}
+
+// Each parameter value links to its own wiki page, made on first click so it can be written by hand or AI.
+const valuePage = (ents, p, v) => Object.values(ents).find((x) => x.type === 'lore' && x.data.param === p.id && x.name.toLowerCase() === String(v).toLowerCase());
+function ParamValue({ p, value }) {
+  const { ents, create, nav } = useStudio();
+  const open = async (v) => { const hit = valuePage(ents, p, v); nav('codex', hit ? hit.id : (await create('lore', String(v), { category: 'Parameter', topic: p.name, param: p.id })).id); };
+  return [].concat(value).map((v) => { const hit = valuePage(ents, p, v); return <div key={v}><a className={'wl' + (hit ? '' : ' new')} onClick={() => open(v)}>{String(v)}</a></div>; });
+}
+
+function Holders({ e }) {
+  const { byType, ents } = useStudio();
+  const p = ents[e.data.param];
+  if (!p) return null;
+  const who = (byType.character || []).filter((c) => paramFacts(c, ents).some((x) => x.p.id === p.id && [].concat(x.value).some((v) => String(v).toLowerCase() === e.name.toLowerCase())));
+  return who.length > 0 && <section className="wsec"><h2>Characters</h2><ul className="bul">{who.map((c) => <li key={c.id}><Ref id={c.id} /></li>)}</ul></section>;
 }
 
 function Members({ id }) {

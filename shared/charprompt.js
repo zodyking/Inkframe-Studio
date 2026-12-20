@@ -4,6 +4,8 @@
 import { entityBlock, colorText } from './compile.js';
 import { likenessOf } from './seen.js';
 
+const NO_PERSON = 'The outfit only: no character, no person, no face, no head, no hands, no skin, no mannequin; garments shaped as if worn by an invisible body (ghost mannequin)';
+
 const bare = (t) => String(t || '').trim().replace(/[.;,\s]+$/, '');
 
 // Model sheet panels, left to right. The splitter uses the same order.
@@ -52,7 +54,9 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
   const fromLike = !!like && refs[0] === like;
 
   let task;
-  if (part) task = `Create a ${part.list === 'forms' ? 'transformation' : 'outfit'} design of ${e.name}${item.name ? ` in "${item.name}"` : ''}: ${SHEET_FRAMING.Front}, one character only.`;
+  const outfit = part?.list === 'outfits';
+  if (outfit) task = `Create an outfit design${item.name ? ` of "${item.name}"` : ''} for ${e.name}: the full outfit and accessories, front view, head to shoes. ${NO_PERSON}.`;
+  else if (part) task = `Create a transformation design of ${e.name}${item.name ? ` in "${item.name}"` : ''}: ${SHEET_FRAMING.Front}, one character only.`;
   else if (which === 'Sheet') {
     const n = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'][SHEET_ORDER.length - 1];
     task = `Create a character turnaround model sheet of ${e.name}: exactly ${n} separate panels of the same character in ONE horizontal row, left to right:\n${SHEET_ORDER.map((k, i) => `${i + 1}. ${k}: ${SHEET_FRAMING[k]}`).join('\n')}\nAll ${SHEET_ORDER.length} panels are required; do not skip the back view or the face close-up, and do not repeat a view. Same outfit in every panel. Full-body views share one scale, eye line and foot baseline. Clear empty space between panels; nothing overlaps.`;
@@ -65,20 +69,22 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
   const canon = entityBlock(e, g, { focus: 'visual', ...(part?.list === 'forms' ? { form: item.name } : {}), ...(part?.list === 'outfits' ? { outfit: item.name } : {}) }).split('\n').slice(1).join('\n');
   const focus = part ? [item.description, item.appearance, item.colors?.length && `Colors: ${item.colors.map(colorText).join(', ')}`].filter(Boolean).join('\n') : '';
 
+  const fit = [d.height, d.build].map(bare).filter(Boolean).join(', ');
   const prompt = [
     task,
     show,
     `Art style: ${style}.`,
-    canon && `Character design:\n${canon}`,
-    which !== 'Expressions' && NEUTRAL,
+    outfit ? fit && `Sized for the wearer: ${fit}.` : canon && `Character design:\n${canon}`,
+    !outfit && which !== 'Expressions' && NEUTRAL,
     focus && `${part.list === 'forms' ? 'Transformation' : 'Outfit'}:\n${focus}`,
     brief && brief !== d.concept && `${part || which !== 'Sheet' ? 'This image' : 'Concept'}: ${brief}`,
     designNotes(notes),
-    fromLike && `The attached photo is the likeness reference. Draw ${e.name} in its likeness: keep the recognizable face shape, features, hairstyle, hair and eye color, skin tone and build, redrawn as an original character in the art style above${part ? '' : ' with the clothing described above, or the clothing in the photo if none is described'}.`,
-    refs.length && !fromLike && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
-    `Background: ${which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
+    outfit && refs.length && `The attached image shows ${e.name}; use it only for art style and color harmony. ${NO_PERSON}.`,
+    !outfit && fromLike && `The attached photo is the likeness reference. Draw ${e.name} in its likeness: keep the recognizable face shape, features, hairstyle, hair and eye color, skin tone and build, redrawn as an original character in the art style above${part ? '' : ' with the clothing described above, or the clothing in the photo if none is described'}.`,
+    !outfit && refs.length && !fromLike && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
+    `Background: ${outfit ? 'outfit only' : which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
     `Canvas: ${CANVAS[aspect]}.`,
-    `Avoid: ${[...new Set([s.negative, 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).map(bare).filter(Boolean))].join(', ')}.`,
+    `Avoid: ${[...new Set([s.negative, outfit && 'people, faces, hands, mannequin', 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).map(bare).filter(Boolean))].join(', ')}.`,
   ].filter(Boolean).join('\n');
   return { prompt, refs, aspect, transparent: true };
 }
