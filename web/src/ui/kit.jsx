@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
+import { Component, useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Check, Sun, Moon } from 'lucide-react';
 import { assetUrl } from '../lib/api.js';
@@ -122,4 +122,21 @@ export function ThemeToggle({ nav }) {
   const label = dark ? 'Light mode' : 'Dark mode';
   if (nav) return <button className="nav theme-tg" onClick={flip}><Icon size={16} /><span className="lbl">{label}</span></button>;
   return <button className="btn ghost icon theme-tg" onClick={flip} title={label} aria-label={label}><Icon size={17} /></button>;
+}
+
+// Keeps one broken view from blanking the whole window.
+export class Boundary extends Component {
+  state = { err: null };
+  static getDerivedStateFromError(err) { return { err }; }
+  componentDidCatch(err, info) { console.error(err, info?.componentStack); }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <div className="empty" style={{ padding: 48, textAlign: 'center' }}>
+        <b>This page couldn't load</b>
+        <div className="dim small" style={{ margin: '8px 0 16px' }}>{String(this.state.err?.message || this.state.err)}</div>
+        <button className="btn" onClick={() => this.setState({ err: null })}>Try again</button>
+      </div>
+    );
+  }
 }

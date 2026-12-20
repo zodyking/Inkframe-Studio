@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { Entities, Series, Assets, uid } from '../db.mjs';
-import { TYPES, fieldsOf } from '../../shared/schema.js';
+import { TYPES, fieldsOf, normalizeData } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON } from './providers.mjs';
 import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
@@ -108,14 +108,14 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
   } else throw new Error('Unknown draft');
   const r = await chat({ task, system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens: 12000 });
   const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, ''));
-  return { patch: resolveNames(sid, kind, out), model: r.model, scope: Number.isInteger(scope) ? scope : undefined };
+  return { patch: resolveNames(sid, kind, out, e.type), model: r.model, scope: Number.isInteger(scope) ? scope : undefined };
 }
 
 // Names instead of ids, no media, for compact prompts.
 const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt'].includes(k) ? undefined : v)));
 
 // Turn names in drafts back into ids.
-function resolveNames(sid, kind, out) {
+function resolveNames(sid, kind, out, type) {
   const all = Entities.all(sid);
   const find = (type, n) => (typeof n === 'string' ? all.find((e) => e.type === type && e.name.toLowerCase() === n.toLowerCase().trim())?.id || all.find((e) => e.type === type && e.name.toLowerCase().includes(n.toLowerCase().trim()))?.id : n?.id);
   const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: (f.cast || []).map((n) => find('character', n)).filter(Boolean).map((id) => ({ id })), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
@@ -124,17 +124,18 @@ function resolveNames(sid, kind, out) {
   if (kind === 'scenes') return { scenes: (out.scenes || []).map((s) => ({ id: uid(), ...s, location: find('location', s.location) || '', shots: (s.shots || []).map(frame) })) };
   // section
   const fix = {};
-  for (const [k, v] of Object.entries(out)) {
+  for (const [k, v] of Object.entries(out && typeof out === 'object' && !Array.isArray(out) ? out : {})) {
     if (Array.isArray(v)) fix[k] = v.map((it) => (it && typeof it === 'object' && !it.hex ? { id: it.id || uid(), ...it, ...(it.target ? { target: find('character', it.target) || it.target } : {}) } : it));
     else fix[k] = v;
   }
   for (const k of ['origin', 'parent', 'base']) if (typeof fix[k] === 'string') fix[k] = find('location', fix[k]) || '';
   for (const k of ['leader', 'owner', 'ruler']) if (typeof fix[k] === 'string') fix[k] = find('character', fix[k]) || '';
   if (fix.world && typeof fix.world === 'string') fix.world = find('world', fix.world) || '';
-  if (Array.isArray(fix.affiliation)) fix.affiliation = fix.affiliation.map((n) => find('faction', n)).filter(Boolean);
-  if (Array.isArray(fix.territory)) fix.territory = fix.territory.map((n) => find('location', n)).filter(Boolean);
-  if (Array.isArray(fix.factions)) fix.factions = fix.factions.map((n) => find('faction', n)).filter(Boolean);
-  return fix;
+  if (fix.affiliation != null) fix.affiliation = [].concat(fix.affiliation).map((n) => find('faction', n)).filter(Boolean);
+  if (fix.territory != null) fix.territory = [].concat(fix.territory).map((n) => find('location', n)).filter(Boolean);
+  if (fix.factions != null) fix.factions = [].concat(fix.factions).map((n) => find('faction', n)).filter(Boolean);
+  const { name, ...rest } = fix;
+  return { ...normalizeData(type, rest), ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}) };
 }
 
 export async function quick(prompt, signal) {
