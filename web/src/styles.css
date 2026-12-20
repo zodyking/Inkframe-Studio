@@ -262,7 +262,7 @@ label.f { display: block; font-size: 12px; color: var(--dim); margin-bottom: 5px
 .pin .dot { width: 14px; height: 14px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--acc); border: 2px solid #fff; box-shadow: 0 2px 6px #0008; }
 .pin .tag { margin-bottom: 4px; padding: 2px 8px; border-radius: 6px; background: #000c; color: #fff; font-size: 11px; white-space: nowrap; }
 .pin.k-Nation .dot, .pin.k-Continent .dot { background: var(--acc2); width: 18px; height: 18px; }
-.pin.sel .dot { background: #fff; border-color: var(--acc); }
+.pin.on .dot { background: #fff; border-color: var(--acc); }
 .tree { font-size: 13px; }
 .tree .node { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
 .tree .node:hover, .tree .node.on { background: var(--panel2); }
@@ -302,3 +302,39 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 5px; 
 .theme-tg { position: relative; overflow: hidden; }
 .theme-tg svg { transition: transform .35s, opacity .25s; }
 html.theming, html.theming * { transition: background-color .25s, border-color .25s, color .2s !important; }
+
+/* ---- World builder ---- */
+.wb { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
+.wb-side { position: sticky; top: 10px; padding: 14px; max-height: calc(100vh - 120px); overflow: auto; }
+.wb-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.btn.on { border-color: var(--acc2); color: var(--acc2-ink); background: color-mix(in srgb, var(--acc2) 9%, var(--panel)); }
+.mapwrap.tool-draw, .mapwrap.tool-pin { cursor: crosshair; }
+.mapwrap .regions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rlabel { position: absolute; transform: translate(-50%, -50%); font-family: var(--serif); font-weight: 700; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: color-mix(in srgb, var(--c) 55%, #000); text-shadow: 0 0 3px #fff, 0 0 8px #fffc; white-space: nowrap; cursor: pointer; pointer-events: auto; }
+.rlabel.sub { font-size: 11px; letter-spacing: .1em; font-weight: 600; opacity: .9; }
+.rlabel.on { text-decoration: underline; text-underline-offset: 4px; }
+.vtx { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; border: 2px solid var(--acc); pointer-events: none; }
+.vtx.first { width: 14px; height: 14px; margin: -7px 0 0 -7px; background: var(--acc); }
+.vtx.edit { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-color: var(--acc2); pointer-events: auto; cursor: grab; }
+.maphint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 5px 12px; border-radius: 99px; background: #000b; color: #fff; font-size: 12px; pointer-events: none; }
+.swatch { display: inline-block; width: 11px; height: 11px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px #0002; }
+.swatch.big { width: 22px; height: 22px; border-radius: 7px; position: relative; cursor: pointer; overflow: hidden; }
+.swatch.big input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.insp { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.insp .name { font-weight: 650; font-size: 15px; flex: 1; min-width: 0; }
+.insp .links .chip img { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; }
+.insp .links .row + label { margin-top: 8px; }
+.terrain { padding: 12px 14px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 10px; }
+.tgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.tslider { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); font-weight: 550; }
+.tslider input { width: 100%; accent-color: var(--acc2); }
+.genview { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.genview .rlabel { font-size: 11px; }
+.genview .pin .tag { font-size: 10px; }
+.genlist { max-height: 56vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.genrow { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.genrow p { margin: 6px 0; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 9px; overflow: hidden; }
+.stepper button { border: 0; background: var(--panel2); width: 28px; height: 28px; cursor: pointer; font-size: 15px; color: var(--dim); }
+.stepper b { min-width: 30px; text-align: center; }
+@media (max-width: 1100px) { .wb { grid-template-columns: 1fr; } .wb-side { position: static; max-height: none; } .tgrid { grid-template-columns: repeat(3, 1fr); } .genview { grid-template-columns: 1fr; } }

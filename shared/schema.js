@@ -142,6 +142,7 @@ export const TYPES = {
       { k: 'summary', label: 'Summary', t: 'long', story: 1 },
       { k: 'leader', label: 'Leader', t: 'ref', ref: 'character', story: 1 },
       { k: 'base', label: 'Base', t: 'ref', ref: 'location', story: 1 },
+      { k: 'territory', label: 'Territory', t: 'refs', ref: 'location', story: 1 },
       { k: 'goals', label: 'Goals', t: 'long', story: 1 },
       { k: 'emblem', label: 'Emblem & colors', t: 'text', visual: 1 },
       { k: 'palette', label: 'Palette', t: 'colors', visual: 1 },

@@ -111,6 +111,7 @@ function resolveNames(sid, kind, out) {
   for (const k of ['leader', 'owner', 'ruler']) if (typeof fix[k] === 'string') fix[k] = find('character', fix[k]) || '';
   if (fix.world && typeof fix.world === 'string') fix.world = find('world', fix.world) || '';
   if (Array.isArray(fix.affiliation)) fix.affiliation = fix.affiliation.map((n) => find('faction', n)).filter(Boolean);
+  if (Array.isArray(fix.territory)) fix.territory = fix.territory.map((n) => find('location', n)).filter(Boolean);
   if (Array.isArray(fix.factions)) fix.factions = fix.factions.map((n) => find('faction', n)).filter(Boolean);
   return fix;
 }

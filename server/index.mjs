@@ -10,6 +10,7 @@ import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach, framePath } from './ai/media.mjs';
 import { seed } from './seed.mjs';
+import { planWorld } from './ai/world.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const WEB = join(ROOT, '..', 'web', 'dist');
@@ -113,6 +114,7 @@ on('POST', '/api/series/:id/map', async ({ p, b }) => {
   const r = await image({ prompt: b.prompt, aspect: b.aspect || '16:9' });
   return Assets.add(p.id, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: 'Map', meta: { prompt: b.prompt, model: r.model } });
 });
+on('POST', '/api/series/:id/world/plan', ({ p, b }) => planWorld(p.id, b));
 on('POST', '/api/series/:id/voice', async ({ p, b }) => {
   const ch = b.character && Entities.get(b.character);
   const r = await speak({ text: b.text, provider: b.provider || ch?.data?.voiceProvider || undefined, voiceId: b.voiceId || ch?.data?.voiceId, direction: b.direction });

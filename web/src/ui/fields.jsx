@@ -5,6 +5,7 @@ import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
+import { isRegion, colorOf } from '../lib/regions.js';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 
@@ -45,12 +46,14 @@ export function Tags({ value, onChange, placeholder = 'Add…' }) {
 export function RefField({ type, value, onChange, multi, exclude }) {
   const { byType, ents, create, nav } = useStudio();
   const m = useMenu();
-  const items = (byType[type] || []).filter((e) => e.id !== exclude).map((e) => ({ id: e.id, label: e.name, hint: e.data.kind || e.data.role || '' }));
+  const items = (byType[type] || []).filter((e) => e.id !== exclude).map((e) => ({ id: e.id, label: e.name, hint: [e.data.kind || e.data.role, type === 'location' && ents[e.data.parent]?.name].filter(Boolean).join(' · '),
+    icon: type === 'location' ? (isRegion(e) ? <span className="swatch" style={{ background: colorOf(e) }} /> : <TypeIcon type="location" size={13} className="mute" />) : null }));
+  if (type === 'location') items.sort((a, b) => isRegion(ents[b.id]) - isRegion(ents[a.id]) || a.label.localeCompare(b.label));
   const ids = multi ? value : value ? [value] : [];
   return (
     <div className="tags" style={{ cursor: 'pointer' }} onClick={(e) => e.target === e.currentTarget && m.open(e)}>
       {ids.map((id) => ents[id] && (
-        <span key={id} className="chip click vi" onClick={() => nav(viewFor(type), id)}><TypeIcon type={type} size={12} />{ents[id].name}
+        <span key={id} className="chip click vi" onClick={() => nav(viewFor(type), id)}>{type === 'location' && isRegion(ents[id]) ? <span className="swatch" style={{ background: colorOf(ents[id]) }} /> : <TypeIcon type={type} size={12} />}{ents[id].name}{type === 'location' && ents[ents[id].data.parent] ? <span className="mute">· {ents[ents[id].data.parent].name}</span> : null}
           <button onClick={(e) => { e.stopPropagation(); onChange(multi ? value.filter((x) => x !== id) : ''); }}><X size={12} /></button></span>
       ))}
       {(multi || !ids.length) && <button className="btn ghost sm" onClick={m.open}><Plus size={14} />{ids.length ? '' : `Choose ${TYPES[type].label.toLowerCase()}`}</button>}
