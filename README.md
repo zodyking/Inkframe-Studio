@@ -1,27 +1,34 @@
-# Inkframe Studio
+<div align="center">
 
-**From first ink to final frame.** Inkframe Studio is a production studio for anime and manga series: one canon database for characters, worlds and lore, with manga and anime pipelines that share it, and AI that knows all of it.
+<img src="docs/promo/banner.webp" alt="Inkframe Studio: Create Anime & Manga Series With AI" width="100%">
 
-## What's inside
+<br><br>
 
-- **Characters** — profile, appearance, outfits, abilities, transformations, relationships, history and voice, with a reference sheet (front, three-quarter, side, back, face, expressions). Every record has an **Edit** view and a **Wiki** view, with auto-linked names, an infobox, appearances and a spoiler-safe "canon up to chapter/episode" filter.
-- **World** — multiple worlds per series, each with a map. Make one instantly with the offline terrain generator, design one with the **Map wizard**, or upload your own. Nations, cities and landmarks nest in a tree and pin to real spots on the map.
-- **Codex** — factions, items and lore.
-- **Manga** — chapters → pages → panels with real page layouts, lettering (speech, thought, caption, SFX), per-panel cast with outfit/form/ability, AI storyboarding and print/PDF export.
-- **Anime** — episodes → scenes → shots with camera, timing and dialogue. Adapt manga chapters at your own pace (the adaptation tracker shows what's covered), generate keyframes and animate them, play an animatic, copy a formatted script.
-- **Voice** — cast every character, audition voices, AI casting from the voice description, record every line with delivery direction.
-- **Assistant** — a chat that operates the whole app. "Generate abilities for Kaito" finds Kaito and writes them; "this character" means the open record. Every assistant change is versioned and undoable.
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/download-windows.svg" width="440" alt="Download for Windows"></a>
 
-## Smart, lossless context
+<sub><b>Free</b> · Windows 10 / 11 · Portable, no install · <a href="https://github.com/zodyking/Inkframe-Studio/releases/latest">Release notes</a></sub>
 
-Nothing sends a whole character "book" to a model. The context compiler picks only what a task needs: the characters in the shot, only their chosen outfit and form, only the abilities in use, only relationships between people present, the location chain, and only facts already revealed at that chapter or episode. The optimizer then strips filler and duplicates and verifies that every content word survives. Each prompt shows its token count and how much smaller it is than full sheets.
+<br><br>
+
+<img src="docs/promo/character.webp" alt="Build a cast fans remember" width="100%">
+<img src="docs/promo/world.webp" alt="Map whole worlds" width="100%">
+<img src="docs/promo/manga.webp" alt="Storyboard manga pages" width="100%">
+<img src="docs/promo/anime.webp" alt="Direct anime shot by shot" width="100%">
+<img src="docs/promo/voice.webp" alt="Give every character a voice" width="100%">
+<img src="docs/promo/connections.webp" alt="Use the AI you already have" width="100%">
+
+</div>
+
+## An assistant that knows your story
+
+Ask for anything: "generate abilities for Kaito" finds Kaito and writes them. Prompts carry only what a task needs (who's in the shot, their outfit, what's been revealed so far), so you spend fewer tokens. Every change is versioned and undoable.
 
 ## AI connections
 
 Everything works offline. Add any of these in **Settings › Connections**, then pick **Best quality**, **Balanced** or **Lowest cost**, or pin a provider and model per task (assistant, writing, quick tasks, images, voice, video).
 
 | | Text | Images | Voice | Video |
-|---|---|---|---|---|
+|---|:---:|:---:|:---:|:---:|
 | ChatGPT (sign in with your plan) | ✓ | | | |
 | OpenRouter | ✓ | ✓ | | |
 | Anthropic | ✓ | | | |
@@ -34,27 +41,34 @@ Everything works offline. Add any of these in **Settings › Connections**, then
 
 Model lists are read live from each provider; presets pick the newest match. Claude is API-key only: Anthropic's "Sign in with Claude" is login-only and doesn't let apps use a Claude plan.
 
-## Run
+<div align="center">
+<br>
+
+### Start your series today
+
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/download-windows.svg" width="360" alt="Download for Windows"></a>
+
+<br><br>
+</div>
+
+<details>
+<summary><b>Build from source</b></summary>
 
 ```sh
-npm install
-npm run build
-npm start          # opens http://127.0.0.1:8797 in your browser
+npm install && npm run build && npm start   # http://127.0.0.1:8797
 ```
 
-Development: `npm run dev` (Vite on :5173 with the API on :8797). Tests: `npm test`. Data lives in `~/Inkframe Studio` (override with `INKFRAME_HOME`).
+`npm run dev` for development, `npm test` for tests, `sh desktop/build.sh` for `dist/InkframeStudio.exe`. Every push to `main` builds the exe and publishes it to the latest release (bump `version` in `package.json` for a new release).
 
-### Windows app
+- `shared/schema.js`: one schema drives the editor, wiki, assistant tools and context compiler.
+- `shared/compile.js`: context compiler, prompt builders, lossless optimizer.
+- `server/`: Node (no framework), SQLite (`node:sqlite`), version history, encrypted key storage, provider adapters, assistant agent.
+- `web/`: React UI.
+- `desktop/`: Windows shell (Go + WebView2).
 
-`sh desktop/build.sh` produces `dist/InkframeStudio.exe`, a portable app that bundles Node and opens in a native window (needs the Microsoft Edge WebView2 Runtime, preinstalled on Windows 10/11). Data is kept in `InkframeData` next to the exe. GitHub Actions builds it on every push.
+Data lives in `~/Inkframe Studio` (override with `INKFRAME_HOME`); the Windows app keeps it in `InkframeData` next to the exe.
 
-## Layout
-
-- `shared/schema.js` — one schema drives the editor, wiki, assistant tools and context compiler.
-- `shared/compile.js` — context compiler, prompt builders, lossless optimizer.
-- `server/` — Node (no framework), SQLite (`node:sqlite`), version history, encrypted key storage, provider adapters, assistant agent.
-- `web/` — React UI.
-- `desktop/` — Windows shell (Go + WebView2).
+</details>
 
 ## Notices
 

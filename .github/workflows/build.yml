@@ -1,4 +1,6 @@
 name: Build
+permissions:
+  contents: write
 on:
   push: { branches: [main] }
   pull_request:
@@ -16,3 +18,11 @@ jobs:
       - run: sh desktop/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: InkframeStudio-windows-x64, path: dist/InkframeStudio.exe }
+      - name: Publish release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Inkframe Studio $TAG" --notes "Windows 10/11 x64. Portable: download and run." --latest
+          gh release upload "$TAG" dist/InkframeStudio.exe --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
