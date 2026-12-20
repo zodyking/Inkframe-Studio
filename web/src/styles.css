@@ -65,6 +65,7 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -.01em; }
 .rail .grow { flex: 1; min-height: 12px; }
 .rail-f { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); padding-top: 8px; }
 .rail-f .nav { flex: 1; }
+.rail-f .ver { margin-left: 8px; font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; }
 .main { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .topbar { flex: none; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 20px 0 28px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .crumbs { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--dim); }

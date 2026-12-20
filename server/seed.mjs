@@ -41,8 +41,8 @@ function addCrew(id, { harbor, nami }) {
     voiceDesc: 'Smooth low alto, unhurried, a smile in every line', voiceSample: 'Too slow. Step back, warden, she\'s with us.',
     views: sheetViews(id, 'kaede', 'Kaede Akabane'),
   });
-  Entities.update(goro.id, { data: { ...goro.data, relations: [{ id: uid(), target: kaede.id, kind: 'Family', detail: 'Daughter' }, ...(nami ? [{ id: uid(), target: nami.id, kind: 'Family', detail: 'Raised her as his own' }] : [])] } });
-  Entities.update(kaede.id, { data: { ...kaede.data, relations: [{ id: uid(), target: goro.id, kind: 'Family', detail: 'Father; her sparring partner and her rival' }, ...(nami ? [{ id: uid(), target: nami.id, kind: 'Family', detail: 'Big sister in everything but blood' }] : [])] } });
+  Entities.update(goro.id, { data: { ...goro.data, relations: [{ id: uid(), target: kaede.id, kind: 'Daughter', detail: 'Best blade on the crew' }, ...(nami ? [{ id: uid(), target: nami.id, kind: 'Adopted daughter', detail: 'Raised her as his own' }] : [])] } });
+  Entities.update(kaede.id, { data: { ...kaede.data, relations: [{ id: uid(), target: goro.id, kind: 'Father', detail: 'Sparring partner and rival' }, ...(nami ? [{ id: uid(), target: nami.id, kind: 'Sister', detail: 'Sisters in all but blood' }] : [])] } });
   return { goro, kaede };
 }
 
