@@ -81,7 +81,7 @@ export function sceneContext(g, { series, cast = [], loc, focus = 'story', point
   if (focus !== 'visual') {
     const rel = [];
     for (const c of cast) for (const r of g[c.id]?.data?.relations || []) {
-      if (present.has(r.target) && revealed(r.unlock, point)) rel.push(`${g[c.id].name} → ${g[r.target]?.name}: ${[r.kind, r.detail].filter(Boolean).join(', ')}`);
+      if (present.has(r.target) && revealed(r.unlock, point)) rel.push(`${g[r.target]?.name} is ${g[c.id].name}'s ${(r.kind || 'relation').toLowerCase()}${r.detail ? ` (${r.detail})` : ''}`);
     }
     if (rel.length) parts.push(`## Relationships\n${rel.join('\n')}`);
   }

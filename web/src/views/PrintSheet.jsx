@@ -13,7 +13,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
   const { series, ents } = useStudio();
   const T = TYPES[e.type], d = e.data, isChar = e.type === 'character';
   const art = views.find((v) => v.slot === 'Front')?.asset || views[0]?.asset || d.images?.find((x) => x.asset)?.asset || sheet?.asset;
-  const tags = [d.role, d.status, d.species, d.kind, d.category, d.topic].filter((x) => x && typeof x === 'string');
+  const tags = [d.role, d.gender, d.status, d.species, d.kind, d.category, d.topic].filter((x) => x && typeof x === 'string');
   const palette = (d.palette || []).filter((c) => c?.hex);
   const H = ({ children }) => <h2 className="ps-h">{children}</h2>;
   const blocks = T.sections.flatMap((s) => [

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
-import { TYPES } from '@shared/schema.js';
+import { TYPES, fieldsOf } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Modal, Spinner, useAsync, AutoText } from '../ui/kit.jsx';
@@ -51,12 +51,14 @@ export default function Collection({ types, title }) {
   );
 }
 
-export function NewRecord({ type, onClose, data = {} }) {
+export function NewRecord({ type, onClose, data: preset = {} }) {
   const { create, nav, sid, update } = useStudio();
   const ai = useConnected('text');
   const [name, setName] = useState('');
   const [concept, setConcept] = useState('');
   const [photo, setPhoto] = useState(null);
+  const [gender, setGender] = useState('');
+  const data = gender ? { ...preset, gender } : preset;
   const [drag, setDrag] = useState(false);
   const pick = useRef();
   const [busy, run] = useAsync();
@@ -74,7 +76,8 @@ export function NewRecord({ type, onClose, data = {} }) {
       let merged = { ...data };
       for (const s of secs) {
         const r = await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'section', section: s.id, instruction: `${idea}${name ? '' : '. Also invent a fitting name; put it in "name".'}` });
-        const { name: n, ...patch } = r.patch; merged = { ...merged, ...patch };
+        const { name: n, ...patch } = r.patch;
+        if (gender) delete patch.gender; merged = { ...merged, ...patch };
         update(e.id, (cur) => ({ ...cur, name: !name.trim() && n ? n : cur.name, data: { ...cur.data, ...patch } }));
       }
     }
@@ -85,6 +88,7 @@ export function NewRecord({ type, onClose, data = {} }) {
       footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || (!name.trim() && !concept.trim() && !photo)} onClick={go}>{busy ? <Spinner /> : (concept || photo) && ai ? <Wand2 size={15} /> : <Plus size={15} />}{(concept || photo) && ai ? 'Create with AI' : 'Create'}</button></>}>
       <div className="col">
         <div><label className="f">Name</label><div className="name-wrap inp-wrap"><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && !photo && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} />{type === 'character' && <NameGen data={data} concept={concept} onPick={setName} />}</div></div>
+        {isChar && <div><label className="f">Gender</label><select className="sel" value={gender} onChange={(e) => setGender(e.target.value)}><option value="">{ai && (concept || photo) ? 'Let AI decide' : '—'}</option>{fieldsOf('character').find((f) => f.k === 'gender').opts.map((o) => <option key={o}>{o}</option>)}</select></div>}
         {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><AutoText value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
         {isChar && <div>
           <label className="f">Likeness photo</label>

@@ -20,7 +20,7 @@ test('optimizer never drops content words', () => {
 
 test('scene context only includes characters present and their mutual relations', () => {
   const ctx = sceneContext(g, { cast: [{ id: 'a' }, { id: 'b' }], loc: 'l' });
-  assert.ok(ctx.includes('Aki → Bo: Rival'));
+  assert.ok(ctx.includes("Bo is Aki's rival"));
   assert.ok(!ctx.includes('Zed'));
   assert.ok(ctx.includes('Within: Nation'));
 });

@@ -24,7 +24,9 @@ export function FieldInput({ f, value, onChange, entity, part }) {
   switch (f.t) {
     case 'long': return <AutoText value={value} onChange={onChange} placeholder="—" />;
     case 'num': return <input className="inp" type="number" value={value ?? ''} onChange={(e) => onChange(e.target.value === '' ? null : +e.target.value)} />;
-    case 'select': return <select className="sel" value={value || ''} onChange={(e) => onChange(e.target.value)}><option value="">—</option>{f.opts.map((o) => <option key={o}>{o}</option>)}</select>;
+    case 'select': return <select className="sel" value={value || ''} onChange={(e) => onChange(e.target.value)}><option value="">—</option>
+      {value && !f.opts.includes(value) && <option>{value}</option>}
+      {f.groups ? f.groups.map(([g, list]) => (g ? <optgroup key={g} label={g}>{list.map((o) => <option key={o}>{o}</option>)}</optgroup> : list.map((o) => <option key={o}>{o}</option>))) : f.opts.map((o) => <option key={o}>{o}</option>)}</select>;
     case 'tags': return <Tags value={value || []} onChange={onChange} />;
     case 'ref': return <RefField type={f.ref} value={value} onChange={onChange} exclude={entity?.id} />;
     case 'refs': return <RefField type={f.ref} multi value={value || []} onChange={onChange} exclude={entity?.id} />;
