@@ -132,6 +132,17 @@ function ListField({ f, value, onChange, entity }) {
 
 const OLD_SLOTS = { Face: 'Close-up', Side: 'Left' };
 
+// Clipboard gets the prompt and the reference image together, ready to paste into ChatGPT.
+async function copyWithImage(text, url) {
+  let png = await (await fetch(url)).blob();
+  if (png.type !== 'image/png') {
+    const bmp = await createImageBitmap(png), c = document.createElement('canvas');
+    c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
+    png = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+  }
+  await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'image/png': png })]);
+}
+
 // Force a transparent, trimmed PNG for character art (generated or imported).
 const keyed = async (src, name) => {
   const blob = await cutout(src).catch(() => null);
@@ -171,8 +182,11 @@ export function Images({ f, value, onChange, entity, part }) {
       // No image provider (e.g. ChatGPT sign-in): hand the prompt over for use in ChatGPT.
       try {
         const job = await api.post(`/series/${sid}/image/preview`, body);
-        await navigator.clipboard.writeText(job.prompt);
-        toast(job.refs?.length ? 'Prompt copied. Attach the Front view.' : 'Prompt copied to clipboard');
+        const ref = job.refs?.[0];
+        const withImage = ref && (await copyWithImage(job.prompt, assetUrl(ref)).then(() => true, () => false));
+        if (!withImage) await navigator.clipboard.writeText(job.prompt);
+        const refSlot = value.find((v) => v.asset === ref)?.slot || 'reference';
+        toast(withImage ? `Prompt and ${refSlot} image copied` : ref ? `Prompt copied. Attach the ${refSlot} view.` : 'Prompt copied to clipboard');
       } catch (e) { toast(e.message, 'error'); }
       return;
     }
@@ -197,7 +211,7 @@ export function Images({ f, value, onChange, entity, part }) {
   // First art for a character asks for a rough concept (saved to the record); a missing view or
   // a transformation asks what this image should show.
   const start = (slot, filled) => {
-    if (!isChar || filled) return gen(slot);
+    if (!isChar || filled || slot === 'Expressions') return gen(slot);
     if (!hasArt(entity)) {
       // Appearance already written (by hand or by AI): it is the brief, so generate straight away.
       if (hasLook(entity)) return gen(slot);
@@ -255,10 +269,12 @@ export function Images({ f, value, onChange, entity, part }) {
       {input}
       {f.slots.map((slot) => {
         const v = value.find((x) => x.slot === slot);
+        // Empty Expressions slot previews the face close-up it will be drawn from.
+        const ph = !v && slot === 'Expressions' && value.find((x) => x.slot === 'Close-up');
         return (
-          <div key={slot} className={'slot' + (f.sheet ? ' view' + (v ? ' checker' : '') : '') + (v ? '' : ' blank') + (drag === slot ? ' drag' : '')} {...drop(slot)}>
+          <div key={slot} className={'slot' + (f.sheet ? ' view' + (v ? ' checker' : '') : '') + (v ? '' : ' blank') + (ph ? ' ph' : '') + (drag === slot ? ' drag' : '')} {...drop(slot)}>
             <span className="lbl">{slot}</span>
-            {v ? <img src={assetUrl(v.asset)} alt={slot} onClick={() => setLb(assetUrl(v.asset))} /> : null}
+            {v ? <img src={assetUrl(v.asset)} alt={slot} onClick={() => setLb(assetUrl(v.asset))} /> : ph ? <img src={assetUrl(ph.asset)} alt="" /> : null}
             <div className="acts">
               <button className="btn sm icon" title="Upload" onClick={() => pickFile(slot)}><Upload size={14} /></button>
               {canGenHere && <button className="btn sm ai-btn" onClick={() => start(slot, !!v)}><Sparkles size={14} />{v ? 'Redo' : 'Generate'}</button>}

@@ -1,7 +1,9 @@
 // Character sheet splitting: find the figures on a multi-view sheet, cut them apart, key out the background.
 // Pure functions on RGBA image data ({ data, width, height }) so they run in the browser and in tests.
 
-export const SHEET_VIEWS = ['Front', 'Left', 'Right', 'Three-quarter', 'Close-up'];
+import { SHEET_ORDER } from '../../../shared/charprompt.js';
+
+export const SHEET_VIEWS = SHEET_ORDER;
 
 const at = (img, i) => [img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2], img.data[i * 4 + 3]];
 const dist = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));

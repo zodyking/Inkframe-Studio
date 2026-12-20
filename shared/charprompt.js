@@ -3,16 +3,17 @@
 // and always asks for a transparent background.
 import { entityBlock } from './compile.js';
 
-export const SHEET_ORDER = ['Front', 'Left', 'Right', 'Three-quarter', 'Close-up'];
+// Model sheet panels, left to right. The splitter uses the same order.
+export const SHEET_ORDER = ['Front', 'Left', 'Right', 'Three-quarter', 'Back', 'Close-up'];
 export const EXPRESSIONS = ['neutral', 'happy', 'laughing', 'sad', 'crying', 'angry', 'furious', 'scared', 'surprised', 'shocked', 'embarrassed', 'smug', 'determined', 'disgusted', 'tired', 'confused'];
 export const CHIBI = ['neutral', 'happy', 'laughing', 'crying', 'angry', 'scared', 'shocked', 'embarrassed'];
 export const SHEET_FRAMING = {
   Front: 'full body, front view, neutral A-pose',
-  Left: 'full body, left side profile, facing left',
-  Right: 'full body, right side profile, facing right',
-  'Three-quarter': 'full body, three-quarter perspective view',
-  'Close-up': 'head and shoulders close-up, front',
-  Back: 'full body, back view',
+  Left: 'full body, true 90-degree side profile showing the character\'s LEFT side, nose pointing to the left edge of the image, face and chest seen from the side (not the back)',
+  Right: 'full body, true 90-degree side profile showing the character\'s RIGHT side, nose pointing to the right edge of the image, face and chest seen from the side (not the back)',
+  'Three-quarter': 'full body, three-quarter front view, body turned about 45 degrees, both eyes visible',
+  Back: 'full body, back view, seen directly from behind, face not visible',
+  'Close-up': 'face close-up, head and shoulders, front view, larger scale than the full-body views',
   Expressions: `expression sheet: close-up head shots only (head and neck, front view, same size and eye line), in a tidy grid read left to right, top to bottom. First the standard-proportion heads, starting with neutral: ${EXPRESSIONS.join(', ')}. Then the full chibi (super-deformed) set of the same character: ${CHIBI.join(', ')}. No bodies, no labels`,
 };
 const NEUTRAL = 'Neutral expression, relaxed closed mouth, eyes forward.';
@@ -33,12 +34,17 @@ export function characterJob(e, g, series, { slot, part, brief } = {}) {
   const item = part ? part.item || (d[part.list] || [])[part.index] : null;
   if (part && !item) throw new Error('Item not found');
   const which = part ? 'Front' : slot || 'Front';
-  const front = views(e).find((v) => v.slot === 'Front') || views(e).find((v) => v.slot !== which);
+  // Expressions are drawn from the face close-up; everything else from the Front view.
+  const want = which === 'Expressions' ? ['Close-up', 'Front'] : ['Front'];
+  const front = want.map((k) => views(e).find((v) => v.slot === k)).find(Boolean) || views(e).find((v) => v.slot !== which);
   const refs = front && (part || which !== 'Front') ? [front.asset] : [];
 
   let task;
   if (part) task = `Create a ${part.list === 'forms' ? 'transformation' : 'outfit'} design of ${e.name}${item.name ? ` in "${item.name}"` : ''}: ${SHEET_FRAMING.Front}, one character only.`;
-  else if (which === 'Sheet') task = `Create a character turnaround model sheet of ${e.name}: exactly five separate views of the same character in ONE horizontal row, left to right: ${SHEET_ORDER.map((k) => SHEET_FRAMING[k]).join('; ')}. Same outfit, same scale and eye line in every full-body view, feet on one baseline, clear empty space between views, no view overlapping another.`;
+  else if (which === 'Sheet') {
+    const n = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'][SHEET_ORDER.length - 1];
+    task = `Create a character turnaround model sheet of ${e.name}: exactly ${n} separate panels of the same character in ONE horizontal row, left to right:\n${SHEET_ORDER.map((k, i) => `${i + 1}. ${k}: ${SHEET_FRAMING[k]}`).join('\n')}\nAll ${SHEET_ORDER.length} panels are required; do not skip the back view or the face close-up, and do not repeat a view. Same outfit in every panel. Full-body views share one scale, eye line and foot baseline. Clear empty space between panels; nothing overlaps.`;
+  }
   else task = `Create a character reference of ${e.name}: ${SHEET_FRAMING[which] || which}, ${which === 'Expressions' ? '' : 'one character only, '}consistent proportions.`;
 
   const aspect = part ? '2:3' : which === 'Sheet' ? '16:9' : which === 'Close-up' ? '1:1' : which === 'Expressions' ? '1:1' : '2:3';
@@ -56,7 +62,7 @@ export function characterJob(e, g, series, { slot, part, brief } = {}) {
     focus && `${part.list === 'forms' ? 'Transformation' : 'Outfit'}:\n${focus}`,
     brief && brief !== d.concept && `${part || which !== 'Sheet' ? 'This image' : 'Concept'}: ${brief}`,
     refs.length && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
-    `Background: ${which === 'Sheet' ? 'one character drawn five times' : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
+    `Background: ${which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
     `Canvas: ${CANVAS[aspect]}.`,
     `Avoid: ${[...new Set([s.negative, 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).filter(Boolean))].join(', ')}.`,
   ].filter(Boolean).join('\n');
