@@ -83,6 +83,23 @@ export const Entities = {
   },
 };
 
+// Rewrite records saved in shapes the UI can't render (old AI drafts). The original
+// is kept in history so nothing is lost.
+export function repairEntities() {
+  let n = 0;
+  for (const r of db.prepare('SELECT id, type, name, data FROM entities').all()) {
+    const raw = j(r.data, null);
+    const fixed = normalizeData(r.type, raw);
+    const name = typeof r.name === 'string' && r.name.trim() ? r.name : 'Untitled';
+    const out = JSON.stringify(fixed);
+    if (out === r.data && name === r.name) continue;
+    db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(r.id, r.name, typeof r.data === 'string' ? r.data : '{}', 'repair', now());
+    db.prepare('UPDATE entities SET name=?, data=? WHERE id=?').run(name, out, r.id);
+    n++;
+  }
+  return n;
+}
+
 export const Assets = {
   add(sid, { kind, mime, buf, name, meta = {} }) {
     const id = uid();

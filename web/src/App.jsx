@@ -4,11 +4,12 @@ import { StudioProvider, useStudio } from './lib/store.jsx';
 import { api } from './lib/api.js';
 import { Toasts, ThemeToggle, Menu, useMenu, Boundary } from './ui/kit.jsx';
 import { TypeIcon } from './ui/icons.jsx';
+import { TYPES } from '@shared/schema.js';
 import Assistant from './ui/Assistant.jsx';
 import Palette from './ui/Palette.jsx';
 import Home, { Library, Assets } from './views/Home.jsx';
 import Collection from './views/Collection.jsx';
-import Record from './views/Record.jsx';
+import Record, { RecoverRecord } from './views/Record.jsx';
 import World from './views/World.jsx';
 import Manga from './views/Manga.jsx';
 import Anime from './views/Anime.jsx';
@@ -107,7 +108,7 @@ function Shell() {
           <span className="sp" />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} />{editing ? 'Director' : 'Assistant'}</button>
         </header>
-        <div className={'body' + (full ? ' fixed' : '')}><Boundary key={`${view}/${id || ''}`}>{body}</Boundary></div>
+        <div className={'body' + (full ? ' fixed' : '')}><Boundary key={`${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       {palette && <Palette onClose={() => setPalette(false)} />}
