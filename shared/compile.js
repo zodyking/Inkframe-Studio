@@ -134,9 +134,11 @@ const castVisual = (g, cast, point) => cast.filter((c) => g[c.id]).map((c) => {
   return `${e.name}: ${f.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}`;
 });
 
-export function framePrompt(g, { series, frame, medium = 'manga', point }) {
+export function framePrompt(g, { series, frame, medium = 'manga', point, color }) {
   const s = series?.data || {};
-  const style = medium === 'manga'
+  const style = medium === 'manga' && color
+    ? ['full color webtoon panel, clean lineart, soft cel shading', s.artStyle, s.coloring]
+    : medium === 'manga'
     ? [s.mangaStyle || 'black and white manga, screentone shading, clean inked lineart', s.artStyle]
     : [s.animeStyle || 'anime key visual, cel shading, cinematic lighting', s.artStyle, s.coloring];
   const loc = frame.location && g[frame.location];

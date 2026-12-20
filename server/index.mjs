@@ -11,6 +11,7 @@ import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach, framePath } from './ai/media.mjs';
 import { seed } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
+import * as director from './ai/director.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const WEB = join(ROOT, '..', 'web', 'dist');
@@ -102,6 +103,20 @@ on('POST', '/api/series/:id/chat', async ({ p, b, req, res }) => {
     Chats.set(p.id, [...history, { role: 'user', content: b.text, at: msg.at }, { role: 'assistant', content: r.text, changes: r.changes, at: Date.now() }]);
   } catch (e) { emit({ type: 'error', error: e.message, code: e.code }); }
   res.end();
+});
+on('POST', '/api/series/:id/spot', ({ p, b }) => director.spot(p.id, b));
+on('POST', '/api/series/:id/direct', async ({ p, b, req, res }) => {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+  const ac = new AbortController(); req.on('close', () => ac.abort());
+  const emit = (ev) => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
+  try { await director.run(p.id, { id: b.id, only: b.only, emit, signal: ac.signal }); }
+  catch (e) { emit({ type: 'stop', error: e.message, code: e.code }); }
+  res.end();
+});
+on('POST', '/api/series/:id/sound', async ({ p, b }) => {
+  const { sound } = await import('./ai/providers.mjs');
+  const r = await sound({ kind: b.kind, prompt: b.prompt, seconds: b.seconds });
+  return Assets.add(p.id, { kind: 'audio', mime: r.mime, buf: r.buf, name: b.label || String(b.prompt).slice(0, 40), meta: { prompt: b.prompt, cue: b.kind, provider: r.provider, model: r.model } });
 });
 on('POST', '/api/undo', ({ b }) => (undo(b.changes || []), { ok: true }));
 on('POST', '/api/series/:id/draft', ({ p, b }) => draft(p.id, b));

@@ -8,8 +8,8 @@ export const PROVIDERS = {
   openai: { name: 'OpenAI', kind: 'openai', base: 'https://api.openai.com/v1', caps: ['text', 'image', 'voice'], key: 'https://platform.openai.com/api-keys' },
   chatgpt: { name: 'ChatGPT', kind: 'chatgpt', caps: ['text'], signin: true },
   gemini: { name: 'Google Gemini', kind: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai', native: 'https://generativelanguage.googleapis.com/v1beta', caps: ['text', 'image', 'voice'], key: 'https://aistudio.google.com/apikey' },
-  elevenlabs: { name: 'ElevenLabs', kind: 'elevenlabs', base: 'https://api.elevenlabs.io/v1', caps: ['voice'], key: 'https://elevenlabs.io/app/settings/api-keys' },
-  fal: { name: 'fal', kind: 'fal', base: 'https://queue.fal.run', caps: ['image', 'video'], key: 'https://fal.ai/dashboard/keys' },
+  elevenlabs: { name: 'ElevenLabs', kind: 'elevenlabs', base: 'https://api.elevenlabs.io/v1', caps: ['voice', 'music', 'sfx'], key: 'https://elevenlabs.io/app/settings/api-keys' },
+  fal: { name: 'fal', kind: 'fal', base: 'https://queue.fal.run', caps: ['image', 'video', 'music', 'sfx'], key: 'https://fal.ai/dashboard/keys' },
   ollama: { name: 'Ollama', kind: 'openai', base: 'http://127.0.0.1:11434/v1', caps: ['text'], local: true },
   lmstudio: { name: 'LM Studio', kind: 'openai', base: 'http://127.0.0.1:1234/v1', caps: ['text'], local: true },
   comfyui: { name: 'ComfyUI', kind: 'comfy', base: 'http://127.0.0.1:8188', caps: ['image'], local: true },
@@ -23,6 +23,8 @@ export const TASKS = {
   image: { label: 'Images', cap: 'image' },
   voice: { label: 'Voice', cap: 'voice' },
   video: { label: 'Video', cap: 'video' },
+  music: { label: 'Music', cap: 'music' },
+  sfx: { label: 'Sound effects', cap: 'sfx' },
 };
 
 // Preferred models per provider/task/mode: [regex against live list, fallback id]
@@ -54,10 +56,16 @@ const PRESETS = {
     voice: { best: P(/flash-tts$/, 'gemini-3.8-flash-tts'), balanced: P(/lite-tts$/, 'gemini-3.8-flash-lite-tts'), cheap: P(/lite-tts$/, 'gemini-3.8-flash-lite-tts') },
   },
   chatgpt: { agent: {}, write: {}, quick: {} },
-  elevenlabs: { voice: { best: P(/^eleven_v\d$/, 'eleven_v3'), balanced: P(/multilingual_v2/, 'eleven_multilingual_v2'), cheap: P(/flash_v2_5/, 'eleven_flash_v2_5') } },
+  elevenlabs: {
+    voice: { best: P(/^eleven_v\d$/, 'eleven_v3'), balanced: P(/multilingual_v2/, 'eleven_multilingual_v2'), cheap: P(/flash_v2_5/, 'eleven_flash_v2_5') },
+    music: { best: P(/^music_v2_5$/, 'music_v2_5'), balanced: P(/^music_v2$/, 'music_v2'), cheap: P(/^music_v1$/, 'music_v1') },
+    sfx: { best: P(/^eleven_text_to_sound/, 'eleven_text_to_sound_v2'), balanced: P(/^eleven_text_to_sound/, 'eleven_text_to_sound_v2'), cheap: P(/^eleven_text_to_sound/, 'eleven_text_to_sound_v2') },
+  },
   fal: {
     image: { best: P(/flux.*pro/, 'fal-ai/flux-pro/kontext'), balanced: P(/flux.*dev/, 'fal-ai/flux/dev'), cheap: P(/schnell/, 'fal-ai/flux/schnell') },
     video: { best: P(/kling.*master|veo/, 'fal-ai/kling-video/v2.1/master/image-to-video'), balanced: P(/kling/, 'fal-ai/kling-video/v2.1/standard/image-to-video'), cheap: P(/wan|ltx/, 'fal-ai/wan-i2v') },
+    music: { best: P(/stable-audio/, 'fal-ai/stable-audio'), balanced: P(/stable-audio/, 'fal-ai/stable-audio'), cheap: P(/stable-audio/, 'fal-ai/stable-audio') },
+    sfx: { best: P(/stable-audio/, 'fal-ai/stable-audio'), balanced: P(/stable-audio/, 'fal-ai/stable-audio'), cheap: P(/stable-audio/, 'fal-ai/stable-audio') },
   },
 };
 // Order to try when the user hasn't pinned a provider. Cost-first in cheap mode.
@@ -311,6 +319,33 @@ export async function video({ prompt, image: still, duration = 5, aspect = '16:9
   if (!url) throw new Error('No video returned');
   Usage.log({ task: 'video', provider: rt.provider, model: rt.model });
   return { ...(await fetchMedia(url)), provider: rt.provider, model: rt.model };
+}
+
+// ---------------- Music & sound effects ----------------
+// kind: 'music' | 'sfx' (ambience routes as sfx). seconds: target length.
+export async function sound({ kind = 'music', prompt, seconds, instrumental = true, signal }) {
+  const task = kind === 'music' ? 'music' : 'sfx';
+  const rt = await route(task);
+  if (!rt) throw Object.assign(new Error(task === 'music' ? 'Connect ElevenLabs or fal in Settings to generate music, or import a track.' : 'Connect ElevenLabs or fal in Settings to generate sound effects, or import a file.'), { code: 'no_provider' });
+  const key = keyOf(rt.provider);
+  let res;
+  if (rt.provider === 'elevenlabs') {
+    const url = task === 'music' ? 'https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128' : 'https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';
+    const len = Math.max(task === 'music' ? 3 : 0.5, Math.min(task === 'music' ? 600 : 30, +seconds || (task === 'music' ? 30 : 3)));
+    const payload = task === 'music'
+      ? { prompt, music_length_ms: Math.round(len * 1000), model_id: rt.model, force_instrumental: !!instrumental }
+      : { text: prompt, duration_seconds: len, model_id: rt.model, prompt_influence: 0.5, ...(kind === 'ambience' ? { loop: true } : {}) };
+    const r = await fetch(url, { method: 'POST', signal, headers: { 'xi-api-key': key, 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.detail?.message || `ElevenLabs error ${r.status}`);
+    res = { mime: 'audio/mpeg', buf: Buffer.from(await r.arrayBuffer()) };
+  } else if (rt.provider === 'fal') {
+    const r = await falRun(key, rt.model, { prompt, seconds_total: Math.round(Math.min(47, +seconds || 10)), steps: 100 }, signal);
+    const url = r.audio_file?.url || r.audio?.url;
+    if (!url) throw new Error('No audio returned');
+    res = await fetchMedia(url);
+  } else throw new Error('This provider can\'t generate audio.');
+  Usage.log({ task, provider: rt.provider, model: rt.model });
+  return { ...res, provider: rt.provider, model: rt.model };
 }
 
 // ---------------- Voice ----------------
