@@ -5,7 +5,7 @@ import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
 import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
-import { keepPictured } from '../../shared/seen.js';
+import { keepPictured, keepRelations } from '../../shared/seen.js';
 import * as director from './director.mjs';
 import { estimateFor } from './costs.mjs';
 import { planOf } from '../../shared/budget.js';
@@ -73,6 +73,9 @@ function normalize(sid, type, k, v) {
   return norm(f, v);
 }
 
+// Relationships need a real character on the other end; ones already saved keep their id and details.
+const realRelations = (e, list) => keepRelations(e?.data.relations, list.filter((r) => r.target !== e?.id && Entities.get(r.target)?.type === 'character'), { drop: true });
+
 const withIds = (arr) => (arr || []).map((x) => (x && typeof x === 'object' && !x.id ? { id: uid(), ...x } : x));
 function fixProduction(type, d, sid) {
   if (sid && Array.isArray(d.cast) && ['chapter', 'episode'].includes(type)) d.cast = d.cast.map((x) => resolveRef(sid, 'character', x));
@@ -128,7 +131,7 @@ export async function runAgent({ seriesId, messages, focus, emit, signal }) {
   const system = `You are the built-in assistant of Inkframe Studio, an anime & manga production studio. You operate the app for the user through tools: you can read, create and edit every record (characters, worlds, locations, factions, items, lore, manga chapters, anime episodes, the series bible), navigate the UI and generate artwork.
 Rules:
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
-- Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, fears, species, occupation are one or two words; only summaries, descriptions, backstory and goals get sentences. A relationship's kind is what that character is to this one (their father → "Father"). Respect "Hard rules" of the world and the power system.
+- Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, fears, species, occupation are one or two words; only summaries, descriptions, backstory and goals get sentences. In relations, "is" says what the record's own character is to target: on Lily, the daughter of Mark, {target: Mark, is: "Daughter"}. The other character's side is written automatically, so set only one. Respect "Hard rules" of the world and the power system.
 - Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
@@ -174,6 +177,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
     case 'create': {
       const data = {};
       for (const [k, v] of Object.entries(a.data || {})) data[k] = TYPES[a.type] ? normalize(sid, a.type, k, v) : v;
+      if (a.type === 'character' && data.relations) data.relations = realRelations(null, data.relations);
       const clean = a.type === 'param' ? normalizeParam(data) : materializeRefs(sid, a.type, fixProduction(a.type, data, sid), 'ai');
       const e = Entities.create(sid, a.type, a.name, clean, 'ai');
       changes.push({ id: e.id, created: true });
@@ -188,6 +192,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
         const add = TYPES[e.type] ? normalize(sid, e.type, k, Array.isArray(v) ? v : [v]) : withIds(Array.isArray(v) ? v : [v]);
         data[k] = [...(data[k] || []), ...add];
       }
+      if (e.type === 'character' && (a.set?.relations || a.append?.relations)) data.relations = realRelations(e, data.relations);
       const clean = e.type === 'param' ? normalizeParam(data) : materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid), 'ai');
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });

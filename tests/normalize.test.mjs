@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeData } from '../shared/schema.js';
+import { mergeFields } from '../shared/merge.js';
 
 test('AI-shaped character data is coerced to schema shapes', () => {
   const d = normalizeData('character', {
@@ -37,4 +38,10 @@ test('normalizing is stable, so startup repair runs once per record', () => {
 test('a hex written inside a color name becomes the swatch', () => {
   const d = normalizeData('character', { palette: ['Charcoal black (#242429) – haori', { name: 'Ink #1B1B20', hex: '#888888' }, { name: 'Gold #ffcc00', hex: '#123456' }] });
   assert.deepEqual(d.palette.map((c) => [c.name, c.hex]), [['Charcoal black – haori', '#242429'], ['Ink', '#1b1b20'], ['Gold #ffcc00', '#123456']]);
+});
+
+test('edits made while the AI saves other fields are both kept', () => {
+  const base = { hair: 'Red', goals: '' };
+  const m = mergeFields(base, { id: 'c', name: 'Aki', updated: 2, data: { hair: 'Red', goals: 'Win', age: '16' } }, { id: 'c', name: 'Untitled', updated: 1, data: { hair: 'Blue', goals: '' } });
+  assert.deepEqual(m, { id: 'c', name: 'Aki', updated: 2, data: { hair: 'Blue', goals: 'Win', age: '16' } });
 });

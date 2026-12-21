@@ -9,7 +9,7 @@ import { Readable } from 'node:stream';
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { normalizeData, fieldsOf, kindFromName, isId } from '../shared/schema.js';
-import { mirrorRelations } from '../shared/relations.js';
+import { mirrorRelations, partnerOf, roleOf, genderOf, worded } from '../shared/relations.js';
 
 const win = process.platform === 'win32';
 export const HOME = process.env.INKFRAME_HOME || join(win ? join(process.env.USERPROFILE || homedir(), 'Documents') : join(homedir(), 'Documents'), 'InkFrame Studio');
@@ -139,7 +139,9 @@ export const Entities = {
     const id = uid(), t = now();
     db.prepare('INSERT INTO entities VALUES(?,?,?,?,?,?,?)').run(id, sid, type, E(name || 'Untitled'), E(data), t, t);
     Series.touch(sid);
-    return this.get(id);
+    const out = this.get(id);
+    if (type === 'character' && out.data.relations?.length) out.linked = this.link({ ...out, data: { ...out.data, relations: [] } }, out);
+    return out;
   },
   // expect: last seen `updated`; rejects stale writes so two windows/agents never clobber each other
   update(id, patch, { source = 'user', expect } = {}) {
@@ -215,6 +217,23 @@ export function linkAllRelations() {
   }
   Settings.set('relations.linked', true);
   return n;
+}
+
+// Once per library: "Mark is her father" also says how Mark's own side is worded while his gender is blank.
+export function wordRelations() {
+  if (Settings.get('relations.worded')) return;
+  for (const { id } of db.prepare("SELECT id FROM entities WHERE type='character'").all()) {
+    const e = Entities.get(id), list = e.data.relations || [];
+    for (const r of list) {
+      const o = roleOf(r.they) && Entities.get(r.target);
+      if (!o || o.type !== 'character' || genderOf(o.data.gender)) continue;
+      const theirs = o.data.relations || [], p = partnerOf(r, id, list, theirs);
+      if (!p || roleOf(p.is) !== roleOf(r.they) || p.is === worded(r.they, o.data.gender)) continue;
+      const relations = theirs.map((x) => (x === p ? { ...p, is: worded(r.they, o.data.gender) } : x));
+      db.prepare('UPDATE entities SET data=?, updated=? WHERE id=?').run(E({ ...o.data, relations }), now(), o.id);
+    }
+  }
+  Settings.set('relations.worded', true);
 }
 
 // Rewrite records saved in shapes the UI can't render (old AI drafts). The original

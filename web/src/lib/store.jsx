@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { api } from './api.js';
 import { carryMedia, onlyMedia } from '@shared/editor.js';
+import { mergeFields } from '@shared/merge.js';
 
 const Ctx = createContext(null);
 export const useStudio = () => useContext(Ctx);
@@ -60,7 +61,7 @@ export function StudioProvider({ children }) {
       setEnts((s) => {
         const n = s[id] ? { ...s, [id]: { ...s[id], updated: r.updated } } : { ...s };
         // Other characters whose relationships were linked by this save.
-        for (const x of r.linked || []) if (!pending.current[x.id]) n[x.id] = x;
+        for (const x of r.linked || []) if (!pending.current[x.id]) { n[x.id] = x; synced.current[x.id] = x.data; }
         return n;
       });
     } catch (err) {
@@ -69,6 +70,11 @@ export function StudioProvider({ children }) {
         // The AI attached art, clips or voices while this was being edited: keep both.
         synced.current[id] = now.data;
         setEnts((s) => (s[id] ? { ...s, [id]: { ...s[id], updated: now.updated, data: carryMedia(base, now.data, s[id].data) } } : s));
+        pending.current[id] = true; clearTimeout(timers.current[id]); timers.current[id] = setTimeout(() => flush(id), 50);
+      } else if (now && base && now.type !== 'episode' && now.type !== 'chapter') {
+        // The AI or a linked character wrote other fields meanwhile: keep those and what was typed here.
+        synced.current[id] = now.data;
+        setEnts((s) => (s[id] ? { ...s, [id]: mergeFields(base, now, s[id]) } : s));
         pending.current[id] = true; clearTimeout(timers.current[id]); timers.current[id] = setTimeout(() => flush(id), 50);
       } else if (err.status === 409) { synced.current[id] = now.data; delete pending.current[id]; clearTimeout(timers.current[id]); setEnts((s) => ({ ...s, [id]: err.data.current })); toast('This record changed elsewhere and was reloaded.', 'warn'); }
       else toast(`Couldn't save: ${err.message}`, 'error');
@@ -89,7 +95,9 @@ export function StudioProvider({ children }) {
 
   const create = useCallback(async (type, name, data = {}) => {
     const e = await api.post(`/series/${route.sid}/entities`, { type, name, data });
-    setEnts((s) => ({ ...s, [e.id]: e }));
+    synced.current[e.id] = e.data;
+    for (const x of e.linked || []) if (!pending.current[x.id]) synced.current[x.id] = x.data;
+    setEnts((s) => ({ ...s, ...Object.fromEntries((e.linked || []).filter((x) => !pending.current[x.id]).map((x) => [x.id, x])), [e.id]: e }));
     return e;
   }, [route.sid]);
   const remove = useCallback(async (id) => {

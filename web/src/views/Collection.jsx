@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
-import { TYPES, fieldsOf } from '@shared/schema.js';
+import { TYPES, fieldOf } from '@shared/schema.js';
+import { genderIn } from '@shared/relations.js';
+import { nameTaken } from '@shared/profile.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { SmartText } from '../ui/SmartText.jsx';
@@ -9,6 +11,7 @@ import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
 import { NameGen } from '../ui/names.jsx';
+import { RelationPick, CharacterPick } from '../ui/Relations.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 
 export default function Collection({ types, title }) {
@@ -55,13 +58,14 @@ export default function Collection({ types, title }) {
 
 export function NewRecord({ type, onClose, data: preset = {} }) {
   const jobs = useJobs();
-  const { create, nav, sid, update } = useStudio();
+  const { create, nav, sid, update, toast, byType, ents } = useStudio();
   const ai = useConnected('text');
   const [name, setName] = useState('');
   const [concept, setConcept] = useState('');
   const [photo, setPhoto] = useState(null);
-  const [gender, setGender] = useState('');
-  const data = gender ? { ...preset, gender } : preset;
+  const [facts, setFacts] = useState({});
+  const [rel, setRel] = useState({ target: '', is: '' });
+  const data = { ...preset, ...Object.fromEntries(Object.entries(facts).filter(([, v]) => v)) };
   const [drag, setDrag] = useState(false);
   const pick = useRef();
   const [busy, run] = useAsync();
@@ -69,29 +73,47 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
   const isChar = type === 'character';
   useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
   const takePhoto = (fl) => fl?.type.startsWith('image/') && setPhoto({ file: fl, url: URL.createObjectURL(fl) });
+  const withAi = !!(ai && (concept.trim() || photo));
+  const clash = isChar && nameTaken(name, byType.character || []);
   const go = () => run(async () => {
     // A likeness photo becomes the reference for the character's first art.
     const like = photo ? [{ asset: (await api.upload(sid, photo.file)).id }] : null;
-    const e = await create(type, name.trim() || (concept || photo ? 'Untitled' : `New ${T.label.toLowerCase()}`), like ? { ...data, likeness: like } : data);
-    if ((concept.trim() || like) && ai) {
-      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, isChar ? 3 : 2);
-      const idea = [concept.trim() && `Concept: ${concept.trim()}`, like && 'Based on the attached likeness photo'].filter(Boolean).join('. ');
-      let merged = { ...data };
-      for (const s of secs) {
-        const r = await jobs.run('draft', { id: e.id, kind: 'section', section: s.id, instruction: `${idea}${name ? '' : '. Also invent a fitting name; put it in "name".'}` });
-        const { name: n, ...patch } = r.patch;
-        if (gender) delete patch.gender; merged = { ...merged, ...patch };
-        update(e.id, (cur) => ({ ...cur, name: !name.trim() && n ? n : cur.name, data: { ...cur.data, ...patch } }));
-      }
+    const e = await create(type, name.trim() || (withAi ? 'Untitled' : `New ${T.label.toLowerCase()}`), {
+      ...data, ...(like ? { likeness: like } : {}),
+      ...(isChar && concept.trim() ? { concept: concept.trim() } : {}),
+      ...(rel.target && rel.is ? { relations: [{ id: Math.random().toString(36).slice(2, 12), ...rel }] } : {}),
+    });
+    if (withAi && isChar) {
+      // Written in the background, section by section, while the page is open.
+      await api.post(`/series/${sid}/jobs`, { kind: 'profile', args: { id: e.id, concept: concept.trim() } });
+    } else if (withAi) {
+      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, 2);
+      let named = !!name.trim();
+      try {
+        for (const s of secs) {
+          const r = await jobs.run('draft', { id: e.id, kind: 'section', section: s.id, instruction: `Concept: ${concept.trim()}${named ? '' : '. Also invent a fitting name; put it in "name".'}` });
+          const { name: n, ...patch } = r.patch;
+          const rename = !named && n; if (rename) named = true;
+          update(e.id, (cur) => ({ ...cur, name: rename ? n : cur.name, data: { ...cur.data, ...patch } }));
+        }
+      } catch (err) { toast(err.message, 'error'); } // the record exists: open it rather than offer to create it again
     }
-    onClose(); nav(viewFor(type), e.id);
+    onClose(); nav(viewFor(type), e.id, isChar ? 'core' : undefined);
   });
   return (
     <Modal title={`New ${T.label.toLowerCase()}`} icon={<TypeIcon type={type} size={18} />} onClose={onClose}
-      footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || (!name.trim() && !concept.trim() && !photo)} onClick={go}>{busy ? <Spinner /> : (concept || photo) && ai ? <Wand2 size={15} /> : <Plus size={15} />}{(concept || photo) && ai ? 'Create with AI' : 'Create'}</button></>}>
+      footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || (!name.trim() && !concept.trim() && !photo)} onClick={go}>{busy ? <Spinner /> : withAi ? <Wand2 size={15} /> : <Plus size={15} />}{withAi ? 'Create with AI' : 'Create'}</button></>}>
       <div className="col">
         <div><label className="f">Name</label><div className="name-wrap inp-wrap"><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && !photo && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} />{type === 'character' && <NameGen data={data} concept={concept} onPick={setName} />}</div></div>
-        {isChar && <div><label className="f">Gender</label><select className="sel" value={gender} onChange={(e) => setGender(e.target.value)}><option value="">{ai && (concept || photo) ? 'Let AI decide' : '—'}</option>{fieldsOf('character').find((f) => f.k === 'gender').opts.map((o) => <option key={o}>{o}</option>)}</select></div>}
+        {clash && <div className="small warn-t">{clash.name} already exists</div>}
+        {isChar && <div className="nc-row">{['gender', 'role', 'age'].map((k) => { const f = fieldOf('character', k); return (
+          <div key={k}><label className="f">{f.label}</label>{f.opts
+            ? <select className="sel" aria-label={f.label} value={facts[k] || ''} onChange={(e) => setFacts({ ...facts, [k]: e.target.value })}><option value="">{withAi ? 'Let AI decide' : '—'}</option>{f.opts.map((o) => <option key={o}>{o}</option>)}</select>
+            : <input className="inp" aria-label={f.label} placeholder={withAi ? 'Let AI decide' : '—'} value={facts[k] || ''} onChange={(e) => setFacts({ ...facts, [k]: e.target.value })} />}</div>); })}</div>}
+        {isChar && byType.character?.length > 0 && <div><label className="f">Relationship</label><div className="nc-rel">
+          <RelationPick value={rel.is} gender={facts.gender} otherGender={ents[rel.target]?.data.gender} onChange={(is) => { setRel({ ...rel, is }); if (!facts.gender && genderIn(is)) setFacts({ ...facts, gender: genderIn(is) }); }} />
+          <span>of</span><CharacterPick value={rel.target} onChange={(target) => setRel({ ...rel, target })} />
+          {(rel.is || rel.target) && <button type="button" className="btn ghost sm icon" aria-label="Clear relationship" onClick={() => setRel({ target: '', is: '' })}><X size={14} /></button>}</div></div>}
         {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><SmartText className="ta lg" value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
         {isChar && <div>
           <label className="f">Likeness photo</label>
@@ -103,7 +125,7 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
           </div>
           <input ref={pick} type="file" accept="image/*" hidden onChange={(ev) => { takePhoto(ev.target.files[0]); ev.target.value = ''; }} />
         </div>}
-        {busy && (concept || photo) && <div className="row dim small"><Spinner />Writing profile…</div>}
+        {busy && withAi && !isChar && <div className="row dim small"><Spinner />Writing profile…</div>}
       </div>
     </Modal>
   );
