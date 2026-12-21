@@ -16,19 +16,43 @@ export const PROVIDERS = {
   custom: { name: 'Custom (OpenAI-compatible)', kind: 'openai', base: '', caps: ['text'], custom: true },
 };
 
-// like: a bulk task with no pin of its own follows the single-item task's choice.
+// Every AI task the app runs. group/sub lay out Settings; like: a task with no pick of its own
+// follows its parent's choice (and its parent's, up to a root task with presets).
 export const TASKS = {
-  agent: { label: 'Assistant', cap: 'text' },
-  write: { label: 'Writing', cap: 'text' },
-  quick: { label: 'Quick tasks', cap: 'text' },
-  image: { label: 'Images', cap: 'image' },
-  imageBulk: { label: 'Manga pages (bulk)', cap: 'image', like: 'image' },
-  video: { label: 'Anime clips', cap: 'video' },
-  videoBulk: { label: 'Anime clips (bulk)', cap: 'video', like: 'video' },
-  voice: { label: 'Voice', cap: 'voice' },
-  music: { label: 'Music', cap: 'music' },
-  sfx: { label: 'Sound effects', cap: 'sfx' },
+  agent: { label: 'Assistant chat', cap: 'text', group: 'Assistant', sub: 'Chat' },
+  write: { label: 'All writing', cap: 'text', group: 'Writing', sub: 'Defaults' },
+  quick: { label: 'Small helpers', cap: 'text', group: 'Writing', sub: 'Defaults' },
+  scriptOutline: { label: 'Scene outline', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },
+  scriptScenes: { label: 'Scene writing', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts', parts: true },
+  scriptRevise: { label: 'Revisions and rewrites', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },
+  storyboard: { label: 'Manga storyboard', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
+  shotlist: { label: 'Anime shot list', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
+  spot: { label: 'Music and sound spotting', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
+  records: { label: 'Character and wiki fill', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
+  worldplan: { label: 'World builder', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
+  names: { label: 'Name ideas', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
+  say: { label: 'Pronunciation', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
+  image: { label: 'All images', cap: 'image', group: 'Images', sub: 'Defaults' },
+  imageChar: { label: 'Character art', cap: 'image', like: 'image', group: 'Images', sub: 'Characters' },
+  imageItem: { label: 'Items and outfits', cap: 'image', like: 'image', group: 'Images', sub: 'Characters' },
+  imageWorld: { label: 'Locations and maps', cap: 'image', like: 'image', group: 'Images', sub: 'World' },
+  imagePanel: { label: 'Manga panels', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },
+  imageBulk: { label: 'Manga pages (bulk)', cap: 'image', like: 'imagePanel', group: 'Images', sub: 'Production' },
+  imageShot: { label: 'Anime stills', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },
+  video: { label: 'Anime clips', cap: 'video', group: 'Video', sub: 'Clips' },
+  videoBulk: { label: 'Anime clips (bulk)', cap: 'video', like: 'video', group: 'Video', sub: 'Clips' },
+  voice: { label: 'Character voices', cap: 'voice', group: 'Audio', sub: 'Voice' },
+  music: { label: 'Music', cap: 'music', group: 'Audio', sub: 'Score and effects' },
+  sfx: { label: 'Sound effects', cap: 'sfx', group: 'Audio', sub: 'Score and effects' },
 };
+export const rootOf = (t) => { for (let i = 0; TASKS[t]?.like && i < 5; i++) t = TASKS[t].like; return t; };
+// Fine-tuning saved with a task's own pick: creativity (temperature), reply length (max tokens), scenes per request.
+export function tuning(task) {
+  const r = Settings.get('routing', {});
+  const out = {};
+  for (let t = task, i = 0; t && i < 6; t = TASKS[t]?.like, i++) for (const k of ['temperature', 'maxTokens', 'parts']) if (out[k] == null && r[t]?.[k] != null && r[t][k] !== '') out[k] = +r[t][k];
+  return out;
+}
 
 // Preferred models per provider/task/mode: [regex against live list, fallback id]
 const P = (re, id) => [re, id];
@@ -184,7 +208,7 @@ export async function route(task, override = {}) {
     // A pinned model is used only while the provider still offers it for this task.
     if (pin.model && OR_VARIANT.test(pin.model)) pin.model = cleanModel(pin.model);
     if (pin.provider === id && pin.model && (!live.length || live.includes(pin.model) || cfg(id).local || cfg(id).custom)) return { provider: id, model: pin.model, mode };
-    const pre = PRESETS[id]?.[task]?.[mode] || PRESETS[id]?.[like]?.[mode];
+    const pre = PRESETS[id]?.[task]?.[mode] || PRESETS[id]?.[rootOf(task)]?.[mode];
     let model = '';
     if (pre) model = live.includes(pre[1]) ? pre[1] : newest(pre[0]) || (live.length ? '' : pre[1]);
     if (!model) model = cfg(id).model && (!live.length || live.includes(cfg(id).model)) ? cfg(id).model : live[0] || '';
@@ -210,21 +234,26 @@ async function jfetch(url, opt = {}) {
 // messages: [{role:'user'|'assistant'|'tool', content, toolCalls?, toolCallId?, images?:[dataUrl]}]
 // tools: [{name, description, parameters}] -> { text, toolCalls:[{id,name,args}] }
 export async function chat({ task = 'write', provider, model, system, messages, tools, json, signal, maxTokens = 4096 }) {
+  const tune = tuning(task);
+  if (tune.maxTokens) maxTokens = tune.maxTokens;
+  const temperature = tune.temperature;
   const rt = provider ? { provider, model } : await route(task);
   if (!rt) { const e = new Error('Connect an AI provider in Settings to use this.'); e.code = 'no_provider'; throw e; }
   rt.model = cleanModel(rt.model);
   const p = cfg(rt.provider), key = keyOf(rt.provider);
   let out;
   try {
-    if (p.kind === 'anthropic') out = await anthropicChat(p, key, rt.model, { system, messages, tools, signal, maxTokens });
-    else if (p.kind === 'chatgpt') out = await chatgptChat(rt.model, { system, messages, tools, signal });
-    else out = await openaiChat(rt.provider, p, key, rt.model, { system, messages, tools, json, signal, maxTokens });
+    const call = (temp) => p.kind === 'anthropic' ? anthropicChat(p, key, rt.model, { system, messages, tools, signal, maxTokens, temperature: temp })
+      : p.kind === 'chatgpt' ? chatgptChat(rt.model, { system, messages, tools, signal })
+      : openaiChat(rt.provider, p, key, rt.model, { system, messages, tools, json, signal, maxTokens, temperature: temp });
+    // Some models refuse a creativity setting; drop it rather than fail.
+    out = await call(temperature).catch((e) => (temperature != null && /temperature/i.test(e.message) ? call(undefined) : Promise.reject(e)));
   } catch (e) { tag(rt, e); }
   Usage.log({ task, provider: rt.provider, model: rt.model, ...out.usage });
   return { ...out, provider: rt.provider, model: rt.model };
 }
 
-async function openaiChat(id, p, key, model, { system, messages, tools, json, signal, maxTokens }) {
+async function openaiChat(id, p, key, model, { system, messages, tools, json, signal, maxTokens, temperature }) {
   const msgs = [];
   if (system) msgs.push({ role: 'system', content: system });
   for (const m of messages) {
@@ -232,20 +261,23 @@ async function openaiChat(id, p, key, model, { system, messages, tools, json, si
     else if (m.role === 'assistant') msgs.push({ role: 'assistant', content: m.content || null, ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args) } })) } : {}) });
     else msgs.push({ role: 'user', content: m.images?.length ? [{ type: 'text', text: m.content }, ...m.images.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : m.content });
   }
-  const body = { model, messages: msgs, max_tokens: maxTokens };
+  // OpenAI's current models take max_completion_tokens; other OpenAI-compatible servers take max_tokens.
+  const body = { model, messages: msgs, ...(id === 'openai' ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }) };
+  if (temperature != null) body.temperature = temperature;
   if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: t }));
   if (json && !tools?.length) body.response_format = { type: 'json_object' };
   if (id === 'openrouter') body.usage = { include: true };
   const r = await jfetch(`${p.base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), ...(id === 'openrouter' ? { 'X-Title': 'Inkframe Studio' } : {}) }, body: JSON.stringify(body) });
   const msg = r.choices?.[0]?.message || {};
   return {
+    cut: r.choices?.[0]?.finish_reason === 'length',
     text: msg.content || '',
     toolCalls: (msg.tool_calls || []).map((t) => ({ id: t.id, name: t.function.name, args: safeJSON(t.function.arguments) })),
     usage: { tin: r.usage?.prompt_tokens, tout: r.usage?.completion_tokens, cost: r.usage?.cost },
   };
 }
 
-async function anthropicChat(p, key, model, { system, messages, tools, signal, maxTokens }) {
+async function anthropicChat(p, key, model, { system, messages, tools, signal, maxTokens, temperature }) {
   const msgs = [];
   for (const m of messages) {
     if (m.role === 'tool') {
@@ -265,9 +297,11 @@ async function anthropicChat(p, key, model, { system, messages, tools, signal, m
     }
   }
   const body = { model, max_tokens: maxTokens, messages: msgs, ...(system ? { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] } : {}) };
+  if (temperature != null) body.temperature = Math.min(1, temperature);
   if (tools?.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
   const r = await jfetch(`${p.base}/messages`, { method: 'POST', signal, headers: anthHeaders(key), body: JSON.stringify(body) });
   return {
+    cut: r.stop_reason === 'max_tokens',
     text: r.content.filter((b) => b.type === 'text').map((b) => b.text).join(''),
     toolCalls: r.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, args: b.input })),
     usage: { tin: r.usage?.input_tokens, tout: r.usage?.output_tokens },

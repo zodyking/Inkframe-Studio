@@ -1,7 +1,7 @@
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf, normalizeData, lenOf } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
-import { chat, image, safeJSON, route, PROVIDERS } from './providers.mjs';
+import { chat, image, safeJSON, route, PROVIDERS, tuning } from './providers.mjs';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
@@ -53,7 +53,9 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes 
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
-export async function generateFor(sid, args, signal, task = 'image') {
+const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : args.part || e?.type === 'item' ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
+export async function generateFor(sid, args, signal, task) {
+  task ||= imageTask(Entities.get(args.id), args);
   const job = buildImageJob(sid, args);
   const prompt = args.prompt || job.prompt;
   const r = await image({ task, prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
@@ -77,7 +79,7 @@ export function attach({ id, slot, frame, part }, assetId) {
 const JSON_RULE = 'Reply with JSON only. No commentary.';
 
 // Drafts: AI writes structured content for review. Returns a patch; nothing is saved here.
-export async function draft(sid, { id, kind, section, instruction = '', revise, scope, art, signal }) {
+export async function draft(sid, { id, kind, section, instruction = '', revise, scope, art, signal, onStep }) {
   const g = graphOf(sid), series = Series.get(sid);
   let e = g[id];
   if (!e) throw new Error('Record not found');
@@ -89,6 +91,7 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     // The writer looks at the record's art (and likeness photo) and describes it instead of inventing.
     // art: views just made in the editor and not saved yet ([{ slot, asset }]).
     if (Array.isArray(art) && art.length) e = { ...e, data: { ...e.data, [e.type === 'character' ? 'views' : 'images']: art.filter((x) => x?.asset) } };
+    task = 'records';
     rt = await route(task);
     shown = visionData(artFor(e, sec));
     seen = !!rt && PROVIDERS[rt.provider]?.kind !== 'chatgpt' && shown.length > 0;
@@ -105,9 +108,17 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     const cur = e.data.script?.scenes || [];
     const scoped = Number.isInteger(scope) && cur[scope];
     const target = medium === 'manga' ? `about ${e.data.targetPages || 18} manga pages` : `a ${e.data.targetMinutes || 22} minute episode`;
+    task = scoped || (cur.length && revise) ? 'scriptRevise' : 'scriptScenes';
     system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? 'Revise the script below. Keep everything the direction does not ask to change.' : `Write the full script for ${target}.`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. ${CAST_RULE} Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
     user = `${medium === 'manga' ? 'Chapter' : 'Episode'} ${e.data.number}: ${e.name}\nPremise: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.script?.scenes?.length ? scriptText(c.data.script, (x) => g[x]?.name || x) : c.data.synopsis || '')).join('\n')}\n${cur.length ? `CURRENT SCRIPT:\n${JSON.stringify({ scenes: cur.map(strip) })}` : ''}\n\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
+    // A whole chapter in one reply is long enough to be cut off: outline first, then write scenes in parts.
+    if (task === 'scriptScenes' && (tuning('scriptScenes').parts ?? 1) > 0) {
+      const refs = mentionContext([instruction, e.data.synopsis], g, { skip: [e.id, ...(e.data.cast || [])], point: pointOf(e) });
+      const context = refs ? `${user}\n\n${refs}` : user;
+      return writeScript(sid, e, { medium, system, context, signal, onStep });
+    }
   } else if (kind === 'pages') {
+    task = 'storyboard';
     const cast = (e.data.cast || []).map((x) => ({ id: x }));
     const fmt = formatOf('manga', e.data.format);
     const cur = e.data.pages || [];
@@ -116,6 +127,7 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 3-6 panels per page'}. Use character and location NAMES exactly as given. ${CAST_RULE} ${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":["name"],"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
     user = `Chapter ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : ''}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
   } else if (kind === 'scenes') {
+    task = 'shotlist';
     const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
     const cur = e.data.scenes || [];
     const scoped = Number.isInteger(scope) && cur[scope];
@@ -129,6 +141,12 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
   // Records named in the direction (inserted with "/") ride along as context.
   const refs = mentionContext([instruction, kind === 'section' ? '' : e.data.synopsis], g, { skip: [e.id, ...(e.data.cast || [])], point: pointOf(e) });
   if (refs) user += `\n\n${refs}`;
+  // Long storyboards and shot lists: one request per script scene, so no single reply gets too long.
+  const sc = e.data.script?.scenes || [];
+  if ((kind === 'pages' || kind === 'scenes') && sc.length > 1 && !Number.isInteger(scope) && !revise) {
+    const full = scriptText(e.data.script, (x) => g[x]?.name || x);
+    return breakDown(sid, e, { kind, task, system, user: user.replace(`SCRIPT:\n${full}\n`, ''), signal, onStep });
+  }
   const ask = (imgs) => chat({ task, ...(rt || {}), system, messages: [{ role: 'user', content: user, ...(imgs ? { images: shown.map((x) => `data:${x.data.mime};base64,${x.data.b64}`) } : {}) }], json: true, signal, maxTokens: 12000 });
   let r;
   try { r = await ask(seen); }
@@ -140,9 +158,80 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     r = await ask(false);
   }
   const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, ''));
+  const key = { script: 'scenes', pages: 'pages', scenes: 'scenes' }[kind];
+  if (key && !out?.[key]?.length) throw unusable(r, kind);
   let patch = resolveNames(sid, kind, out, e.type);
   if (sec) patch = guardDraft(e, sec, patch, { seen });
   return { patch, model: r.model, seen, scope: Number.isInteger(scope) ? scope : undefined };
+}
+
+const WHAT = { script: 'script', pages: 'storyboard', scenes: 'shot list', outline: 'scene outline' };
+function unusable(r, kind) {
+  const why = r.cut ? 'The reply was too long and got cut off.' : !String(r.text || '').trim() ? 'The reply was empty.' : 'The reply was not in the expected format.';
+  return Object.assign(new Error(`${r.model || 'The model'} didn't return a usable ${WHAT[kind] || 'draft'}. ${why} Try again, or pick another model in Settings › Writing.`), { code: 'bad_reply' });
+}
+// One JSON request with a single retry; throws a clear error when the reply can't be used.
+async function askList({ task, system, user, key, kind, signal, maxTokens = 8000 }) {
+  let last;
+  for (let i = 0; i < 2; i++) {
+    const r = await chat({ task, system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens });
+    const out = safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, ''));
+    if (out?.[key]?.length) return { list: out[key], model: r.model };
+    last = r;
+    if (signal?.aborted) break;
+  }
+  throw unusable(last || {}, kind);
+}
+// Run fn over items, a few at a time, keeping order.
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }));
+  return out;
+}
+
+// Full script in parts: a scene outline, then scenes written a few at a time against it.
+async function writeScript(sid, e, { medium, system, context, signal, onStep }) {
+  const pages = e.data.targetPages || 18, minutes = e.data.targetMinutes || 22;
+  const size = medium === 'manga' ? `${pages} pages` : `${minutes} minutes`;
+  const base = system.split('\nShape:')[0];
+  onStep?.({ done: 0, total: 1, note: 'Outlining scenes' });
+  const plan = await askList({ task: 'scriptOutline', kind: 'outline', key: 'scenes', signal, maxTokens: 4000,
+    system: `${base}\nFirst, plan the scenes only (no beats). The scene lengths must add up to ${size}${medium === 'manga' ? '; most scenes run 1-4 pages' : '; most scenes run 1-4 minutes'}.\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"two or three sentences: what happens and how it ends","${medium === 'manga' ? 'pages' : 'minutes'}":2}]}`,
+    user: context });
+  const per = Math.max(1, Math.min(4, tuning('scriptScenes').parts || 1));
+  const groups = []; for (let i = 0; i < plan.list.length; i += per) groups.push(plan.list.slice(i, i + per).map((x, j) => ({ ...x, n: i + j })));
+  const outline = plan.list.map((x, i) => `${i + 1}. ${x.heading || x.location || 'Scene'} (${x.location || ''}, ${x.time || ''}; ${x.pages || x.minutes || '?'} ${medium === 'manga' ? 'pages' : 'min'}): ${x.summary || ''}`).join('\n');
+  let done = 0; const total = groups.length + 1;
+  onStep?.({ done: 1, total, note: '' });
+  const written = await pool(groups, 3, async (grp) => {
+    const nums = grp.map((x) => x.n + 1);
+    const beats = grp.map((x) => `scene ${x.n + 1}: about ${Math.max(6, Math.round((+x.pages || +x.minutes || 2) * (medium === 'manga' ? 9 : 14)))} beats`).join('; ');
+    const r = await askList({ task: 'scriptScenes', kind: 'script', key: 'scenes', signal,
+      system: `${system}\nWrite ONLY scene${nums.length > 1 ? 's' : ''} ${nums.join(', ')} of the outline, in full, and return exactly ${nums.length} scene${nums.length > 1 ? 's' : ''} in order. Keep each scene's heading, location and time from the outline. Pick up where the previous scene ends and lead into the next. Length: ${beats}.`,
+      user: `OUTLINE:\n${outline}\n\n${context}` });
+    onStep?.({ done: 1 + ++done, total });
+    return grp.map((x, i) => ({ ...x, ...(r.list[i] || {}), heading: r.list[i]?.heading || x.heading, location: r.list[i]?.location || x.location, time: r.list[i]?.time || x.time, summary: r.list[i]?.summary || x.summary }));
+  });
+  const patch = resolveNames(sid, 'script', { scenes: written.flat() }, e.type);
+  return { patch, model: plan.model };
+}
+
+// Storyboard or shot list built one script scene at a time.
+async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
+  const g = graphOf(sid), name = (x) => g[x]?.name || x;
+  const sc = e.data.script.scenes;
+  const beatsOf = (s) => (s.beats || []).length || 1, all = sc.reduce((a, s) => a + beatsOf(s), 0);
+  const pages = e.data.targetPages || 18;
+  let done = 0;
+  onStep?.({ done: 0, total: sc.length });
+  const parts = await pool(sc, 3, async (s, i) => {
+    const one = scriptText({ scenes: [s] }, name).replace(/^1\./, `${i + 1}.`);
+    const size = kind === 'pages' ? `This is scene ${i + 1} of ${sc.length}; give it about ${Math.max(1, Math.round((pages * beatsOf(s)) / all))} page(s).` : `This is scene ${i + 1} of ${sc.length}; return {"scenes":[this one scene]}.`;
+    const r = await askList({ task, kind, key: kind, signal, system: `${system}\n${size}`, user: `SCRIPT SCENE:\n${one}\n\n${user}` });
+    onStep?.({ done: ++done, total: sc.length });
+    return kind === 'scenes' ? r.list.slice(0, 1) : r.list;
+  });
+  return { patch: resolveNames(sid, kind, { [kind]: parts.flat() }, e.type) };
 }
 
 // Names instead of ids, no media, for compact prompts.
