@@ -14,7 +14,7 @@ import { JobBar } from '../ui/Tasks.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 
-export function FrameInspector({ e, path, frame, scene, onChange, medium }) {
+export function FrameInspector({ e, path, frame, scene, onChange, onVoice, medium }) {
   const set = (k, v) => onChange({ ...frame, [k]: v });
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -24,7 +24,7 @@ export function FrameInspector({ e, path, frame, scene, onChange, medium }) {
         <div><label className="f">Angle</label><select className="sel" value={frame.angle || ''} onChange={(ev) => set('angle', ev.target.value)}><option value="">—</option>{ANGLES.map((s) => <option key={s}>{s}</option>)}</select></div>
         {medium === 'anime' && <>
           <div><label className="f">Camera</label><select className="sel" value={frame.move || ''} onChange={(ev) => set('move', ev.target.value)}><option value="">—</option>{MOVES.map((s) => <option key={s}>{s}</option>)}</select></div>
-          <div><label className="f">Seconds</label><input className="inp" type="number" min="0.5" step="0.5" value={frame.duration ?? 3} onChange={(ev) => set('duration', +ev.target.value)} /></div>
+          <div><label className="f">Seconds</label><input className="inp" type="number" min="0.25" step="0.25" value={frame.duration ?? 3} onChange={(ev) => set('duration', +ev.target.value)} /></div>
           <label className="row small" style={{ gridColumn: '1/-1', gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={!!frame.key} onChange={(ev) => set('key', ev.target.checked)} />Key shot</label>
         </>}
       </div>
@@ -35,7 +35,7 @@ export function FrameInspector({ e, path, frame, scene, onChange, medium }) {
         <div><label className="f">Mood</label><input className="inp" value={frame.mood || ''} onChange={(ev) => set('mood', ev.target.value)} placeholder={scene?.mood || 'Tense'} /></div>
       </div>
       <CastEditor cast={frame.cast || []} onChange={(v) => set('cast', v)} />
-      <DialogueEditor lines={frame.dialogue || []} cast={frame.cast || []} medium={medium} onChange={(v) => set('dialogue', v)} />
+      <DialogueEditor lines={frame.dialogue || []} cast={frame.cast || []} medium={medium} onVoice={onVoice} onChange={(v) => set('dialogue', v)} />
     </div>
   );
 }
@@ -73,7 +73,7 @@ export function CastEditor({ cast, onChange }) {
 }
 
 const KINDS = ['speech', 'thought', 'caption', 'sfx'];
-export function DialogueEditor({ lines, cast, medium, onChange }) {
+export function DialogueEditor({ lines, cast, medium, onChange, onVoice }) {
   const jobs = useJobs();
   const { ents, byType, sid, toast } = useStudio();
   const voiceOn = useConnected('voice');
@@ -82,7 +82,7 @@ export function DialogueEditor({ lines, cast, medium, onChange }) {
   const setL = (i, k, v) => onChange(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const voice = async (i) => {
     const l = lines[i]; setBusy(i);
-    try { const a = await jobs.run('voice', { text: l.text, character: l.speaker, direction: l.direction }); setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
+    try { const a = await jobs.run('voice', { text: l.text, character: l.speaker, direction: l.direction }); if (onVoice && l.id) onVoice(l.id, a.id); else setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
     catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
   };
   return (
@@ -121,9 +121,10 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
   const full = useMemo(() => sceneContext(ents, { series, cast: frame.cast || [], loc: frame.location || scene?.location, focus: 'all' }), [ents, series, frame, scene]);
   // Runs in the task queue: leaving the page doesn't stop it, and coming back shows it still going.
   const q = useJobs();
-  const live = q.find('image', e.id, { frame: path }) || q.find('video', e.id, { frame: path });
+  const where = frame.id ? { frameId: frame.id } : { frame: path };
+  const live = q.find('image', e.id, where) || q.find('video', e.id, where);
   const busy = live ? live.kind : null;
-  const gen = (kind) => q.run(kind, { id: e.id, frame: path, prompt: frame.prompt || undefined }).catch((err) => { if (!err.cancelled) toast(err.message, 'error'); });
+  const gen = (kind) => q.run(kind, { id: e.id, frame: path, frameId: frame.id, prompt: frame.prompt || undefined }).catch((err) => { if (!err.cancelled) toast(err.message, 'error'); });
   const aspect = medium === 'anime' ? '16/9' : '4/3';
   return (
     <div>
@@ -131,7 +132,7 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
         {frame.video ? <video src={assetUrl(frame.video)} controls loop style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : frame.image ? <img src={assetUrl(frame.image)} alt="" style={medium === 'manga' ? { position: 'absolute', inset: 0, objectFit: 'contain' } : undefined} /> : <span className="small">No art yet</span>}
         {live && <div className="busy col"><Spinner /><JobBar job={live} /></div>}
       </div>
-      <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); onChange({ ...frame, [f.type.startsWith('video') ? 'video' : 'image']: a.id, takes: [...(frame.takes || []), a.id] }); ev.target.value = ''; }} />
+      <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); onChange(f.type.startsWith('video') ? { ...frame, video: a.id, seek: undefined } : { ...frame, image: a.id, takes: [...(frame.takes || []), a.id] }); ev.target.value = ''; }} />
       <div className="row wrap" style={{ marginTop: 8 }}>
         {canImg && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => gen('image')}><Sparkles size={14} />{frame.image ? 'New take' : 'Generate'}</button>}
         {medium === 'anime' && canVid && frame.image && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => gen('video')}><Film size={14} />Animate</button>}

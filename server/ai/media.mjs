@@ -3,7 +3,7 @@ import { TYPES, fieldsOf, normalizeData, lenOf } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, reletter, refImages, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON, route, PROVIDERS, tuning } from './providers.mjs';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
-import { scriptText, mediumOf, layoutFor, panelAspect } from '../../shared/director.js';
+import { scriptText, mediumOf, layoutFor, frames, panelAspect } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob } from '../../shared/itemprompt.js';
@@ -17,7 +17,9 @@ const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mi
 const VISION = /^image\/(png|jpe?g|webp|gif)$/;
 const visionData = (list) => list.map((x) => ({ ...x, data: refData([x.asset])[0] })).filter((x) => x.data && VISION.test(x.data.mime) && x.data.b64.length < 5e6);
 
-export function framePath(e, path) {
+// A frame by id when known (shots move while the AI works), else by address. A deleted frame gives nothing.
+export function framePath(e, path, id) {
+  if (id) return frames(e).find((x) => x.f.id === id)?.f;
   const [a, b] = String(path).split('.');
   const i = +a.slice(1), j = +b.slice(1);
   return e.type === 'chapter' ? e.data.pages?.[i]?.panels?.[j] : e.data.scenes?.[i]?.shots?.[j];
@@ -25,15 +27,15 @@ export function framePath(e, path) {
 const pointOf = (e) => (e.type === 'chapter' ? { track: 'manga', at: e.data.number || 0 } : e.type === 'episode' ? { track: 'anime', at: e.data.number || 0 } : undefined);
 
 // Build the image prompt + refs for any target. Used by preview (no spend) and generation.
-export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes }) {
+export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brief, notes }) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
   let prompt, refs = [], aspect = '1:1', transparent = false;
   if (frame) {
-    const f = framePath(e, frame); if (!f) throw new Error('Frame not found');
+    const f = framePath(e, frame, frameId); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
-    const scene = e.type === 'episode' ? e.data.scenes[+frame.split('.')[0].slice(1)] : null;
+    const scene = e.type === 'episode' ? e.data.scenes.find((x) => (x.shots || []).includes(f)) : null;
     const fmt = formatOf(medium, e.data.format);
     prompt = framePrompt(g, { series, frame: { ...f, location: f.location || scene?.location, time: f.time || scene?.time, mood: f.mood || scene?.mood }, medium, color: !!fmt.color, point: pointOf(e) });
     refs = refImages(g, { ...f, location: f.location || scene?.location });
@@ -57,20 +59,21 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes 
 const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : args.part || e?.type === 'item' ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
 export async function generateFor(sid, args, signal, task) {
   task ||= imageTask(Entities.get(args.id), args);
+  const frameId = args.frame && (args.frameId || framePath(Entities.get(args.id), args.frame)?.id);
   const job = buildImageJob(sid, args);
   const e = Entities.get(args.id);
-  const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame), args.prompt) : args.prompt;
+  const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame, frameId), args.prompt) : args.prompt;
   const prompt = own || job.prompt;
   const r = await image({ task, prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
-  attach(args, asset.id);
+  attach({ ...args, frameId }, asset.id);
   return { ok: true, asset: asset.id };
 }
 
-export function attach({ id, slot, frame, part }, assetId) {
+export function attach({ id, slot, frame, frameId, part }, assetId) {
   const e = Entities.get(id); const d = structuredClone(e.data);
   if (part) return; // list item images are placed by the editor, which holds the unsaved list
-  if (frame) { const f = framePath({ ...e, data: d }, frame); f.image = assetId; f.takes = [...(f.takes || []), assetId].slice(-12); }
+  if (frame) { const f = framePath({ ...e, data: d }, frame, frameId); if (!f) return; f.image = assetId; f.takes = [...(f.takes || []), assetId].slice(-12); }
   else if (e.type === 'character') {
     const slotName = slot || 'Front';
     d.views = (d.views || []).filter((v) => v.slot !== slotName);

@@ -5,6 +5,7 @@ import { Check, AlertTriangle, Sparkles, Wand2, Plus, Trash2, ArrowUp, ArrowDown
 import { STAGES, formatOf, BEAT_KINDS, PAGE_LAYOUTS } from '@shared/schema.js';
 import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
+import { soundInfo } from '../lib/sound.js';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
@@ -248,14 +249,14 @@ export function CueInspector({ e, id, tl, onClose }) {
   const inp = useRef();
   const set = (patch) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: cur.data.cues.map((x) => (x.id === id ? { ...x, ...patch } : x)) } }));
   const shots = tl.shots;
-  const gen = () => run(async () => { const a = await jobs.run('sound', { kind: c.kind, prompt: c.prompt, seconds: c.duration, label: c.label }); set({ audio: a.id, takes: [...(c.takes || []), a.id] }); new Audio(assetUrl(a.id)).play(); });
+  const gen = () => run(async () => { const a = await jobs.run('sound', { kind: c.kind, prompt: c.prompt, seconds: c.duration, label: c.label }); set({ audio: a.id, seek: undefined, takes: [...(c.takes || []), a.id] }); new Audio(assetUrl(a.id)).play(); });
   const suno = () => { navigator.clipboard.writeText(sunoText(c)); toast('Prompt copied for Suno'); window.open('https://suno.com/create', '_blank'); };
   return (
     <div className="cue-insp card pad">
       <div className="row"><b className="sp">{c.kind === 'music' ? 'Music cue' : c.kind === 'ambience' ? 'Ambience' : 'Sound effect'}</b><button className="btn ghost sm icon danger" onClick={() => { update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: cur.data.cues.filter((x) => x.id !== id) } })); onClose(); }}><Trash2 size={13} /></button><button className="btn ghost sm" onClick={onClose}>Done</button></div>
       <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10, marginTop: 10 }}>
         <div style={{ gridColumn: '1/3' }}><label className="f">Name</label><input className="inp" value={c.label || ''} onChange={(ev) => set({ label: ev.target.value })} /></div>
-        <div><label className="f">Type</label><select className="sel" value={c.kind} onChange={(ev) => set({ kind: ev.target.value, audio: undefined })}><option value="music">Music</option><option value="ambience">Ambience</option><option value="sfx">SFX</option></select></div>
+        <div><label className="f">Type</label><select className="sel" value={c.kind} onChange={(ev) => set({ kind: ev.target.value })}><option value="music">Music</option><option value="ambience">Ambience</option><option value="sfx">SFX</option></select></div>
         <div><label className="f">Volume</label><input type="range" min="0" max="1" step="0.05" value={c.volume ?? 0.8} onChange={(ev) => set({ volume: +ev.target.value })} style={{ width: '100%' }} /></div>
         <div style={{ gridColumn: '1/3' }}><label className="f">Starts on</label><select className="sel" value={c.at || ''} onChange={(ev) => set({ at: ev.target.value })}>{shots.map((s) => <option key={s.id} value={s.id}>Scene {s.scene + 1} · shot {+s.path.split('.f')[1] + 1} · {fmtT(s.start)}</option>)}</select></div>
         <div><label className="f">Offset (s)</label><input className="inp" type="number" step="0.25" value={c.offset || 0} onChange={(ev) => set({ offset: +ev.target.value })} /></div>
@@ -263,7 +264,7 @@ export function CueInspector({ e, id, tl, onClose }) {
         <div style={{ gridColumn: '1/-1' }}><label className="f">Prompt</label><AutoText value={c.prompt} onChange={(v) => set({ prompt: v, audio: c.audio })} placeholder={c.kind === 'music' ? 'Melancholic piano and strings, 70 bpm, builds to a swell' : 'Glass shard chime, close, short reverb'} /></div>
         {c.kind === 'music' && <div style={{ gridColumn: '1/-1' }}><label className="f">Lyrics</label><AutoText value={c.lyrics} onChange={(v) => set({ lyrics: v })} placeholder="Instrumental" /></div>}
       </div>
-      <input ref={inp} type="file" accept="audio/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); set({ audio: a.id, takes: [...(c.takes || []), a.id] }); ev.target.value = ''; }} />
+      <input ref={inp} type="file" accept="audio/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); const len = (await soundInfo(a.id))?.dur; if (!len) toast(`Couldn't read ${f.name}`, 'error'); else set({ audio: a.id, seek: undefined, duration: Math.round(len * 100) / 100, takes: [...(c.takes || []), a.id] }); ev.target.value = ''; }} />
       <div className="row wrap" style={{ marginTop: 12 }}>
         {c.audio && <audio src={assetUrl(c.audio)} controls style={{ height: 32, flex: 1, minWidth: 200 }} />}
         <span className="sp" />

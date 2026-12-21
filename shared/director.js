@@ -5,7 +5,7 @@ import { STAGES, formatOf, PAGE_LAYOUTS } from './schema.js';
 export const mediumOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 
 // Stable short hash of anything JSON-able (ignores generated media so art doesn't re-open a stage).
-const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key']);
+const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed']);
 export function sig(v) {
   const s = JSON.stringify(v ?? null, (k, x) => (MEDIA_KEYS.has(k) ? undefined : x));
   let h = 5381;
@@ -62,10 +62,10 @@ export function planJobs(e) {
   const jobs = [];
   for (const { path, f, scene } of frames(e)) {
     const label = medium === 'manga' ? `Page ${+path.split('.')[0].slice(1) + 1}, panel ${+path.split('.')[1].slice(1) + 1}` : `Scene ${+path.split('.')[0].slice(1) + 1}, shot ${+path.split('.')[1].slice(1) + 1}`;
-    jobs.push({ id: `img:${path}`, kind: 'image', path, label, done: !!f.image });
+    jobs.push({ id: `img:${path}`, kind: 'image', path, frameId: f.id, label, done: !!f.image });
     const wantsVideo = fmt.picture === 'video' || (fmt.picture === 'key' && f.key);
-    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, label, done: !!f.video, after: `img:${path}` });
-    if (fmt.audio) (f.dialogue || []).forEach((d, k) => { if (d.text && (d.kind || 'speech') !== 'caption' && d.kind !== 'sfx') jobs.push({ id: `vo:${path}.${k}`, kind: 'voice', path, line: k, label: `${label}, line ${k + 1}`, done: !!d.audio }); });
+    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, frameId: f.id, label, done: !!f.video, after: `img:${path}` });
+    if (fmt.audio) (f.dialogue || []).forEach((d, k) => { if (d.text && (d.kind || 'speech') !== 'caption' && d.kind !== 'sfx') jobs.push({ id: `vo:${path}.${k}`, kind: 'voice', path, frameId: f.id, line: k, lineId: d.id, label: `${label}, line ${k + 1}`, done: !!d.audio }); });
   }
   if (fmt.audio) for (const c of e.data.cues || []) if (c.prompt) jobs.push({ id: `cue:${c.id}`, kind: c.kind === 'music' ? 'music' : 'sfx', cue: c.id, label: c.label || c.prompt.slice(0, 48), done: !!c.audio });
   return jobs;
@@ -78,24 +78,28 @@ export function jobSummary(jobs) {
 }
 
 // ---------- Timeline ----------
-// Place shots back to back, dialogue inside its shot, and cues by anchor (shot id) + offset.
+// Place shots back to back, dialogue from its shot, and cues by anchor (shot id) + offset.
+// A line runs after the one before it unless it has its own time in the shot (d.at).
+export const MIN_SHOT = 0.25;
 const WPS = 2.6; // spoken words per second, for line length estimates
 export const lineSeconds = (d) => Math.max(1, (String(d.text || '').split(/\s+/).filter(Boolean).length / WPS) + 0.3);
+
+export const lineLength = (d) => +d.seconds || lineSeconds(d);
 
 export function timeline(e) {
   const shots = [], lines = [], cues = [];
   let t = 0;
   const startOf = {};
   (e.data.scenes || []).forEach((s, si) => (s.shots || []).forEach((f, fi) => {
-    const dur = Math.max(0.5, +f.duration || 3);
+    const dur = Math.max(MIN_SHOT, +f.duration || 3);
     startOf[f.id] = t;
     shots.push({ path: `s${si}.f${fi}`, id: f.id, scene: si, start: t, dur, f });
     let lt = t + 0.25;
     (f.dialogue || []).forEach((d, k) => {
       if (!d.text) return;
-      const len = d.seconds || lineSeconds(d);
-      lines.push({ path: `s${si}.f${fi}`, line: k, start: Math.min(lt, t + dur - 0.2), dur: len, d, over: lt + len > t + dur + 0.05 });
-      lt += len + 0.2;
+      const len = lineLength(d), start = d.at != null ? t + Math.max(0, +d.at || 0) : lt;
+      lines.push({ path: `s${si}.f${fi}`, shot: f.id, line: k, start, dur: len, d, over: start + len > t + dur + 0.05 });
+      lt = start + len + 0.2;
     });
     t += dur;
   }));
@@ -142,7 +146,8 @@ export function scriptText(script, name = (id) => id) {
 // Stretch shots so their dialogue fits; returns new scenes (never shortens).
 export function fitDurations(scenes) {
   return (scenes || []).map((s) => ({ ...s, shots: (s.shots || []).map((f) => {
-    const need = (f.dialogue || []).filter((d) => d.text).reduce((a, d) => a + (d.seconds || lineSeconds(d)) + 0.2, 0.3);
+    let lt = 0.25, need = 0;
+    for (const d of f.dialogue || []) if (d.text) { const end = (d.at != null ? Math.max(0, +d.at || 0) : lt) + lineLength(d); need = Math.max(need, end + 0.05); lt = end + 0.2; }
     const cur = +f.duration || 3;
     return need > cur ? { ...f, duration: Math.ceil(need * 2) / 2 } : f;
   }) }));
