@@ -43,7 +43,7 @@ export function JobsProvider({ children }) {
     }
     // Nobody on screen is waiting for it: report here.
     if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
-    else if (j.state === 'done' && j.kind === 'direct') toast(`${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
+    else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
   };
 
   // Queue work and get a promise for its result. The task keeps running if the page closes.

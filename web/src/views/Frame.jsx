@@ -26,6 +26,7 @@ export function FrameInspector({ e, path, frame, scene, onChange, medium }) {
           <div><label className="f">Camera</label><select className="sel" value={frame.move || ''} onChange={(ev) => set('move', ev.target.value)}><option value="">—</option>{MOVES.map((s) => <option key={s}>{s}</option>)}</select></div>
           <div><label className="f">Seconds</label><input className="inp" type="number" min="0.5" step="0.5" value={frame.duration ?? 3} onChange={(ev) => set('duration', +ev.target.value)} /></div>
           <label className="row small" style={{ gridColumn: '1/-1', gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={!!frame.key} onChange={(ev) => set('key', ev.target.checked)} />Key shot</label>
+          {frame.bank && <span className="row small" style={{ gridColumn: '1/-1', gap: 8 }}><span className="chip">Reuses an earlier drawing</span><a className="wl" onClick={() => set('bank', undefined)}>Draw its own</a></span>}
         </>}
       </div>
       <div><label className="f">Action</label><SmartText value={frame.action} onChange={(v) => set('action', v)} placeholder="What we see" /></div>
@@ -122,7 +123,7 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
   const q = useJobs();
   const live = q.find('image', e.id, { frame: path }) || q.find('video', e.id, { frame: path });
   const busy = live ? live.kind : null;
-  const gen = (kind) => q.run(kind, { id: e.id, frame: path, prompt: frame.prompt || undefined }).catch((err) => { if (!err.cancelled) toast(err.message, 'error'); });
+  const gen = (kind) => q.run(kind, { id: e.id, frame: path, frameId: frame.id, prompt: frame.prompt || undefined }).catch((err) => { if (!err.cancelled) toast(err.message, 'error'); });
   const aspect = medium === 'anime' ? '16/9' : '4/3';
   return (
     <div>

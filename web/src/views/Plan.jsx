@@ -1,0 +1,47 @@
+// Production plan: quality, clip model, sound, grids and spending limit, with live prices.
+import { useEffect, useMemo, useState } from 'react';
+import { TIERS, planOf, usd } from '@shared/budget.js';
+import { useStudio } from '../lib/store.jsx';
+import { api } from '../lib/api.js';
+import { Picker, useMenu } from '../ui/kit.jsx';
+
+// Priced list of what is left to make; follows edits, finished work and Settings.
+export function useEstimate(e) {
+  const { sid, settings } = useStudio();
+  const [est, setEst] = useState(null);
+  const { format, plan, scenes, pages, cues } = e.data;
+  useEffect(() => {
+    let on = true;
+    const t = setTimeout(() => api.post(`/series/${sid}/estimate`, { id: e.id, data: { format, plan, scenes, pages, cues } }).then((r) => on && setEst(r)).catch(() => on && setEst(null)), 250);
+    return () => { on = false; clearTimeout(t); };
+  }, [sid, e.id, format, plan, scenes, pages, cues, settings]);
+  return est;
+}
+
+export const price = (k) => (k?.cost == null ? '' : ` · ${usd(k.cost)}`);
+
+export function PlanBar({ e, medium, est, disabled }) {
+  const { update } = useStudio();
+  const plan = planOf(e), anime = medium === 'anime';
+  const [limit, setLimit] = useState(plan.limit || '');
+  useEffect(() => setLimit(plan.limit || ''), [plan.limit]);
+  const set = (patch) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, plan: { ...(cur.data.plan || {}), ...patch } } }));
+  const m = useMenu();
+  const models = useMemo(() => (est?.models || []).map((x) => ({ id: x.id, label: x.name, hint: x.rate == null ? '' : `$${x.rate.toFixed(3)}/s · ${x.res}`, search: x.id })), [est]);
+  const clip = est?.clip;
+  return (
+    <div className="plan" aria-disabled={disabled}>
+      {anime && <div className="plan-f"><label className="f">Quality</label>
+        <div className="seg">{Object.entries(TIERS).map(([k, t]) => <button key={k} disabled={disabled} className={plan.tier === k ? 'on' : ''} onClick={() => set({ tier: k })}>{t.label}</button>)}</div></div>}
+      {clip && <div className="plan-f grow"><label className="f">Clips</label>
+        <button className="sel model-pick" disabled={disabled || !models.length} onClick={m.open}><span className="sp ell">{clip.name}</span><span className="small mute">{clip.rate == null ? '' : `$${clip.rate.toFixed(3)}/s`} {clip.res}</span></button>
+        {m.anchor && <Picker anchor={m.anchor} onClose={m.close} width={400} limit={100} placeholder="Search clip models…" selected={[plan.model || '']} items={[{ id: '', label: 'Recommended' }, ...models]} onPick={(x) => set({ model: x.id })} />}</div>}
+      <div className="plan-f"><label className="f">Spending limit</label>
+        <div className="row" style={{ gap: 6 }}><span className="mute">$</span><input className="inp" type="number" min="0" step="5" style={{ width: 84 }} disabled={disabled} value={limit} placeholder="None" onChange={(ev) => setLimit(ev.target.value)} onBlur={() => +limit !== plan.limit && set({ limit: +limit || 0 })} onKeyDown={(ev) => ev.key === 'Enter' && ev.target.blur()} /></div></div>
+      <div className="plan-f checks">
+        {anime && clip && <label className="row small"><input type="checkbox" disabled={disabled} checked={plan.sound} onChange={(ev) => set({ sound: ev.target.checked })} />Clip sound</label>}
+        {est?.canGrid && <label className="row small" title="Cheaper, and keeps shots of a scene matching"><input type="checkbox" disabled={disabled} checked={plan.grid} onChange={(ev) => set({ grid: ev.target.checked })} />Four {anime ? 'shots' : 'panels'} per drawing</label>}
+      </div>
+    </div>
+  );
+}

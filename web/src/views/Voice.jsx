@@ -46,7 +46,7 @@ function CastPanel({ c, lines }) {
   const jobs = useJobs();
   const { setField, sid, settings, update, toast, nav } = useStudio();
   const textOn = useConnected('text');
-  const provs = Object.entries(settings?.providers || {}).filter(([, p]) => p.connected && p.caps.includes('voice')).map(([id, p]) => ({ id, name: p.name }));
+  const provs = Object.entries(settings?.providers || {}).filter(([, p]) => p.connected && p.caps.includes('voice')).map(([id, p]) => ({ id, name: p.name })).sort((a, b) => (a.id === 'openrouter') - (b.id === 'openrouter'));
   const provider = c.data.voiceProvider || provs[0]?.id || 'browser';
   const [voices, setVoices] = useState([]);
   const [busy, run] = useAsync();

@@ -138,7 +138,7 @@ export const TYPES = {
       ] },
       { id: 'voice', label: 'Voice', fields: [
         { k: 'voiceDesc', label: 'Voice description', t: 'long', voice: 1 },
-        { k: 'voiceProvider', label: 'Provider', t: 'select', opts: ['elevenlabs', 'openai', 'gemini', 'browser'] },
+        { k: 'voiceProvider', label: 'Provider', t: 'select', opts: ['elevenlabs', 'openai', 'gemini', 'openrouter', 'browser'] },
         { k: 'voiceId', label: 'Voice', t: 'text' },
         { k: 'voiceSample', label: 'Sample line', t: 'text', quote: 1 },
       ] },

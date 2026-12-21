@@ -60,12 +60,15 @@ export function frames(e) {
 export function planJobs(e) {
   const medium = mediumOf(e), fmt = formatOf(medium, e.data.format);
   const jobs = [];
-  for (const { path, f, scene } of frames(e)) {
+  const all = frames(e), ids = new Set(all.map((x) => x.f.id));
+  for (const { path, f } of all) {
+    // bank: the earlier shot whose drawing this one reuses.
+    const bank = f.bank && f.bank !== f.id && ids.has(f.bank) ? f.bank : undefined;
     const label = medium === 'manga' ? `Page ${+path.split('.')[0].slice(1) + 1}, panel ${+path.split('.')[1].slice(1) + 1}` : `Scene ${+path.split('.')[0].slice(1) + 1}, shot ${+path.split('.')[1].slice(1) + 1}`;
-    jobs.push({ id: `img:${path}`, kind: 'image', path, label, done: !!f.image });
+    jobs.push({ id: `img:${path}`, kind: 'image', path, frameId: f.id, ...(bank ? { bank } : {}), label, done: !!f.image });
     const wantsVideo = fmt.picture === 'video' || (fmt.picture === 'key' && f.key);
-    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, label, done: !!f.video, after: `img:${path}` });
-    if (fmt.audio) (f.dialogue || []).forEach((d, k) => { if (d.text && (d.kind || 'speech') !== 'caption' && d.kind !== 'sfx') jobs.push({ id: `vo:${path}.${k}`, kind: 'voice', path, line: k, label: `${label}, line ${k + 1}`, done: !!d.audio }); });
+    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, frameId: f.id, label, done: !!f.video, after: `img:${path}` });
+    if (fmt.audio) (f.dialogue || []).forEach((d, k) => { if (d.text && (d.kind || 'speech') !== 'caption' && d.kind !== 'sfx') jobs.push({ id: `vo:${path}.${k}`, kind: 'voice', path, frameId: f.id, line: k, lineId: d.id, label: `${label}, line ${k + 1}`, done: !!d.audio }); });
   }
   if (fmt.audio) for (const c of e.data.cues || []) if (c.prompt) jobs.push({ id: `cue:${c.id}`, kind: c.kind === 'music' ? 'music' : 'sfx', cue: c.id, label: c.label || c.prompt.slice(0, 48), done: !!c.audio });
   return jobs;

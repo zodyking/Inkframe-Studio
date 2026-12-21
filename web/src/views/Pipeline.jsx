@@ -12,6 +12,8 @@ import { SmartText } from '../ui/SmartText.jsx';
 import './production.css';
 import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
+import { usd } from '@shared/budget.js';
+import { PlanBar, useEstimate, price } from './Plan.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -229,7 +231,7 @@ export function DirectorCard({ e, medium, onRun, bare }) {
   const over = tl ? overruns(tl) : [];
 
   const direct = (only) => q.run('direct', { id: e.id, only }).then(
-    (r) => toast(`${r.ok} done${r.failed ? `, ${r.failed} failed` : ''}`, r.failed ? 'warn' : 'ok'),
+    (r) => toast(r.stopped || `${r.ok} done${r.failed ? `, ${r.failed} failed` : ''}${r.skipped ? `, ${r.skipped} skipped` : ''}`, r.failed || r.stopped ? 'warn' : 'ok'),
     (err) => { if (!err.cancelled) toast(err.message, 'error', { label: 'Settings', run: () => nav('settings') }); });
   const doSpot = () => spot(async () => {
     const r = await q.run('spot', { id: e.id });
@@ -237,6 +239,11 @@ export function DirectorCard({ e, medium, onRun, bare }) {
     update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: [...(cur.data.cues || []).filter((c) => c.audio), ...r.cues], scenes: key.size ? cur.data.scenes.map((s, si) => ({ ...s, shots: s.shots.map((f, fi) => ({ ...f, key: key.has(`s${si}.f${fi}`) })) })) : cur.data.scenes } }));
   }, 'Music and sound placed');
   const missing = jobs.filter((j) => !j.done);
+  const est = useEstimate(e);
+  // One step at a time: look at the stills before paying for clips.
+  const steps = [
+    ['image', `Draw ${medium === 'manga' ? 'panels' : 'stills'}`, ImageIcon], ['video', 'Animate', Film], ['sound', 'Voices and sound', Mic],
+  ].map(([k, label, Icon]) => { const list = missing.filter((j) => (k === 'sound' ? ['voice', 'music', 'sfx'].includes(j.kind) : j.kind === k)); const ks = k === 'sound' ? ['voice', 'music', 'sfx'] : [k]; const costs = ks.map((x) => est?.kinds[x]).filter(Boolean); return { k, label, Icon, list, cost: est && costs.every((c) => c.cost != null) ? costs.reduce((a, c) => a + c.cost, 0) : null }; }).filter((x) => x.list.length);
 
   return (
       <div className={'director' + (bare ? ' bare' : '')}>
@@ -244,16 +251,19 @@ export function DirectorCard({ e, medium, onRun, bare }) {
           <Clapperboard size={18} className="ai" /><h3 className="sp">Director</h3>
           <span className="chip">{fmt.label}</span>
           {medium === 'anime' && <span className="chip"><Timer size={11} />{fmtT(tl.total)}</span>}
+          {est?.spent > 0 && <span className="chip">{usd(est.spent)} spent</span>}
         </div>
         <div className="kinds">
           {Object.entries(KIND).filter(([k]) => sum[k]).map(([k, [label, Icon]]) => (
             <div key={k} className="kind">
               <Icon size={16} /><span className="sp">{label}</span><b>{sum[k].done}/{sum[k].total}</b>
               <div className="bar"><i style={{ width: `${(sum[k].done / sum[k].total) * 100}%` }} /></div>
+              {est?.kinds[k] && <span className="cost">{est.kinds[k].cost == null ? 'Price unknown' : `${usd(est.kinds[k].cost)} left`}{est.kinds[k].reused ? ` · ${est.kinds[k].reused} reused` : ''}</span>}
             </div>
           ))}
           {!jobs.length && <span className="dim">Storyboard is empty.</span>}
         </div>
+        {jobs.length > 0 && <PlanBar e={e} medium={medium} est={est} disabled={!!live} />}
         <div className="row wrap">
           {run ? <>
             <div className="bar big sp"><i style={{ width: `${Math.max(3, progressOf(live) * 100)}%` }} /></div>
@@ -263,10 +273,13 @@ export function DirectorCard({ e, medium, onRun, bare }) {
             {medium === 'anime' && fmt.audio && <button className="btn sm" disabled={spotting || !textOn} onClick={doSpot}>{spotting ? <Spinner /> : <Music size={14} />}{e.data.cues?.length ? 'Re-spot music & SFX' : 'Spot music & SFX'}</button>}
             {medium === 'anime' && over.length > 0 && <button className="btn sm" onClick={() => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, scenes: fitDurations(cur.data.scenes) } }))}><Timer size={14} />Fit {over.length} shots to dialogue</button>}
             <span className="sp" />
-            {new Set(missing.map((j) => j.kind)).size > 1 && Object.keys(KIND).filter((k) => missing.some((j) => j.kind === k)).map((k) => <button key={k} className="btn sm" onClick={() => direct(missing.filter((j) => j.kind === k).map((j) => j.id))}>{KIND[k][0]} only</button>)}
-            <button className="btn pri" disabled={!missing.length} onClick={() => direct()}><Sparkles size={15} />{missing.length ? `Produce ${missing.length} items` : 'All produced'}</button>
+            {steps.length > 1 && <button className="btn sm ghost" onClick={() => direct()}>Produce everything{est?.known ? ` · ${usd(est.total)}` : ''}</button>}
           </>}
         </div>
+        {!run && <div className="psteps">
+          {steps.map((x, i) => <button key={x.k} className={'btn' + (i ? '' : ' pri')} onClick={() => direct(x.list.map((j) => j.id))}><x.Icon size={15} />{x.label}{price(x)}</button>)}
+          {!steps.length && <button className="btn" disabled><Check size={15} />All produced</button>}
+        </div>}
       </div>
   );
 }

@@ -133,7 +133,7 @@ export function verify(prompt, facts) {
 }
 
 // ---------- Prompt builders ----------
-const castVisual = (g, cast, point) => cast.filter((c) => g[c.id]).map((c) => {
+export const castVisual = (g, cast, point) => cast.filter((c) => g[c.id]).map((c) => {
   const e = g[c.id];
   const f = entityFacts(e, g, { focus: 'visual', point, ...c });
   return `${e.name}: ${f.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}`;

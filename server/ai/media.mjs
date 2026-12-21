@@ -1,6 +1,6 @@
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf, normalizeData, lenOf } from '../../shared/schema.js';
-import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
+import { entityBlock, sceneContext, framePrompt, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON, route, PROVIDERS, tuning } from './providers.mjs';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
@@ -8,35 +8,44 @@ import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob } from '../../shared/itemprompt.js';
 import { mentionContext } from '../../shared/mentions.js';
+import { labelledRefs, gridPrompt } from '../../shared/shots.js';
+import { cutGrid } from './grid.mjs';
+import { learn, imageKey } from './costs.mjs';
 
 // Shots name only the story's own cast; anyone else is an anonymous extra.
 const CAST_RULE = 'Only characters from this story may be named or listed in cast; never use characters from other works. Describe anyone else as unnamed background extras.';
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
-const refData = (ids) => ids.map((id) => Assets.get(id)).filter((a) => a && a.mime.startsWith('image/')).map((a) => ({ mime: a.mime, b64: Assets.b64(a.id) }));
+// Accepts asset ids or { asset, note } pairs.
+const refData = (list) => list.map((x) => ({ a: Assets.get(x?.asset || x), note: x?.note })).filter(({ a }) => a && a.mime.startsWith('image/')).map(({ a, note }) => ({ mime: a.mime, b64: Assets.b64(a.id), ...(note ? { note } : {}) }));
 // Art the writer can look at: formats every vision model reads, under the 5 MB per-image limit.
 const VISION = /^image\/(png|jpe?g|webp|gif)$/;
 const visionData = (list) => list.map((x) => ({ ...x, data: refData([x.asset])[0] })).filter((x) => x.data && VISION.test(x.data.mime) && x.data.b64.length < 5e6);
 
-export function framePath(e, path) {
+// A panel or shot by address; with frameId, by identity, so edits made while the AI works don't misplace the result.
+export function framePath(e, path, frameId) {
+  if (frameId) return (e.type === 'chapter' ? (e.data.pages || []).flatMap((p) => p.panels || []) : (e.data.scenes || []).flatMap((s) => s.shots || [])).find((f) => f.id === frameId);
   const [a, b] = String(path).split('.');
   const i = +a.slice(1), j = +b.slice(1);
   return e.type === 'chapter' ? e.data.pages?.[i]?.panels?.[j] : e.data.scenes?.[i]?.shots?.[j];
 }
 const pointOf = (e) => (e.type === 'chapter' ? { track: 'manga', at: e.data.number || 0 } : e.type === 'episode' ? { track: 'anime', at: e.data.number || 0 } : undefined);
 
+// The scene's first finished drawing other than this shot, kept as its reference for light and color.
+const sceneAnchor = (scene, f) => scene?.shots?.find((x) => x.image && x.id !== f.id && !x.bank)?.image;
+
 // Build the image prompt + refs for any target. Used by preview (no spend) and generation.
-export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes }) {
+export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brief, notes }) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
   let prompt, refs = [], aspect = '1:1', transparent = false;
   if (frame) {
-    const f = framePath(e, frame); if (!f) throw new Error('Frame not found');
+    const f = framePath(e, frame, frameId); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
     const scene = e.type === 'episode' ? e.data.scenes[+frame.split('.')[0].slice(1)] : null;
     const fmt = formatOf(medium, e.data.format);
     prompt = framePrompt(g, { series, frame: { ...f, location: f.location || scene?.location, time: f.time || scene?.time, mood: f.mood || scene?.mood }, medium, color: !!fmt.color, point: pointOf(e) });
-    refs = refImages(g, { ...f, location: f.location || scene?.location });
+    refs = labelledRefs(g, [{ ...f, location: f.location || scene?.location }], { before: medium === 'anime' ? sceneAnchor(scene, f) : null });
     aspect = medium === 'anime' ? '16:9' : f.aspect || (fmt.vertical ? '3:4' : '2:3');
   } else if (e.type === 'character') {
     ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes }));
@@ -59,15 +68,34 @@ export async function generateFor(sid, args, signal, task) {
   const job = buildImageJob(sid, args);
   const prompt = args.prompt || job.prompt;
   const r = await image({ task, prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
+  learn(imageKey(r.model), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
   attach(args, asset.id);
-  return { ok: true, asset: asset.id };
+  return { ok: true, asset: asset.id, cost: r.cost };
 }
 
-export function attach({ id, slot, frame, part }, assetId) {
-  const e = Entities.get(id); const d = structuredClone(e.data);
+// Draw up to four shots in one picture, cut it apart and file each piece with its shot.
+export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
+  const g = graphOf(sid), e = g[id], series = Series.get(sid), medium = mediumOf(e);
+  const sceneOf = (p) => (e.type === 'episode' ? e.data.scenes[+p.split('.')[0].slice(1)] : null);
+  const list = shots.map(({ path, frameId }) => { const f = framePath(e, path, frameId), sc = sceneOf(path); return { ...f, location: f.location || sc?.location, time: f.time || sc?.time, mood: f.mood || sc?.mood }; });
+  const prompt = gridPrompt(g, { series, list, medium, color: !!formatOf(medium, e.data.format).color, point: pointOf(e) });
+  const refs = labelledRefs(g, list, { before: medium === 'anime' ? sceneAnchor(sceneOf(shots[0].path), list[0]) : null });
+  const r = await image({ task, prompt, refs: refData(refs), aspect, resolution: '2K', signal });
+  learn(imageKey(r.model, '2K'), 1, r.cost);
+  let cells;
+  try { cells = cutGrid(r.images[0], aspect); } catch (err) { throw Object.assign(err, { code: 'grid', cost: r.cost }); }
+  shots.forEach(({ path, frameId }, i) => {
+    const asset = Assets.add(sid, { kind: 'image', mime: 'image/png', buf: cells[i], name: `${e.name} ${path}`, meta: { prompt, provider: r.provider, model: r.model, grid: i + 1, target: { id, frame: path } } });
+    attach({ id, frame: path, frameId }, asset.id);
+  });
+  return { ok: true, cost: r.cost };
+}
+
+export function attach({ id, slot, frame, frameId, part }, assetId) {
+  const e = Entities.get(id); if (!e) return; const d = structuredClone(e.data);
   if (part) return; // list item images are placed by the editor, which holds the unsaved list
-  if (frame) { const f = framePath({ ...e, data: d }, frame); f.image = assetId; f.takes = [...(f.takes || []), assetId].slice(-12); }
+  if (frame) { const f = framePath({ ...e, data: d }, frame, frameId); if (!f) return; f.image = assetId; f.takes = [...(f.takes || []), assetId].slice(-12); }
   else if (e.type === 'character') {
     const slotName = slot || 'Front';
     d.views = (d.views || []).filter((v) => v.slot !== slotName);
@@ -135,8 +163,8 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     const castIds = new Set([...src.flatMap((c) => (c.data.pages || []).flatMap((p) => p.panels.flatMap((f) => (f.cast || []).map((x) => x.id)))), ...(e.data.script?.scenes || []).flatMap((s) => (s.beats || []).map((b) => b.speaker)).filter((x) => g[x])]);
     const cast = [...castIds].map((id) => ({ id }));
     const fmt = formatOf('anime', e.data.format);
-    system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark shots that need real animation with "key": true; keep the rest as held stills with camera moves.' : ''} Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
-    user = `Episode ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
+    system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark only the shots that need real animation (action, transformation, emotional peaks) with "key": true, at most a quarter of them; the rest are held drawings, so give those a camera move.' : ''} Cut like TV anime: mostly 2-4 second shots, about 9 shots a minute in quiet talk and up to 19 in action. When the camera returns to a set-up already used in the scene (same framing, same characters, same poses), as in back-and-forth talk, set "bank" to that earlier shot's number in the scene, counting from 1, so its drawing is reused; aim for about a quarter of shots, never the first or an action shot. Action describes one clear pose or movement. Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"bank":null,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
+    user = `Episode ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...strip(x), shots: (x.shots || []).map((f) => ({ ...strip(f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
   // Records named in the direction (inserted with "/") ride along as context.
   const refs = mentionContext([instruction, kind === 'section' ? '' : e.data.synopsis], g, { skip: [e.id, ...(e.data.cast || [])], point: pointOf(e) });
@@ -221,12 +249,12 @@ async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
   const g = graphOf(sid), name = (x) => g[x]?.name || x;
   const sc = e.data.script.scenes;
   const beatsOf = (s) => (s.beats || []).length || 1, all = sc.reduce((a, s) => a + beatsOf(s), 0);
-  const pages = e.data.targetPages || 18;
+  const pages = e.data.targetPages || 18, minutes = e.data.targetMinutes || 22;
   let done = 0;
   onStep?.({ done: 0, total: sc.length });
   const parts = await pool(sc, 3, async (s, i) => {
     const one = scriptText({ scenes: [s] }, name).replace(/^1\./, `${i + 1}.`);
-    const size = kind === 'pages' ? `This is scene ${i + 1} of ${sc.length}; give it about ${Math.max(1, Math.round((pages * beatsOf(s)) / all))} page(s).` : `This is scene ${i + 1} of ${sc.length}; return {"scenes":[this one scene]}.`;
+    const size = kind === 'pages' ? `This is scene ${i + 1} of ${sc.length}; give it about ${Math.max(1, Math.round((pages * beatsOf(s)) / all))} page(s).` : `This is scene ${i + 1} of ${sc.length}; return {"scenes":[this one scene]}. Its shots should run about ${Math.max(10, Math.round((minutes * 60 * beatsOf(s)) / all))} seconds in total, longer only if the dialogue needs it.`;
     const r = await askList({ task, kind, key: kind, signal, system: `${system}\n${size}`, user: `SCRIPT SCENE:\n${one}\n\n${user}` });
     onStep?.({ done: ++done, total: sc.length });
     return kind === 'scenes' ? r.list.slice(0, 1) : r.list;
@@ -235,7 +263,19 @@ async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
 }
 
 // Names instead of ids, no media, for compact prompts.
-const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt'].includes(k) ? undefined : v)));
+const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt', 'bank'].includes(k) ? undefined : v)));
+
+// Writers name a reused drawing by shot number; keep it as the id of a shot that has its own drawing.
+function linkBank(shots) {
+  const src = [];
+  return shots.map((f, i) => {
+    const n = Number.isInteger(f.bank) ? f.bank - 1 : typeof f.bank === 'string' ? shots.findIndex((x) => x.id === f.bank) : -1;
+    const at = n >= 0 && n < i ? src[n] ?? n : -1;
+    src[i] = at >= 0 ? at : i;
+    const { bank, ...rest } = f;
+    return at >= 0 ? { ...rest, bank: shots[at].id } : rest;
+  });
+}
 
 // Turn names in drafts back into ids.
 function resolveNames(sid, kind, out, type) {
@@ -244,7 +284,7 @@ function resolveNames(sid, kind, out, type) {
   const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: (f.cast || []).map((n) => find('character', n)).filter(Boolean).map((id) => ({ id })), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
   if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: find('character', b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
   if (kind === 'pages') return { pages: (out.pages || []).map((p) => { const panels = (p.panels || []).map(frame); return { id: uid(), layout: p.layout || layoutFor(panels.length), panels }; }) };
-  if (kind === 'scenes') return { scenes: (out.scenes || []).map((s) => ({ id: uid(), ...s, location: find('location', s.location) || '', shots: (s.shots || []).map(frame) })) };
+  if (kind === 'scenes') return { scenes: (out.scenes || []).map((s) => ({ id: uid(), ...s, location: find('location', s.location) || '', shots: linkBank((s.shots || []).map(frame)) })) };
   // section
   const fix = {};
   for (const [k, v] of Object.entries(out && typeof out === 'object' && !Array.isArray(out) ? out : {})) {

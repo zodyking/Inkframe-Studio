@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations } from './db.mjs';
-import { PROVIDERS, TASKS, status, listModels, route, voices, speak, video, keyOf, cleanRouting } from './ai/providers.mjs';
+import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach, framePath } from './ai/media.mjs';
@@ -13,6 +13,7 @@ import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
+import { estimateFor, spend } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -108,6 +109,7 @@ on('POST', '/api/series/:id/chat', async ({ p, b, req, res }) => {
   } catch (e) { emit({ type: 'error', error: e.message, code: e.code }); }
   res.end();
 });
+on('POST', '/api/series/:id/estimate', ({ p, b }) => estimateFor(Series.get(p.id), b.id, b.data));
 on('POST', '/api/series/:id/spot', ({ p, b }) => director.spot(p.id, b));
 on('POST', '/api/undo', ({ b }) => (undo(b.changes || []), { ok: true }));
 on('POST', '/api/series/:id/draft', ({ p, b }) => draft(p.id, b));
@@ -119,20 +121,16 @@ on('POST', '/api/series/:id/attach', ({ b }) => (attach(b, b.asset), { ok: true 
 on('POST', '/api/series/:id/world/plan', ({ p, b }) => planWorld(p.id, b));
 // --- Background AI tasks. Every slow AI call runs through the queue so pages never wait on it.
 const WORK = {
-  image: { lane: 'image', run: (sid, b, x) => generateFor(sid, b, x.signal) },
+  image: { lane: 'image', run: async (sid, b, x) => { const r = await generateFor(sid, b, x.signal); if (b.frame) spend(b.id, r.cost); return r; } },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
     const r = await image({ task: 'imageWorld', prompt: b.prompt, aspect: b.aspect || '16:9', signal: x.signal });
     return Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: 'Map', meta: { prompt: b.prompt, model: r.model } });
   } },
   video: { lane: 'video', run: async (sid, b, x) => {
-    const e = Entities.get(b.id); const f = framePath(e, b.frame);
-    const still = f?.image && Assets.get(f.image);
-    const job = buildImageJob(sid, b);
-    const r = await video({ prompt: b.prompt || job.prompt, duration: f?.duration || 5, image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, signal: x.signal });
-    const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${b.frame}`, meta: { model: r.model } });
-    const cur = Entities.get(e.id); const d = structuredClone(cur.data); const t = framePath({ ...cur, data: d }, b.frame); if (t) t.video = a.id; Entities.update(e.id, { data: d }, { source: 'ai' });
-    return a;
+    const r = await director.makeClip(sid, { id: b.id, frame: b.frame, frameId: b.frameId }, x.signal);
+    spend(b.id, r.cost);
+    return r;
   } },
   voice: { lane: 'audio', run: async (sid, b, x) => {
     const ch = b.character && Entities.get(b.character);
@@ -153,7 +151,7 @@ const WORK = {
       if (ev.type === 'job' && ev.state === 'running') x.step({ current: ev.id, itemStarted: Date.now() });
       if (ev.type === 'job' && ev.state !== 'running') x.step({ current: '', done: x.job().done + 1, failed: x.job().failed + (ev.state === 'error' ? 1 : 0), note: ev.error || x.job().note });
     } });
-    if (r.failed && !r.ok) throw Object.assign(new Error(r.error), { code: r.code });
+    if (r.failed && !r.ok) throw new Error(r.error);
     return r;
   } },
 };

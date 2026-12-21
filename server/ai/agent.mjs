@@ -7,6 +7,8 @@ import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
 import { keepPictured } from '../../shared/seen.js';
 import * as director from './director.mjs';
+import { estimateFor } from './costs.mjs';
+import { planOf } from '../../shared/budget.js';
 import { approve, builtFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
 import { FORMATS } from '../../shared/schema.js';
 import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
@@ -14,7 +16,7 @@ import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES,
 const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map', 'param'];
 
 const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
-  + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. Stages: script → storyboard → production → delivery.`
+  + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. plan{tier(saver|standard|showcase), model(clip model id), sound(clips keep their own sound), grid(four shots per drawing), limit(USD, production stops there)}. An anime shot's bank is the id of an earlier shot whose drawing it reuses. Stages: script → storyboard → production → delivery. Produce stills first, let the user look, then animate; production_status gives the price.`
   + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
   + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
   + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts). Character values are set with set_param.`
@@ -254,7 +256,8 @@ async function exec(sid, name, a, { emit, changes, signal }) {
     }
     case 'production_status': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
-      return { stages: stageState(e), missing: jobSummary(planJobs(e)) };
+      const { kinds, total, spent, known } = await estimateFor(Series.get(sid), e.id);
+      return { stages: stageState(e), missing: jobSummary(planJobs(e)), plan: planOf(e), estimateUSD: { kinds, total, complete: known }, spentUSD: spent };
     }
     case 'run_director': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
