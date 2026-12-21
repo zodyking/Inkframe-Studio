@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps, cut, captionCues, captionsOf, toSrt, legible, smartColor, speakerColor, anchor, presetOf, ratioOf, cutDigest } from '../shared/editor.js';
+import { applyOps, cut, captionCues, captionsOf, toSrt, legible, smartColor, speakerColor, anchor, presetOf, ratioOf, cutDigest, carryMedia, onlyMedia, mixOf } from '../shared/editor.js';
 
 const ep = (data) => ({ id: 'e1', type: 'episode', name: 'Ep', data: { number: 1, ...data } });
 const base = () => ({ scenes: [
@@ -64,4 +64,49 @@ test('anchor, presets and digest', () => {
   assert.equal(ratioOf(presetOf('tiktok')), '9:16');
   assert.equal(ratioOf(presetOf('scope')), '2.39:1');
   assert.match(cutDigest(ep(base()), ents), /shot a 0:00\.0\+4s/);
+});
+
+test('splitting keeps dialogue, cues and total length where they were', () => {
+  const d0 = { scenes: [{ id: 's', shots: [{ id: 'a', duration: 6, video: 'v', dialogue: [{ id: 'l1', text: 'one two three' }, { id: 'l2', text: 'four five six' }] }] }], cues: [{ id: 'q', kind: 'sfx', at: 'a', offset: 3 }] };
+  const was = cut(ep(d0)), d = applyOps(d0, [{ op: 'split_shot', shot: 'a', at: 1 }]), now = cut(ep(d));
+  assert.equal(now.total, was.total);
+  assert.deepEqual(now.lines.map((l) => +l.start.toFixed(1)), was.lines.map((l) => +l.start.toFixed(1)));
+  assert.equal(now.cues[0].start, was.cues[0].start);
+  assert.notEqual(d.cues[0].at, 'a');
+  assert.equal(cut(ep(applyOps(d0, [{ op: 'split_shot', shot: 'a', at: 0.3 }]))).total, 6);
+});
+
+test('deleting a shot leaves its sounds and titles in place in time', () => {
+  const d = applyOps({ ...base(), titles: [{ id: 't', at: 'b', offset: 0.5 }] }, [{ op: 'delete_shot', shot: 'b' }]);
+  const c = cut(ep(d));
+  assert.equal(c.cues[0].start, 5);
+  assert.equal(c.titles[0].start, 4.5);
+});
+
+test('lines follow one another, move between shots and take recorded length', () => {
+  let d = applyOps(base(), [{ op: 'add_line', shot: 'a', set: { text: 'five', audio: 'x' } }, { op: 'time_lines', lengths: { x: 5 } }]);
+  let l = cut(ep(d)).lines;
+  assert.ok(l[1].start >= l[0].start + l[0].dur);
+  assert.equal(l[1].dur, 5);
+  assert.equal(l[1].over, true);
+  assert.ok(!cut(ep(applyOps(d, [{ op: 'fit_lines' }]))).lines.some((x) => x.over));
+  d = applyOps(d, [{ op: 'move_line', shot: 'a', line: 0, to: 'c', at: 1 }]);
+  l = cut(ep(d)).lines.find((x) => x.shot === 'c');
+  assert.equal(l.start, 7);
+});
+
+test('split cue plays on from where it was cut', () => {
+  const [a, b] = applyOps(base(), [{ op: 'split_cue', id: 'm', at: 4 }]).cues;
+  assert.deepEqual([a.duration, b.offset, b.duration, b.seek], [4, 5, 6, 4]);
+  assert.equal(mixOf({}).clips.vol, 1);
+});
+
+test('AI media landing during an edit is merged by id, not position', () => {
+  const b = base(), theirs = structuredClone(b); theirs.scenes[0].shots[1].video = 'clip'; theirs.scenes[0].shots[0].dialogue[0].audio = 'vo';
+  assert.ok(onlyMedia(b, theirs));
+  const mine = applyOps(b, [{ op: 'move_shot', shot: 'b', before: 'a' }, { op: 'set_shot', shot: 'a', set: { duration: 9 } }]);
+  const m = carryMedia(b, theirs, mine);
+  assert.deepEqual(m.scenes[0].shots.map((f) => [f.id, f.video, f.duration]), [['b', 'clip', 2], ['a', undefined, 9]]);
+  assert.equal(m.scenes[0].shots[1].dialogue[0].audio, 'vo');
+  assert.ok(!onlyMedia(b, mine));
 });

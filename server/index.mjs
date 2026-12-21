@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync, openSync, writeSync, closeSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -126,12 +126,12 @@ const WORK = {
     return Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: 'Map', meta: { prompt: b.prompt, model: r.model } });
   } },
   video: { lane: 'video', run: async (sid, b, x) => {
-    const e = Entities.get(b.id); const f = framePath(e, b.frame);
+    const e = Entities.get(b.id); const f = framePath(e, b.frame, b.frameId); if (!f) throw new Error('That shot was deleted');
     const still = f?.image && Assets.get(f.image);
     const job = buildImageJob(sid, b);
     const r = await video({ prompt: b.prompt || job.prompt, duration: f?.duration || 5, image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, signal: x.signal });
     const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${b.frame}`, meta: { model: r.model } });
-    const cur = Entities.get(e.id); const d = structuredClone(cur.data); const t = framePath({ ...cur, data: d }, b.frame); if (t) t.video = a.id; Entities.update(e.id, { data: d }, { source: 'ai' });
+    const cur = Entities.get(e.id); const d = structuredClone(cur.data); const t = framePath({ ...cur, data: d }, b.frame, f.id); if (t) { t.video = a.id; delete t.seek; } Entities.update(e.id, { data: d }, { source: 'ai' });
     return a;
   } },
   voice: { lane: 'audio', run: async (sid, b, x) => {
@@ -171,7 +171,7 @@ on('POST', '/api/series/:id/jobs', ({ p, b }) => {
   // Asking again for work already waiting or running returns that task instead of a duplicate.
   const same = Jobs.list().find((j) => j.sid === p.id && j.kind === b.kind && ['queued', 'running'].includes(j.state) && j.key === JSON.stringify(args));
   if (same) return same;
-  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), target: args.id ? { id: args.id, frame: args.frame, slot: args.slot } : null }, (ctx) => w.run(p.id, args, ctx));
+  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot } : null }, (ctx) => w.run(p.id, args, ctx));
 });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });
@@ -180,12 +180,24 @@ on('DELETE', '/api/jobs', () => (Jobs.clear(), { ok: true }));
 
 // --- Renders: finished videos, captions and stills land in Documents/InkFrame Studio/Exports/<series>
 const clean = (s) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
+const free = (dir, name) => { const ext = extname(name), stem = name.slice(0, name.length - ext.length); let path = join(dir, name); for (let i = 2; existsSync(path); i++) path = join(dir, `${stem} (${i})${ext}`); return path; };
+// Long videos arrive in pieces while they render: open=1 starts a file, at=<byte> writes, end=1 finishes, drop=1 discards.
+const rendering = new Map();
 on('POST', '/api/series/:id/renders', async ({ p, q, req }) => {
+  const r = q.get('file') && rendering.get(q.get('file'));
+  if (q.get('file') && !r) throw Object.assign(new Error('That export is no longer open'), { status: 410 });
+  if (r) {
+    if (q.has('at')) { const b = await body(req, true), at = +q.get('at'); for (let n = 0; n < b.length;) n += writeSync(r.fd, b, n, b.length - n, at + n); return { ok: true }; }
+    rendering.delete(q.get('file')); closeSync(r.fd);
+    if (q.has('drop')) { rmSync(r.tmp, { force: true }); return { ok: true }; }
+    const path = free(r.dir, r.name); renameSync(r.tmp, path);
+    return { path, dir: r.dir };
+  }
   const s = Series.get(p.id); if (!s) throw Object.assign(new Error('not found'), { status: 404 });
   const dir = join(EXPORTS, clean(s.name)); mkdirSync(dir, { recursive: true });
-  const name = clean(q.get('name')), ext = extname(name), stem = name.slice(0, name.length - ext.length);
-  let path = join(dir, name);
-  for (let i = 2; existsSync(path); i++) path = join(dir, `${stem} (${i})${ext}`);
+  const name = clean(q.get('name'));
+  if (q.has('open')) { const file = randomBytes(9).toString('hex'), tmp = join(dir, `${file}.part`); rendering.set(file, { fd: openSync(tmp, 'w'), tmp, dir, name }); return { file }; }
+  const path = free(dir, name);
   writeFileSync(path, await body(req, true));
   return { path, dir };
 });

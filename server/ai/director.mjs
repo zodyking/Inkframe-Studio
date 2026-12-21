@@ -56,27 +56,31 @@ function patchEntity(id, fn) {
   fn(d, cur); Entities.update(id, { data: d }, { source: 'ai' });
 }
 
+const lineOf = (f, j) => (j.lineId ? f?.dialogue?.find((l) => l.id === j.lineId) : f?.dialogue?.[j.line]);
+
 async function runJob(sid, e, j, signal) {
   if (j.kind === 'image') {
-    const f = framePath(e, j.path);
-    return generateFor(sid, { id: e.id, frame: j.path, prompt: f?.prompt }, signal, 'imageBulk');
+    const f = framePath(e, j.path, j.frameId);
+    if (!f) return;
+    return generateFor(sid, { id: e.id, frame: j.path, frameId: j.frameId, prompt: f?.prompt }, signal, 'imageBulk');
   }
   if (j.kind === 'video') {
-    const f = framePath(e, j.path);
-    if (!f?.image) throw new Error('Needs a still first');
+    const f = framePath(e, j.path, j.frameId);
+    if (!f) return; // deleted since the run started
+    if (!f.image) throw new Error('Needs a still first');
     const still = Assets.get(f.image);
-    const job = buildImageJob(sid, { id: e.id, frame: j.path });
+    const job = buildImageJob(sid, { id: e.id, frame: j.path, frameId: j.frameId });
     const r = await video({ task: 'videoBulk', prompt: f.prompt || job.prompt, duration: Math.min(10, Math.max(5, Math.round(+f.duration || 5))), image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, signal });
     const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${j.path}`, meta: { model: r.model } });
-    return patchEntity(e.id, (d, cur) => { const x = framePath({ ...cur, data: d }, j.path); if (x) x.video = a.id; });
+    return patchEntity(e.id, (d, cur) => { const x = framePath({ ...cur, data: d }, j.path, j.frameId); if (x) { x.video = a.id; delete x.seek; } });
   }
   if (j.kind === 'voice') {
-    const f = framePath(e, j.path); const l = f?.dialogue?.[j.line];
+    const f = framePath(e, j.path, j.frameId); const l = lineOf(f, j);
     if (!l?.text) return;
     const ch = l.speaker && Entities.get(l.speaker);
     const r = await speak({ text: l.text, provider: ch?.data?.voiceProvider && ch.data.voiceProvider !== 'browser' ? ch.data.voiceProvider : undefined, voiceId: ch?.data?.voiceId, direction: l.direction, signal });
     const a = Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${ch?.name || 'Line'}: ${l.text.slice(0, 40)}`, meta: { text: l.text, character: l.speaker, provider: r.provider, model: r.model } });
-    return patchEntity(e.id, (d, cur) => { const x = framePath({ ...cur, data: d }, j.path); if (x?.dialogue?.[j.line]) x.dialogue[j.line].audio = a.id; });
+    return patchEntity(e.id, (d, cur) => { const x = framePath({ ...cur, data: d }, j.path, j.frameId); const y = lineOf(x, j); if (y) y.audio = a.id; });
   }
   if (j.kind === 'music' || j.kind === 'sfx') {
     const c = (e.data.cues || []).find((x) => x.id === j.cue); if (!c) return;

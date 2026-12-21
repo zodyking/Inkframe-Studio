@@ -7,14 +7,16 @@ import {
   FileText, Subtitles, Star, MessageSquareText, SlidersHorizontal, Mic, Square,
 } from 'lucide-react';
 import { FORMATS, formatOf } from '@shared/schema.js';
-import { stageState, builtFrom, fitDurations, scriptText, planJobs, sunoText } from '@shared/director.js';
+import { MIN_SHOT, stageState, builtFrom, fitDurations, scriptText, planJobs, sunoText } from '@shared/director.js';
 import {
-  PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, toVtt, cut, shotAt, anchor, applyOps, smartColor, speakerColor,
+  PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, toVtt, cut, shotAt, anchor, applyOps, keepAnchors, carryMedia, onlyMedia, smartColor, speakerColor,
   CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_POS, TRANSITIONS, TITLE_STYLES, MIX_TRACKS,
 } from '@shared/editor.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { Media, drawFrame, audioItems, envelope, clipTime, exportVideo, exportStill } from '../lib/render.js';
+import { Media, drawFrame, audioItems, syncClips, exportVideo, exportStill } from '../lib/render.js';
+import { Mixer, soundInfo, useSound } from '../lib/sound.js';
+import { probe, usePoster } from '../lib/media.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { Modal, Spinner, useAsync, Confirm } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
@@ -27,7 +29,7 @@ import { useJobs } from '../lib/jobs.jsx';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const tc = (s, fps = 30) => { s = Math.max(0, s); const f = Math.floor((s % 1) * fps); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}:${String(f).padStart(2, '0')}`; };
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const typing = (el) => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+const typing = (el) => el && (el.isContentEditable || (/^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !/^(range|checkbox|color|button|file)$/.test(el.type))));
 const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 const safeName = (s) => String(s || 'Episode').replace(/[<>:"/\\|?*]/g, '').trim();
 
@@ -75,21 +77,27 @@ function EpisodeBar({ e, mode, setMode, back, children }) {
 
 // ---------- Undo: every change to the episode, coalesced into bursts ----------
 function useHistory(e, update) {
-  const h = useRef({ past: [], future: [], prev: e.data, at: 0, skip: false });
+  const h = useRef({ past: [], future: [], prev: e.data, updated: e.updated, at: 0, skip: false });
   useEffect(() => {
     const s = h.current;
+    const outside = s.updated !== e.updated; s.updated = e.updated;
     if (s.prev === e.data) return;
-    if (s.skip) s.skip = false;
+    // Art, clips and voices arriving from the AI are not an edit: undo keeps them.
+    if (outside) { s.skip = false; const add = (d) => carryMedia(s.prev, e.data, d); s.past = s.past.map(add); s.future = s.future.map(add); if (!onlyMedia(s.prev, e.data)) { s.past.push(add(s.prev)); s.future = []; s.at = 0; } }
+    else if (s.skip) s.skip = false;
     else { const now = Date.now(); if (now - s.at > 700) { s.past.push(s.prev); if (s.past.length > 200) s.past.shift(); s.future = []; } s.at = now; }
     s.prev = e.data;
-  }, [e.data]);
+  }, [e.data, e.updated]);
   const go = useCallback((from, to) => {
     const s = h.current; if (!s[from].length) return false;
     const d = s[from].pop(); s[to].push(s.prev); s.skip = true; s.at = 0;
     update(e.id, (cur) => ({ ...cur, data: d }));
     return true;
   }, [e.id, update]);
-  return { undo: () => go('past', 'future'), redo: () => go('future', 'past'), can: () => [h.current.past.length > 0, h.current.future.length > 0] };
+  // brk: the next change is its own undo step. quiet: apply to every version without making a step.
+  const brk = useCallback(() => { h.current.at = 0; }, []);
+  const quiet = useCallback((fn) => { const s = h.current; s.past = s.past.map(fn); s.future = s.future.map(fn); s.skip = true; }, []);
+  return { brk, quiet, undo: () => go('past', 'future'), redo: () => go('future', 'past'), can: () => [h.current.past.length > 0, h.current.future.length > 0] };
 }
 
 // ---------- Playback clock: 60fps subscribers without re-rendering the editor ----------
@@ -128,45 +136,58 @@ function Editor({ e, back, setMode }) {
   useEffect(() => () => media.current.dispose(), []);
 
   const run = useCallback((ops) => {
+    if (ops.some((o) => !/^set_/.test(o.op))) hist.brk();
     const next = applyOps(latest.current, ops);
     latest.current = next;
     update(e.id, (cur) => ({ ...cur, data: next }));
     return next._last;
-  }, [e.id, update]);
+  }, [e.id, update, hist.brk]);
   const seek = useCallback((x) => clock.set(x), [clock]);
 
-  // Playback: clock + audio mix + clip sync.
-  const audio = useRef({});
+  // Playback: the clock drives the picture (Monitor) and the sound mix.
+  const mixer = useRef(null); mixer.current ||= new Mixer();
   const items = useMemo(() => audioItems(tl, mix), [tl, mix]);
   const itemsRef = useRef(items); itemsRef.current = items;
   useEffect(() => {
     clock.playing = playing;
-    if (!playing) { Object.values(audio.current).forEach((a) => a.pause()); media.current.pauseAll(); return; }
+    if (!playing) return;
     if (clock.t >= tlRef.current.total - 0.05) clock.set(0);
     let raf, last = performance.now();
     const tick = (now) => {
-      const nt = clock.t + (now - last) / 1000; last = now;
+      const nt = clock.t + Math.max(0, now - last) / 1000; last = now;
       if (nt >= tlRef.current.total) { clock.set(tlRef.current.total); setPlaying(false); return; }
       clock.set(nt);
-      for (const it of itemsRef.current) {
-        const a = audio.current[it.key] ||= Object.assign(new Audio(assetUrl(it.src)), { preload: 'auto' });
-        const inside = nt >= it.start && nt < (it.end ?? it.start + (a.duration || 30));
-        if (inside) { a.volume = clamp(envelope(it, nt), 0, 1); if (a.paused) { a.currentTime = Math.max(0, nt - it.start); a.play().catch(() => {}); } }
-        else if (!a.paused) a.pause();
-      }
+      mixer.current.sync(itemsRef.current, nt);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); mixer.current.silence(); };
   }, [playing, clock]);
-  useEffect(() => () => Object.values(audio.current).forEach((a) => a.pause()), []);
-  useEffect(() => { if (!playing) Object.values(audio.current).forEach((a) => a.pause()); }, [t, playing]);
+  useEffect(() => () => mixer.current.close(), []);
+  useEffect(() => { if (clock.t > tl.total) clock.set(tl.total); }, [tl.total, clock]);
+  // Recorded lines take their real length, so captions and the lines after them stay in step.
+  const untimed = tl.lines.filter((l) => l.d.audio && l.d.timed !== l.d.audio).map((l) => l.d.audio).join();
+  useEffect(() => {
+    if (!untimed) return; let on = true;
+    Promise.all([...new Set(untimed.split(','))].map(async (id) => [id, (await soundInfo(id))?.dur])).then((r) => {
+      const lengths = Object.fromEntries(r.filter(([, d]) => d > 0).map(([id, d]) => [id, Math.round(d * 100) / 100]));
+      if (!on || !Object.keys(lengths).length) return;
+      const ops = [{ op: 'time_lines', lengths }];
+      hist.quiet((d) => applyOps(d, ops)); run(ops);
+    });
+    return () => { on = false; };
+  }, [untimed]);
 
   // Selection helpers
   const selShot = sel?.kind === 'shot' || sel?.kind === 'line' ? tl.shots.find((s) => s.id === sel.id) : null;
   const curShot = shotAt(tl, t);
   const select = useCallback((s, go) => { setSel(s); if (go != null) seek(go); }, [seek]);
-  const splitAt = () => { const s = shotAt(tlRef.current, clock.t); if (!s) return; const id = run([{ op: 'split_shot', shot: s.id, at: clock.t - s.start }]); if (id) setSel({ kind: 'shot', id }); };
+  const splitAt = () => {
+    const T = tlRef.current, c = sel?.kind === 'cue' && T.cues.find((x) => x.id === sel.id);
+    if (c) { const id = run([{ op: 'split_cue', id: c.id, at: clock.t - c.start }]); if (id) setSel({ kind: 'cue', id }); return; }
+    const s = shotAt(T, clock.t); if (!s || clock.t - s.start < MIN_SHOT || s.start + s.dur - clock.t < MIN_SHOT) return;
+    const id = run([{ op: 'split_shot', shot: s.id, at: clock.t - s.start }]); if (id) setSel({ kind: 'shot', id });
+  };
   const del = () => {
     if (!sel) return;
     if (sel.kind === 'shot') run([{ op: 'delete_shot', shot: sel.id }]);
@@ -219,7 +240,7 @@ function Editor({ e, back, setMode }) {
   }), [clock, sel]);
 
   const applyDraft = (res) => {
-    update(e.id, (cur) => { const d = cur.data; const next = { ...d, scenes: fitDurations(mergeDraft(d.scenes || [], res, ai.scope)) }; return { ...cur, data: { ...next, stages: Number.isInteger(ai.scope) ? next.stages : builtFrom({ ...e, data: next }) } }; });
+    update(e.id, (cur) => { const d = cur.data; const next = keepAnchors(d, { ...d, scenes: fitDurations(mergeDraft(d.scenes || [], res, ai.scope)) }); return { ...cur, data: { ...next, stages: Number.isInteger(ai.scope) ? next.stages : builtFrom({ ...e, data: next }) } }; });
     setSel(null);
   };
   const st = stageState(e);
@@ -306,15 +327,7 @@ function Monitor({ clock, tl, cues, cfg, preset, out, media, playing, setPlaying
       const c = cv.current; if (!c) return;
       const t = clock.t, m = model.current;
       // keep clips in step with the clock
-      const s = shotAt(m.tl, t);
-      let vid = null;
-      if (s?.f.video) {
-        vid = media.vid(s.f.video);
-        const want = Math.min((vid.duration || 1e9) - 0.03, clipTime(s, t));
-        if (clock.playing) { if (vid.paused) { vid.currentTime = want; vid.play().catch(() => {}); } else if (Math.abs(vid.currentTime - want) > 0.3) vid.currentTime = want; }
-        else { if (!vid.paused) vid.pause(); if (Math.abs(vid.currentTime - want) > 0.03 && !vid.seeking) vid.currentTime = want; }
-      }
-      media.pauseAll(clock.playing ? vid : null);
+      const vid = syncClips(m.tl, t, media, clock.playing);
       if (media.dirty || t !== lastT || (vid && !vid.paused)) {
         media.dirty = false; lastT = t;
         const dpr = Math.min(2, devicePixelRatio || 1);
@@ -355,6 +368,7 @@ function Monitor({ clock, tl, cues, cfg, preset, out, media, playing, setPlaying
 // ---------- Timeline ----------
 const ROWS = [
   { k: 'video', label: 'Video', icon: Film, h: 66 },
+  { k: 'clips', label: 'Clips', icon: Volume2, h: 34, mix: true },
   { k: 'text', label: 'Titles', icon: Type, h: 30 },
   { k: 'dialogue', label: 'Dialogue', icon: Mic, h: 34, mix: true },
   { k: 'music', label: 'Music', icon: Music, h: 34, mix: true },
@@ -367,6 +381,7 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
   const scroll = useRef(), head = useRef(), tcRef = useRef();
   const [px, setPx] = useState(null);
   const [drop, setDrop] = useState(null); // insertion marker x
+  const [ghost, setGhost] = useState(null); // dialogue line being dragged
   const tlRef = useRef(tl); tlRef.current = tl;
   const fit = useCallback(() => { const w = scroll.current?.clientWidth || 800; setPx(clamp((w - 40) / Math.max(5, tl.total), 4, 400)); }, [tl.total]);
   useEffect(() => { if (px == null) fit(); }, [px, fit]);
@@ -381,8 +396,8 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
   useEffect(() => { clock.set(clock.t); }, [P, clock]);
   const step = STEPS.find((s) => s * P >= 70) || 300;
   const timeAt = (ev) => { const r = scroll.current.getBoundingClientRect(); return (ev.clientX - r.left + scroll.current.scrollLeft) / pxRef.current; };
-  const snaps = (skip) => [0, clock.t, ...tlRef.current.shots.flatMap((s) => (s.id === skip ? [] : [s.start, s.start + s.dur]))];
-  const snap = (x, skip) => { for (const p of snaps(skip)) if (Math.abs(p - x) * pxRef.current < 7) return p; return x; };
+  const snaps = () => [0, clock.t, ...tlRef.current.shots.flatMap((s) => [s.start, s.start + s.dur])];
+  const snap = (x, to = snaps()) => { for (const p of to) if (Math.abs(p - x) * pxRef.current < 7) return p; return x; };
 
   // Scrub on ruler / empty lane
   const scrub = (ev) => {
@@ -396,13 +411,17 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
   const drag = (ev, item, mode) => {
     if (ev.button !== 0) return;
     ev.stopPropagation();
-    const x0 = ev.clientX, orig = { start: item.start, dur: item.dur };
+    const x0 = ev.clientX, orig = { start: item.start, dur: item.dur, seek: +item.seek || 0, clip: item.clip };
     let moved = false, target = null;
     const mv = (m) => {
       const dx = (m.clientX - x0) / pxRef.current;
       if (!moved && Math.abs(m.clientX - x0) < 4) return;
       moved = true;
-      if (item.kind === 'shot' && mode === 'trim') run([{ op: 'set_shot', shot: item.id, set: { duration: Math.max(0.5, Math.round((snap(orig.start + orig.dur + dx, item.id) - orig.start) * 100) / 100) } }]);
+      if (item.kind === 'shot' && mode === 'trim') run([{ op: 'set_shot', shot: item.id, set: { duration: Math.max(MIN_SHOT, Math.round((snap(orig.start + orig.dur + dx, [clock.t]) - orig.start) * 100) / 100) } }]);
+      else if (item.kind === 'shot' && mode === 'head') {
+        const by = clamp(r2(dx), orig.clip ? -orig.seek : -600, orig.dur - MIN_SHOT);
+        run([{ op: 'set_shot', shot: item.id, set: { duration: r2(orig.dur - by), ...(orig.clip ? { seek: r2(orig.seek + by) } : {}) } }]);
+      }
       else if (item.kind === 'shot') {
         const tp = timeAt(m), T = tlRef.current, s = shotAt(T, tp);
         if (!s || s.id === item.id) { target = null; setDrop(null); return; }
@@ -410,7 +429,8 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
         target = before ? { before: s.id } : { after: s.id };
         setDrop((before ? s.start : s.start + s.dur) * pxRef.current);
       } else {
-        const set = mode === 'trim' ? { duration: Math.max(0.5, Math.round((snap(orig.start + orig.dur + dx) - orig.start) * 100) / 100) } : anchor(tlRef.current, Math.max(0, snap(orig.start + dx)));
+        const head = mode === 'head' && Math.min(orig.start + orig.dur - 0.5, Math.max(0, item.kind === 'cue' ? orig.start - orig.seek : 0, snap(orig.start + dx)));
+        const set = mode === 'head' ? { ...anchor(tlRef.current, head), duration: r2(orig.start + orig.dur - head), ...(item.kind === 'cue' ? { seek: r2(orig.seek + head - orig.start) } : {}) } : mode === 'trim' ? { duration: Math.max(0.5, Math.round((snap(orig.start + orig.dur + dx) - orig.start) * 100) / 100) } : anchor(tlRef.current, Math.max(0, snap(orig.start + dx)));
         run([{ op: item.kind === 'cue' ? 'set_cue' : 'set_title', id: item.id, set }]);
       }
     };
@@ -422,9 +442,31 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
     select({ kind: item.kind, id: item.id });
   };
+  // Drag a line of dialogue in time, within its shot or onto another one.
+  const dragLine = (ev, l) => {
+    if (ev.button !== 0) return;
+    ev.stopPropagation(); select({ kind: 'line', id: l.shot, line: l.line });
+    const x0 = ev.clientX; let to = null;
+    const mv = (m) => { if (to == null && Math.abs(m.clientX - x0) < 4) return; to = clamp(snap(l.start + (m.clientX - x0) / pxRef.current), 0, Math.max(0, tlRef.current.total - 0.1)); setGhost({ key: l.shot + l.line, start: to }); };
+    const up = () => {
+      removeEventListener('pointermove', mv); removeEventListener('pointerup', up); setGhost(null);
+      const s = to != null && shotAt(tlRef.current, to); if (!s) return;
+      run([{ op: 'move_line', shot: l.shot, line: l.line, to: s.id, at: to - s.start }]);
+      select({ kind: 'line', id: s.id, line: s.id === l.shot ? l.line : (s.f.dialogue || []).length });
+    };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  };
   const isSel = (kind, id, line) => sel?.kind === kind && sel.id === id && (line == null || sel.line === line);
   const setMix = (k, patch) => run([{ op: 'set_mix', set: { [k]: patch } }]);
-  const zoom = (f) => setPx((p) => clamp((p || 30) * f, 4, 400));
+  // Zoom around a point on screen (the pointer, or the playhead), so it stays put.
+  const hold = useRef(null);
+  const zoom = useCallback((f, x) => { const sc = scroll.current, p = pxRef.current; if (x == null) { x = clock.t * p - sc.scrollLeft; if (x < 0 || x > sc.clientWidth) x = sc.clientWidth / 2; } hold.current = { t: (sc.scrollLeft + x) / p, x }; setPx(clamp(p * f, 4, 400)); }, [clock]);
+  useLayoutEffect(() => { const h = hold.current; hold.current = null; if (h) scroll.current.scrollLeft = h.t * P - h.x; }, [P]);
+  useEffect(() => {
+    const sc = scroll.current, on = (ev) => { if (!ev.ctrlKey && !ev.metaKey) return; ev.preventDefault(); zoom(ev.deltaY < 0 ? 1.15 : 1 / 1.15, ev.clientX - sc.getBoundingClientRect().left); };
+    sc.addEventListener('wheel', on, { passive: false }); return () => sc.removeEventListener('wheel', on);
+  }, [zoom]);
+  const over = tl.lines.filter((l) => l.over).length;
 
   return (
     <div className="tlx">
@@ -432,7 +474,7 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
         <button className="btn ghost sm icon" onClick={() => setPlaying(!playing)} title="Play (Space)">{playing ? <Pause size={15} /> : <Play size={15} />}</button>
         <span className="mono-tc" ref={tcRef}>{tc(clock.t, fps)}</span>
         <span className="tlx-sep" />
-        <button className="btn ghost sm" onClick={tools.splitAt} title="Split at playhead (S)"><Scissors size={14} />Split</button>
+        <button className="btn ghost sm" onClick={tools.splitAt} title={sel?.kind === 'cue' ? 'Split sound at playhead (S)' : 'Split at playhead (S)'}><Scissors size={14} />Split</button>
         <button className="btn ghost sm icon" onClick={tools.dup} disabled={sel?.kind !== 'shot'} title="Duplicate (Ctrl D)"><Copy size={14} /></button>
         <button className="btn ghost sm icon" onClick={tools.del} disabled={!sel} title="Delete (Del)"><Trash2 size={14} /></button>
         <span className="tlx-sep" />
@@ -442,6 +484,7 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
         <button className="btn ghost sm" onClick={() => tools.addCue('ambience')}><Wind size={14} />Ambience</button>
         <button className="btn ghost sm" onClick={() => tools.addCue('sfx')}><AudioLines size={14} />SFX</button>
         <span className="sp" />
+        {over > 0 && <button className="btn ghost sm" onClick={() => run([{ op: 'fit_lines' }])} title="Lengthen shots until their dialogue fits"><Mic size={14} />Fit dialogue ({over})</button>}
         <span className="small mute">{tl.shots.length} shots · {mmss(tl.total)}</span>
         <button className="btn ghost sm icon" onClick={() => zoom(1 / 1.4)} title="Zoom out"><ZoomOut size={15} /></button>
         <input type="range" min="4" max="400" value={P} onChange={(ev) => setPx(+ev.target.value)} className="tlx-zoom" />
@@ -462,7 +505,7 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
             </div>
           ); })}
         </div>
-        <div className="tlx-scroll" ref={scroll} onWheel={(ev) => { if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); zoom(ev.deltaY < 0 ? 1.15 : 1 / 1.15); } }}>
+        <div className="tlx-scroll" ref={scroll}>
           <div className="tlx-content" style={{ width }}>
             <div className="tlx-ruler" onPointerDown={scrub}>
               {Array.from({ length: Math.ceil((tl.total + 8) / step) + 1 }, (_, i) => <span key={i} style={{ left: i * step * P }}>{mmss(i * step)}</span>)}
@@ -473,29 +516,33 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
             <div className="tlx-lane" style={{ height: ROWS[0].h }} onPointerDown={scrub}>
               {tl.shots.map((s) => (
                 <div key={s.id} className={'tlx-clip pic' + (isSel('shot', s.id) ? ' sel' : '') + (s.f.key ? ' key' : '')} style={{ left: s.start * P, width: Math.max(3, s.dur * P - 2) }}
-                  onPointerDown={(ev) => drag(ev, { kind: 'shot', id: s.id, start: s.start, dur: s.dur }, 'move')} onDoubleClick={() => clock.set(s.start)}>
-                  {s.f.image ? <img src={assetUrl(s.f.image)} alt="" draggable={false} /> : <div className="ph-art">{s.f.action}</div>}
+                  onPointerDown={(ev) => drag(ev, shotItem(s), 'move')} onDoubleClick={() => clock.set(s.start)}>
+                  <Thumb f={s.f} />
                   <span className="lbl">{s.scene + 1}.{+s.path.split('.f')[1] + 1} {s.f.shot || ''}</span>
                   {s.f.video && <Film size={11} className="badge" />}{s.f.key && <Star size={11} className="badge l" />}
                   {s.f.transition && s.f.transition !== 'cut' && <span className="trans" style={{ width: Math.max(8, Math.min(s.dur, +s.f.tdur || 0.5) * P) }} title={TRANSITIONS.find((x) => x[0] === s.f.transition)?.[1]} />}
-                  <i className="trim" onPointerDown={(ev) => drag(ev, { kind: 'shot', id: s.id, start: s.start, dur: s.dur }, 'trim')} />
+                  <i className="trim l" onPointerDown={(ev) => drag(ev, shotItem(s), 'head')} />
+                  <i className="trim" onPointerDown={(ev) => drag(ev, shotItem(s), 'trim')} />
                 </div>
               ))}
               {drop != null && <div className="tlx-drop" style={{ left: drop - 1 }} />}
             </div>
             <div className="tlx-lane" style={{ height: ROWS[1].h }} onPointerDown={scrub}>
-              {tl.titles.map((x) => <Clip key={x.id} cls={'title ' + x.style} item={{ kind: 'title', ...x }} P={P} sel={isSel('title', x.id)} drag={drag}>{x.text || TITLE_STYLES.find((s) => s[0] === x.style)?.[1]}</Clip>)}
+              {tl.shots.filter((s) => s.f.video).map((s) => <ClipSound key={s.id} s={s} P={P} sel={isSel('shot', s.id)} onSelect={(ev) => { ev.stopPropagation(); select({ kind: 'shot', id: s.id }); }} />)}
             </div>
             <div className="tlx-lane" style={{ height: ROWS[2].h }} onPointerDown={scrub}>
+              {tl.titles.map((x) => <Clip key={x.id} cls={'title ' + x.style} item={{ kind: 'title', ...x }} P={P} sel={isSel('title', x.id)} drag={drag}>{x.text || TITLE_STYLES.find((s) => s[0] === x.style)?.[1]}</Clip>)}
+            </div>
+            <div className="tlx-lane" style={{ height: ROWS[3].h }} onPointerDown={scrub}>
               {tl.lines.map((l) => { const shot = tl.shots.find((s) => s.path === l.path); const col = speakerColor(cfg, l.d.speaker, ents, l.d.color); return (
-                <div key={l.path + '.' + l.line} className={'tlx-clip vo' + (l.d.audio ? ' done' : '') + (l.over ? ' over' : '') + (isSel('line', shot?.id, l.line) ? ' sel' : '')} style={{ left: l.start * P, width: Math.max(4, l.dur * P - 2), '--c': col }}
-                  onPointerDown={(ev) => { ev.stopPropagation(); select({ kind: 'line', id: shot?.id, line: l.line }); }} onDoubleClick={() => clock.set(l.start)} title={l.d.text}>
+                <div key={l.path + '.' + l.line} className={'tlx-clip vo' + (l.d.audio ? ' done' : '') + (l.over ? ' over' : '') + (isSel('line', shot?.id, l.line) ? ' sel' : '')} style={{ left: (ghost?.key === l.shot + l.line ? ghost.start : l.start) * P, width: Math.max(4, l.dur * P - 2), '--c': col }}
+                  onPointerDown={(ev) => dragLine(ev, l)} onDoubleClick={() => clock.set(l.start)} title={l.d.text}>
                   <b>{ents[l.d.speaker]?.name || ''}</b> {l.d.text}
                 </div>); })}
             </div>
             {['music', 'ambience', 'sfx'].map((k, i) => (
-              <div key={k} className="tlx-lane" style={{ height: ROWS[3 + i].h }} onPointerDown={scrub}>
-                {tl.cues.filter((c) => (c.kind || 'sfx') === k).map((c) => <Clip key={c.id} cls={'cue ' + k + (c.audio ? ' done' : '')} item={{ kind: 'cue', ...c }} P={P} sel={isSel('cue', c.id)} drag={drag}>{c.label || c.prompt || k}</Clip>)}
+              <div key={k} className="tlx-lane" style={{ height: ROWS[4 + i].h }} onPointerDown={scrub}>
+                {tl.cues.filter((c) => (c.kind || 'sfx') === k).map((c) => <Clip key={c.id} cls={'cue ' + k + (c.audio ? ' done' : '')} item={{ kind: 'cue', ...c }} P={P} sel={isSel('cue', c.id)} drag={drag} wave={c.audio}>{c.label || c.prompt || k}</Clip>)}
               </div>
             ))}
             <div className="tlx-head" ref={head}><i /></div>
@@ -506,11 +553,43 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
   );
 }
 
-function Clip({ cls, item, P, sel, drag, children }) {
-  const it = { kind: item.kind, id: item.id, start: item.start, dur: item.dur };
+const r2 = (x) => Math.round(x * 100) / 100;
+const shotItem = (s) => ({ kind: 'shot', id: s.id, start: s.start, dur: s.dur, seek: s.f.seek, clip: !!s.f.video });
+
+function Thumb({ f }) {
+  const poster = usePoster(f.image ? null : f.video, f.seek), src = f.image ? assetUrl(f.image) : poster;
+  return src ? <img src={src} alt="" draggable={false} /> : <div className="ph-art">{f.action}</div>;
+}
+// Waveform of the part of a sound that plays.
+function Wave({ sound, from = 0, dur, loop, vol = 1 }) {
+  const cv = useRef();
+  useEffect(() => {
+    const c = cv.current; if (!c || !sound?.peaks) return;
+    const n = Math.max(1, Math.min(1600, Math.round(dur * 40))), len = sound.peaks.length, x = c.getContext('2d');
+    c.width = n; c.height = 40; x.fillStyle = getComputedStyle(c).color;
+    for (let i = 0; i < n; i++) { let k = Math.floor(((from + (i / n) * dur) / sound.dur) * len); if (loop) k %= len; const h = Math.max(1, Math.min(1, (sound.peaks[k] || 0) * vol) * 38); if (k < len) x.fillRect(i, (40 - h) / 2, 1, h); }
+  }, [sound, from, dur, loop, vol]);
+  return <canvas ref={cv} className="wave" />;
+}
+function ClipSound({ s, P, sel, onSelect }) {
+  const f = s.f, sound = useSound(f.video);
+  if (sound?.none) return null;
+  return (
+    <div className={'tlx-clip snd' + (sel ? ' sel' : '') + (f.mute ? ' off' : '')} style={{ left: s.start * P, width: Math.max(3, s.dur * P - 2) }} onPointerDown={onSelect} title={f.mute ? 'Muted' : `Volume ${Math.round((f.volume ?? 1) * 100)}%`}>
+      {sound?.peaks && <Wave sound={sound} from={+f.seek || 0} dur={s.dur} vol={f.volume ?? 1} />}
+      {f.mute && <VolumeX size={12} className="badge" />}
+    </div>
+  );
+}
+
+function Clip({ cls, item, P, sel, drag, wave, children }) {
+  const it = { kind: item.kind, id: item.id, start: item.start, dur: item.dur, seek: item.seek };
+  const sound = useSound(wave);
   return (
     <div className={'tlx-clip ' + cls + (sel ? ' sel' : '')} style={{ left: item.start * P, width: Math.max(6, item.dur * P - 2) }} onPointerDown={(ev) => drag(ev, it, 'move')} title={typeof children === 'string' ? children : ''}>
+      {sound?.peaks && <Wave sound={sound} from={+item.seek || 0} dur={item.dur} loop={item.kind === 'cue' && cls.includes('ambience')} vol={item.volume ?? 0.8} />}
       <span className="ell">{children}</span>
+      <i className="trim l" onPointerDown={(ev) => drag(ev, it, 'head')} />
       <i className="trim" onPointerDown={(ev) => drag(ev, it, 'trim')} />
     </div>
   );
@@ -584,6 +663,10 @@ function cutText(e, ents) {
 }
 
 // ---------- Shot bin ----------
+function BinArt({ f }) {
+  const poster = usePoster(f.image ? null : f.video, f.seek), src = f.image ? assetUrl(f.image) : poster;
+  return src ? <img src={src} alt="" /> : <span><Clapperboard size={16} /></span>;
+}
 function ShotBin({ e, tl, t, sel, select, run }) {
   const { sid, toast } = useStudio();
   const inp = useRef();
@@ -593,9 +676,11 @@ function ShotBin({ e, tl, t, sel, select, run }) {
     for (const f of files) {
       try {
         const a = await api.upload(sid, f);
-        const isVid = f.type.startsWith('video');
-        let dur = 3;
-        if (isVid) dur = await new Promise((ok) => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => ok(Math.round(v.duration * 10) / 10 || 3); v.onerror = () => ok(3); v.src = assetUrl(a.id); });
+        const isVid = f.type.startsWith('video'), isAud = f.type.startsWith('audio');
+        const len = isVid ? await probe(a.id) : isAud ? (await soundInfo(a.id))?.dur : 3;
+        if (isAud && !len) throw new Error(`Couldn't read ${f.name}`);
+        const dur = Math.round((len || 3) * 100) / 100;
+        if (isAud) { const id = run([{ op: 'add_cue', set: { kind: dur > 8 ? 'music' : 'sfx', label: f.name.replace(/\.\w+$/, ''), audio: a.id, ...anchor(tl, t), duration: dur, volume: dur > 8 ? 0.6 : 0.9 } }]); select({ kind: 'cue', id }); continue; }
         const id = run([after ? { op: 'add_shot', after, set: { [isVid ? 'video' : 'image']: a.id, duration: dur, action: f.name.replace(/\.\w+$/, '') } } : { op: 'add_scene', set: { summary: 'Imported' } }]);
         if (!after && id) run([{ op: 'set_shot', shot: id, set: { [isVid ? 'video' : 'image']: a.id, duration: dur } }]);
         after = id || after;
@@ -604,14 +689,14 @@ function ShotBin({ e, tl, t, sel, select, run }) {
   };
   let last = -1;
   return (
-    <div onDragOver={(ev) => ev.preventDefault()} onDrop={(ev) => { ev.preventDefault(); imp([...ev.dataTransfer.files].filter((f) => /^(image|video)\//.test(f.type))); }}>
-      <input ref={inp} type="file" accept="image/*,video/*" multiple hidden onChange={(ev) => { imp([...ev.target.files]); ev.target.value = ''; }} />
+    <div onDragOver={(ev) => ev.preventDefault()} onDrop={(ev) => { ev.preventDefault(); imp([...ev.dataTransfer.files].filter((f) => /^(image|video|audio)\//.test(f.type))); }}>
+      <input ref={inp} type="file" accept="image/*,video/*,audio/*" multiple hidden onChange={(ev) => { imp([...ev.target.files]); ev.target.value = ''; }} />
       <button className="btn sm" style={{ width: '100%', justifyContent: 'center', marginBottom: 12 }} onClick={() => inp.current.click()}><Upload size={14} />Import media</button>
       <div className="bin">
         {tl.shots.map((s) => { const h = s.scene !== last; last = s.scene; return [
           h && <div key={'h' + s.scene} className="bin-h">{s.scene + 1}. {e.data.scenes[s.scene].summary || 'Scene'}</div>,
           <div key={s.id} className={'bin-it' + (sel?.id === s.id ? ' sel' : '') + (cur?.id === s.id ? ' on' : '')} onClick={() => select({ kind: 'shot', id: s.id }, s.start)}>
-            {s.f.image ? <img src={assetUrl(s.f.image)} alt="" /> : s.f.video ? <video src={assetUrl(s.f.video)} muted preload="metadata" /> : <span><Clapperboard size={16} /></span>}
+            <BinArt f={s.f} />
             <small>{s.dur}s</small>
           </div>,
         ]; })}
@@ -715,8 +800,9 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
           </div>
           {(f.focus || f.zoom) && <button className="btn ghost sm" onClick={() => set({ focus: undefined, zoom: undefined })}>Reset</button>}
         </div>
-        {f.video && <div><label className="f">Clip starts at (s)</label><input className="inp" type="number" min="0" step="0.1" value={f.seek || 0} onChange={(ev) => set({ seek: +ev.target.value })} /></div>}
-        <FrameInspector e={e} path={shot.path} frame={f} scene={e.data.scenes[shot.scene]} medium="anime" onChange={(nf) => run([{ op: 'set_shot', shot: f.id, set: nf }])} />
+        {f.video && <ClipCard f={f} set={set} />}
+        {tl.lines.some((l) => l.shot === f.id && l.over) && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => run([{ op: 'fit_lines', shot: f.id }])}><Mic size={13} />Fit shot to dialogue</button>}
+        <FrameInspector e={e} path={shot.path} frame={f} scene={e.data.scenes[shot.scene]} medium="anime" onVoice={(id, audio) => run([{ op: 'set_line', id, set: { audio } }])} onChange={(nf) => run([{ op: 'set_shot', shot: f.id, set: nf }])} />
       </div>
     );
   }
@@ -741,6 +827,23 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
   );
 }
 
+// The clip on a shot: where it starts, how loud its own sound is.
+function ClipCard({ f, set }) {
+  const sound = useSound(f.video), [busy, go] = useAsync();
+  const whole = () => go(async () => { const d = await probe(f.video); if (d) set({ duration: Math.max(MIN_SHOT, r2(d - (+f.seek || 0))) }); });
+  return (
+    <div className="card pad col" style={{ gap: 10 }}>
+      <div className="row"><b className="sp">Clip</b><button className="btn ghost sm" disabled={busy} onClick={whole}>Use full length</button><button className="btn ghost sm icon danger" title="Remove clip" onClick={() => set({ video: undefined, seek: undefined })}><Trash2 size={13} /></button></div>
+      <div className="grid2" style={{ gridTemplateColumns: '90px 1fr', gap: 10 }}>
+        <div><label className="f">Starts at (s)</label><input className="inp" type="number" min="0" step="0.1" value={f.seek || 0} onChange={(ev) => set({ seek: Math.max(0, +ev.target.value) })} /></div>
+        <div><label className="f">Clip audio {sound?.none ? '' : f.mute ? 'muted' : `${Math.round((f.volume ?? 1) * 100)}%`}</label>
+          {sound?.none ? <span className="small mute">No sound in this clip</span> : <div className="row"><input type="range" min="0" max="1.5" step="0.05" value={f.volume ?? 1} disabled={!!f.mute} onChange={(ev) => set({ volume: +ev.target.value })} style={{ flex: 1, minWidth: 0 }} /><button className="btn ghost sm icon" onClick={() => set({ mute: !f.mute })} title={f.mute ? 'Unmute' : 'Mute'}>{f.mute ? <VolumeX size={13} /> : <Volume2 size={13} />}</button></div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function LineCard({ f, k, line, cfg, run }) {
   const jobs = useJobs();
   const { ents, byType, sid, toast } = useStudio();
@@ -757,7 +860,7 @@ function LineCard({ f, k, line, cfg, run }) {
       <div className="row">
         <input className="inp" value={line.direction || ''} onChange={(ev) => set({ direction: ev.target.value })} placeholder="Delivery" />
         {line.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(line.audio)).play()} title="Play"><Play size={13} /></button>}
-        {voiceOn && line.text && <button className="btn sm ai-btn icon" disabled={busy} title="Generate voice" onClick={() => go(async () => { const a = await jobs.run('voice', { text: line.text, character: line.speaker, direction: line.direction }); set({ audio: a.id }); new Audio(assetUrl(a.id)).play(); })}>{busy ? <Spinner /> : <Mic size={13} />}</button>}
+        {voiceOn && line.text && <button className="btn sm ai-btn icon" disabled={busy} title="Generate voice" onClick={() => go(async () => { const a = await jobs.run('voice', { text: line.text, character: line.speaker, direction: line.direction }); run([{ op: 'set_line', ...(line.id ? { id: line.id } : { shot: f.id, line: k }), set: { audio: a.id } }]); new Audio(assetUrl(a.id)).play(); })}>{busy ? <Spinner /> : <Mic size={13} />}</button>}
       </div>
       <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={!!line.hide} onChange={(ev) => set({ hide: ev.target.checked })} />Hide caption</label>
     </div>
@@ -766,7 +869,7 @@ function LineCard({ f, k, line, cfg, run }) {
 
 // ---------- Export ----------
 function ExportDialog({ e, tl, cues, cfg, out, mix, t, onClose }) {
-  const { sid, toast } = useStudio();
+  const { sid, toast, ents } = useStudio();
   const [pick, setPick] = useState(() => new Set([out.preset]));
   const [fps, setFps] = useState(out.fps || 30);
   const [burn, setBurn] = useState(cfg.on);
@@ -801,12 +904,19 @@ function ExportDialog({ e, tl, cues, cfg, out, mix, t, onClose }) {
       try {
         let blob, name;
         if (j.kind === 'video') {
-          blob = await exportVideo({ tl, cues, cfg: { ...cfg, on: burn }, preset: j.p, fps, mix, signal: ac.signal, onProgress: (p) => upd(i, { p }) });
           name = `${base} - ${j.p.group} ${j.p.label}.mp4`;
+          const post = async (q, body) => { const r = await fetch(`/api/series/${sid}/renders?${q}`, { method: 'POST', body }); const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
+          const { file } = await post(`open=1&name=${encodeURIComponent(name)}`);
+          try {
+            const { missing } = await exportVideo({ tl, cues, cfg: { ...cfg, on: burn }, preset: j.p, fps, mix, signal: ac.signal, onProgress: (p) => upd(i, { p }), sink: (data, at) => post(`file=${file}&at=${at}`, data) });
+            const { path } = await post(`file=${file}&end=1`);
+            upd(i, { state: 'done', p: 1, path, name, note: missing ? `${missing} sound${missing === 1 ? '' : 's'} couldn't be read` : '' });
+          } catch (err) { post(`file=${file}&drop=1`).catch(() => {}); throw err; }
+          continue;
         } else if (j.kind === 'srt') { blob = new Blob([toSrt(cues)], { type: 'text/plain' }); name = `${base}.srt`; }
         else if (j.kind === 'vtt') { blob = new Blob([toVtt(cues)], { type: 'text/vtt' }); name = `${base}.vtt`; }
         else if (j.kind === 'thumb') { blob = await exportStill({ tl, cues, cfg, preset: mainPreset, t }); name = `${base} - thumbnail.png`; }
-        else if (j.kind === 'script') { blob = new Blob([cutText(e, {})], { type: 'text/plain' }); name = `${base} - script.txt`; }
+        else if (j.kind === 'script') { blob = new Blob([cutText(e, ents)], { type: 'text/plain' }); name = `${base} - script.txt`; }
         else { blob = new Blob([[['Type', 'Name', 'Start', 'Length', 'Prompt'], ...tl.cues.map((c) => [c.kind, c.label, mmss(c.start), c.dur, (c.prompt || '').replace(/\s+/g, ' ')])].map((r) => r.join('\t')).join('\n')], { type: 'text/tab-separated-values' }); name = `${base} - cue sheet.tsv`; }
         const path = await save(blob, name);
         upd(i, { state: 'done', p: 1, path, url: URL.createObjectURL(blob), name });
@@ -851,7 +961,7 @@ function ExportDialog({ e, tl, cues, cfg, out, mix, t, onClose }) {
         <div className="col" style={{ gap: 8 }}>
           {jobs.map((j) => (
             <div key={j.id} className={'xp-job ' + j.state}>
-              <span className="sp"><b>{j.label}</b>{j.error && <small className="bad"> {j.error}</small>}</span>
+              <span className="sp"><b>{j.label}</b>{(j.error || j.note) && <small className="bad"> {j.error || j.note}</small>}</span>
               {j.state === 'run' && j.kind === 'video' && <><div className="bar" style={{ width: 160 }}><i style={{ width: `${j.p * 100}%` }} /></div><span className="small mute">{Math.round(j.p * 100)}%</span></>}
               {j.state === 'run' && j.kind !== 'video' && <Spinner />}
               {j.state === 'done' && <><Check size={15} className="ok" />{j.url && <a className="btn ghost sm" href={j.url} download={j.name}><Download size={13} /></a>}</>}

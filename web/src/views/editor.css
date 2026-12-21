@@ -64,6 +64,13 @@
 .tlx-clip:active { cursor: grabbing; }
 .tlx-clip .trim { position: absolute; right: 0; top: 0; bottom: 0; width: 7px; cursor: ew-resize; }
 .tlx-clip .trim:hover, .tlx-clip.sel .trim { background: color-mix(in srgb, var(--text) 25%, transparent); }
+.tlx-clip .trim.l { left: 0; right: auto; }
+.tlx-clip .wave { position: absolute; inset: 0; width: 100%; height: 100%; color: inherit; opacity: .35; pointer-events: none; }
+.tlx-clip .ell { position: relative; }
+.tlx-clip.snd { padding: 0; cursor: pointer; color: var(--acc2-ink); background: color-mix(in srgb, var(--acc2) 12%, var(--panel)); border-color: color-mix(in srgb, var(--acc2) 32%, transparent); }
+.tlx-clip.snd .wave { opacity: .7; }
+.tlx-clip.snd.off { opacity: .45; }
+.tlx-clip.snd .badge { color: var(--text2); filter: none; }
 .tlx-clip.sel { outline: 2px solid var(--acc); outline-offset: 0; z-index: 2; }
 .tlx-clip.pic { padding: 0; background: var(--media); border-color: #ffffff18; }
 .tlx-clip.pic img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
