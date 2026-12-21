@@ -132,7 +132,7 @@
 .bin-it img, .bin-it video { width: 100%; height: 100%; object-fit: cover; }
 .bin-it small { position: absolute; right: 4px; bottom: 3px; font-size: 10px; color: #fff; background: #0009; padding: 0 5px; border-radius: 6px; }
 .bin-it.on { border-color: var(--acc2); }
-.bin-it.sel { border-color: var(--acc); }
+.bin-it.sel { border-color: var(--acc); padding: 0; background-image: none; }
 
 /* Captions & inspector */
 .cap .tog, .tog { cursor: pointer; }

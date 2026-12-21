@@ -531,7 +531,7 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
               {tl.shots.filter((s) => s.f.video).map((s) => <ClipSound key={s.id} s={s} P={P} sel={isSel('shot', s.id)} onSelect={(ev) => { ev.stopPropagation(); select({ kind: 'shot', id: s.id }); }} />)}
             </div>
             <div className="tlx-lane" style={{ height: ROWS[2].h }} onPointerDown={scrub}>
-              {tl.titles.map((x) => <Clip key={x.id} cls={'title ' + x.style} item={{ kind: 'title', ...x }} P={P} sel={isSel('title', x.id)} drag={drag}>{x.text || TITLE_STYLES.find((s) => s[0] === x.style)?.[1]}</Clip>)}
+              {tl.titles.map((x) => <Clip key={x.id} cls={'title ' + x.style} item={{ ...x, kind: 'title' }} P={P} sel={isSel('title', x.id)} drag={drag}>{x.text || TITLE_STYLES.find((s) => s[0] === x.style)?.[1]}</Clip>)}
             </div>
             <div className="tlx-lane" style={{ height: ROWS[3].h }} onPointerDown={scrub}>
               {tl.lines.map((l) => { const shot = tl.shots.find((s) => s.path === l.path); const col = speakerColor(cfg, l.d.speaker, ents, l.d.color); return (
@@ -542,7 +542,7 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
             </div>
             {['music', 'ambience', 'sfx'].map((k, i) => (
               <div key={k} className="tlx-lane" style={{ height: ROWS[4 + i].h }} onPointerDown={scrub}>
-                {tl.cues.filter((c) => (c.kind || 'sfx') === k).map((c) => <Clip key={c.id} cls={'cue ' + k + (c.audio ? ' done' : '')} item={{ kind: 'cue', ...c }} P={P} sel={isSel('cue', c.id)} drag={drag} wave={c.audio}>{c.label || c.prompt || k}</Clip>)}
+                {tl.cues.filter((c) => (c.kind || 'sfx') === k).map((c) => <Clip key={c.id} cls={'cue ' + k + (c.audio ? ' done' : '')} item={{ ...c, kind: 'cue' }} P={P} sel={isSel('cue', c.id)} drag={drag} wave={c.audio}>{c.label || c.prompt || k}</Clip>)}
               </div>
             ))}
             <div className="tlx-head" ref={head}><i /></div>
