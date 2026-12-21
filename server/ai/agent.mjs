@@ -7,6 +7,8 @@ import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
 import { keepPictured } from '../../shared/seen.js';
 import * as director from './director.mjs';
+import { estimateFor } from './costs.mjs';
+import { planOf } from '../../shared/budget.js';
 import { approve, builtFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
 import { FORMATS } from '../../shared/schema.js';
 import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
@@ -14,7 +16,7 @@ import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES,
 const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map', 'param'];
 
 const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
-  + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. Stages: script → storyboard → production → delivery.`
+  + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. plan{tier(saver|standard|showcase), model(clip model id), sound(clips keep their own sound), grid(four shots per drawing), limit(USD, production stops there)}. An anime shot's bank is the id of an earlier shot whose drawing it reuses. Stages: script → storyboard → production → delivery. Produce stills first, let the user look, then animate; production_status gives the price.`
   + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
   + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
   + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts). Character values are set with set_param.`
@@ -37,7 +39,7 @@ const TOOLS = [
   { name: 'production_status', description: 'Director: list stage status and what media is still missing for a chapter/episode.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'edit_cut', description: 'Video editor: change an anime episode cut with a batch of operations, applied in order and saved as one undoable step. ' + 'Shots, cues and titles are addressed by id (see the cut listing); lines by shot id + line index. Ops: set_shot{shot,set:{duration,shot,angle,move,action,transition,tdur,focus:{x,y},zoom,seek(sec into the clip),volume(0-1.5, sound of the clip),mute(bool, sound of the clip),key}}, add_shot{after?|scene?,set}, duplicate_shot{shot}, delete_shot{shot}, move_shot{shot,after|before}, split_shot{shot,at(sec into shot)}, set_line{shot,line,set:{text,speaker,direction,color,hide,at(sec into shot)}}, move_line{shot,line,to(shot id),at(sec)}, fit_lines{shot?} (lengthen shots until dialogue fits), add_line{shot,line?,set}, delete_line{shot,line}, set_scene{scene(index),set:{summary,location,time,mood}}, add_scene{at?,set}, delete_scene{scene}, add_cue{set:{kind(music|ambience|sfx),label,prompt,at(shot id),offset,duration,volume}}, set_cue{id,set}, split_cue{id,at(sec into cue)}, delete_cue{id}, add_title{set:{style,text,sub,at,offset,duration}}, set_title{id,set}, delete_title{id}, set_captions{set}, set_output{set:{preset,fps,guides}}, set_mix{set:{clips|dialogue|music|ambience|sfx:{vol,mute}}}.', parameters: { type: 'object', properties: { id: { type: 'string' }, ops: { type: 'array', items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'] } } }, required: ['id', 'ops'] } },
   { name: 'editor', description: 'Video editor: move the playhead (seconds), select a shot/cue/title id, start or stop playback, or show a left panel (script|captions|media).', parameters: { type: 'object', properties: { seek: { type: 'number' }, select: { type: 'string' }, play: { type: 'boolean' }, panel: { type: 'string', enum: ['script', 'captions', 'media'] } } } },
-  { name: 'run_director', description: 'Director: generate all missing media for a chapter/episode in order (panel/shot art, animation clips, voice lines, music, SFX) and place it. Can be slow and costs credits; only when the user asks to produce/generate.', parameters: { type: 'object', properties: { id: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['image', 'video', 'voice', 'music', 'sfx'] } } }, required: ['id'] } },
+  { name: 'run_director', description: 'Director: generate all missing media for a chapter/episode in order (panel/shot art, animation clips (characters speak in them), narration, music, SFX) and place it. Can be slow and costs credits; only when the user asks to produce/generate.', parameters: { type: 'object', properties: { id: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['image', 'video', 'voice', 'music', 'sfx'] } } }, required: ['id'] } },
 ];
 
 function resolveRef(sid, refType, v) {
@@ -254,7 +256,8 @@ async function exec(sid, name, a, { emit, changes, signal }) {
     }
     case 'production_status': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
-      return { stages: stageState(e), missing: jobSummary(planJobs(e)) };
+      const { kinds, total, spent, known } = await estimateFor(Series.get(sid), e.id);
+      return { stages: stageState(e), missing: jobSummary(planJobs(e)), plan: planOf(e), estimateUSD: { kinds, total, complete: known }, spentUSD: spent };
     }
     case 'run_director': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };

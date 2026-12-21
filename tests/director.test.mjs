@@ -37,8 +37,10 @@ test('generated media does not re-open an approved stage', () => {
 test('jobs follow the delivery format', () => {
   const full = planJobs(ep({ format: 'full', scenes })).map((j) => j.kind);
   assert.deepEqual(full.filter((k) => k === 'video').length, 2);
-  const limited = planJobs(ep({ format: 'limited', scenes })).filter((j) => j.kind === 'video');
-  assert.deepEqual(limited.map((j) => j.path), ['s0.f1']);
+  const limited = (plan) => planJobs(ep({ format: 'limited', scenes, plan })).filter((j) => j.kind === 'video').map((j) => j.path);
+  assert.deepEqual(limited({ speech: false }), ['s0.f1']);
+  // Characters speak in clips, so a shot with their lines is animated too.
+  assert.deepEqual(limited(), ['s0.f0', 's0.f1']);
   const motion = planJobs(ep({ format: 'motion', scenes, cues: [{ id: 'c', kind: 'music', prompt: 'piano' }] }));
   assert.ok(!motion.some((j) => j.kind === 'video'));
   assert.ok(motion.some((j) => j.kind === 'music'));

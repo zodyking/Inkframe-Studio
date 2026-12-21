@@ -6,7 +6,7 @@ import {
   Undo2, Redo2, Download, Clapperboard, Sparkles, Wand2, Captions, Film, Image as ImageIcon, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
   FileText, Subtitles, Star, MessageSquareText, SlidersHorizontal, Mic, Square,
 } from 'lucide-react';
-import { MIN_SHOT, stageState, builtFrom, fitDurations, scriptText, planJobs, sunoText } from '@shared/director.js';
+import { MIN_SHOT, spokenIn, stageState, builtFrom, fitDurations, scriptText, planJobs, sunoText } from '@shared/director.js';
 import {
   PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, toVtt, cut, shotAt, anchor, applyOps, keepAnchors, carryMedia, onlyMedia, smartColor, speakerColor,
   CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_POS, TRANSITIONS, TITLE_STYLES, MIX_TRACKS,
@@ -788,7 +788,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
   }
   // Episode
   const chs = byType.chapter || [];
-  const voiced = tl.lines.filter((l) => l.d.audio).length;
+  const voiced = tl.lines.filter((l) => l.d.audio || (l.d.speaker && spokenIn(tl.shots.find((s) => s.id === l.shot)?.f))).length;
   const setData = (p) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...p } }));
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -833,7 +833,7 @@ function LineCard({ f, k, line, cfg, run }) {
   const col = speakerColor(cfg, line.speaker, ents, line.color);
   return (
     <div className="card pad line-card" style={{ '--c': col }}>
-      <div className="row"><select className="sel" value={line.speaker || ''} onChange={(ev) => set({ speaker: ev.target.value })} style={{ color: col, fontWeight: 700 }}><option value="">Speaker</option>{(byType.character || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <div className="row"><select className="sel" value={line.speaker || ''} onChange={(ev) => set({ speaker: ev.target.value })} style={{ color: col, fontWeight: 700 }}><option value="">Narrator</option>{(byType.character || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <input type="color" value={col} onChange={(ev) => set({ color: ev.target.value })} title="Caption color" />
         {line.color && <button className="btn ghost sm" onClick={() => set({ color: undefined })}>Auto</button>}</div>
       <SmartText value={line.text || ''} onChange={(v) => set({ text: v })} placeholder="Line" autoFocus />

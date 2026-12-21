@@ -77,7 +77,7 @@ export function seriesSteps(series, byType) {
     return { progress: list.length ? parts / list.length : 0, done: list.length > 0 && done === list.length, note: list.length ? (done ? `${done} of ${list.length} finished` : count(list.length, one)) : 'Not started' };
   };
   const speaking = new Set(of('episode').flatMap((e) => (e.data.scenes || []).flatMap((s) => (s.shots || []).flatMap((f) => (f.dialogue || []).map((l) => l.speaker))).filter(Boolean)));
-  const voiced = cast.filter((c) => speaking.has(c.id) && c.data.voiceId).length, voices = cast.filter((c) => speaking.has(c.id)).length;
+  const voiced = cast.filter((c) => speaking.has(c.id) && (c.data.voiceId || c.data.voiceDesc)).length, voices = cast.filter((c) => speaking.has(c.id)).length;
   const rows = [
     { id: 'story', group: 'plan', progress: story / 3, note: ['Not started', 'Started', 'Almost there', 'Ready'][story] },
     { id: 'characters', group: 'plan', progress: cast.length ? Math.max(0.15, drawn / cast.length) : 0, note: cast.length ? `${drawn} of ${cast.length} drawn` : 'Not started' },

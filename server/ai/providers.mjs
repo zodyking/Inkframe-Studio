@@ -1,9 +1,10 @@
 import { Secrets, Settings, Usage } from '../db.mjs';
 import * as chatgpt from './chatgpt.mjs';
+import { pickSeconds, pickRes } from '../../shared/budget.js';
 
 // Catalog. kind decides the wire protocol; caps decides which tasks can route here.
 export const PROVIDERS = {
-  openrouter: { name: 'OpenRouter', kind: 'openai', base: 'https://openrouter.ai/api/v1', caps: ['text', 'image', 'video'], key: 'https://openrouter.ai/settings/keys' },
+  openrouter: { name: 'OpenRouter', kind: 'openai', base: 'https://openrouter.ai/api/v1', caps: ['text', 'image', 'video', 'voice', 'music'], key: 'https://openrouter.ai/settings/keys' },
   anthropic: { name: 'Anthropic', kind: 'anthropic', base: 'https://api.anthropic.com/v1', caps: ['text'], key: 'https://console.anthropic.com/settings/keys' },
   openai: { name: 'OpenAI', kind: 'openai', base: 'https://api.openai.com/v1', caps: ['text', 'image', 'voice'], key: 'https://platform.openai.com/api-keys' },
   chatgpt: { name: 'ChatGPT', kind: 'chatgpt', caps: ['text'], signin: true },
@@ -66,8 +67,10 @@ const PRESETS = {
     agent: { best: P(/^anthropic\/claude-fable/, 'anthropic/claude-fable-5.2'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash') },
     write: { best: P(/^anthropic\/claude-opus/, 'anthropic/claude-opus-5.5'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^deepseek\/deepseek-chat|^google\/gemini-[\d.]+-flash$/, 'deepseek/deepseek-chat') },
     quick: { best: P(/^anthropic\/claude-haiku/, 'anthropic/claude-haiku-5.5'), balanced: P(/flash-lite/, 'google/gemini-3.5-flash-lite'), cheap: P(/flash-lite/, 'google/gemini-3.5-flash-lite') },
-    image: { best: P(/^openai\/gpt-image/, 'openai/gpt-image-2'), balanced: P(/^google\/gemini.*image/, 'google/gemini-2.5-flash-image'), cheap: P(/^google\/gemini.*image/, 'google/gemini-2.5-flash-image') },
-    video: { best: P(/^google\/veo/, 'google/veo-3.1'), balanced: P(/kling/, 'kwaivgi/kling-v2.6-pro'), cheap: P(/wan|seedance/, 'alibaba/wan-2.6') },
+    image: { best: P(/^openai\/gpt-image/, 'openai/gpt-image-2'), balanced: P(/^google\/gemini.*flash-image/, 'google/gemini-3.1-flash-image'), cheap: P(/^google\/gemini.*image/, 'google/gemini-3.1-flash-lite-image') },
+    video: { best: P(/seedance-[\d.]+$/, 'bytedance/seedance-2.5'), balanced: P(/seedance-[\d.]+-(mini|fast)$/, 'bytedance/seedance-2.0-mini'), cheap: P(/veo-[\d.]+-lite$/, 'google/veo-3.1-lite') },
+    voice: { best: P(/gemini-[\d.]+-flash-tts$/, 'google/gemini-3.8-flash-tts'), balanced: P(/gemini-[\d.]+-flash-tts$/, 'google/gemini-3.8-flash-tts'), cheap: P(/gemini-[\d.]+-flash-lite-tts$/, 'google/gemini-3.8-flash-lite-tts') },
+    music: { best: P(/lyria-[\d.]+(-pro.*)?$/, 'google/lyria-4'), balanced: P(/lyria-[\d.]+(-pro.*)?$/, 'google/lyria-4'), cheap: P(/lyria-.*clip/, 'google/lyria-3-clip-preview') },
   },
   openai: {
     agent: { best: P(/^gpt-6\.\d+-astra$/, 'gpt-6.3-astra'), balanced: P(/^gpt-6-luna$/, 'gpt-6-luna'), cheap: P(/^gpt-6-luna$/, 'gpt-6-luna') },
@@ -166,10 +169,10 @@ export async function listModels(id, force, cap = 'text') {
     const r = await jfetch(`${p.native}/models?pageSize=200&key=${encodeURIComponent(key)}`);
     list = r.models.map((m) => ({ ...m, id: m.name.replace('models/', '') })).filter((m) => GEMINI_CAP[cap]?.(m.id, m)).map((m) => ({ id: m.id, name: m.displayName || m.id }));
   } else if (id === 'openrouter') {
-    const path = { text: '/models', image: '/images/models', video: '/videos/models' }[cap];
+    const path = { text: '/models', image: '/images/models', video: '/videos/models', voice: '/models?output_modalities=speech', music: '/models?output_modalities=audio' }[cap];
     const r = path ? await jfetch(`${p.base}${path}`, { headers: bearer(key) }) : { data: [] };
-    list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
-      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images }));
+    list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'music' || /lyria|music/i.test(m.id)) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
+      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, audio: m.generate_audio, voices: m.supported_voices }));
   } else if (p.kind === 'openai') {
     const r = await jfetch(`${p.base}/models`, { headers: bearer(key) });
     list = (r.data || []).map((m) => ({ id: m.id, name: m.name || m.id }));
@@ -199,7 +202,9 @@ export async function route(task, override = {}) {
   if (like && !r[task]?.provider && !override.provider) return route(like, override);
   const pin = { ...(r[task] || {}), ...override };
   const cap = TASKS[task]?.cap || 'text';
-  const candidates = pin.provider ? [pin.provider] : ORDER[mode];
+  // Voices and music go to a dedicated service when one is connected, so casting done there keeps working.
+  const order = ['voice', 'music'].includes(cap) ? [...ORDER[mode].filter((x) => x !== 'openrouter'), 'openrouter'] : ORDER[mode];
+  const candidates = pin.provider ? [pin.provider] : order;
   for (const id of candidates) {
     if (!cfg(id).caps?.includes(cap) || !(await connected(id))) continue;
     const rich = await listModels(id, false, cap).catch(() => []);
@@ -332,27 +337,33 @@ export { safeJSON };
 
 // ---------------- Images ----------------
 // refs: [{mime, b64}] reference images for consistency. Returns [{mime, buf}]
-export async function image({ task = 'image', prompt, refs = [], aspect = '1:1', transparent, provider, model, signal }) {
+export async function image({ task = 'image', prompt, refs = [], aspect = '1:1', transparent, resolution, provider, model, signal }) {
   const rt = provider ? { provider, model } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect an image provider in Settings, or copy the prompt to use elsewhere.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
   const p = cfg(rt.provider), key = keyOf(rt.provider);
-  let out = [];
+  let out = [], cost = 0;
   const info = rt.provider === 'openrouter' ? await modelInfo('openrouter', 'image', rt.model) : null;
   const alpha = rt.provider === 'openai' || !!info?.params?.background?.values?.includes?.('transparent');
   // Models without real alpha get a flat white backdrop that the importer keys out.
   if (transparent && !alpha) prompt = prompt.replace(/isolated on a transparent background( \(PNG with alpha channel\))?/g, 'isolated on a flat pure white #FFFFFF background (no checkerboard pattern)');
+  // Tell the model what each reference is for, counting only the ones it will receive.
+  const explain = (n) => { const notes = refs.slice(0, n).map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); if (notes.length) prompt += `\n${notes.join('\n')}`; };
   try {
   if (rt.provider === 'openrouter') {
     const prm = info?.params || {};
     const maxRefs = prm.input_references ? +prm.input_references.max || 0 : info ? 0 : refs.length;
+    explain(maxRefs);
     const body = { model: rt.model, prompt, response_format: 'b64_json' };
+    if (resolution && prm.resolution?.values?.includes?.(resolution)) body.resolution = resolution;
     const ar = pickAspect(aspect, prm.aspect_ratio?.values); if (ar) body.aspect_ratio = ar;
     if (refs.length && maxRefs) body.input_references = refs.slice(0, maxRefs).map((x) => ({ type: 'image_url', image_url: { url: `data:${x.mime};base64,${x.b64}` } }));
     if (transparent && alpha) Object.assign(body, { background: 'transparent', output_format: 'png' });
     const r = await jfetch(`${p.base}/images`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' }, body: JSON.stringify(body) });
+    cost = +r.usage?.cost || 0;
     for (const d of r.data || []) out.push(d.b64_json ? { mime: d.media_type || 'image/png', buf: Buffer.from(d.b64_json, 'base64') } : await fetchMedia(d.url));
   } else if (rt.provider === 'openai') {
+    explain(refs.length);
     const size = { '1:1': '1024x1024', '16:9': '1536x1024', '3:2': '1536x1024', '2:3': '1024x1536', '9:16': '1024x1536' }[aspect] || 'auto';
     let r, gen;
     if (refs.length) {
@@ -368,8 +379,9 @@ export async function image({ task = 'image', prompt, refs = [], aspect = '1:1',
     r = transparent ? await gen({ background: 'transparent', output_format: 'png' }).catch((e) => (/background|output_format|transparen/i.test(e.message) ? gen({}) : Promise.reject(e))) : await gen({});
     out = r.data.map((d) => ({ mime: 'image/png', buf: Buffer.from(d.b64_json, 'base64') }));
   } else if (rt.provider === 'gemini') {
+    explain(refs.length);
     const parts = [...refs.map((x) => ({ inline_data: { mime_type: x.mime, data: x.b64 } })), { text: prompt }];
-    const r = await jfetch(`${p.native}/models/${rt.model}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect } } }) });
+    const r = await jfetch(`${p.native}/models/${rt.model}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: aspect, ...(resolution ? { imageSize: resolution } : {}) } } }) });
     for (const part of r.candidates?.[0]?.content?.parts || []) { const d = part.inlineData || part.inline_data; if (d) out.push({ mime: d.mimeType || d.mime_type, buf: Buffer.from(d.data, 'base64') }); }
   } else if (rt.provider === 'fal') {
     const r = await falRun(key, rt.model, { prompt, aspect_ratio: aspect, ...(refs[0] ? { image_url: `data:${refs[0].mime};base64,${refs[0].b64}` } : {}) }, signal);
@@ -379,8 +391,8 @@ export async function image({ task = 'image', prompt, refs = [], aspect = '1:1',
   }
   } catch (e) { tag(rt, e); }
   if (!out.length) throw new Error('The image service returned no image. Try again or switch model.');
-  Usage.log({ task, provider: rt.provider, model: rt.model });
-  return { images: out, provider: rt.provider, model: rt.model };
+  Usage.log({ task, provider: rt.provider, model: rt.model, cost });
+  return { images: out, cost, provider: rt.provider, model: rt.model };
 }
 
 // Nearest ratio the model accepts; undefined when the model lists none.
@@ -391,7 +403,6 @@ function pickAspect(want, values) {
   const t = r(want);
   return values.filter((v) => !isNaN(r(v))).sort((a, b) => Math.abs(Math.log(r(a) / t)) - Math.abs(Math.log(r(b) / t)))[0];
 }
-const nearest = (want, list) => (Array.isArray(list) && list.length ? list.map(Number).filter((x) => x > 0).sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0] : want);
 
 async function fetchMedia(url, headers) { const r = await fetch(url, { headers }); if (!r.ok) throw new Error(`Download failed (${r.status})`); return { mime: r.headers.get('content-type') || 'application/octet-stream', buf: Buffer.from(await r.arrayBuffer()) }; }
 
@@ -422,17 +433,21 @@ async function comfyRun(p, prompt, signal) {
 }
 
 // ---------------- Video ----------------
-export async function video({ task = 'video', prompt, image: still, duration = 5, aspect = '16:9', signal }) {
-  const rt = await route(task);
+// resolution and sound are sent only to models that offer them. Clips are bought at the shortest length that covers the shot.
+export async function video({ task = 'video', prompt, image: still, duration = 5, aspect = '16:9', resolution, sound = true, provider, model, signal }) {
+  const rt = provider ? { provider, model } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect a video provider (OpenRouter or fal) in Settings.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
   const key = keyOf(rt.provider);
   const first = still ? `data:${still.mime};base64,${still.b64}` : null;
-  let res;
+  let res, cost = 0, seconds = pickSeconds(duration, rt.provider === 'openrouter' ? null : [5, 10]);
   try {
   if (rt.provider === 'openrouter') {
     const info = await modelInfo('openrouter', 'video', rt.model);
-    const body = { model: rt.model, prompt, duration: nearest(duration, info?.durations) };
+    seconds = pickSeconds(duration, info?.durations);
+    const body = { model: rt.model, prompt, duration: seconds };
+    const size = resolution && pickRes(resolution, info?.resolutions); if (size) body.resolution = size;
+    if (info?.audio != null) body.generate_audio = !!(sound && info.audio);
     const ar = pickAspect(aspect, info?.aspects); if (ar) body.aspect_ratio = ar;
     if (first && info?.frames?.length !== 0) body.frame_images = [{ type: 'image_url', image_url: { url: first }, frame_type: 'first_frame' }];
     const h = { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' };
@@ -443,18 +458,18 @@ export async function video({ task = 'video', prompt, image: still, duration = 5
       await new Promise((r) => setTimeout(r, 5000));
       if (signal?.aborted) throw new Error('Cancelled');
       const s = await jfetch(poll, { headers: bearer(key), signal });
-      if (s.status === 'completed') { res = s.urls?.[0] ? await fetchMedia(s.urls[0]) : await fetchMedia(s.unsigned_urls[0], bearer(key)); break; }
+      if (s.status === 'completed') { cost = +s.usage?.cost || 0; res = s.urls?.[0] ? await fetchMedia(s.urls[0]) : await fetchMedia(s.unsigned_urls[0], bearer(key)); break; }
       if (['failed', 'cancelled', 'expired'].includes(s.status)) throw new Error(s.error?.message || s.error || `Video ${s.status}`);
     }
   } else {
-    const r = await falRun(key, rt.model, { prompt, duration: String(duration), aspect_ratio: aspect, ...(first ? { image_url: first } : {}) }, signal);
+    const r = await falRun(key, rt.model, { prompt, duration: String(seconds), aspect_ratio: aspect, ...(first ? { image_url: first } : {}) }, signal);
     const url = r.video?.url || r.videos?.[0]?.url;
     if (!url) throw new Error('No video returned');
     res = await fetchMedia(url);
   }
   } catch (e) { tag(rt, e); }
-  Usage.log({ task, provider: rt.provider, model: rt.model });
-  return { ...res, provider: rt.provider, model: rt.model };
+  Usage.log({ task, provider: rt.provider, model: rt.model, cost });
+  return { ...res, cost, seconds, provider: rt.provider, model: rt.model };
 }
 
 // ---------------- Music & sound effects ----------------
@@ -464,7 +479,7 @@ export async function sound({ kind = 'music', prompt, seconds, instrumental = tr
   const rt = await route(task);
   if (!rt) throw Object.assign(new Error(task === 'music' ? 'Connect ElevenLabs or fal in Settings to generate music, or import a track.' : 'Connect ElevenLabs or fal in Settings to generate sound effects, or import a file.'), { code: 'no_provider' });
   const key = keyOf(rt.provider);
-  let res;
+  let res, cost = 0;
   if (rt.provider === 'elevenlabs') {
     const url = task === 'music' ? 'https://api.elevenlabs.io/v1/music?output_format=mp3_44100_128' : 'https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128';
     const len = Math.max(task === 'music' ? 3 : 0.5, Math.min(task === 'music' ? 600 : 30, +seconds || (task === 'music' ? 30 : 3)));
@@ -479,9 +494,41 @@ export async function sound({ kind = 'music', prompt, seconds, instrumental = tr
     const url = r.audio_file?.url || r.audio?.url;
     if (!url) throw new Error('No audio returned');
     res = await fetchMedia(url);
+  } else if (rt.provider === 'openrouter') {
+    ({ cost, ...res } = await orMusic(key, rt.model, `${prompt}\n${instrumental ? 'Instrumental, no vocals. ' : ''}About ${Math.round(+seconds || 30)} seconds long.`, signal).catch((e) => tag(rt, e)));
   } else throw new Error('This provider can\'t generate audio.');
-  Usage.log({ task, provider: rt.provider, model: rt.model });
-  return { ...res, provider: rt.provider, model: rt.model };
+  Usage.log({ task, provider: rt.provider, model: rt.model, cost });
+  return { ...res, cost, provider: rt.provider, model: rt.model };
+}
+
+// OpenRouter music models answer a streamed chat request with base64 audio in pieces.
+async function orMusic(key, model, prompt, signal) {
+  const r = await fetch(`${PROVIDERS.openrouter.base}/chat/completions`, { method: 'POST', signal: signal || AbortSignal.timeout(300000), headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' },
+    body: JSON.stringify({ model, modalities: ['text', 'audio'], audio: { format: 'mp3' }, stream: true, usage: { include: true }, messages: [{ role: 'user', content: prompt }] }) });
+  if (!r.ok) { const b = await r.json().catch(() => ({})); throw Object.assign(new Error(b.error?.message || `Music error ${r.status}`), { status: r.status }); }
+  const parts = []; let cost = 0;
+  for (const line of (await r.text()).split('\n')) {
+    if (!line.startsWith('data: {')) continue;
+    const d = safeJSON(line.slice(6));
+    if (d.error) throw new Error(d.error.message || 'Music failed');
+    const a = d.choices?.[0]?.delta?.audio?.data; if (a) parts.push(Buffer.from(a, 'base64'));
+    if (d.usage?.cost) cost = +d.usage.cost;
+  }
+  const buf = Buffer.concat(parts);
+  if (!buf.length) throw new Error('No audio returned');
+  return { buf, cost, mime: buf.subarray(0, 4).toString() === 'RIFF' ? 'audio/wav' : 'audio/mpeg' };
+}
+
+// OpenRouter speech: MP3 where the model makes it, else raw samples wrapped as WAV.
+async function orSpeech(key, model, { text, voice, direction, signal }) {
+  const ask = (format) => fetch(`${PROVIDERS.openrouter.base}/audio/speech`, { method: 'POST', signal: signal || AbortSignal.timeout(180000), headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' },
+    body: JSON.stringify({ model, input: text, ...(voice ? { voice } : {}), ...(direction ? { instructions: direction } : {}), response_format: format }) });
+  const first = /gemini|heygen/.test(model) ? 'pcm' : 'mp3';
+  let r = await ask(first);
+  if (r.status === 400 && /format/i.test(await r.clone().text())) r = await ask(first === 'mp3' ? 'pcm' : 'mp3');
+  if (!r.ok) { const b = await r.json().catch(() => ({})); throw Object.assign(new Error(b.error?.message || `Voice error ${r.status}`), { status: r.status }); }
+  const type = r.headers.get('content-type') || '', buf = Buffer.from(await r.arrayBuffer());
+  return /pcm|l16/i.test(type) ? { mime: 'audio/wav', buf: wav(buf, +type.match(/rate=(\d+)/)?.[1] || 24000) } : { mime: 'audio/mpeg', buf };
 }
 
 // ---------------- Voice ----------------
@@ -493,8 +540,13 @@ export async function voices(provider) {
   }
   if (provider === 'openai') return ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse'].map((id) => ({ id, name: id[0].toUpperCase() + id.slice(1) }));
   if (provider === 'gemini') return ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Gacrux', 'Achernar', 'Sadachbia', 'Sulafat'].map((id) => ({ id, name: id }));
+  if (provider === 'openrouter') {
+    const rt = await route('voice', { provider });
+    return orVoices(rt && await modelInfo('openrouter', 'voice', rt.model));
+  }
   return [];
 }
+const orVoices = (m) => (m?.voices || []).map((v) => (typeof v === 'string' ? { id: v, name: v } : { id: v.id || v.name, name: v.name || v.id }));
 
 // direction: delivery note e.g. "whispering, afraid"
 export async function speak({ text, provider, voiceId, direction, signal }) {
@@ -516,6 +568,11 @@ export async function speak({ text, provider, voiceId, direction, signal }) {
     const r = await jfetch(`${PROVIDERS.gemini.native}/models/${rt.model}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ contents: [{ parts: [{ text: direction ? `Say ${direction}: ${text}` : text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceId || 'Kore' } } } } }) });
     const pcm = Buffer.from(r.candidates[0].content.parts[0].inlineData.data, 'base64');
     res = { mime: 'audio/wav', buf: wav(pcm, 24000) };
+  } else if (rt.provider === 'openrouter') {
+    // A voice cast on another service or model isn't on this list: use the model's first voice.
+    const known = orVoices(await modelInfo('openrouter', 'voice', rt.model));
+    const voice = known.some((v) => v.id === voiceId) || !known.length ? voiceId : known[0].id;
+    res = await orSpeech(key, rt.model, { text, voice, direction, signal }).catch((e) => tag(rt, e));
   } else throw new Error('This voice provider is not supported for generation.');
   Usage.log({ task: 'voice', provider: rt.provider, model: rt.model, tin: text.length });
   return { ...res, provider: rt.provider, model: rt.model };

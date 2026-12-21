@@ -26,6 +26,7 @@ export function FrameInspector({ e, path, frame, scene, onChange, onVoice, mediu
           <div><label className="f">Camera</label><select className="sel" value={frame.move || ''} onChange={(ev) => set('move', ev.target.value)}><option value="">—</option>{MOVES.map((s) => <option key={s}>{s}</option>)}</select></div>
           <div><label className="f">Seconds</label><input className="inp" type="number" min="0.25" step="0.25" value={frame.duration ?? 3} onChange={(ev) => set('duration', +ev.target.value)} /></div>
           <label className="row small" style={{ gridColumn: '1/-1', gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={!!frame.key} onChange={(ev) => set('key', ev.target.checked)} />Key shot</label>
+          {frame.bank && <span className="row small" style={{ gridColumn: '1/-1', gap: 8 }}><span className="chip">Reuses an earlier drawing</span><a className="wl" onClick={() => set('bank', undefined)}>Draw its own</a></span>}
         </>}
       </div>
       <div><label className="f">Action</label><SmartText value={frame.action} onChange={(v) => set('action', v)} placeholder="What we see" /></div>
@@ -92,7 +93,7 @@ export function DialogueEditor({ lines, cast, medium, onChange, onVoice }) {
         {lines.map((l, i) => (
           <div key={l.id || i} className="item" style={{ margin: 0, padding: 10 }}>
             <div className="row">
-              {(l.kind || 'speech') !== 'caption' && (l.kind || 'speech') !== 'sfx' && <select className="sel" style={{ flex: 1 }} value={l.speaker || ''} onChange={(ev) => setL(i, 'speaker', ev.target.value)}><option value="">Speaker</option>{speakers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+              {(l.kind || 'speech') !== 'caption' && (l.kind || 'speech') !== 'sfx' && <select className="sel" style={{ flex: 1 }} value={l.speaker || ''} onChange={(ev) => setL(i, 'speaker', ev.target.value)}><option value="">{medium === 'anime' ? 'Narrator' : 'Speaker'}</option>{speakers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
               {medium === 'manga' && <select className="sel" style={{ width: 110 }} value={l.kind || 'speech'} onChange={(ev) => setL(i, 'kind', ev.target.value)}>{KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select>}
               <button className="btn ghost sm icon" onClick={() => onChange(lines.filter((_, j) => j !== i))}><Trash2 size={13} /></button>
             </div>

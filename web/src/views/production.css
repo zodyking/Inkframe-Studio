@@ -88,3 +88,14 @@
 .tile:disabled { opacity: .5; cursor: not-allowed; }
 .tile > svg { color: var(--ai); }
 .tile span { font-size: 12px; color: var(--dim); }
+
+/* Production plan and priced steps */
+.plan { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; padding: 14px; border-radius: var(--r); background: var(--bg2); border: 1px solid var(--line); }
+.plan-f { min-width: 0; }
+.plan-f.grow { flex: 1 1 220px; max-width: 340px; }
+.plan-f .model-pick { width: 100%; display: flex; align-items: center; gap: 8px; }
+.plan-f.checks { display: flex; flex-direction: column; gap: 6px; }
+.plan-f.checks label { gap: 8px; cursor: pointer; }
+.kind .cost { grid-column: 1 / -1; font-size: 12px; color: var(--dim); }
+.psteps { display: flex; flex-wrap: wrap; gap: 10px; }
+.psteps .btn { flex: 1 1 180px; justify-content: center; }
