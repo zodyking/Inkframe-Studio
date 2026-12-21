@@ -93,6 +93,7 @@ export default function Home() {
                 <div><label className="f">Manga finish</label><AutoText value={d.mangaStyle} onChange={(v) => set('mangaStyle', v)} placeholder="Black and white, screentones" /></div>
                 <div><label className="f">Anime finish</label><AutoText value={d.animeStyle} onChange={(v) => set('animeStyle', v)} placeholder="Cel shading, cinematic lighting" /></div>
                 <div><label className="f">Color script</label><input className="inp" value={d.coloring || ''} onChange={(e) => set('coloring', e.target.value)} /></div>
+                <div><label className="f">Manga lettering</label><select className="inp" value={d.lettering || 'overlay'} onChange={(e) => set('lettering', e.target.value)}><option value="overlay">Editor balloons</option><option value="art">Drawn in the art</option></select></div>
                 <div><label className="f">Never draw</label><input className="inp" value={d.negative || ''} onChange={(e) => set('negative', e.target.value)} placeholder="text, watermark" /></div>
               </div>
             </div>

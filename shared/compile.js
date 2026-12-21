@@ -148,13 +148,21 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color }
     : [s.animeStyle || 'anime key visual, cel shading, cinematic lighting', s.artStyle, s.coloring];
   const loc = frame.location && g[frame.location];
   const locFacts = loc ? entityFacts(loc, g, { focus: 'visual', point }).map(([, v]) => v) : [];
+  const named = (frame.cast || []).filter((c) => g[c.id]).map((c) => g[c.id].name);
+  const lettered = medium === 'manga' && s.lettering === 'art';
+  const said = lettered ? (frame.dialogue || []).filter((d) => d.text).map((d) => d.kind === 'sfx' ? `Sound effect lettering: "${d.text}"` : d.kind === 'caption' ? `Caption box: "${d.text}"` : `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : ''}: "${d.text}"`) : [];
   const lines = [
     style.filter(Boolean).join(', '),
+    'One single panel illustration, one continuous shot filling the frame, no panel borders, no gutters, no comic page layout',
     [frame.shot && (/shot|view|pov|insert|over/i.test(frame.shot) ? frame.shot : frame.shot + ' shot'), frame.angle, medium === 'anime' && frame.move && frame.move !== 'Static' ? `${frame.move} camera` : ''].filter(Boolean).join(', '),
     frame.action,
     ...castVisual(g, frame.cast || [], point),
     loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
     frame.mood ? `Mood: ${frame.mood}` : '',
+    named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',
+    'Anyone else is an anonymous background extra: plain generic clothing, simple unremarkable faces, no distinctive hair, headbands or gear, never a character from an existing anime or manga',
+    ...said,
+    lettered ? (said.length ? 'Lettering only as listed, in English, nothing else written' : 'No text, no speech balloons, no sound effects') : 'No text, no speech balloons, no sound effects, no captions, no lettering, leave clear space for balloons added later',
     s.negative ? `Avoid: ${s.negative}` : '',
   ];
   return optimizePrompt(lines.filter(Boolean).join('\n')).text;

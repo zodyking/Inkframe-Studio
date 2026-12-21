@@ -37,3 +37,16 @@ test('frame prompt uses only the chosen outfit and visual fields', () => {
   assert.ok(!p.includes('Find her sister'));
   assert.ok(p.includes('stilt houses'));
 });
+
+test('panel prompt: one shot, story cast only, lettering follows the series setting', () => {
+  const frame = { cast: [{ id: 'a' }], shot: 'Wide', dialogue: [{ speaker: 'a', kind: 'speech', text: 'Stand down.' }] };
+  const clean = framePrompt(g, { frame, medium: 'manga' });
+  assert.ok(/one single panel/i.test(clean) && /no panel borders/i.test(clean));
+  assert.ok(clean.includes(`Only named characters in this shot: ${g.a.name}`));
+  assert.ok(/anonymous background extra/i.test(clean) && /existing anime or manga/i.test(clean));
+  assert.ok(/no speech balloons/i.test(clean) && !clean.includes('Stand down.'));
+  const drawn = framePrompt(g, { frame, medium: 'manga', series: { data: { lettering: 'art' } } });
+  assert.ok(drawn.includes('"Stand down."') && !/no speech balloons/i.test(drawn));
+  const anime = framePrompt(g, { frame, medium: 'anime', series: { data: { lettering: 'art' } } });
+  assert.ok(!anime.includes('Stand down.'));
+});
