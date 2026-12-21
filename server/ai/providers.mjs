@@ -98,7 +98,18 @@ export async function status() {
 
 // Live model lists, per capability, holding only models that the app can call for that kind of work.
 const modelCache = new Map();
-const OR_VARIANT = /:(batch|thinking|extended)$/; // batch-only or retired catalog variants
+// OpenRouter catalog variants other than :free are batch-only or retired: never offered, never sent.
+const OR_VARIANT = /:(?!free$)[\w-]+$/;
+export const cleanModel = (id) => String(id || '').replace(OR_VARIANT, '');
+// Maker shown in pickers: OpenRouter names read "Maker: Model"; direct ids are matched by family.
+const MAKERS = [[/^(gpt|o\d|chatgpt|dall-e|tts|sora)/i, 'OpenAI'], [/^claude/i, 'Anthropic'], [/^(gemini|gemma|imagen|veo)/i, 'Google'], [/^(llama|meta)/i, 'Meta'], [/^(mistral|mixtral|codestral|pixtral)/i, 'Mistral'], [/^(qwen|wan)/i, 'Alibaba'], [/^deepseek/i, 'DeepSeek'], [/^(eleven|music_|eleven_)/i, 'ElevenLabs'], [/^fal-ai\//i, 'fal']];
+function makerOf(id, name) {
+  const m = String(name || '').match(/^([^:]{2,40}):\s+(.+)$/);
+  if (m) return { maker: m[1].trim(), short: m[2].trim() };
+  const slug = String(id).includes('/') ? String(id).split('/')[0] : '';
+  const fam = MAKERS.find(([re]) => re.test(String(id).split('/').pop()))?.[1];
+  return { maker: fam || (slug ? slug[0].toUpperCase() + slug.slice(1) : 'Other'), short: name || id };
+}
 const expired = (m) => m.expiration_date && Date.parse(m.expiration_date) < Date.now();
 const OPENAI_CAP = {
   text: (id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/image|tts|audio|realtime|transcribe|search|embedding|moderation|instruct|codex|deep-research|-pro\b|sora/.test(id),
@@ -134,22 +145,31 @@ export async function listModels(id, force, cap = 'text') {
     const path = { text: '/models', image: '/images/models', video: '/videos/models' }[cap];
     const r = path ? await jfetch(`${p.base}${path}`, { headers: bearer(key) }) : { data: [] };
     list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
-      .map((m) => ({ id: m.id, name: m.name || m.id, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images }));
+      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images }));
   } else if (p.kind === 'openai') {
     const r = await jfetch(`${p.base}/models`, { headers: bearer(key) });
     list = (r.data || []).map((m) => ({ id: m.id, name: m.name || m.id }));
     if (id === 'openai') list = list.filter((m) => OPENAI_CAP[cap]?.(m.id));
   } else if (p.kind === 'fal') list = presetList(id, cap);
   else if (p.kind === 'comfy') list = [{ id: 'workflow', name: 'Your workflow' }];
-  list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  // Grouped by maker, newest first inside each maker.
+  list = list.map((m) => ({ ...m, ...makerOf(m.id, m.name) }));
+  list.sort((a, b) => a.maker.localeCompare(b.maker) || (b.created || 0) - (a.created || 0) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }));
   modelCache.set(ck, { at: Date.now(), list });
   return list;
 }
 const modelInfo = async (id, cap, model) => (await listModels(id, false, cap).catch(() => [])).find((m) => m.id === model);
 
+// Saved picks from older versions may name a :batch variant; keep the model, drop the variant.
+export function cleanRouting(r = {}) {
+  const out = { ...r };
+  for (const [k, v] of Object.entries(out)) if (v && typeof v === 'object' && v.model) out[k] = { ...v, model: cleanModel(v.model) };
+  return out;
+}
+
 // Resolve provider + model for a task: user pin > mode preset (matched against live list) > fallback.
 export async function route(task, override = {}) {
-  const r = Settings.get('routing', {});
+  const r = cleanRouting(Settings.get('routing', {}));
   const mode = override.mode || r.mode || 'balanced';
   const like = TASKS[task]?.like;
   if (like && !r[task]?.provider && !override.provider) return route(like, override);
@@ -158,12 +178,15 @@ export async function route(task, override = {}) {
   const candidates = pin.provider ? [pin.provider] : ORDER[mode];
   for (const id of candidates) {
     if (!cfg(id).caps?.includes(cap) || !(await connected(id))) continue;
-    const live = (await listModels(id, false, cap).catch(() => [])).map((x) => x.id);
+    const rich = await listModels(id, false, cap).catch(() => []);
+    const live = rich.map((x) => x.id);
+    const newest = (re) => rich.filter((x) => re.test(x.id)).sort((a, b) => (b.created || 0) - (a.created || 0) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))[0]?.id;
     // A pinned model is used only while the provider still offers it for this task.
+    if (pin.model && OR_VARIANT.test(pin.model)) pin.model = cleanModel(pin.model);
     if (pin.provider === id && pin.model && (!live.length || live.includes(pin.model) || cfg(id).local || cfg(id).custom)) return { provider: id, model: pin.model, mode };
     const pre = PRESETS[id]?.[task]?.[mode] || PRESETS[id]?.[like]?.[mode];
     let model = '';
-    if (pre) model = live.includes(pre[1]) ? pre[1] : live.filter((x) => pre[0].test(x)).sort().reverse()[0] || (live.length ? '' : pre[1]);
+    if (pre) model = live.includes(pre[1]) ? pre[1] : newest(pre[0]) || (live.length ? '' : pre[1]);
     if (!model) model = cfg(id).model && (!live.length || live.includes(cfg(id).model)) ? cfg(id).model : live[0] || '';
     if (model) return { provider: id, model, mode };
   }
@@ -189,6 +212,7 @@ async function jfetch(url, opt = {}) {
 export async function chat({ task = 'write', provider, model, system, messages, tools, json, signal, maxTokens = 4096 }) {
   const rt = provider ? { provider, model } : await route(task);
   if (!rt) { const e = new Error('Connect an AI provider in Settings to use this.'); e.code = 'no_provider'; throw e; }
+  rt.model = cleanModel(rt.model);
   const p = cfg(rt.provider), key = keyOf(rt.provider);
   let out;
   try {
@@ -277,6 +301,7 @@ export { safeJSON };
 export async function image({ task = 'image', prompt, refs = [], aspect = '1:1', transparent, provider, model, signal }) {
   const rt = provider ? { provider, model } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect an image provider in Settings, or copy the prompt to use elsewhere.'), { code: 'no_provider' });
+  rt.model = cleanModel(rt.model);
   const p = cfg(rt.provider), key = keyOf(rt.provider);
   let out = [];
   const info = rt.provider === 'openrouter' ? await modelInfo('openrouter', 'image', rt.model) : null;
@@ -366,6 +391,7 @@ async function comfyRun(p, prompt, signal) {
 export async function video({ task = 'video', prompt, image: still, duration = 5, aspect = '16:9', signal }) {
   const rt = await route(task);
   if (!rt) throw Object.assign(new Error('Connect a video provider (OpenRouter or fal) in Settings.'), { code: 'no_provider' });
+  rt.model = cleanModel(rt.model);
   const key = keyOf(rt.provider);
   const first = still ? `data:${still.mime};base64,${still.b64}` : null;
   let res;
