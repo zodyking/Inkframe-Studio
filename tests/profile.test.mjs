@@ -9,6 +9,7 @@ const root = mkdtempSync(join(tmpdir(), 'ink-profile-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
 const { Series, Entities, Settings, wordRelations } = await import('../server/db.mjs');
 const { writeProfile } = await import('../server/ai/profile.mjs');
+const { fieldsOf, isEmpty } = await import('../shared/schema.js');
 const { missingSections, nameTaken } = await import('../shared/profile.js');
 
 // A local model answering each request with the fields it was asked for.
@@ -19,7 +20,8 @@ const srv = createServer((req, res) => {
     const [sys, usr] = JSON.parse(b).messages.map((m) => m.content);
     asked.push({ sys, usr }); onAsk?.();
     if (fail && sys.includes(fail)) { res.statusCode = 500; return res.end('{"error":{"message":"overloaded"}}'); }
-    const all = { name: `Lily ${asked.length}`, role: 'Protagonist', gender: 'Female', age: '15', summary: 'A diver.', origin: '', pronunciation: 'nope', traits: ['Bold'], goals: 'Win', speech: 'Fast', build: 'Slim', hair: 'Black', eyes: 'Grey', outfits: [{ name: 'Coat', description: 'Long' }], abilities: [{ name: 'Dive' }], backstory: 'Born at sea.', arcs: [{ name: 'Fall' }], voiceDesc: 'Bright', voiceId: 'made-up', relations: [{ target: 'Mark', is: 'Daughter', detail: 'Close' }, { target: 'Nobody', is: 'Rival' }] };
+    if (/^Shorten/.test(sys)) { res.setHeader('content-type', 'application/json'); return res.end(JSON.stringify({ choices: [{ message: { content: '{"0":"Avenge Father"}' }, finish_reason: 'stop' }], usage: {} })); }
+    const all = { name: `Lily ${asked.length}`, role: 'Protagonist', gender: 'Female', age: '15', summary: 'A diver.', origin: '', pronunciation: 'nope', traits: ['Bold'], goals: 'To avenge her father, no matter how long it takes her.', speech: 'Fast', build: 'Slim', hair: 'Black', eyes: 'Grey', outfits: [{ name: 'Coat', description: 'Long' }], abilities: [{ name: 'Dive' }], backstory: 'Born at sea.', arcs: [{ name: 'Fall', detail: 'She falls.' }], voiceDesc: 'Bright', voiceSample: 'Dive!', epithet: 'The Diver', species: 'Human', birthday: 'May 3', status: 'Alive', occupation: 'Diver', concept: 'A diver', height: '160 cm', face: 'Round', skin: 'Tan', palette: ['#112233'], fears: 'Sharks', likes: ['Salt'], dislikes: ['Fog'], catchphrases: ['Down we go'], forms: [{ name: 'Deep Form', trigger: 'Drowning' }], trivia: [{ fact: 'Left-handed.' }], gear: [{ name: 'Tide Knife', kind: 'Weapon', summary: 'A knife.', appearance: 'Curved.' }], params: { Element: 'water', Rank: 'made up' }, voiceId: 'made-up', relations: [{ target: 'Mark', is: 'Daughter', detail: 'Close' }, { target: 'Nobody', is: 'Rival' }] };
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(Object.fromEntries(Object.entries(all).filter(([k]) => k === 'name' || k === 'pronunciation' || k === 'voiceId' || sys.includes(`"${k}":`)))) }, finish_reason: 'stop' }], usage: {} }));
   });
@@ -30,6 +32,8 @@ Settings.set('routing', { mode: 'balanced', write: { provider: 'custom', model: 
 test.after(() => srv.close());
 const sid = Series.create('T').id;
 Entities.create(sid, 'location', 'Aldport');
+Entities.create(sid, 'param', 'Element', { kind: 'one', scope: 'series', options: ['Fire', 'Water'] });
+Entities.create(sid, 'param', 'Rank', { kind: 'one', scope: 'series', options: ['A', 'B'] });
 const mark = Entities.create(sid, 'character', 'Mark', { gender: 'Male' });
 const ctx = { signal: undefined, step() {} };
 
@@ -38,15 +42,21 @@ test('a new character gets a whole profile, keeps what was typed, and links to t
   onAsk = () => { onAsk = null; const cur = Entities.get(c.id); Entities.update(c.id, { data: { ...cur.data, goals: 'Typed meanwhile' } }); };
   const r = await writeProfile(sid, { id: c.id, concept: 'A diver' }, ctx);
   const d = Entities.get(c.id);
-  assert.deepEqual([r.ok, r.failed], [4, 0]);
+  assert.deepEqual([r.ok, r.failed], [6, 0]);
   assert.equal(d.name, 'Lily 1'); // named once, not again by every section
   assert.equal(d.data.age, '17'); assert.equal(d.data.goals, 'Typed meanwhile');
-  assert.ok(!d.data.origin && !d.data.voiceId && !d.data.pronunciation && !d.data.arcs);
+  assert.ok(!d.data.origin && !d.data.voiceId && !d.data.pronunciation);
   assert.deepEqual(missingSections(d), []);
+  // Nothing the AI can write is left blank.
+  const blank = fieldsOf('character').filter((f) => f.t !== 'images' && !f.manual && isEmpty(d.data[f.k])).map((f) => f.k);
+  assert.deepEqual(blank, ['aliases', 'origin', 'affiliation', 'marks']);
+  const knife = Entities.get(d.data.gear[0]);
+  assert.equal(knife.name, 'Tide Knife'); assert.equal(knife.data.owner, c.id); assert.equal(knife.data.appearance, 'Curved.');
+  assert.deepEqual(Object.values(d.data.params), ['Water']); // options only, nothing made up
   assert.deepEqual(d.data.relations.map((x) => [x.target, x.is]), [[mark.id, 'Daughter']]);
   assert.deepEqual(Entities.get(mark.id).data.relations.map((x) => [x.target, x.is]), [[c.id, 'Father']]);
   assert.ok(asked[0].usr.includes('Existing locations: Aldport'));
-  assert.ok(asked.at(-1).usr.includes('Mark (Male)'));
+  assert.ok(asked.some((x) => x.usr.includes('Mark (Male)')));
 });
 
 test('one failed part does not lose the others', async () => {
@@ -54,12 +64,14 @@ test('one failed part does not lose the others', async () => {
   fail = '"Appearance, Outfits"';
   const r = await writeProfile(sid, { id: c.id }, ctx);
   fail = '';
-  assert.deepEqual([r.ok, r.failed], [3, 1]);
+  assert.deepEqual([r.ok, r.failed], [5, 1]);
   const d = Entities.get(c.id);
+  assert.equal(d.data.goals, 'Avenge Father'); // the model was asked to shorten it
   assert.equal(d.name, 'Bo'); assert.deepEqual(missingSections(d), ['look', 'outfits']);
   asked.length = 0;
   await writeProfile(sid, { id: c.id }, ctx);
-  assert.equal(asked.length, 1); assert.deepEqual(missingSections(Entities.get(c.id)), []);
+  assert.equal(asked.filter((x) => x.sys.includes('"build":')).length, 1); assert.ok(!asked.some((x) => x.sys.includes('"traits":')));
+  assert.equal(Entities.byType(sid, 'item').length, 1); assert.deepEqual(missingSections(Entities.get(c.id)), []);
 });
 
 test('a relationship given at creation reaches the other character', () => {

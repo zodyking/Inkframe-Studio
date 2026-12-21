@@ -6,6 +6,7 @@ import { entityBlock, tokens } from '../../shared/compile.js';
 import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
 import { keepPictured, keepRelations } from '../../shared/seen.js';
+import { overlong } from '../../shared/fit.js';
 import * as director from './director.mjs';
 import { estimateFor } from './costs.mjs';
 import { planOf } from '../../shared/budget.js';
@@ -76,6 +77,12 @@ function normalize(sid, type, k, v) {
 // Relationships need a real character on the other end; ones already saved keep their id and details.
 const realRelations = (e, list) => keepRelations(e?.data.relations, list.filter((r) => r.target !== e?.id && Entities.get(r.target)?.type === 'character'), { drop: true });
 
+// Tells the assistant which values it just wrote run over their field, so it can shorten them.
+const lengthNote = (type, data, cur) => {
+  const over = TYPES[type] ? overlong(type, data, cur) : [];
+  return over.length ? { tooLong: over.slice(0, 12).map((x) => `${x.path.join('.')}: ${x.limit.text}`), note: 'Shorten these with another update, unless the user dictated the exact text.' } : {};
+};
+
 const withIds = (arr) => (arr || []).map((x) => (x && typeof x === 'object' && !x.id ? { id: uid(), ...x } : x));
 function fixProduction(type, d, sid) {
   if (sid && Array.isArray(d.cast) && ['chapter', 'episode'].includes(type)) d.cast = d.cast.map((x) => resolveRef(sid, 'character', x));
@@ -131,7 +138,7 @@ export async function runAgent({ seriesId, messages, focus, emit, signal }) {
   const system = `You are the built-in assistant of Inkframe Studio, an anime & manga production studio. You operate the app for the user through tools: you can read, create and edit every record (characters, worlds, locations, factions, items, lore, manga chapters, anime episodes, the series bible), navigate the UI and generate artwork.
 Rules:
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
-- Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, fears, species, occupation are one or two words; only summaries, descriptions, backstory and goals get sentences. In relations, "is" says what the record's own character is to target: on Lily, the daughter of Mark, {target: Mark, is: "Daughter"}. The other character's side is written automatically, so set only one. Respect "Hard rules" of the world and the power system.
+- Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, dislikes, fears, goals, speech style, species, occupation are one or two words, catchphrases two to five; only summaries, descriptions and backstory get sentences. In relations, "is" says what the record's own character is to target: on Lily, the daughter of Mark, {target: Mark, is: "Daughter"}. The other character's side is written automatically, so set only one. Respect "Hard rules" of the world and the power system.
 - Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
@@ -182,7 +189,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       const e = Entities.create(sid, a.type, a.name, clean, 'ai');
       changes.push({ id: e.id, created: true });
       emit({ type: 'changed', id: e.id });
-      return { id: e.id, name: e.name };
+      return { id: e.id, name: e.name, ...lengthNote(e.type, data) };
     }
     case 'update': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
@@ -197,14 +204,14 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });
       emit({ type: 'changed', id: e.id });
-      return { ok: true, id: e.id };
+      return { ok: true, id: e.id, ...lengthNote(e.type, clean, e.data) };
     }
     case 'write_sections': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid || !TYPES[e.type]) return { error: 'not found' };
       const secs = TYPES[e.type].sections.filter((x) => x.fields.some((f) => f.t !== 'images') && (!a.sections?.length || a.sections.includes(x.id)));
       const done = [];
       for (const sec of secs) {
-        const r = await draft(sid, { id: e.id, kind: 'section', section: sec.id, instruction: a.instruction || '', signal });
+        const r = await draft(sid, { id: e.id, kind: 'section', section: sec.id, tidy: false, instruction: a.instruction || '', signal });
         const { name: _n, ...patch } = r.patch;
         const cur = Entities.get(e.id);
         Entities.update(e.id, { data: materializeRefs(sid, e.type, { ...cur.data, ...patch }, 'ai') }, { source: 'ai' });

@@ -1,46 +1,114 @@
-// Writes a character's whole profile in the background, a few sections per request. Fills blanks only:
+// Writes a whole character in the background, a few sections per request. Fills blanks only:
 // whatever the user typed, before or while this runs, stays.
-import { Entities, tx, materializeRefs } from '../db.mjs';
-import { TYPES, isEmpty } from '../../shared/schema.js';
-import { missingSections, placeholder } from '../../shared/profile.js';
-import { draft } from './media.mjs';
+import { Entities, Series, tx, materializeRefs } from '../db.mjs';
+import { TYPES, isEmpty, normalizeData, lenOf, fieldOf } from '../../shared/schema.js';
+import { paramsFor, paramValue, hasValue } from '../../shared/params.js';
+import { ESSENTIALS, placeholder } from '../../shared/profile.js';
+import { entityBlock } from '../../shared/compile.js';
+import { chat, safeJSON } from './providers.mjs';
+import { draft, fitDraft } from './media.mjs';
 
-const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['abilities', 'story', 'voice'], ['bonds']];
+const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['abilities', 'forms'], ['story', 'voice'], ['bonds']];
+// Rightly empty for some characters, so not worth asking for twice.
+const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relations']);
+const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
+const writable = (id) => secs[id].fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.k);
+const blanksIn = (e, ids) => ids.flatMap(writable).filter((k) => isEmpty(e.data[k]));
+const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
+const gone = () => new Error('This character was deleted');
 
-const writable = (s) => s.fields.filter((f) => f.t !== 'images' && !f.manual);
+const armed = (e, g) => (e.data.gear || []).length > 0 || Object.values(g).some((x) => x.type === 'item' && x.data.owner === e.id);
+const openParams = (e, g) => paramsFor(e, g).filter((p) => !hasValue(paramValue(p, e.data.params?.[p.id])));
+
+// Weapons and tools are records of their own, and Smart Parameters are the story's own fields.
+async function writeExtras(sid, id, about, signal) {
+  const g = graphOf(sid), e = g[id];
+  const wantGear = !armed(e, g), params = openParams(e, g);
+  const items = Object.values(g).filter((x) => x.type === 'item');
+  const len = (k) => lenOf('item', k, fieldOf('item', k));
+  const kinds = fieldOf('item', 'kind').opts;
+  const shape = [
+    wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}","abilities":[{"name":"1-4 words","description":"1 sentence","limits":"${lenOf('item', 'abilities.limits')}"}]}] (1-3 items this character carries or fights with)`,
+    params.length && `"params": {${params.map((p) => `"${p.name}": ${p.data.kind === 'many' ? '[strings]' : p.data.kind === 'number' ? 'number' : 'string, 1-3 words'}${p.data.options.length ? ` from ${p.data.options.join('|')}` : ''}`).join(', ')}}`,
+  ].filter(Boolean).join(',\n');
+  const s = Series.get(sid);
+  const r = await chat({ task: 'records', json: true, signal, maxTokens: 5000,
+    system: `You are a senior story developer on an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''}\nComplete this character. Stay consistent with everything written. Reply with JSON only.\nShape:\n{${shape}}`,
+    messages: [{ role: 'user', content: `${entityBlock(e, g, { focus: 'all' })}\n\nItems that already exist: ${items.map((x) => x.name).slice(0, 60).join('; ') || 'none'}\n${about}` }] });
+  const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, '')) || {};
+  const gear = [];
+  for (const it of wantGear && Array.isArray(out.gear) ? out.gear.slice(0, 3) : []) {
+    const name = typeof it?.name === 'string' ? it.name.trim() : '';
+    if (!name) continue;
+    const { name: _, id: _id, owner, images, gear: _g, ...rest } = it;
+    const data = normalizeData('item', rest);
+    if (!kinds.includes(data.kind)) data.kind = 'Other';
+    gear.push({ name: name.split(/\s+/).slice(0, 6).join(' '), data: await fitDraft({ type: 'item', data: {} }, data, { signal }) });
+  }
+  if (signal?.aborted) return true;
+  return tx(() => {
+    const now = graphOf(sid), cur = now[id]; if (!cur) throw gone();
+    const vals = { ...(cur.data.params || {}) };
+    for (const p of openParams(cur, now)) {
+      let v = paramValue(p, out.params?.[p.name]);
+      const pick = (x) => p.data.options.find((o) => o.toLowerCase() === String(x).toLowerCase());
+      if (p.data.options.length && p.data.kind === 'one') v = pick(v) || '';
+      if (p.data.options.length && p.data.kind === 'many') v = v.map(pick).filter(Boolean);
+      if (hasValue(v)) vals[p.id] = v;
+    }
+    const ids = armed(cur, now) ? cur.data.gear || [] : gear.map((it) => {
+      const known = Entities.findByName(sid, 'item', it.name);
+      return known || Entities.create(sid, 'item', it.name, { ...it.data, owner: id }, 'ai').id;
+    });
+    const found = ids.length > (cur.data.gear || []).length || Object.keys(vals).length > Object.keys(cur.data.params || {}).length;
+    if (found) Entities.update(id, { data: { ...cur.data, ...(ids.length ? { gear: ids } : {}), ...(Object.keys(vals).length ? { params: vals } : {}) } }, { source: 'ai' });
+    return found;
+  });
+}
 
 export async function writeProfile(sid, { id, concept = '' }, { signal, step }) {
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
-  const missing = missingSections(start, { alone: Entities.byType(sid, 'character').length < 2 });
-  const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
-  const todo = BATCHES.map((ids) => ids.filter((x) => missing.includes(x))).filter((b) => b.length);
+  const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
+  const todo = BATCHES.map((ids) => ids.filter((x) => (x !== 'bonds' || !alone) && blanksIn(start, [x]).some((k) => !OPTIONAL.has(k) || ESSENTIALS[x]?.includes(k)))).filter((b) => b.length);
+  if (!armed(start, g0) || openParams(start, g0).length) todo.push('extras');
+  const about = [
+    concept.trim() && `Concept: ${concept.trim()}`,
+    start.data.likeness?.length && 'Based on the attached likeness photo',
+  ].filter(Boolean).join('. ');
+
+  // Ask for some fields and save the ones still blank. Returns how many were filled.
+  const write = async (ids, only) => {
+    const e = Entities.get(id); if (!e) throw gone();
+    const instruction = [about, 'Write the complete character: give every field listed a value. Leave one empty only if it cannot apply or would contradict what is written',
+      placeholder(e.name) && 'Also invent a fitting name; put it in "name"'].filter(Boolean).join('. ') + '.';
+    const { patch } = await draft(sid, { id, kind: 'section', section: ids.join('+'), only, tidy: false, instruction, signal });
+    if (signal?.aborted) return 0;
+    const { name, ...rest } = patch;
+    return tx(() => {
+      const cur = Entities.get(id); if (!cur) throw gone();
+      const add = Object.fromEntries(Object.entries(rest).filter(([k, v]) => only.includes(k) && !isEmpty(v) && isEmpty(cur.data[k])));
+      Entities.update(id, { name: name && placeholder(cur.name) ? name : cur.name, data: materializeRefs(sid, 'character', { ...cur.data, ...add }, 'ai') }, { source: 'ai' });
+      return Object.keys(add).length;
+    });
+  };
+
   let done = 0, failed = 0, last;
   step({ total: todo.length, done: 0 });
   for (const ids of todo) {
-    step({ current: ids[0], itemStarted: Date.now(), note: ids.map((x) => secs[x].label).join(', ') });
+    const extras = ids === 'extras';
+    step({ current: extras ? 'extras' : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : ids.map((x) => secs[x].label).join(', ') });
     try {
-      const e = Entities.get(id);
-      if (!e) throw new Error('This character was deleted');
-      const unnamed = placeholder(e.name);
-      const instruction = [
-        concept.trim() && `Concept: ${concept.trim()}`,
-        e.data.likeness?.length && 'Based on the attached likeness photo',
-        'This is a new character: fill every blank field that fits them, and leave a field empty rather than contradict what is written',
-        ids.includes('story') && 'Leave story arcs empty',
-        unnamed && 'Also invent a fitting name; put it in "name"',
-      ].filter(Boolean).join('. ') + '.';
-      const { patch } = await draft(sid, { id, kind: 'section', section: ids.join('+'), instruction, signal });
+      if (extras) { if (!(await writeExtras(sid, id, about, signal))) throw new Error('The reply had no weapons or tools.'); }
+      else {
+        const got = await write(ids, blanksIn(Entities.get(id) || { data: {} }, ids));
+        if (signal?.aborted) return { ok: done, failed };
+        // Models skip fields: ask once more for just the ones left out.
+        const left = blanksIn(Entities.get(id) || { data: {} }, ids).filter((k) => !OPTIONAL.has(k));
+        const more = left.length ? await write(ids, left) : 0;
+        if (left.length && !got && !more) throw new Error(`Nothing usable came back for ${ids.map((x) => secs[x].label).join(', ')}.`);
+      }
       if (signal?.aborted) return { ok: done, failed };
-      const { name, ...rest } = patch;
-      tx(() => {
-        const cur = Entities.get(id);
-        if (!cur) throw new Error('This character was deleted');
-        const keys = new Set(ids.flatMap((x) => writable(secs[x]).map((f) => f.k)));
-        const add = Object.fromEntries(Object.entries(rest).filter(([k, v]) => keys.has(k) && !isEmpty(v) && isEmpty(cur.data[k])));
-        if (ids.includes('story')) delete add.arcs;
-        Entities.update(id, { name: name && placeholder(cur.name) ? name : cur.name, data: materializeRefs(sid, 'character', { ...cur.data, ...add }, 'ai') }, { source: 'ai' });
-      });
     } catch (err) {
       if (signal?.aborted) throw err;
       // Not signed in, or the record is gone: no other section will do better.

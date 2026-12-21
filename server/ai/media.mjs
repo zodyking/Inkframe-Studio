@@ -2,6 +2,7 @@ import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf, normalizeData, lenOf } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, reletter, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON, route, PROVIDERS, tuning } from './providers.mjs';
+import { overlong, fitPatch } from '../../shared/fit.js';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor, frames, frameAspect } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
@@ -114,7 +115,8 @@ const relationWords = (gender) => [...new Set(relationChoices(gender).map((x) =>
 const JSON_RULE = 'Reply with JSON only. No commentary.';
 
 // Drafts: AI writes structured content for review. Returns a patch; nothing is saved here.
-export async function draft(sid, { id, kind, section, instruction = '', revise, scope, art, signal, onStep }) {
+// only: just these fields of the section. tidy: also shorten existing short fields that run over.
+export async function draft(sid, { id, kind, section, only, tidy = true, instruction = '', revise, scope, art, signal, onStep }) {
   const g = graphOf(sid), series = Series.get(sid);
   let e = g[id];
   if (!e) throw new Error('Record not found');
@@ -126,6 +128,7 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     const parts = String(section).split('+').map((id) => TYPES[e.type].sections.find((s) => s.id === id));
     if (parts.some((s) => !s)) throw new Error('Unknown section');
     sec = parts.length === 1 ? parts[0] : { id: parts[0].id, label: parts.map((s) => s.label).join(', '), fields: parts.flatMap((s) => s.fields) };
+    if (only) sec = { ...sec, fields: sec.fields.filter((f) => only.includes(f.k)) };
     // The writer looks at the record's art (and likeness photo) and describes it instead of inventing.
     // art: views just made in the editor and not saved yet ([{ slot, asset }]).
     if (Array.isArray(art) && art.length) e = { ...e, data: { ...e.data, [e.type === 'character' ? 'views' : 'images']: art.filter((x) => x?.asset) } };
@@ -135,7 +138,7 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     seen = !!rt && PROVIDERS[rt.provider]?.kind !== 'chatgpt' && shown.length > 0;
     const L = (k, f) => { const n = lenOf(e.type, k, f); return n ? ` (${n})` : ''; };
     const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${(x.k === 'is' ? relationWords(e.data.gender) : x.opts).join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
-    const spec = sec.fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((x) => x.t !== 'images' && x.t !== 'unlock' && !x.manual).map((x) => sub(f, x)).join(', ')}}]` : `"${f.k}": ${f.t === 'tags' ? `[strings]${L(f.k, f)}` : f.t === 'colors' ? `[{"hex":"#rrggbb","name":""}]${L(f.k, f)}` : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}, or empty` : f.opts ? `one of ${f.opts.join('|')}` : `string${L(f.k, f)}`}`).join(',\n');
+    const spec = sec.fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((x) => x.t !== 'images' && x.t !== 'unlock' && !x.manual).map((x) => sub(f, x)).join(', ')}}]${e.data[f.k]?.length ? '' : L(f.k, f)}` : `"${f.k}": ${f.t === 'tags' ? `[strings]${L(f.k, f)}` : f.t === 'colors' ? `[{"hex":"#rrggbb","name":""}]${L(f.k, f)}` : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}, or empty` : f.opts ? `one of ${f.opts.join('|')}` : `string${L(f.k, f)}`}`).join(',\n');
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
     system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. Keep existing values unless asked; fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters, at most one entry each unless two truly apply.` : ''}\n${artRules(e, sec, shown, { seen })}\nShape:\n{${spec}}`;
     // Links only work with records that exist, so the writer sees which ones do.
@@ -208,8 +211,25 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
   const key = { script: 'scenes', pages: 'pages', scenes: 'scenes' }[kind];
   if (key && !out?.[key]?.length) throw unusable(r, kind);
   let patch = resolveNames(sid, kind, out, e.type);
-  if (sec) patch = guardDraft(e, sec, patch, { seen });
+  if (sec) {
+    // Short picks already on the record that run over are offered back shortened, except looks fixed by art.
+    if (tidy) for (const x of overlong(e.type, Object.fromEntries(sec.fields.filter((f) => f.story && ['text', 'tags', 'long'].includes(f.t)).map((f) => [f.k, e.data[f.k]])), {})) if (x.limit.words && patch[x.path[0]] === undefined) patch[x.path[0]] = e.data[x.path[0]];
+  }
+  if (sec) patch = await fitDraft(e, guardDraft(e, sec, patch, { seen }), { tidy, signal });
   return { patch, model: r.model, seen, scope: Number.isInteger(scope) ? scope : undefined };
+}
+
+// Models often ignore the length asked for: ask once for shorter wording, then cut whatever is still over.
+export async function fitDraft(e, patch, { tidy, signal } = {}) {
+  const cur = e.data || {}, list = overlong(e.type, patch, cur, { tidy });
+  let shorter = {};
+  if (list.length) try {
+    const r = await chat({ task: 'records', json: true, signal, maxTokens: 3000,
+      system: `Shorten each text to its length limit. Keep the meaning and the most specific words; write a complete short answer, never a cut-off sentence. Reply with JSON only: {"0":"shorter text","1":"..."} using the same numbers.`,
+      messages: [{ role: 'user', content: list.map((x, i) => `${i}. [at most ${x.limit.words ? `${x.limit.words} word${x.limit.words > 1 ? 's' : ''}` : `${x.limit.sentences} sentence${x.limit.sentences > 1 ? 's' : ''}`}; ${x.path.filter((p) => typeof p === 'string').join(' ')}] ${x.value.replace(/\s+/g, ' ')}`).join('\n') }] });
+    shorter = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, '')) || {};
+  } catch (err) { if (signal?.aborted) throw err; } // cut by rule instead
+  return fitPatch(e.type, patch, cur, { tidy, list, shorter });
 }
 
 const WHAT = { script: 'script', pages: 'storyboard', scenes: 'shot list', outline: 'scene outline', story: 'story script', plan: 'plan', summary: 'summary' };
