@@ -4,7 +4,8 @@ import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations } from './db.mjs';
+import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
+import { writeProfile } from './ai/profile.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
@@ -146,6 +147,7 @@ const WORK = {
     return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: b.label || String(b.prompt).slice(0, 40), meta: { prompt: b.prompt, cue: b.kind, provider: r.provider, model: r.model } });
   } },
   draft: { lane: 'text', run: (sid, b, x) => draft(sid, { ...b, signal: x.signal, onStep: (st) => x.step({ ...st, current: st.done < st.total ? 'part' : '', itemStarted: Date.now() }) }) },
+  profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
   direct: { lane: 'image', run: async (sid, b, x) => {
@@ -159,7 +161,7 @@ const WORK = {
     return r;
   } },
 };
-const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const e = Entities.get(a.id || a.character || a.world);
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -263,7 +265,7 @@ const server = createServer(async (req, res) => {
 try { Settings.set('routing', cleanRouting(Settings.get('routing', { mode: 'balanced' }))); } catch {}
 try { upgradeSamples(); } catch (e) { console.error('Sample upgrade failed:', e.message); }
 try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`); } catch (e) { console.error('Record repair failed:', e.message); }
-try { linkAllRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }
+try { linkAllRelations(); wordRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }
 
 server.listen(PORT, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/?t=${TOKEN}`;

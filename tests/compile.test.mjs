@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { optimizePrompt, sceneContext, entityFacts, framePrompt, reletter } from '../shared/compile.js';
 
 const g = {
-  a: { id: 'a', type: 'character', name: 'Aki', data: { hair: 'red', eyes: 'gold', goals: 'Find her sister', abilities: [{ name: 'Flare', description: 'fire burst' }, { name: 'Late Power', description: 'secret', unlock: { manga: 9 } }], outfits: [{ name: 'Coat', description: 'long black coat' }, { name: 'Gown', description: 'silk gown' }], relations: [{ target: 'b', kind: 'Rival' }, { target: 'z', kind: 'Friend' }] } },
+  a: { id: 'a', type: 'character', name: 'Aki', data: { hair: 'red', eyes: 'gold', goals: 'Find her sister', abilities: [{ name: 'Flare', description: 'fire burst' }, { name: 'Late Power', description: 'secret', unlock: { manga: 9 } }], outfits: [{ name: 'Coat', description: 'long black coat' }, { name: 'Gown', description: 'silk gown' }], relations: [{ target: 'b', is: 'Rival' }, { target: 'z', is: 'Friend' }] } },
   b: { id: 'b', type: 'character', name: 'Bo', data: { hair: 'blue' } },
   z: { id: 'z', type: 'character', name: 'Zed', data: { hair: 'green' } },
   l: { id: 'l', type: 'location', name: 'Port', data: { architecture: 'stilt houses', parent: 'n' } },
@@ -20,7 +20,7 @@ test('optimizer never drops content words', () => {
 
 test('scene context only includes characters present and their mutual relations', () => {
   const ctx = sceneContext(g, { cast: [{ id: 'a' }, { id: 'b' }], loc: 'l' });
-  assert.ok(ctx.includes("Bo is Aki's rival"));
+  assert.ok(ctx.includes("Aki is Bo's rival"));
   assert.ok(!ctx.includes('Zed'));
   assert.ok(ctx.includes('Within: Nation'));
 });

@@ -10,7 +10,7 @@ export const LIVE = (j) => j.state === 'queued' || j.state === 'running';
 export function JobsProvider({ children }) {
   const { sid, refresh, toast } = useStudio();
   const [jobs, setJobs] = useState({});
-  const waiters = useRef({});
+  const waiters = useRef({}), seen = useRef({});
   const ctx = useRef({}); ctx.current = { sid, refresh, toast };
 
   useEffect(() => {
@@ -21,6 +21,8 @@ export function JobsProvider({ children }) {
         const d = JSON.parse(m.data);
         if (d.type === 'snapshot') return setJobs(Object.fromEntries(d.jobs.map((j) => [j.id, j])));
         setJobs((s) => ({ ...s, [d.id]: d }));
+        // Profiles are saved section by section: show each as it lands.
+        if (d.kind === 'profile' && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
         if (LIVE(d)) return;
         settle(d);
       };
@@ -43,6 +45,7 @@ export function JobsProvider({ children }) {
     }
     // Nobody on screen is waiting for it: report here.
     if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
+    else if (j.state === 'done' && j.kind === 'profile') toast(j.result?.failed ? `${j.label}: ${j.result.failed} part${j.result.failed > 1 ? 's' : ''} failed. ${j.result.error}` : `${j.label} written`, j.result?.failed ? 'warn' : 'ok');
     else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
   };
 

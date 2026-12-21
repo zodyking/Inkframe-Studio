@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Wand2, Check, Eye, FileDown } from 'lucide-react';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
 import { paramFacts } from '@shared/params.js';
+import { relationText } from '@shared/relations.js';
 import { ParamsTab } from './Params.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
@@ -14,6 +15,9 @@ import { NameGen, Say } from '../ui/names.jsx';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { JobBar } from '../ui/Tasks.jsx';
+import { WikiRelations, relationsOf } from '../ui/Relations.jsx';
+import { missingSections, nameTaken } from '@shared/profile.js';
 
 export function portraitOf(e) {
   const d = e?.data || {};
@@ -50,6 +54,7 @@ export default function Record({ id }) {
             <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />
             {e.type === 'character' && <NameGen id={id} onPick={(n) => update(id, { name: n })} />}
           </div>
+          {e.type === 'character' && nameTaken(e.name, Object.values(ents).filter((x) => x.type === 'character'), id) && <div className="small warn-t">Another character has this name</div>}
           {e.type === 'character' && mode === 'wiki' && <Say e={e} />}
         </div>
         <div className="seg">
@@ -65,6 +70,7 @@ export default function Record({ id }) {
 
       {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
         <>
+          {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.label}{countOf(e, s, ents)}</button>)}</div>
           <div className="sec">
             <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} onDraft={setDraft} /></div>
@@ -87,9 +93,27 @@ export default function Record({ id }) {
 }
 
 const countOf = (e, s, ents) => {
-  const n = s.id === 'gear' && e.type === 'character' ? gearOf(e, ents).length : s.fields.length === 1 && s.fields[0].t === 'list' ? (e.data[s.fields[0].k] || []).length : 0;
+  const n = s.id === 'bonds' ? relationsOf(e, ents).length : s.id === 'gear' && e.type === 'character' ? gearOf(e, ents).length : s.fields.length === 1 && s.fields[0].t === 'list' ? (e.data[s.fields[0].k] || []).length : 0;
   return n ? <span className="mute" style={{ marginLeft: 6 }}>{n}</span> : null;
 };
+
+// What this character still lacks, each a shortcut to its tab, with one button to have it written.
+function StillBlank({ e, onOpen }) {
+  const { byType } = useStudio();
+  const jobs = useJobs();
+  const ai = useConnected('text');
+  const [, run] = useAsync();
+  const live = jobs.find('profile', e.id);
+  const missing = missingSections(e, { alone: (byType.character || []).length < 2 });
+  if (live) return <div className="todo-bar"><Spinner /><span className="dim small">Writing {(live.note || 'profile').toLowerCase()}</span><JobBar job={live} /><button className="btn ghost sm" onClick={() => jobs.cancel(live.id)}>Stop</button></div>;
+  if (!missing.length) return null;
+  return (
+    <div className="todo-bar"><span className="dim small">Unfinished</span>
+      {missing.map((id) => <button key={id} className="chip click" onClick={() => onOpen(id)}>{TYPES.character.sections.find((s) => s.id === id).label}</button>)}
+      {ai && <button className="btn sm ai-btn" onClick={() => run(() => api.post(`/series/${e.seriesId}/jobs`, { kind: 'profile', args: { id: e.id, concept: e.data.concept || '' } }))}><Sparkles size={14} />Fill blanks</button>}
+    </div>
+  );
+}
 
 function AiFill({ e, sec, onDraft }) {
   const jobs = useJobs();
@@ -129,7 +153,7 @@ function DraftReview({ e, sec, draft, onClose }) {
           const f = sec.fields.find((x) => x.k === k);
           return [
             <label key={k + 'k'} className="k row"><input type="checkbox" checked={pick.has(k)} onChange={() => setPick((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; })} />{f.label}</label>,
-            <div key={k + 'v'} className="v">{f.t === 'list' ? (draft[k] || []).map((it, i) => <div key={i} style={{ marginBottom: 6 }}><b>{it.name || it.rule || it.fact || ents[it.target]?.name}</b>{(it.description || it.detail || it.appearance) ? ' — ' + (it.description || it.detail || it.appearance) : ''}</div>) : show(draft[k])}</div>,
+            <div key={k + 'v'} className="v">{f.t === 'list' ? (draft[k] || []).map((it, i) => k === 'relations' ? <div key={i} style={{ marginBottom: 6 }}>{relationText(it, e.name, ents[it.target]?.name || it.target)}</div> : <div key={i} style={{ marginBottom: 6 }}><b>{it.name || it.rule || it.fact || ents[it.target]?.name}</b>{(it.description || it.detail || it.appearance) ? ' — ' + (it.description || it.detail || it.appearance) : ''}</div>) : show(draft[k])}</div>,
           ];
         })}
       </div>
@@ -247,6 +271,7 @@ function Section({ s, d, skip, shown, H, onPic }) {
     if (f.t === 'long') return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<p><Linked text={d[f.k]} /></p></div>;
     if (f.t === 'colors') return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<Swatches list={d[f.k]} named /></div>;
     if (f.quote) return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<Quotes list={d[f.k]} /></div>;
+    if (f.k === 'relations') return <WikiRelations key={f.k} items={shown(d[f.k])} chip={unlockText} />;
     if (f.t === 'list') return <div key={f.k}>{label(f) && <h3>{f.label}</h3>}<Entries f={f} items={shown(d[f.k])} onPic={onPic} /></div>;
     return null;
   };
@@ -267,7 +292,8 @@ function Wiki({ e, onEdit }) {
   const [zoom, setZoom] = useState(null);
   const pt = point ? { track: point[0] === 'm' ? 'manga' : 'anime', at: +point.slice(1) } : null;
   const { byType, ents, series } = useStudio();
-  const d = e.data, T = TYPES[e.type];
+  const T = TYPES[e.type];
+  const d = e.type === 'character' ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
   const app = useAppearances(e.id);
   const shown = (list) => (list || []).filter((x) => revealed(x.unlock, pt));
   const order = fieldsOf(e.type).find((f) => f.k === 'views')?.slots || [];
