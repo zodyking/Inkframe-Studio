@@ -1,3 +1,4 @@
+import { SmartText } from './SmartText.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard } from 'lucide-react';
 import { useStudio, useConnected } from '../lib/store.jsx';
@@ -82,7 +83,7 @@ export default function Assistant({ director }) {
         {!on ? <button className="btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => nav('settings')}>Connect AI to start</button> : (
           <div className="box">
             {imgs.length > 0 && <div className="row" style={{ padding: 4 }}>{imgs.map((u, k) => <img key={k} src={u} onClick={() => setImgs(imgs.filter((_, j) => j !== k))} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, cursor: 'pointer' }} alt="" />)}</div>}
-            <textarea ref={inp} rows={2} value={text} placeholder={director ? 'Direct the cut…' : open ? `Ask about ${open.name}…` : 'Ask or tell me to do something…'} onChange={(e) => setText(e.target.value)}
+            <SmartText inputRef={inp} className="" rows={2} value={text} placeholder={director ? 'Direct the cut…' : open ? `Ask about ${open.name}…` : 'Ask or tell me to do something…'} onChange={setText}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               onPaste={async (e) => { const f = [...e.clipboardData.files].filter((x) => x.type.startsWith('image/')); if (f.length) setImgs([...imgs, ...(await Promise.all(f.map(fileToDataUrl)))]); }} />
             <div className="row">

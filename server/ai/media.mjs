@@ -7,6 +7,7 @@ import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob } from '../../shared/itemprompt.js';
+import { mentionContext } from '../../shared/mentions.js';
 
 // Shots name only the story's own cast; anyone else is an anonymous extra.
 const CAST_RULE = 'Only characters from this story may be named or listed in cast; never use characters from other works. Describe anyone else as unnamed background extras.';
@@ -125,6 +126,9 @@ export async function draft(sid, { id, kind, section, instruction = '', revise, 
     system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark shots that need real animation with "key": true; keep the rest as held stills with camera moves.' : ''} Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
     user = `Episode ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
+  // Records named in the direction (inserted with "/") ride along as context.
+  const refs = mentionContext([instruction, kind === 'section' ? '' : e.data.synopsis], g, { skip: [e.id, ...(e.data.cast || [])], point: pointOf(e) });
+  if (refs) user += `\n\n${refs}`;
   const ask = (imgs) => chat({ task, ...(rt || {}), system, messages: [{ role: 'user', content: user, ...(imgs ? { images: shown.map((x) => `data:${x.data.mime};base64,${x.data.b64}`) } : {}) }], json: true, signal, maxTokens: 12000 });
   let r;
   try { r = await ask(seen); }

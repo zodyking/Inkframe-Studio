@@ -5,6 +5,7 @@ import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { renderMap, landMaskUrl, toLand, STYLES, SHAPES, CLIMATES, DEFAULTS } from '../lib/mapgen.js';
 import { isRegion, colorOf, REGION_COLORS, REGION_KINDS, divide, regionAt, centroid, contains, ancestors, area } from '../lib/regions.js';
+import { SmartText } from '../ui/SmartText.jsx';
 import { Modal, Spinner, useAsync, AutoText, Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FieldInput } from '../ui/fields.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
@@ -460,7 +461,7 @@ function GenerateWorld({ world, onClose }) {
       {!plan ? (
         <div className="col">
           <label className="f">Describe your world</label>
-          <AutoText value={prompt} onChange={setPrompt} placeholder="A storm-wracked archipelago where five sea kingdoms fight over sunken sky-iron…" style={{ minHeight: 120 }} autoFocus />
+          <SmartText value={prompt} onChange={setPrompt} placeholder="A storm-wracked archipelago where five sea kingdoms fight over sunken sky-iron…" style={{ minHeight: 120 }} autoFocus />
           <div className="row wrap">{IDEAS.map((i) => <span key={i} className="chip click" onClick={() => setPrompt(i)}>{i}</span>)}</div>
           <div className="row" style={{ gap: 24, marginTop: 6 }}>
             <Stepper label="Nations" value={nations} set={setNations} min={1} max={12} />
