@@ -5,9 +5,10 @@ import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync, Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
-import { useStage, PipelineHeader, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
-import { approve, builtFrom, layoutFor, stageState, planJobs } from '@shared/director.js';
-import { STAGES, formatOf } from '@shared/schema.js';
+import { StepBar, WorkRow } from '../ui/Flow.jsx';
+import { useStage, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
+import { builtFrom, layoutFor } from '@shared/director.js';
+import { formatOf } from '@shared/schema.js';
 
 export const STATUSES = ['Idea', 'Script', 'Thumbnails', 'Pencils', 'Inks', 'Done'];
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -21,26 +22,17 @@ export default function Manga({ id }) {
   const add = async () => { const n = (chs.at(-1)?.data.number || 0) + 1; const e = await create('chapter', `Chapter ${n}`, { number: n, status: 'Idea', pages: [] }); nav('manga', e.id); };
   return (
     <div className="page">
-      <div className="page-h"><h1>Manga</h1><span className="chip">{chs.length} chapters · {chs.reduce((a, c) => a + (c.data.pages?.length || 0), 0)} pages</span><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
+      <div className="page-h"><h1>Manga</h1><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
       {!chs.length ? <div className="empty"><div className="ico"><BookOpen size={28} /></div><h3>Start your first chapter</h3><p>Script it, thumbnail it and draw it panel by panel.</p><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div> : (
-        <div className="cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
-          {chs.map((c) => { const cover = c.data.pages?.[0]?.panels?.find((p) => p.image)?.image; return (
-            <div key={c.id} className="ecard" onClick={() => nav('manga', c.id)}>
-              <div className="art" style={{ background: '#e9e5dc' }}>{cover ? <img src={assetUrl(cover)} alt="" style={{ filter: 'grayscale(.2)' }} /> : <PageMini page={c.data.pages?.[0]} />}</div>
-              <div className="meta"><span>Chapter {c.data.number}</span><b>{c.name.replace(/^Chapter \d+$/, 'Untitled')}</b><div className="row" style={{ marginTop: 6 }}><StageChip e={c} /><span className="small mute">{c.data.pages?.length || 0} pp</span></div></div>
-            </div>); })}
-          <div className="ecard new" onClick={add}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New chapter</div></div>
-        </div>
+        <div className="wlist">{chs.map((c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={`${c.data.pages?.length || 0} pages`} />)}</div>
       )}
     </div>
   );
 }
 
-export function StageChip({ e }) {
-  if (e.type === 'episode') { const jobs = planJobs(e); return <span className="chip">{!(e.data.scenes || []).length ? 'Script' : jobs.length && jobs.every((j) => j.done) ? 'Ready' : 'Editing'}</span>; }
-  const st = stageState(e);
-  const cur = STAGES.find((x) => st[x.id].status !== 'approved') || STAGES.at(-1);
-  return <span className="chip">{cur.label}</span>;
+export function ChapterCover({ e }) {
+  const cover = e.data.pages?.[0]?.panels?.find((p) => p.image)?.image;
+  return cover ? <img src={assetUrl(cover)} alt="" loading="lazy" /> : <PageMini page={e.data.pages?.[0]} />;
 }
 
 function PageMini({ page }) {
@@ -52,24 +44,24 @@ function ChapterEditor({ id }) {
   const { ents, nav } = useStudio();
   const e = ents[id];
   if (!e) return null;
-  return <ChapterStages e={e} back={() => nav('manga')} />;
+  return <ChapterStages e={e} />;
 }
 
-function ChapterStages({ e, back }) {
+function ChapterStages({ e }) {
   const [stage, setStage, state] = useStage(e);
   return (
     <div className="prod">
-      <PipelineHeader e={e} medium="manga" stage={stage} setStage={setStage} state={state} back={back} />
-      {stage === 'script' ? <ScriptStage e={e} medium="manga" state={state} onNext={() => setStage('board')} />
+      <StepBar e={e} stage={stage} go={(s) => setStage(s.id)} />
+      {stage === 'script' ? <ScriptStage e={e} medium="manga" />
         : stage === 'production' ? <ProductionStage e={e} medium="manga" />
         : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={() => printChapter(e)} />
-        : <Storyboard id={e.id} state={state} onNext={() => setStage('production')} />}
+        : <Storyboard id={e.id} state={state} />}
     </div>
   );
 }
 
-function Storyboard({ id, state, onNext }) {
-  const { ents, update, nav, remove, toast, series } = useStudio();
+function Storyboard({ id, state }) {
+  const { ents, update, nav, remove, series } = useStudio();
   const drawn = series?.data?.lettering === 'art';
   const e = ents[id];
   const [pi, setPi] = useState(0);
@@ -112,8 +104,6 @@ function Storyboard({ id, state, onNext }) {
             <button className="btn sm icon" onClick={() => move(-1)} title="Move page up"><ArrowUp size={14} /></button>
             <button className="btn sm icon" onClick={() => move(1)} title="Move page down"><ArrowDown size={14} /></button>
             <button className="btn sm icon ghost danger" title="Delete page" onClick={() => { setPages((ps) => ps.filter((_, i) => i !== pi)); setPi(Math.max(0, pi - 1)); }}><Trash2 size={14} /></button></>}
-          <span className="sp" />
-          {pages.length > 0 && <button className="btn sm pri" onClick={() => { setData((d) => ({ ...d, stages: approve({ ...e, data: d }, 'board') })); if (st === 'approved') onNext(); else toast('Storyboard approved'); }}><Check size={14} />{st === 'approved' ? 'Production' : 'Approve'}</button>}
         </div>
         {lay.anchor && <Menu anchor={lay.anchor} onClose={lay.close} width={300}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, padding: 6 }}>{Object.keys(PAGE_LAYOUTS).map((k) => <div key={k} className="mthumb" style={{ background: '#e9e5dc' }} onClick={() => { setLayout(k); lay.close(); }}><PageMini page={{ layout: k }} /></div>)}</div></Menu>}
         {!page ? (

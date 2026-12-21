@@ -26,12 +26,12 @@ export default function Voice() {
   if (!chars.length) return <div className="page"><div className="empty"><div className="ico"><Mic size={28} /></div><h3>No cast yet</h3><p>Create characters to cast their voices.</p></div></div>;
   return (
     <div className="page" style={{ maxWidth: 1400 }}>
-      <div className="page-h"><h1>Voice</h1><span className="sp" /></div>
+      <div className="page-h"><h1>Voices</h1></div>
       <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 20, alignItems: 'start' }}>
         <div className="card" style={{ padding: 8 }}>
           {chars.map((x) => { const p = portraitOf(x), n = counts[x.id]; return (
             <div key={x.id} className={'node row' + (x.id === c?.id ? ' on' : '')} style={{ padding: 8, borderRadius: 10, cursor: 'pointer', background: x.id === c?.id ? 'var(--panel2)' : 'none' }} onClick={() => setCid(x.id)}>
-              <div style={{ width: 34, height: 34, borderRadius: 10, overflow: 'hidden', background: 'var(--bg2)', flex: 'none' }}>{p && <img src={assetUrl(p)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} alt="" />}</div>
+              <div style={{ width: 34, height: 34, borderRadius: 10, overflow: 'hidden', background: 'var(--bg2)', flex: 'none' }}>{p && <img src={assetUrl(p)} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }} alt="" />}</div>
               <div className="sp"><b style={{ display: 'block' }}>{x.name}</b><span className="small mute">{x.data.voiceId ? 'Cast' : 'No voice'}{n ? ` · ${n[1]}/${n[0]} lines` : ''}</span></div>
               <span className={'dotc' + (x.data.voiceId ? ' on' : '')} />
             </div>); })}
@@ -74,7 +74,7 @@ function CastPanel({ c, lines }) {
   return (
     <div className="col" style={{ gap: 18 }}>
       <div className="card pad">
-        <div className="row" style={{ marginBottom: 14 }}><AudioLines size={18} className="ai" /><h3 className="sp" style={{ fontFamily: 'var(--serif)', fontSize: 20 }}>{c.name}</h3></div>
+        <div className="row" style={{ marginBottom: 14 }}><AudioLines size={18} className="ai" /><h3 className="sp" style={{ fontSize: 20 }}>{c.name}</h3></div>
         <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr' }}>
           <div style={{ gridColumn: '1/-1' }}><label className="f">Voice direction</label><AutoText value={c.data.voiceDesc} onChange={(v) => setField(c.id, 'voiceDesc', v)} placeholder="Bright, husky teen voice, quick delivery, warm laugh" /></div>
           <div><label className="f">Provider</label><select className="sel" value={provider} onChange={(e) => { setField(c.id, 'voiceProvider', e.target.value); setField(c.id, 'voiceId', ''); }}>{provs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}<option value="browser">Device voices (preview)</option></select></div>

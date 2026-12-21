@@ -7,9 +7,11 @@ import { TypeIcon } from './ui/icons.jsx';
 import { TYPES } from '@shared/schema.js';
 import Assistant from './ui/Assistant.jsx';
 import Tasks from './ui/Tasks.jsx';
+import { Ring } from './ui/Flow.jsx';
+import { seriesSteps } from '@shared/workflow.js';
 import { JobsProvider } from './lib/jobs.jsx';
 import Palette from './ui/Palette.jsx';
-import Home, { Library, Assets } from './views/Home.jsx';
+import Home, { Library, Assets, Story } from './views/Home.jsx';
 import Collection from './views/Collection.jsx';
 import Record, { RecoverRecord } from './views/Record.jsx';
 import World from './views/World.jsx';
@@ -20,11 +22,10 @@ import Voice from './views/Voice.jsx';
 import Settings from './views/Settings.jsx';
 
 const NAV = [
-  ['Story', [['home', 'home', 'Overview'], ['characters', 'character', 'Characters'], ['world', 'world', 'World'], ['codex', 'codex', 'Codex']]],
-  ['Production', [['manga', 'chapter', 'Manga'], ['anime', 'episode', 'Anime'], ['voice', 'voice', 'Voice'], ['assets', 'assets', 'Library']]],
+  ['Plan', [['story', 'story', 'Story'], ['characters', 'character', 'Characters'], ['world', 'world', 'World'], ['codex', 'codex', 'Codex']]],
+  ['Make', [['manga', 'chapter', 'Manga'], ['anime', 'episode', 'Anime'], ['voice', 'voice', 'Voices']]],
 ];
-const LABEL = Object.fromEntries([...NAV.flatMap(([, items]) => items.map(([v, , l]) => [v, l])), ['settings', 'Settings']]);
-const COUNT = { characters: ['character'], world: ['location'], codex: ['faction', 'item', 'lore'], manga: ['chapter'], anime: ['episode'] };
+const LABEL = { home: 'Home', assets: 'Media', settings: 'Settings', ...Object.fromEntries(NAV.flatMap(([, items]) => items.map(([v, , l]) => [v, l]))) };
 
 function SeriesSwitcher({ series }) {
   const m = useMenu();
@@ -37,19 +38,22 @@ function SeriesSwitcher({ series }) {
       {list.map((s) => <button key={s.id} onClick={() => go(`/s/${s.id}/home`)}><span className="sw-ini sm">{s.name[0]}</span><span className="sp">{s.name}</span>{s.id === series.id && <Check size={14} />}</button>)}
       <div className="menu-sep" />
       <button onClick={() => go('')}><LayoutGrid size={15} />All series</button>
-      <button onClick={async () => { const s = await api.post('/series', { name: 'Untitled series' }); go(`/s/${s.id}/home`); }}><Plus size={15} />New series</button>
+      <button onClick={async () => { const s = await api.post('/series', { name: 'Untitled series' }); go(`/s/${s.id}/story`); }}><Plus size={15} />New series</button>
     </Menu>}
   </>;
 }
 
-function Crumbs() {
-  const { route, nav, series, ents } = useStudio();
+// Inside a chapter or episode the last crumb is its title, editable in place.
+function Crumbs({ full }) {
+  const { route, nav, ents, update } = useStudio();
   const { view, id } = route;
   const rec = id && ents[id];
-  const parts = [[series.name, () => nav('home')]];
-  if (view !== 'home') parts.push([LABEL[view] || view, id ? () => nav(view) : null]);
-  if (rec) parts.push([rec.name, null]);
-  return <div className="crumbs">{parts.map(([l, go], i) => <span key={i} className="row" style={{ gap: 6, minWidth: 0 }}>{i > 0 && <ChevronRight size={14} className="mute" />}{go ? <button onClick={go}>{l}</button> : <b>{l}</b>}</span>)}</div>;
+  if (view === 'home' || !rec) return null;
+  const unit = `${rec.type === 'chapter' ? 'Chapter' : 'Episode'} ${rec.data.number}`;
+  return <div className="crumbs">
+    <button onClick={() => nav(view)}>{LABEL[view] || view}</button><ChevronRight size={14} className="mute" />
+    {full ? <>{rec.name !== unit && <span className="crumb-n">{unit}</span>}<input className="crumb-name" value={rec.name} onChange={(e) => update(id, { name: e.target.value })} aria-label="Title" /></> : <b>{rec.name}</b>}
+  </div>;
 }
 
 function Shell() {
@@ -78,6 +82,7 @@ function Shell() {
   else if (view === 'world') body = id && rec ? <Record key={id} id={id} /> : <World />;
   else if (view === 'manga') body = <Manga id={id} />;
   else if (view === 'anime') body = <Anime id={id} />;
+  else if (view === 'story') body = <Story />;
   else if (view === 'voice') body = <Voice />;
   else if (view === 'assets') body = <Assets />;
   else if (view === 'settings') body = <Settings />;
@@ -85,6 +90,8 @@ function Shell() {
   const full = (view === 'manga' || view === 'anime') && id;
   const editing = view === 'anime' && rec && animeMode(rec, route.sub) === 'edit';
   const compact = mini || full || narrow;
+  const steps = Object.fromEntries(seriesSteps(series, byType).map((s) => [s.id, s]));
+  const item = (v, icon, label, step) => <button key={v} className={'nav' + (view === v ? ' on' : '')} onClick={() => nav(v)} title={step ? `${label}: ${step.note}` : label}><TypeIcon type={icon} size={17} /><span className="lbl">{label}</span>{step && !(step.optional && step.status === 'todo') && <span className="n"><Ring value={step.progress} done={step.status === 'done'} /></span>}</button>;
   return (
     <div className={'app' + (compact ? ' compact' : '') + (assistant && !editing ? ' with-asst' : '')}>
       <nav className="rail">
@@ -95,10 +102,10 @@ function Shell() {
         </div>
         <SeriesSwitcher series={series} />
         <button className="nav" onClick={() => setPalette(true)} title="Search (Ctrl K)"><Search size={16} /><span className="lbl">Search</span><span className="n"><kbd>Ctrl K</kbd></span></button>
-        {NAV.map(([h, items]) => <div key={h} className="nav-g"><div className="nav-h">{h}</div>{items.map(([v, icon, label]) => (
-          <button key={v} className={'nav' + (view === v ? ' on' : '')} onClick={() => nav(v)} title={label}><TypeIcon type={icon} /><span className="lbl">{label}</span>{COUNT[v] && <span className="n">{COUNT[v].reduce((a, t) => a + (byType[t]?.length || 0), 0) || ''}</span>}</button>
-        ))}</div>)}
+        {item('home', 'home', 'Home')}
+        {NAV.map(([h, items]) => <div key={h} className="nav-g"><div className="nav-h">{h}</div>{items.map(([v, icon, label]) => item(v, icon, label, steps[v]))}</div>)}
         <div className="grow" />
+        {item('assets', 'assets', 'Media')}
         <div className="rail-f">
           <button className={'nav' + (view === 'settings' ? ' on' : '')} onClick={() => nav('settings')} title="Settings"><TypeIcon type="settings" /><span className="lbl">Settings<small className="ver">v{__VERSION__}</small></span></button>
           <ThemeToggle />
@@ -106,10 +113,10 @@ function Shell() {
       </nav>
       <main className="main">
         <header className="topbar">
-          <Crumbs />
+          <Crumbs full={full} />
           <span className="sp" />
           <Tasks />
-          <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} />{editing ? 'Director' : 'Assistant'}</button>
+          <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
         <div className={'body' + (full ? ' fixed' : '')}><Boundary key={`${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
       </main>

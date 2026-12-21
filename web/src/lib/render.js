@@ -66,9 +66,7 @@ function drawSource(ctx, W, H, src, sw, sh, f, p, local, still) {
 }
 
 function placeholder(ctx, W, H, s) {
-  const g = ctx.createLinearGradient(0, 0, W, H);
-  g.addColorStop(0, '#1d1a2c'); g.addColorStop(1, '#2a2240');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#232728'; ctx.fillRect(0, 0, W, H);
   const u = Math.min(W, H);
   ctx.fillStyle = '#ffffff55'; ctx.font = `600 ${u * 0.032}px ${CAPTION_FONTS.sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(`${s.scene + 1}.${+s.path.split('.f')[1] + 1}  ${(s.f.shot || 'Shot').toUpperCase()}`, W / 2, H / 2 - u * 0.07);
@@ -174,8 +172,7 @@ function drawTitles(ctx, W, H, titles, t) {
       ctx.font = `${u * 0.032}px ${CAPTION_FONTS.sans}`; const sw = ctx.measureText(x.sub || '').width;
       const bx = W * 0.06 + slide, by = H * 0.74, bw = Math.max(tw, sw) + u * 0.08;
       ctx.fillStyle = 'rgba(10,8,20,.72)'; rrect(ctx, bx, by, bw, x.sub ? u * 0.13 : u * 0.085, u * 0.012); ctx.fill();
-      const g = ctx.createLinearGradient(bx, 0, bx + u * 0.012, 0); g.addColorStop(0, '#ff7a96'); g.addColorStop(1, '#8a6cff');
-      ctx.fillStyle = g; ctx.fillRect(bx, by, u * 0.012, x.sub ? u * 0.13 : u * 0.085);
+      ctx.fillStyle = '#ffd23f'; ctx.fillRect(bx, by, u * 0.012, x.sub ? u * 0.13 : u * 0.085);
       ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `700 ${u * 0.05}px ${CAPTION_FONTS.sans}`; ctx.fillText(x.text || '', bx + u * 0.04, by + u * 0.045);
       if (x.sub) { ctx.fillStyle = '#ffffffb8'; ctx.font = `${u * 0.032}px ${CAPTION_FONTS.sans}`; ctx.fillText(x.sub, bx + u * 0.04, by + u * 0.097); }
     } else if (x.style === 'caption') {
