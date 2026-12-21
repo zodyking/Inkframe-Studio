@@ -41,8 +41,8 @@ function addCrew(id, { harbor, nami }) {
     voiceDesc: 'Smooth low alto, unhurried, a smile in every line', voiceSample: 'Too slow. Step back, warden, she\'s with us.',
     views: sheetViews(id, 'kaede', 'Kaede Akabane'),
   });
-  Entities.update(goro.id, { data: { ...goro.data, relations: [{ id: uid(), target: kaede.id, kind: 'Daughter', detail: 'Best blade on the crew' }, ...(nami ? [{ id: uid(), target: nami.id, kind: 'Adopted daughter', detail: 'Raised her as his own' }] : [])] } });
-  Entities.update(kaede.id, { data: { ...kaede.data, relations: [{ id: uid(), target: goro.id, kind: 'Father', detail: 'Sparring partner and rival' }, ...(nami ? [{ id: uid(), target: nami.id, kind: 'Sister', detail: 'Sisters in all but blood' }] : [])] } });
+  Entities.update(goro.id, { data: { ...goro.data, relations: [{ id: uid(), target: kaede.id, is: 'Father', detail: 'Taught her the blade' }, ...(nami ? [{ id: uid(), target: nami.id, is: 'Adoptive father', detail: 'Raised her as his own' }] : [])] } });
+  Entities.update(kaede.id, { data: { ...kaede.data, relations: [{ id: uid(), target: goro.id, is: 'Daughter', detail: 'Sparring partner and rival' }, ...(nami ? [{ id: uid(), target: nami.id, is: 'Adoptive sister', detail: 'Sisters in all but blood' }] : [])] } });
   return { goro, kaede };
 }
 
@@ -106,8 +106,8 @@ export function seed() {
   });
   const { goro, kaede } = addCrew(id, { harbor, nami });
   const namiNow = Entities.get(nami.id).data; // already holds the crew's linked relationships
-  Entities.update(nami.id, { data: { ...namiNow, relations: [...(namiNow.relations || []), { id: uid(), target: kai.id, kind: 'Rival', detail: 'He wants her glass; she thinks he is a stuck-up bell-ringer' }] } });
-  Entities.update(kai.id, { data: { ...kai.data, relations: [{ id: uid(), target: nami.id, kind: 'Rival', detail: 'Ordered to take the Last Memory from her' }] } });
+  Entities.update(nami.id, { data: { ...namiNow, relations: [...(namiNow.relations || []), { id: uid(), target: kai.id, is: 'Rival', detail: 'He wants her glass; she thinks he is a stuck-up bell-ringer' }] } });
+  Entities.update(kai.id, { data: { ...kai.data, relations: [{ id: uid(), target: nami.id, is: 'Rival', detail: 'Ordered to take the Last Memory from her' }] } });
   E('item', 'The Last Memory', { kind: 'Relic', owner: nami.id, summary: 'A tideglass shard that holds the memory of the Drowning, the day the old world sank.', appearance: 'Thumb-sized shard of clouded glass that turns clear and black when warm', powers: 'Shows the Drowning to whoever holds it' });
   E('map', 'Maremond', { world: world.id, procedural: { seed: 7, sea: 0.56, style: 'parchment' } });
   const cast = (c, extra = {}) => ({ id: c.id, ...extra });

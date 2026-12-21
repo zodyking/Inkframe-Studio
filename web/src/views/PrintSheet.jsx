@@ -6,12 +6,14 @@ import { Say } from '../ui/names.jsx';
 import { gearOf, picOf } from './Gear.jsx';
 import { portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
 import { Wielders } from './Gear.jsx';
+import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
 const SHORT = ['text', 'select', 'ref', 'refs', 'num'];
 
 export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app }) {
   const { series, ents } = useStudio();
-  const T = TYPES[e.type], d = e.data, isChar = e.type === 'character';
+  const T = TYPES[e.type], isChar = e.type === 'character';
+  const d = isChar ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
   const art = views.find((v) => v.slot === 'Front')?.asset || views[0]?.asset || d.images?.find((x) => x.asset)?.asset || sheet?.asset;
   const tags = [d.role, d.gender, d.status, d.species, d.kind, d.category, d.topic].filter((x) => x && typeof x === 'string');
   const palette = (d.palette || []).filter((c) => c?.hex);
@@ -107,9 +109,9 @@ function Cards({ f, items, ents }) {
   const solo = f.of.filter((s) => s.t !== 'unlock');
   if (solo.length === 1) return <ul className="ps-bul">{items.map((it) => <li key={it.id}><Linked text={it[solo[0].k]} /></li>)}</ul>;
   const titleKey = ['name', 'rule', 'target'].find((k) => f.of.some((s) => s.k === k));
-  const chips = f.of.filter((s) => s.t === 'select' || s.k === 'rank');
+  const chips = f.of.filter((s) => (s.t === 'select' && s.k !== 'is') || s.k === 'rank');
   const img = f.of.find((s) => s.t === 'images'), colors = f.of.find((s) => s.t === 'colors');
-  const body = f.of.filter((s) => s.k !== titleKey && !chips.includes(s) && !['images', 'unlock', 'colors'].includes(s.t));
+  const body = f.of.filter((s) => s.k !== titleKey && !['is', 'they'].includes(s.k) && !chips.includes(s) && !['images', 'unlock', 'colors'].includes(s.t));
   const pics = img && items.some((it) => (it[img.k] || []).some((x) => x?.asset));
   const who = titleKey === 'target';
   return (
@@ -123,7 +125,7 @@ function Cards({ f, items, ents }) {
             {pic && <div className="ps-ci-pic"><img src={assetUrl(pic)} alt="" /></div>}
             {who && <div className="ps-face">{face ? <img src={assetUrl(face)} alt="" /> : <span>{(ents[it.target]?.name || '?').slice(0, 1)}</span>}</div>}
             <div className="ps-ci-t">
-              <div className="ps-ci-h"><b>{who ? <Ref id={it.target} /> : it[titleKey] || 'Untitled'}</b>
+              <div className="ps-ci-h">{who && relationLabel(it) && <small className="ps-rel">{relationLabel(it)}</small>}<b>{who ? <Ref id={it.target} /> : it[titleKey] || 'Untitled'}</b>
                 {chips.map((s) => it[s.k] && <span key={s.k} className="ps-badge">{s.k === 'rank' ? `Rank ${it[s.k]}` : it[s.k]}</span>)}
                 {unlockText(it.unlock) && <span className="ps-badge vi">{unlockText(it.unlock)}</span>}</div>
               {rest.map((s) => s.quote ? <blockquote key={s.k} className="ps-q sm">{it[s.k]}</blockquote>

@@ -1,52 +1,107 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mirrorRelations, inverseKind } from '../shared/relations.js';
+import { mirrorRelations, inverseOf, worded, normalizeRelations, relationChoices, suggestRelations, relationText, roleOf, theirSide, RELATION_KINDS } from '../shared/relations.js';
+import { normalizeData } from '../shared/schema.js';
 
-const ch = (id, relations = []) => ({ id, type: 'character', name: id, data: { relations } });
+const ch = (id, relations = [], gender) => ({ id, type: 'character', name: id, data: { relations, ...(gender ? { gender } : {}) } });
 const world = (...list) => { const m = Object.fromEntries(list.map((x) => [x.id, x])); return (id) => m[id]; };
 
-test('a new relationship appears on the other character', () => {
-  const a0 = ch('a'), a1 = ch('a', [{ id: 'r1', target: 'b', kind: 'Mentor', detail: 'Taught her the blade' }]);
-  const [u] = mirrorRelations(a0, a1, world(a1, ch('b')));
-  assert.equal(u.id, 'b');
-  assert.equal(u.relations[0].target, 'a'); assert.equal(u.relations[0].kind, 'Student'); assert.ok(u.relations[0].mirror);
+test('Lily is the daughter of Mark, so Mark is the father of Lily', () => {
+  const lily = ch('lily', [{ id: 'r', target: 'mark', is: 'Daughter' }], 'Female');
+  const [u] = mirrorRelations(ch('lily', [], 'Female'), lily, world(lily, ch('mark', [], 'Male')));
+  assert.equal(u.id, 'mark');
+  assert.equal(u.relations[0].is, 'Father'); assert.equal(u.relations[0].target, 'lily'); assert.equal(u.relations[0].of, 'r');
+  assert.equal(relationText(lily.data.relations[0], 'Lily', 'Mark'), "Lily is Mark's daughter");
 });
 
-test('written-by-hand other side is left alone', () => {
-  const a1 = ch('a', [{ id: 'r1', target: 'b', kind: 'Rival' }]);
-  assert.deepEqual(mirrorRelations(ch('a'), a1, world(a1, ch('b', [{ id: 'x', target: 'a', kind: 'Friend' }]))), []);
+test('every word has one meaning, a reverse, and reverses back', () => {
+  for (const w of RELATION_KINDS) {
+    const back = inverseOf(w);
+    assert.ok(roleOf(w) && roleOf(back), w);
+    assert.equal(roleOf(inverseOf(back)), roleOf(w), w);
+  }
+  const all = relationChoices('').map((x) => x.word);
+  assert.equal(new Set(all.map((x) => x.toLowerCase())).size, all.length);
+  assert.equal(inverseOf('Nephew', 'female'), 'Aunt');
+  assert.equal(inverseOf('Aunt'), 'Nephew or niece');
+  assert.equal(worded('Son', 'Female'), 'Daughter'); assert.equal(worded('Son', ''), 'Son'); assert.equal(worded('Son', 'Non-binary'), 'Child');
 });
 
-test('kind changes and removals follow the mirror', () => {
-  const b = ch('b', [{ id: 'm', target: 'a', kind: 'Student', mirror: true }]);
-  const a0 = ch('a', [{ id: 'r1', target: 'b', kind: 'Mentor' }]);
-  const a1 = ch('a', [{ id: 'r1', target: 'b', kind: 'Superior' }]);
-  assert.equal(mirrorRelations(a0, a1, world(a1, b))[0].relations[0].kind, 'Subordinate');
-  assert.deepEqual(mirrorRelations(a0, ch('a'), world(b))[0].relations, []);
-  assert.equal(inverseKind('Family'), 'Family');
+test('changing either side changes the other; removing either removes both', () => {
+  const a = ch('a', [{ id: 'r', target: 'b', is: 'Student' }]), b = ch('b', [{ id: 'm', target: 'a', is: 'Mentor', of: 'r', detail: 'Strict' }]);
+  const a1 = ch('a', [{ id: 'r', target: 'b', is: 'Subordinate' }]);
+  const [u] = mirrorRelations(a, a1, world(a1, b));
+  assert.equal(u.relations[0].is, 'Superior'); assert.equal(u.relations[0].detail, 'Strict');
+  const b1 = ch('b', [{ id: 'm', target: 'a', is: 'Boss', of: 'r', detail: 'Strict' }]);
+  assert.equal(mirrorRelations(b, b1, world(a, b1))[0].relations[0].is, 'Underling');
+  assert.deepEqual(mirrorRelations(a, ch('a'), world(b))[0].relations, []);
+  assert.deepEqual(mirrorRelations(b, ch('b'), world(a))[0].relations, []);
 });
 
-test('a mirror the user retyped keeps its kind', () => {
-  const b = ch('b', [{ id: 'm', target: 'a', kind: 'Friend', mirror: true }]);
-  const a0 = ch('a', [{ id: 'r1', target: 'b', kind: 'Rival' }]), a1 = ch('a', [{ id: 'r1', target: 'b', kind: 'Enemy' }]);
-  assert.deepEqual(mirrorRelations(a0, a1, world(a1, b)), []);
+test('two characters can share several relationships', () => {
+  const a0 = ch('a', [{ id: 'r', target: 'b', is: 'Brother' }], 'Male'), b0 = ch('b', [{ id: 'm', target: 'a', is: 'Sister', of: 'r' }], 'Female');
+  const a1 = ch('a', [...a0.data.relations, { id: 's', target: 'b', is: 'Rival' }], 'Male');
+  const [u] = mirrorRelations(a0, a1, world(a1, b0));
+  assert.deepEqual(u.relations.map((r) => r.is), ['Sister', 'Rival']);
+  const b1 = ch('b', u.relations, 'Female');
+  assert.deepEqual(mirrorRelations(a1, a0, world(a0, b1))[0].relations.map((r) => r.is), ['Sister']);
 });
 
-test('family terms reverse by the other character\'s gender', () => {
-  const lily0 = { ...ch('lily'), data: { gender: 'Female', relations: [] } };
-  const lily1 = { ...lily0, data: { gender: 'Female', relations: [{ id: 'r', target: 'mark', kind: 'Father' }] } };
-  const mark = { ...ch('mark'), data: { gender: 'Male', relations: [] } };
-  const [u] = mirrorRelations(lily0, lily1, world(lily1, mark));
-  assert.equal(u.relations[0].kind, 'Daughter');
-  assert.equal(inverseKind('Aunt', 'male'), 'Nephew');
-  assert.equal(inverseKind('Grandmother', ''), 'Grandchild');
-  assert.equal(inverseKind('Wife', 'Male'), 'Husband');
-  assert.equal(inverseKind('Stepmother', 'girl'), 'Stepdaughter');
+test('moving a relationship to someone else moves the other side', () => {
+  const a0 = ch('a', [{ id: 'r', target: 'b', is: 'Friend' }]), a1 = ch('a', [{ id: 'r', target: 'c', is: 'Friend' }]);
+  const out = mirrorRelations(a0, a1, world(a1, ch('b', [{ id: 'm', target: 'a', is: 'Friend', of: 'r' }]), ch('c')));
+  assert.deepEqual(Object.fromEntries(out.map((x) => [x.id, x.relations.length])), { b: 0, c: 1 });
 });
 
-test('changing gender rewords the other side', () => {
-  const mark = { ...ch('mark'), data: { gender: 'Male', relations: [{ id: 'm', target: 'kim', kind: 'Child', mirror: true }] } };
-  const kim0 = { ...ch('kim'), data: { gender: '', relations: [{ id: 'r', target: 'mark', kind: 'Father' }] } };
-  const kim1 = { ...kim0, data: { ...kim0.data, gender: 'Male' } };
-  assert.equal(mirrorRelations(kim0, kim1, world(kim1, mark))[0].relations[0].kind, 'Son');
+test('a rewrite with new ids keeps the other side and its details', () => {
+  const a0 = ch('a', [{ id: 'r', target: 'b', is: 'Student' }]), b = ch('b', [{ id: 'm', target: 'a', is: 'Mentor', of: 'r', detail: 'Strict' }]);
+  const a1 = ch('a', [{ id: 'new', target: 'b', is: 'Student' }]);
+  const [u] = mirrorRelations(a0, a1, world(a1, b));
+  assert.equal(u.relations.length, 1); assert.equal(u.relations[0].detail, 'Strict'); assert.equal(u.relations[0].of, 'new');
+});
+
+test('sides written by hand pair up when they agree', () => {
+  const b = ch('b', [{ id: 'x', target: 'a', is: 'Mentor' }]);
+  const a1 = ch('a', [{ id: 'r', target: 'b', is: 'Student' }]);
+  assert.equal(mirrorRelations(ch('a'), a1, world(a1, b))[0].relations.length, 1);
+});
+
+test('own words carry both sides', () => {
+  const a1 = ch('a', [{ id: 'r', target: 'b', is: 'Drift partner', they: 'Pilot' }]);
+  const [u] = mirrorRelations(ch('a'), a1, world(a1, ch('b')));
+  assert.equal(u.relations[0].is, 'Pilot'); assert.equal(u.relations[0].they, 'Drift partner');
+  const blank = ch('a', [{ id: 'r', target: 'b', is: 'Drift partner' }]);
+  const m = mirrorRelations(ch('a'), blank, world(blank, ch('b')))[0].relations[0];
+  assert.equal(relationText(m, 'B', 'A'), "A is B's drift partner");
+});
+
+test('nothing is written until the relationship is chosen', () => {
+  const a1 = ch('a', [{ id: 'r', target: 'b' }]), a2 = ch('a', [{ id: 'r', target: 'b', is: 'Rival' }]);
+  assert.deepEqual(mirrorRelations(ch('a'), a1, world(a1, ch('b'))), []);
+  assert.equal(mirrorRelations(a1, a2, world(a2, ch('b')))[0].relations[0].is, 'Rival');
+});
+
+test('saved relationships keep their meaning', () => {
+  // Before v1.16: on Lily, kind "Father" said that Mark is her father.
+  const lily = normalizeData('character', { gender: 'Female', relations: [{ id: 'r', target: 'mark', kind: 'Father', detail: 'Distant' }] });
+  assert.equal(lily.relations[0].is, 'Daughter'); assert.equal(lily.relations[0].detail, 'Distant'); assert.ok(!('kind' in lily.relations[0]));
+  assert.equal(theirSide(lily.relations[0], ''), 'Father');
+  const mark = normalizeRelations([{ id: 'm', target: 'lily', kind: 'Daughter', mirror: true }], 'Male');
+  assert.equal(mark[0].is, 'Father');
+  const own = normalizeRelations([{ id: 'x', target: 'b', kind: 'Drift partner' }], 'Male')[0];
+  assert.equal(relationText(own, 'A', 'B'), "B is A's drift partner");
+  assert.deepEqual(normalizeData('character', lily), lily);
+  // The two old sides are recognised as one relationship.
+  const a = { ...ch('lily'), data: lily }, b = ch('mark', mark, 'Male');
+  assert.deepEqual(mirrorRelations(a, { ...a, data: { ...lily, relations: [] } }, world(b))[0].relations, []);
+});
+
+test('changing gender rewords the character\'s own side', () => {
+  assert.equal(normalizeData('character', { gender: 'Male', relations: [{ id: 'r', target: 'x', is: 'Daughter' }] }).relations[0].is, 'Son');
+});
+
+test('family that follows is suggested', () => {
+  const mark = ch('mark', [{ id: '1', target: 'lily', is: 'Father' }, { id: '2', target: 'tom', is: 'Father' }, { id: '3', target: 'ann', is: 'Brother' }], 'Male');
+  const lily = ch('lily', [{ id: 'r', target: 'mark', is: 'Daughter' }], 'Female');
+  assert.deepEqual(suggestRelations(lily, world(mark, lily, ch('tom'), ch('ann'))), [{ target: 'tom', is: 'Sister' }, { target: 'ann', is: 'Niece' }]);
 });

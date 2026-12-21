@@ -1,8 +1,8 @@
 import { normalizeParam } from './params.js';
-import { RELATION_KINDS, RELATION_GROUPS } from './relations.js';
+import { RELATION_KINDS, normalizeRelations } from './relations.js';
 
 // One schema drives the editor, the wiki view, AI tools and the context compiler.
-// Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story? }
+// Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story?, manual? } (manual: AI writers leave it to the user)
 // t: text | long | num | select | tags | ref | refs | colors | list | images | unlock
 // Tags on a field say which AI tasks it matters to: visual (art), voice (speech), story (writing).
 
@@ -65,7 +65,7 @@ export const TYPES = {
       { id: 'core', label: 'Profile', fields: [
         { k: 'epithet', label: 'Epithet', t: 'text', story: 1 },
         { k: 'aliases', label: 'Aliases', t: 'tags', story: 1 },
-        { k: 'pronunciation', label: 'Pronunciation', t: 'text', voice: 1, auto: 'say' },
+        { k: 'pronunciation', label: 'Pronunciation', t: 'text', voice: 1, auto: 'say', manual: 1 },
         { k: 'role', label: 'Role', t: 'select', story: 1, opts: ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival', 'Mentor', 'Ally', 'Supporting', 'Minor', 'Background'] },
         { k: 'species', label: 'Species', t: 'text', story: 1, visual: 1 },
         { k: 'gender', label: 'Gender', t: 'select', opts: ['Male', 'Female', 'Non-binary', 'Genderless', 'Unknown'], story: 1, visual: 1, voice: 1 },
@@ -127,7 +127,8 @@ export const TYPES = {
       { id: 'bonds', label: 'Relationships', fields: [
         { k: 'relations', label: 'Relationships', t: 'list', story: 1, of: [
           { k: 'target', label: 'Character', t: 'ref', ref: 'character' },
-          { k: 'kind', label: 'They are', t: 'select', opts: RELATION_KINDS, groups: RELATION_GROUPS },
+          { k: 'is', label: 'Is', t: 'select', opts: RELATION_KINDS }, // what this character is to the other
+          { k: 'they', label: 'Other side', t: 'text', manual: 1 }, // the other side's words, for relationships of the user's own
           { k: 'detail', label: 'Detail', t: 'text' }, unlock ] },
       ] },
       { id: 'story', label: 'History', fields: [
@@ -138,8 +139,8 @@ export const TYPES = {
       ] },
       { id: 'voice', label: 'Voice', fields: [
         { k: 'voiceDesc', label: 'Voice description', t: 'long', voice: 1 },
-        { k: 'voiceProvider', label: 'Provider', t: 'select', opts: ['elevenlabs', 'openai', 'gemini', 'openrouter', 'browser'] },
-        { k: 'voiceId', label: 'Voice', t: 'text' },
+        { k: 'voiceProvider', label: 'Provider', t: 'select', opts: ['elevenlabs', 'openai', 'gemini', 'openrouter', 'browser'], manual: 1 },
+        { k: 'voiceId', label: 'Voice', t: 'text', manual: 1 },
         { k: 'voiceSample', label: 'Sample line', t: 'text', quote: 1 },
       ] },
     ],
@@ -198,14 +199,15 @@ export const TYPES = {
 // How long AI-written values should be. Picks and labels are a word or two; only prose fields get sentences.
 const LEN = {
   character: {
-    epithet: '2-4 words', aliases: '0-3 items, 1-3 words each', species: '1-2 words', age: 'a number', birthday: 'month and day', occupation: '1-3 words', summary: '2-3 sentences',
-    concept: '1 sentence', height: 'e.g. 178 cm', build: '2-6 words', face: '4-12 words', hair: '4-12 words', eyes: '2-6 words', skin: '1-4 words', marks: 'under 10 words, blank if none', palette: '3-6 colors',
-    traits: '4-6 items, 1-2 words each', goals: '1 sentence', fears: '1-3 words', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '3-8 words', catchphrases: '1-3 lines, under 8 words each',
-    backstory: '1-2 short paragraphs', voiceDesc: '1 sentence', voiceSample: '1 short spoken line',
-    'outfits.name': '2-4 words', 'outfits.description': '2-3 sentences',
-    'abilities.name': '1-4 words', 'abilities.rank': 'one letter or word, e.g. S', 'abilities.description': '1-2 sentences', 'abilities.visual': '1 sentence', 'abilities.limits': '3-10 words', 'abilities.chant': 'under 8 words',
-    'forms.name': '1-4 words', 'forms.trigger': '2-8 words', 'forms.appearance': '1-2 sentences', 'forms.effects': '1-2 sentences', 'forms.cost': '2-8 words',
-    'relations.detail': '2-6 words', 'arcs.name': '2-5 words', 'arcs.detail': '1-3 sentences', 'trivia.fact': '1 sentence',
+    epithet: '2-4 words', aliases: '0-3 items, 1-3 words each', species: '1-2 words', age: '1-2 words, a number', birthday: '1-3 words, month and day', occupation: '1-3 words', summary: '2-3 sentences',
+    concept: '1 sentence', height: '1-3 words, e.g. 178 cm', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words', palette: '3-6 colors',
+    traits: '4-6 items, 1-2 words each', goals: '1-2 words, e.g. Avenge Father', fears: '1-2 words, e.g. Deep water', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '1-2 words, e.g. Blunt', catchphrases: '1-2 lines, 2-5 words each',
+    backstory: '4-8 sentences in 1-2 short paragraphs', voiceDesc: '4-10 words', voiceSample: '4-10 words, a spoken line',
+    outfits: '2 items', abilities: '3-4 items', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
+    'outfits.name': '2-4 words', 'outfits.description': '1-2 sentences',
+    'abilities.name': '1-4 words', 'abilities.rank': '1 word, e.g. S', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-6 words', 'abilities.chant': '1-5 words',
+    'forms.name': '1-4 words', 'forms.trigger': '1-5 words', 'forms.appearance': '1-2 sentences', 'forms.effects': '1 sentence', 'forms.cost': '1-5 words',
+    'relations.detail': '2-6 words', 'arcs.name': '2-5 words', 'arcs.detail': '1-2 sentences', 'trivia.fact': '1 sentence',
   },
   world: { tone: '2-5 words', era: '1-4 words', genre: '2-4 items, 1-2 words each', 'laws.rule': '3-8 words', 'laws.detail': '1-2 sentences' },
   location: { climate: '2-6 words', population: 'a number or 1-3 words', government: '1-4 words', 'landmarks.name': '1-4 words', 'landmarks.detail': '1-2 sentences' },
@@ -342,6 +344,7 @@ export function normalizeData(type, data) {
     const c = coerce(f, out[f.k]);
     if (c === undefined) delete out[f.k]; else out[f.k] = c;
   }
+  if (type === 'character' && out.relations) out.relations = normalizeRelations(out.relations, out.gender);
   if (type === 'character' && 'params' in out && (!out.params || typeof out.params !== 'object' || Array.isArray(out.params))) out.params = {};
   return out;
 }

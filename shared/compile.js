@@ -3,6 +3,7 @@
 // then proves nothing selected was dropped (verification).
 import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
 import { paramFacts, paramText } from './params.js';
+import { relationText, partnerOf } from './relations.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -28,7 +29,10 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
       if (f.k === 'outfits') { items = outfit ? items.filter((x) => x.name === outfit) : items.slice(0, 1); }
       if (f.k === 'forms') { if (!form) continue; items = items.filter((x) => x.name === form); }
       if (f.k === 'abilities' && abilities?.length) items = items.filter((x) => abilities.includes(x.name));
-      if (f.k === 'relations') continue; // handled by scene-level relation pass
+      if (f.k === 'relations') { // a scene lists only the relationships between the characters in it
+        if (focus === 'all') for (const r of items) if (g?.[r.target]) out.push(['Relationship', relationText(r, e.name, g[r.target].name)]);
+        continue;
+      }
       for (const it of items) {
         const sub = f.of.filter((s) => s.t !== 'images' && s.t !== 'unlock' && !isEmpty(it[s.k]) && (focus !== 'visual' || ['name', 'description', 'appearance', 'visual', 'colors'].includes(s.k)));
         const name = it.name || it.rule || it.fact || '';
@@ -79,9 +83,14 @@ export function sceneContext(g, { series, cast = [], loc, focus = 'story', point
   const present = new Set(cast.map((c) => c.id));
   for (const c of cast) if (g[c.id]) parts.push(entityBlock(g[c.id], g, { focus, point, ...c }));
   if (focus !== 'visual') {
-    const rel = [];
+    const rel = [], told = new Set();
     for (const c of cast) for (const r of g[c.id]?.data?.relations || []) {
-      if (present.has(r.target) && revealed(r.unlock, point)) rel.push(`${g[r.target]?.name} is ${g[c.id].name}'s ${(r.kind || 'relation').toLowerCase()}${r.detail ? ` (${r.detail})` : ''}`);
+      if (!present.has(r.target) || !g[r.target] || !revealed(r.unlock, point)) continue;
+      // "Lily is Mark's daughter" already says what Mark is to Lily: the other side is listed only when it adds a detail.
+      const p = partnerOf(r, c.id, g[c.id].data.relations, g[r.target].data?.relations || []);
+      if (p && told.has(p) && !r.detail) continue;
+      told.add(r);
+      rel.push(relationText(r, g[c.id].name, g[r.target].name));
     }
     if (rel.length) parts.push(`## Relationships\n${rel.join('\n')}`);
   }

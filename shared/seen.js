@@ -79,6 +79,21 @@ export function guardList(f, cur = [], next = [], { seen } = {}) {
   return [...kept, ...added];
 }
 
+// Relationships rewritten by the AI: the same one keeps its id, tie to the other side and reveal point.
+// Without drop, ones the AI left out stay.
+export function keepRelations(cur = [], next = [], { drop } = {}) {
+  const used = new Set();
+  const out = next.filter((r) => r?.target).map((r) => {
+    const o = cur.find((x) => !used.has(x) && x.target === r.target && (x.id === r.id || norm(x.is) === norm(r.is)))
+      || (cur.filter((x) => x.target === r.target).length === 1 && next.filter((x) => x?.target === r.target).length === 1 ? cur.find((x) => x.target === r.target) : null);
+    if (!o) return r;
+    used.add(o);
+    const { they, ...rest } = o;
+    return { ...rest, ...(norm(o.is) === norm(r.is) && they ? { they } : {}), ...r, id: o.id, detail: r.detail || o.detail || '' };
+  });
+  return drop ? out : [...cur.filter((x) => !used.has(x)), ...out];
+}
+
 // Apply all art rules to a section draft patch. A writer that cannot see the art (or only has a
 // likeness photo) fills blank appearance fields but never rewrites one already written.
 export function guardDraft(e, sec, patch, { seen } = {}) {
@@ -87,7 +102,8 @@ export function guardDraft(e, sec, patch, { seen } = {}) {
   const lists = picturedLists(e.type);
   for (const f of sec.fields) {
     if (!(f.k in out)) continue;
-    if (f.t === 'images') delete out[f.k];
+    if (f.t === 'images' || f.manual) delete out[f.k];
+    else if (f.k === 'relations' && Array.isArray(out[f.k])) out[f.k] = keepRelations(d[f.k], out[f.k].filter((r) => r.target !== e.id));
     else if (lists.includes(f)) out[f.k] = guardList(f, d[f.k] || [], out[f.k], { seen });
     else if (lookOnly(f) && ((look && !seen) || (likeOnly && e.type === 'character')) && !isEmpty(d[f.k])) delete out[f.k];
   }
