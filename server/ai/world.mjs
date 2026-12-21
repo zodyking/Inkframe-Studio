@@ -23,7 +23,7 @@ Rules: exactly ${nations} regions unless the description clearly says otherwise;
 World: ${world.name}. ${w.summary || ''} ${w.era ? 'Era: ' + w.era + '.' : ''} ${w.powerSystem ? 'Power system: ' + w.powerSystem.slice(0, 300) : ''}
 ${known ? 'Existing places:\n' + known : ''}
 Description: ${prompt || 'Surprise me with something that fits the series.'}`;
-  const r = await chat({ task: 'write', system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens: 8000 });
+  const r = await chat({ task: 'worldplan', system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens: 8000 });
   const plan = normalizePlan(safeJSON(r.text.replace(/^```(json)?|```\s*$/g, '')), { nations });
   if (!plan.regions.length) throw Object.assign(new Error('The model returned no regions. Try again or add more detail.'), { status: 502 });
   return { ...plan, model: r.model };

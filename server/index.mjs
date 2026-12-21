@@ -122,7 +122,7 @@ const WORK = {
   image: { lane: 'image', run: (sid, b, x) => generateFor(sid, b, x.signal) },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
-    const r = await image({ prompt: b.prompt, aspect: b.aspect || '16:9', signal: x.signal });
+    const r = await image({ task: 'imageWorld', prompt: b.prompt, aspect: b.aspect || '16:9', signal: x.signal });
     return Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: 'Map', meta: { prompt: b.prompt, model: r.model } });
   } },
   video: { lane: 'video', run: async (sid, b, x) => {
@@ -144,7 +144,7 @@ const WORK = {
     const r = await sound({ kind: b.kind, prompt: b.prompt, seconds: b.seconds, signal: x.signal });
     return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: b.label || String(b.prompt).slice(0, 40), meta: { prompt: b.prompt, cue: b.kind, provider: r.provider, model: r.model } });
   } },
-  draft: { lane: 'text', run: (sid, b, x) => draft(sid, { ...b, signal: x.signal }) },
+  draft: { lane: 'text', run: (sid, b, x) => draft(sid, { ...b, signal: x.signal, onStep: (st) => x.step({ ...st, current: st.done < st.total ? 'part' : '', itemStarted: Date.now() }) }) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
   direct: { lane: 'image', run: async (sid, b, x) => {

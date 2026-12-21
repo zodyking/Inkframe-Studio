@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, LogIn, LogOut, Check, RefreshCw, Gauge, Crown, Coins, ChevronDown } from 'lucide-react';
+import { ExternalLink, LogIn, LogOut, Check, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { Spinner, useAsync, AutoText, Picker, useMenu } from '../ui/kit.jsx';
@@ -22,12 +22,22 @@ export default function Settings() {
   );
 }
 
+const GROUP_ICON = { Assistant: Sparkles, Writing: PenLine, Images: Image, Video: Clapperboard, Audio: AudioLines };
+const CREATIVITY = [['', 'Model default'], ['0.3', 'Precise'], ['0.7', 'Balanced'], ['1', 'Creative']];
+const LENGTH = [['', 'Default'], ['4000', 'Short'], ['12000', 'Long'], ['32000', 'Very long']];
+const PARTS = [['', '1 scene per request'], ['2', '2 scenes per request'], ['3', '3 scenes per request'], ['0', 'Whole script at once']];
+
 function Defaults({ settings, reload }) {
   const [routing, setRouting] = useState(settings.routing);
   const [resolved, setResolved] = useState({});
+  const [open, setOpen] = useState(() => JSON.parse(localStorage.getItem('ink.aiGroups') || '["Writing"]'));
+  const toggle = (g) => setOpen((o) => { const n = o.includes(g) ? o.filter((x) => x !== g) : [...o, g]; localStorage.setItem('ink.aiGroups', JSON.stringify(n)); return n; });
   const save = async (r) => { setRouting(r); await api.put('/settings', { routing: r }); reload(); };
+  const setTask = (t, patch) => { const n = { ...(routing[t] || {}), ...patch }; for (const k in n) if (n[k] === undefined || n[k] === '') delete n[k]; save({ ...routing, [t]: Object.keys(n).length ? n : undefined }); };
   useEffect(() => { Promise.all(Object.keys(settings.tasks).map(async (t) => [t, await api.get(`/route/${t}`).catch(() => null)])).then((x) => setResolved(Object.fromEntries(x))); }, [routing, settings.providers]);
   const connected = Object.entries(settings.providers).filter(([, p]) => p.connected);
+  const groups = {};
+  for (const [t, info] of Object.entries(settings.tasks)) ((groups[info.group || 'Other'] ||= {})[info.sub || ''] ||= []).push([t, info]);
   return (
     <>
       <div className="sec">
@@ -35,26 +45,56 @@ function Defaults({ settings, reload }) {
         <div className="seg">{MODES.map((m) => <button key={m.id} className={(routing.mode || 'balanced') === m.id ? 'on' : ''} onClick={() => save({ ...routing, mode: m.id })}><m.icon size={14} />{m.label}</button>)}</div>
       </div>
       <div className="sec">
-        <div className="sec-h"><h3>Models by task</h3></div>
+        <div className="sec-h"><h3>AI tasks</h3></div>
         {!connected.length && <p className="dim">Add a connection to turn on AI. Everything else works offline.</p>}
-        <div className="card">
-          {Object.entries(settings.tasks).map(([t, info], i) => {
-            const pin = routing[t] || {}, r = resolved[t];
-            const opts = connected.filter(([, p]) => p.caps.includes(info.cap));
-            const like = info.like && settings.tasks[info.like];
-            return (
-              <div key={t} className="row" style={{ padding: '14px 18px', borderTop: i ? '1px solid var(--line)' : 0 }}>
-                <div style={{ width: 190 }}><b>{info.label}</b><div className="small mute ell" title={r ? r.model : ''}>{r ? `${settings.providers[r.provider]?.name} · ${r.model}` : opts.length ? 'Not available' : 'No provider connected'}</div></div>
-                <select className="sel" style={{ width: 200 }} value={pin.provider || ''} disabled={!opts.length} onChange={(e) => save({ ...routing, [t]: e.target.value ? { provider: e.target.value } : undefined })}>
-                  <option value="">{like ? `Same as ${like.label}` : 'Automatic'}</option>{opts.map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}
-                </select>
-                {pin.provider && <ModelPick provider={pin.provider} task={t} value={pin.model || ''} onChange={(m) => save({ ...routing, [t]: { ...pin, model: m || undefined } })} />}
-              </div>
-            );
-          })}
-        </div>
+        {Object.entries(groups).map(([g, subs]) => {
+          const Icon = GROUP_ICON[g] || Sparkles, on = open.includes(g);
+          const tasks = Object.values(subs).flat(), custom = tasks.filter(([t]) => routing[t]?.provider).length;
+          return (
+            <div key={g} className={'ai-group card' + (on ? ' open' : '')}>
+              <button className="ai-group-h" onClick={() => toggle(g)}>
+                <Icon size={17} className="ai" /><b className="sp">{g}</b>
+                <span className="small mute">{tasks.length} {tasks.length === 1 ? "task" : "tasks"}{custom ? ` · ${custom} customized` : ''}</span>
+                <ChevronDown size={16} className="chev" />
+              </button>
+              {on && Object.entries(subs).map(([sub, list]) => (
+                <div key={sub} className="ai-sub">
+                  {sub && <div className="ai-sub-h">{sub}</div>}
+                  {list.map(([t, info]) => <TaskRow key={t} t={t} info={info} settings={settings} pin={routing[t] || {}} r={resolved[t]} connected={connected} setTask={setTask} />)}
+                </div>
+              ))}
+            </div>
+          );
+        })}
       </div>
     </>
+  );
+}
+
+function TaskRow({ t, info, settings, pin, r, connected, setTask }) {
+  const [more, setMore] = useState(false);
+  const opts = connected.filter(([, p]) => p.caps.includes(info.cap));
+  const like = info.like && settings.tasks[info.like];
+  const text = info.cap === 'text';
+  const tuned = ['temperature', 'maxTokens', 'parts'].filter((k) => pin[k] != null).length;
+  return (
+    <div className="ai-row">
+      <div className="row">
+        <div style={{ width: 210 }}><b>{info.label}</b><div className="small mute ell" title={r ? r.model : ''}>{r ? `${settings.providers[r.provider]?.name} · ${r.model}` : opts.length ? 'Not available' : 'No provider connected'}</div></div>
+        <select className="sel" style={{ width: 200 }} value={pin.provider || ''} disabled={!opts.length} onChange={(e) => setTask(t, { provider: e.target.value || undefined, model: undefined })}>
+          <option value="">{like ? `Same as ${like.label}` : 'Automatic'}</option>{opts.map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}
+        </select>
+        {pin.provider ? <ModelPick provider={pin.provider} task={t} value={pin.model || ''} onChange={(m) => setTask(t, { model: m || undefined })} /> : <span className="sp" />}
+        {text && <button className={'btn ghost sm icon' + (more || tuned ? ' on' : '')} title="Fine-tune" onClick={() => setMore(!more)}><SlidersHorizontal size={14} /></button>}
+      </div>
+      {more && text && (
+        <div className="ai-tune">
+          <label>Creativity<select className="sel" value={pin.temperature ?? ''} onChange={(e) => setTask(t, { temperature: e.target.value })}>{CREATIVITY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label>Reply length<select className="sel" value={pin.maxTokens ?? ''} onChange={(e) => setTask(t, { maxTokens: e.target.value })}>{LENGTH.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          {info.parts && <label>Writing<select className="sel" value={pin.parts ?? ''} onChange={(e) => setTask(t, { parts: e.target.value })}>{PARTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>}
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -11,6 +11,7 @@ import { RefField } from '../ui/fields.jsx';
 import { SmartText } from '../ui/SmartText.jsx';
 import './production.css';
 import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
+import { JobBar } from '../ui/Tasks.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -80,11 +81,13 @@ export function AiDraft({ e, kind, scope, revise, initial = '', onApply, onClose
   const title = Number.isInteger(scope) ? `Redo ${unit} ${scope + 1}` : revise ? 'Revise with AI' : kind === 'script' ? 'Write script' : 'Storyboard from script';
   const go = () => run(async () => { const r = await jobs.run('draft', { id: e.id, kind, instruction: note, revise, scope }); setRes(kind === 'script' ? r.patch.script.scenes : r.patch[kind]); });
   const name = (id) => ents[id]?.name;
+  const live = busy ? jobs.find('draft', e.id) : null;
   return (
     <Modal wide title={title} icon={<Wand2 size={18} className="ai" />} onClose={onClose}
       footer={res ? <><button className="btn ghost" onClick={() => setRes(null)}>Back</button><button className="btn pri" onClick={() => { onApply(res); onClose(); }}><Check size={15} />Apply</button></>
         : <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !on} onClick={go}>{busy ? <Spinner /> : <Sparkles size={15} />}{revise || Number.isInteger(scope) ? 'Revise' : 'Draft'}</button></>}>
       {!on && <p className="dim">Connect a text model in Settings.</p>}
+      {live && <div className="row" style={{ marginBottom: 10 }}><JobBar job={live} style={{ flex: 1, width: 'auto' }} /><span className="small mute">{live.note || (live.total > 1 ? `Part ${Math.min(live.done + 1, live.total)} of ${live.total}` : 'Writing')}</span></div>}
       {!res ? <SmartText className="ta lg" value={note} onChange={setNote} autoFocus placeholder={(kind === 'script' ? (revise ? 'What should change?' : 'Direction — length, structure, the ending you want') : 'Direction — pacing, page turns, shots to linger on') + '  ·  / to insert'} />
         : <div className="col">{res.map((x, i) => kind === 'script'
           ? <div key={x.id} className="item" style={{ padding: 12 }}><b>{(Number.isInteger(scope) ? scope : i) + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{x.summary}</div>

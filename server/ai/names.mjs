@@ -25,7 +25,7 @@ export async function suggestNames(sid, { id, type = 'character', data = {}, con
   const cast = all.filter((x) => x.type === type && x.id !== id).map((x) => x.name).slice(0, 40);
   const system = `You name ${type === 'character' ? 'characters' : 'things'} for an anime/manga series. Match the naming conventions of the series' setting, the character's origin and people, and the existing cast (language, family-name order, style). Names must be pronounceable, distinctive and not already used. Vary length and feel. Reply with JSON only: {"names":[{"name":"","meaning":"short gloss or empty"}]} with 8 names.`;
   const user = `${facts.map(([k, v]) => `${k[0].toUpperCase() + k.slice(1)}: ${v}`).join('\n')}\nExisting ${type}s: ${cast.join(', ') || 'none'}${e?.name && !/^(new |untitled)/i.test(e.name) ? `\nCurrent name: ${e.name}` : ''}${avoid.length ? `\nAlready suggested, do not repeat: ${avoid.slice(0, 40).join(', ')}` : ''}${hint ? `\nDirection: ${clip(hint, 200)}` : ''}`;
-  const r = await chat({ task: 'quick', system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens: 700 });
+  const r = await chat({ task: 'names', system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens: 700 });
   const taken = new Set([...cast, ...avoid].map((x) => x.toLowerCase()));
   const list = (json(r.text).names || []).map((x) => (typeof x === 'string' ? { name: x } : x)).filter((x) => x?.name && typeof x.name === 'string');
   return { names: list.map((x) => ({ name: clip(x.name, 60), meaning: clip(x.meaning, 80) })).filter((x) => x.name && !taken.has(x.name.toLowerCase())).slice(0, 8) };
@@ -36,7 +36,7 @@ export async function sayName(_sid, { name, signal }) {
   const n = clip(name, 80);
   if (!n) return { text: '', ipa: '' };
   const system = 'Give how a fictional character name is pronounced. Respell for English readers with hyphenated syllables, stressed syllable in CAPS (e.g. "ih-LIZ-uh-bith"), plus IPA without slashes. Reply with JSON only: {"text":"","ipa":""}';
-  const r = await chat({ task: 'quick', system, messages: [{ role: 'user', content: n }], json: true, signal, maxTokens: 120 });
+  const r = await chat({ task: 'say', system, messages: [{ role: 'user', content: n }], json: true, signal, maxTokens: 120 });
   const o = json(r.text);
   return { text: clip(o.text, 120), ipa: clip(o.ipa, 120).replace(/^\/|\/$/g, '') };
 }
