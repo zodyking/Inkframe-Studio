@@ -12,6 +12,7 @@ import { viewFor, createMissingRefs } from '../ui/fields.jsx';
 import { NameGen, Say } from '../ui/names.jsx';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
+import { useJobs } from '../lib/jobs.jsx';
 
 export function portraitOf(e) {
   const d = e?.data || {};
@@ -90,13 +91,14 @@ const countOf = (e, s, ents) => {
 };
 
 function AiFill({ e, sec, onDraft }) {
+  const jobs = useJobs();
   const { sid } = useStudio();
   const on = useConnected('text');
   const [busy, run] = useAsync();
   const [ask, setAsk] = useState(false);
   const [note, setNote] = useState('');
   if (!on || sec.fields.every((f) => f.t === 'images')) return null;
-  const go = () => run(async () => { const r = await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'section', section: sec.id, instruction: note }); setAsk(false); onDraft(r.patch); });
+  const go = () => run(async () => { const r = await jobs.run('draft', { id: e.id, kind: 'section', section: sec.id, instruction: note }); setAsk(false); onDraft(r.patch); });
   return (
     <>
       <button className="btn sm ai-btn" disabled={busy} onClick={() => setAsk(true)}>{busy ? <Spinner /> : <Sparkles size={14} />}Write with AI</button>

@@ -8,6 +8,7 @@ import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
 import { NameGen } from '../ui/names.jsx';
+import { useJobs } from '../lib/jobs.jsx';
 
 export default function Collection({ types, title }) {
   const { byType, nav } = useStudio();
@@ -52,6 +53,7 @@ export default function Collection({ types, title }) {
 }
 
 export function NewRecord({ type, onClose, data: preset = {} }) {
+  const jobs = useJobs();
   const { create, nav, sid, update } = useStudio();
   const ai = useConnected('text');
   const [name, setName] = useState('');
@@ -75,7 +77,7 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
       const idea = [concept.trim() && `Concept: ${concept.trim()}`, like && 'Based on the attached likeness photo'].filter(Boolean).join('. ');
       let merged = { ...data };
       for (const s of secs) {
-        const r = await api.post(`/series/${sid}/draft`, { id: e.id, kind: 'section', section: s.id, instruction: `${idea}${name ? '' : '. Also invent a fitting name; put it in "name".'}` });
+        const r = await jobs.run('draft', { id: e.id, kind: 'section', section: s.id, instruction: `${idea}${name ? '' : '. Also invent a fitting name; put it in "name".'}` });
         const { name: n, ...patch } = r.patch;
         if (gender) delete patch.gender; merged = { ...merged, ...patch };
         update(e.id, (cur) => ({ ...cur, name: !name.trim() && n ? n : cur.name, data: { ...cur.data, ...patch } }));

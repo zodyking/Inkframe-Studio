@@ -10,6 +10,8 @@ import { hasArt, hasLook } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
 import { pronounce } from '@shared/pronounce.js';
+import { useJobs } from '../lib/jobs.jsx';
+import { JobBar } from './Tasks.jsx';
 
 const autoSay = (e) => (e.data.sayAuto?.name === e.name ? e.data.sayAuto.text : pronounce(e.name)?.text) || '—';
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -178,11 +180,15 @@ const keyed = async (src, name) => {
 
 // Images: slot sheet (character views) or free gallery.
 export function Images({ f, value, onChange, entity, part }) {
+  const jobs = useJobs();
   if (f.slots) value = value.map((v) => (OLD_SLOTS[v.slot] ? { ...v, slot: OLD_SLOTS[v.slot] } : v));
   const { sid, toast, refresh, update } = useStudio();
   const canGen = useConnected('image');
   const canWrite = useConnected('text');
-  const [busy, setBusy] = useState(null);
+  const [busyHere, setBusy] = useState(null);
+  // A queued image task for this record keeps its slot busy across page visits.
+  const liveJob = entity && Object.values(jobs.jobs).find((j) => j.kind === 'image' && j.target?.id === entity.id && (j.state === 'queued' || j.state === 'running'));
+  const busy = busyHere || (liveJob && !part ? liveJob.target.slot || '__g' : null);
   const [lb, setLb] = useState(null);
   const [drag, setDrag] = useState(null);
   const [split, setSplit] = useState(null);
@@ -196,7 +202,7 @@ export function Images({ f, value, onChange, entity, part }) {
     const d = entity?.data || {};
     if (!f.sheet || !canWrite || filling.current || ['build', 'face', 'hair', 'eyes', 'skin', 'marks'].some((k) => String(d[k] || '').trim())) return;
     filling.current = true;
-    api.post(`/series/${sid}/draft`, { id: entity.id, kind: 'section', section: 'look', art: views.filter((v) => v.asset), instruction: `Describe ${entity.name}'s appearance exactly as drawn.` })
+    jobs.run('draft', { id: entity.id, kind: 'section', section: 'look', art: views.filter((v) => v.asset), instruction: `Describe ${entity.name}'s appearance exactly as drawn.` })
       .then((r) => {
         if (!r.seen) return;
         const add = Object.entries(r.patch || {}).filter(([k, v]) => k !== 'name' && !isEmpty(v));
@@ -238,7 +244,7 @@ export function Images({ f, value, onChange, entity, part }) {
     }
     setBusy(slot || '__g');
     try {
-      const r = await api.post(`/series/${sid}/image`, body);
+      const r = await jobs.run('image', body);
       if (part) {
         const fl = await keyed(assetUrl(r.asset), `${entity.name} ${part.item?.name || ''}`.trim());
         const a = fl ? await api.upload(sid, fl) : { id: r.asset };
@@ -304,7 +310,7 @@ export function Images({ f, value, onChange, entity, part }) {
     {f.sheet && (
       <div className={'sheet-bar' + (drag === 'Sheet' ? ' drag' : '')} {...drop('Sheet')}>
         {sheet ? <img className="checker" src={assetUrl(sheet.asset)} alt="Sheet" onClick={() => setLb(assetUrl(sheet.asset))} /> : <span className="dim small">Model sheet</span>}
-        {busy === 'Sheet' && <Spinner />}
+        {busy === 'Sheet' && (liveJob ? <JobBar job={liveJob} /> : <Spinner />)}
         <span className="sp" />
         <button className="btn sm" onClick={() => pickFile('Sheet')}><Upload size={14} />Import sheet</button>
         {sheet && <button className="btn sm" onClick={() => setSplit(sheet.asset)}><Scissors size={14} />Split</button>}
@@ -326,7 +332,7 @@ export function Images({ f, value, onChange, entity, part }) {
               {canGenHere && <button className="btn sm ai-btn" onClick={() => start(slot, !!v)}><Sparkles size={14} />{v ? 'Redo' : 'Generate'}</button>}
               {v && <button className="btn sm icon danger" title="Clear" onClick={() => onChange(value.filter((x) => x.slot !== slot))}><X size={14} /></button>}
             </div>
-            {busy === slot && <div className="busy"><Spinner /></div>}
+            {busy === slot && <div className="busy col"><Spinner />{liveJob && <JobBar job={liveJob} style={{ width: '60%' }} />}</div>}
           </div>
         );
       })}
@@ -349,7 +355,7 @@ export function Images({ f, value, onChange, entity, part }) {
           <button className="btn sm" onClick={() => pickFile(null)}><ImagePlus size={14} />Add</button>
           {canGenHere && <button className="btn sm ai-btn" onClick={() => start()}><Sparkles size={14} />Generate</button>}
         </div>
-        {busy === '__g' && <div className="busy"><Spinner /></div>}
+        {busy === '__g' && <div className="busy col"><Spinner />{liveJob && <JobBar job={liveJob} style={{ width: '60%' }} />}</div>}
       </div>
       <Lightbox src={lb} onClose={() => setLb(null)} />{askBox}
     </div>

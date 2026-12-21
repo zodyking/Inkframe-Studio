@@ -4,6 +4,7 @@ import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Spinner, useAsync } from '../ui/kit.jsx';
 import { portraitOf } from './Record.jsx';
+import { useJobs } from '../lib/jobs.jsx';
 
 const speakBrowser = (text, voiceName) => {
   const u = new SpeechSynthesisUtterance(text);
@@ -42,6 +43,7 @@ export default function Voice() {
 }
 
 function CastPanel({ c, lines }) {
+  const jobs = useJobs();
   const { setField, sid, settings, update, toast, nav } = useStudio();
   const textOn = useConnected('text');
   const provs = Object.entries(settings?.providers || {}).filter(([, p]) => p.connected && p.caps.includes('voice')).map(([id, p]) => ({ id, name: p.name }));
@@ -54,7 +56,7 @@ function CastPanel({ c, lines }) {
     api.get(`/voices/${provider}`).then(setVoices).catch(() => setVoices([]));
   }, [provider]);
   const sample = c.data.voiceSample || c.data.catchphrases?.[0] || `My name is ${c.name}.`;
-  const audition = () => provider === 'browser' ? speakBrowser(sample, c.data.voiceId) : run(async () => { const a = await api.post(`/series/${sid}/voice`, { text: sample, character: c.id, provider }); new Audio(assetUrl(a.id)).play(); });
+  const audition = () => provider === 'browser' ? speakBrowser(sample, c.data.voiceId) : run(async () => { const a = await jobs.run('voice', { text: sample, character: c.id, provider }); new Audio(assetUrl(a.id)).play(); });
   const suggest = () => run(async () => {
     const list = voices.slice(0, 80).map((v) => `${v.id} | ${v.name} | ${v.tags || ''}`).join('\n');
     const r = await api.post(`/series/${sid}/quick`, { prompt: `Pick the best voice for this anime character. Reply with only the voice id.\nCharacter: ${c.name}, ${c.data.gender || ''}, age ${c.data.age || '?'}. Personality: ${(c.data.traits || []).join(', ')}. Voice: ${c.data.voiceDesc || ''}\nVoices (id | name | tags):\n${list}` });
@@ -63,7 +65,7 @@ function CastPanel({ c, lines }) {
   const lineGen = async (l) => {
     setGen(l.d.id || l.di);
     try {
-      const a = await api.post(`/series/${sid}/voice`, { text: l.d.text, character: c.id, direction: l.d.direction });
+      const a = await jobs.run('voice', { text: l.d.text, character: c.id, direction: l.d.direction });
       update(l.ep.id, (ep) => { const d = structuredClone(ep.data); d.scenes[l.si].shots[l.fi].dialogue[l.di].audio = a.id; return { ...ep, data: d }; });
       return a;
     } catch (e) { toast(e.message, 'error'); } finally { setGen(null); }

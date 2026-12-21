@@ -6,6 +6,8 @@ import { Toasts, ThemeToggle, Menu, useMenu, Boundary } from './ui/kit.jsx';
 import { TypeIcon } from './ui/icons.jsx';
 import { TYPES } from '@shared/schema.js';
 import Assistant from './ui/Assistant.jsx';
+import Tasks from './ui/Tasks.jsx';
+import { JobsProvider } from './lib/jobs.jsx';
 import Palette from './ui/Palette.jsx';
 import Home, { Library, Assets } from './views/Home.jsx';
 import Collection from './views/Collection.jsx';
@@ -106,6 +108,7 @@ function Shell() {
         <header className="topbar">
           <Crumbs />
           <span className="sp" />
+          <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} />{editing ? 'Director' : 'Assistant'}</button>
         </header>
         <div className={'body' + (full ? ' fixed' : '')}><Boundary key={`${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
@@ -117,4 +120,4 @@ function Shell() {
   );
 }
 
-export default function App() { return <StudioProvider><Shell /></StudioProvider>; }
+export default function App() { return <StudioProvider><JobsProvider><Shell /></JobsProvider></StudioProvider>; }

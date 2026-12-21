@@ -21,6 +21,7 @@ import Assistant from '../ui/Assistant.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { ScriptStage, StaleBanner, AiDraft, mergeDraft, DirectorCard, CueInspector } from './Pipeline.jsx';
 import './editor.css';
+import { useJobs } from '../lib/jobs.jsx';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const tc = (s, fps = 30) => { s = Math.max(0, s); const f = Math.floor((s % 1) * fps); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}:${String(f).padStart(2, '0')}`; };
@@ -740,6 +741,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
 }
 
 function LineCard({ f, k, line, cfg, run }) {
+  const jobs = useJobs();
   const { ents, byType, sid, toast } = useStudio();
   const voiceOn = useConnected('voice');
   const [busy, go] = useAsync();
@@ -754,7 +756,7 @@ function LineCard({ f, k, line, cfg, run }) {
       <div className="row">
         <input className="inp" value={line.direction || ''} onChange={(ev) => set({ direction: ev.target.value })} placeholder="Delivery" />
         {line.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(line.audio)).play()} title="Play"><Play size={13} /></button>}
-        {voiceOn && line.text && <button className="btn sm ai-btn icon" disabled={busy} title="Generate voice" onClick={() => go(async () => { const a = await api.post(`/series/${sid}/voice`, { text: line.text, character: line.speaker, direction: line.direction }); set({ audio: a.id }); new Audio(assetUrl(a.id)).play(); })}>{busy ? <Spinner /> : <Mic size={13} />}</button>}
+        {voiceOn && line.text && <button className="btn sm ai-btn icon" disabled={busy} title="Generate voice" onClick={() => go(async () => { const a = await jobs.run('voice', { text: line.text, character: line.speaker, direction: line.direction }); set({ audio: a.id }); new Audio(assetUrl(a.id)).play(); })}>{busy ? <Spinner /> : <Mic size={13} />}</button>}
       </div>
       <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={!!line.hide} onChange={(ev) => set({ hide: ev.target.checked })} />Hide caption</label>
     </div>

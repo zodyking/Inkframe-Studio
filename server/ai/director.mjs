@@ -30,20 +30,23 @@ export async function run(sid, { id, only, emit, signal }) {
   if (!e || !['chapter', 'episode'].includes(e.type)) throw new Error('Open a chapter or episode');
   const todo = planJobs(e).filter((j) => !j.done && (!only?.length || only.includes(j.id)));
   emit({ type: 'plan', total: todo.length, jobs: todo.map((j) => j.id) });
-  let ok = 0, failed = 0;
+  let ok = 0, failed = 0, streak = 0, last = '', error = '';
   for (const j of todo) {
     if (signal?.aborted) break;
     emit({ type: 'job', id: j.id, state: 'running' });
     try {
       await runJob(sid, Entities.get(id), j, signal);
-      ok++; emit({ type: 'job', id: j.id, state: 'done' });
+      ok++; streak = 0; emit({ type: 'job', id: j.id, state: 'done' });
     } catch (err) {
-      failed++; emit({ type: 'job', id: j.id, state: 'error', error: err.message });
-      if (err.code === 'no_provider') { emit({ type: 'stop', error: err.message, code: err.code }); break; }
+      if (signal?.aborted) break;
+      failed++; error ||= err.message; emit({ type: 'job', id: j.id, state: 'error', error: err.message });
+      streak = err.message === last ? streak + 1 : 1; last = err.message;
+      // Same failure three times in a row (bad model, no credit, provider down): stop instead of burning the queue.
+      if (err.code === 'no_provider' || (streak >= 3 && !ok) || streak >= 6) { emit({ type: 'stop', error: err.message, code: err.code }); break; }
     }
   }
-  emit({ type: 'end', ok, failed });
-  return { ok, failed };
+  emit({ type: 'end', ok, failed, error });
+  return { ok, failed, error, total: todo.length };
 }
 
 function patchEntity(id, fn) {
@@ -54,14 +57,14 @@ function patchEntity(id, fn) {
 async function runJob(sid, e, j, signal) {
   if (j.kind === 'image') {
     const f = framePath(e, j.path);
-    return generateFor(sid, { id: e.id, frame: j.path, prompt: f?.prompt }, signal);
+    return generateFor(sid, { id: e.id, frame: j.path, prompt: f?.prompt }, signal, 'imageBulk');
   }
   if (j.kind === 'video') {
     const f = framePath(e, j.path);
     if (!f?.image) throw new Error('Needs a still first');
     const still = Assets.get(f.image);
     const job = buildImageJob(sid, { id: e.id, frame: j.path });
-    const r = await video({ prompt: f.prompt || job.prompt, duration: Math.min(10, Math.max(5, Math.round(+f.duration || 5))), image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, signal });
+    const r = await video({ task: 'videoBulk', prompt: f.prompt || job.prompt, duration: Math.min(10, Math.max(5, Math.round(+f.duration || 5))), image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, signal });
     const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${j.path}`, meta: { model: r.model } });
     return patchEntity(e.id, (d, cur) => { const x = framePath({ ...cur, data: d }, j.path); if (x) x.video = a.id; });
   }

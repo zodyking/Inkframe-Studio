@@ -9,6 +9,7 @@ import { Modal, Spinner, useAsync, AutoText, Confirm, Menu, useMenu } from '../u
 import { FieldInput } from '../ui/fields.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
+import { useJobs } from '../lib/jobs.jsx';
 
 const rand = () => Math.floor(Math.random() * 1e6);
 const inWorld = (l, wid, ents) => { let c = l, n = 0; while (c && n++ < 20) { if (c.data.world === wid) return true; if (c.data.world) return false; c = ents[c.data.parent]; } return false; };
@@ -258,6 +259,7 @@ function useUpload(onDone) {
 }
 
 function MapMenu({ world, regions, map, onImage, onProcedural, onRemove }) {
+  const jobs = useJobs();
   const { sid } = useStudio();
   const m = useMenu();
   const canPaint = useConnected('image');
@@ -266,7 +268,7 @@ function MapMenu({ world, regions, map, onImage, onProcedural, onRemove }) {
   const p = { ...DEFAULTS, ...map.data.procedural };
   const paint = () => run(async () => {
     const prompt = `Top-down fantasy world map of ${world.name}. ${SHAPES[p.shape]} geography, ${CLIMATES[p.climate].toLowerCase()} climate.${world.data.summary ? ` ${world.data.summary}` : ''}${regions.length ? ` Distinct terrain for ${regions.map((r) => r.name).join(', ')}.` : ''} ${({ parchment: 'Antique hand-drawn cartography on aged parchment, ink coastlines, mountain glyphs', atlas: 'Painted atlas, soft watercolor terrain, clear biome colors', anime: 'Anime illustrated world map, vivid colors, soft cel-shaded terrain', ink: 'Black and white manga-style map, ink linework, screentone shading' })[p.style]}. No text, no labels, no borders, full map edge to edge.`;
-    onImage((await api.post(`/series/${sid}/map`, { prompt, aspect: '16:10' })).id);
+    onImage((await jobs.run('map', { prompt, aspect: '16:10' })).id);
   }, 'Map painted');
   return <>{el}
     <button className="btn sm icon ghost" onClick={m.open} aria-label="Map options" disabled={busy}>{busy ? <Spinner /> : <MoreHorizontal size={16} />}</button>
@@ -387,6 +389,7 @@ function Inspector({ l, world, regions, onTool, onDivide, onDelete }) {
 const IDEAS = ['Floating sky islands ruled by rival wind guilds', 'A frozen empire on the edge of a dying sun', 'Desert city-states built around buried mecha', 'An archipelago of spirit shrines and pirate clans', 'Two continents at war across a haunted strait'];
 
 function GenerateWorld({ world, onClose }) {
+  const jobs = useJobs();
   const { sid, ents, byType, create, update, nav } = useStudio();
   const canWrite = useConnected('text');
   const [map, saveMap] = useMap(world);
@@ -418,7 +421,7 @@ function GenerateWorld({ world, onClose }) {
     return { proc, regs };
   }, [plan, seed]);
 
-  const generate = () => run(async () => { const r = await api.post(`/series/${sid}/world/plan`, { world: world.id, prompt, nations, places }); setPlan(r); setSeed(rand()); });
+  const generate = () => run(async () => { const r = await jobs.run('worldplan', { world: world.id, prompt, nations, places }); setPlan(r); setSeed(rand()); });
   const commit = () => apply(async () => {
     const { proc, regs } = laid;
     await saveMap({ procedural: proc });

@@ -63,7 +63,7 @@ export function Img({ id, alt = '', ...p }) { return id ? <img src={assetUrl(id)
 export const Spinner = () => <div className="spin" />;
 
 // Searchable picker
-export function Picker({ anchor, onClose, items, onPick, placeholder, selected = [], onCreate, multi }) {
+export function Picker({ anchor, onClose, items, onPick, placeholder, selected = [], onCreate, multi, width = 260 }) {
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
   const t = q.trim();
@@ -73,7 +73,7 @@ export function Picker({ anchor, onClose, items, onPick, placeholder, selected =
   const make = () => { onCreate(t); if (multi) setQ(''); else onClose(); };
   const n = list.length + (canCreate ? 1 : 0);
   return (
-    <Menu anchor={anchor} onClose={onClose} width={260}>
+    <Menu anchor={anchor} onClose={onClose} width={width}>
       <input autoFocus className="inp" placeholder={placeholder || (onCreate ? 'Find or create…' : 'Search…')} value={q} onChange={(e) => { setQ(e.target.value); setHi(0); }}
         onKeyDown={(e) => { if (e.key === 'ArrowDown') setHi((h) => Math.min(h + 1, n - 1)); if (e.key === 'ArrowUp') setHi((h) => Math.max(0, h - 1)); if (e.key === 'Enter') { e.preventDefault(); if (hi < list.length && list[hi]) pick(list[hi]); else if (canCreate) make(); } }} />
       {list.map((i, k) => (
