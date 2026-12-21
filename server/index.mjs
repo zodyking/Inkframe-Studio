@@ -14,6 +14,7 @@ import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { Jobs } from './jobs.mjs';
+import { cutout } from '../shared/workflow.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const WEB = join(ROOT, '..', 'web', 'dist');
@@ -39,7 +40,8 @@ const routes = [];
 const on = (m, p, h) => routes.push([m, new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), h]);
 
 // --- Library
-on('GET', '/api/series', () => Series.list());
+// Each series comes with up to three full-body cutouts for its cover.
+on('GET', '/api/series', () => Series.list().map((s) => ({ ...s, cast: Entities.byType(s.id, 'character').map(cutout).filter(Boolean).slice(0, 3) })));
 on('POST', '/api/series', async ({ b }) => b.sample ? seed() : Series.create(b.name || 'Untitled series', b.data || {}));
 on('GET', '/api/series/:id', ({ p }) => ({ series: Series.get(p.id), entities: Entities.all(p.id) }));
 on('PUT', '/api/series/:id', ({ p, b }) => Series.update(p.id, b));

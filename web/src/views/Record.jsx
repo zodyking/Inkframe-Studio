@@ -23,10 +23,10 @@ export function portraitOf(e) {
 }
 
 export default function Record({ id }) {
-  const { ents, update, setField, remove, nav } = useStudio();
+  const { ents, update, setField, remove, nav, route } = useStudio();
   const e = ents[id];
-  const [mode, setMode] = useState(() => localStorage.getItem('ink.mode') || 'wiki');
-  const [tab, setTab] = useState('core');
+  const [mode, setMode] = useState(() => (route.sub ? 'edit' : localStorage.getItem('ink.mode') || 'wiki'));
+  const [tab, setTab] = useState(route.sub || 'core');
   const [draft, setDraft] = useState(null);
   const [hist, setHist] = useState(false);
   const [confirm, setConfirm] = useState(false);

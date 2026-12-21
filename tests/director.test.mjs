@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageState, approve, builtFrom, planJobs, timeline, fitDurations, layoutFor, sig, scriptText } from '../shared/director.js';
+import { stageState, approve, builtFrom, planJobs, timeline, fitDurations, layoutFor, sig, scriptText, panelAspect } from '../shared/director.js';
 
 const ep = (data) => ({ id: 'e1', type: 'episode', name: 'Ep', data: { number: 1, ...data } });
 const script = { scenes: [{ id: 'a', heading: 'Harbor', beats: [{ id: 'b', kind: 'line', speaker: 'c1', text: 'Hello there' }] }] };
@@ -61,4 +61,12 @@ test('helpers', () => {
   assert.equal(layoutFor(4), '4');
   assert.equal(layoutFor(1), '1');
   assert.match(scriptText(script, (x) => (x === 'c1' ? 'Nami' : x)), /NAMI: Hello there/);
+});
+
+test('panel art is generated in the shape of its panel', () => {
+  assert.equal(panelAspect('splash', 0), '2:3');
+  assert.equal(panelAspect('2h', 0), '3:2');
+  assert.equal(panelAspect('3', 0), '16:9');
+  assert.equal(panelAspect('6', 0), '1:1');
+  assert.equal(panelAspect('4', 9), '2:3');
 });

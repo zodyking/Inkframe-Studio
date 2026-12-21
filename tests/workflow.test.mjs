@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { unitSteps, currentStep, nextFor, seriesSteps, nextUp } from '../shared/workflow.js';
+import { approve } from '../shared/director.js';
+
+const scene = { id: 's', beats: [{ id: 'b', kind: 'action', text: 'x' }] };
+const chapter = (data = {}) => ({ id: 'c1', type: 'chapter', name: 'One', updated: 1, data: { number: 1, ...data } });
+const signed = (e, ...stages) => stages.reduce((x, s) => ({ ...x, data: { ...x.data, stages: approve(x, s) } }), e);
+const pages = (image) => [{ id: 'p', layout: 'splash', panels: [{ id: 'f', image, cast: [{ id: 'k' }] }] }];
+
+test('a chapter walks script, storyboard, art, publish, finished', () => {
+  assert.equal(nextFor(chapter()).label, 'Write the script');
+  const written = chapter({ script: { scenes: [scene] } });
+  assert.equal(nextFor(written).label, 'Approve the script');
+  assert.equal(nextFor(signed(written, 'script')).label, 'Storyboard the pages');
+  const boarded = signed(chapter({ script: { scenes: [scene] }, pages: pages() }), 'script', 'board');
+  assert.equal(nextFor(boarded).label, 'Draw 1 panel');
+  const drawn = signed(chapter({ script: { scenes: [scene] }, pages: pages('img') }), 'script', 'board');
+  assert.equal(currentStep(drawn).id, 'delivery');
+  assert.ok(unitSteps({ ...drawn, data: { ...drawn.data, status: 'Done' } }).every((s) => s.status === 'approved'));
+});
+
+test('episode steps are never locked and route to the editor', () => {
+  const ep = { id: 'e', type: 'episode', name: 'Ep', updated: 1, data: { number: 1, scenes: [{ id: 's', shots: [{ id: 'f', duration: 3 }] }] } };
+  assert.ok(unitSteps(ep).every((s) => s.open && s.status !== 'locked'));
+  assert.equal(currentStep(ep).id, 'production', 'shots without a script do not go back for one');
+  assert.equal(unitSteps(ep).at(-1).sub, 'edit');
+});
+
+test('home starts at the premise and puts undrawn cast before their pictures', () => {
+  assert.deepEqual(nextUp({ data: {} }, {}).map((n) => n.view), ['story', 'story', 'characters']);
+  const series = { data: { logline: 'x', artStyle: 'y', tone: 'z' } };
+  const boarded = signed(chapter({ script: { scenes: [scene] }, pages: pages() }), 'script', 'board');
+  const kai = { id: 'k', type: 'character', name: 'Kai', data: {} };
+  assert.deepEqual(nextUp(series, { character: [kai], chapter: [boarded] }).map((n) => n.label), ['Design Kai', 'Draw 1 panel']);
+  assert.equal(seriesSteps(series, {}).find((s) => s.id === 'story').status, 'done');
+});

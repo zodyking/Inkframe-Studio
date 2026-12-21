@@ -5,9 +5,10 @@ import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync, Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
-import { useStage, PipelineHeader, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
-import { approve, builtFrom, layoutFor, stageState, planJobs } from '@shared/director.js';
-import { STAGES, formatOf } from '@shared/schema.js';
+import { StepBar, WorkRow } from '../ui/Flow.jsx';
+import { useStage, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
+import { builtFrom, layoutFor } from '@shared/director.js';
+import { formatOf } from '@shared/schema.js';
 
 export const STATUSES = ['Idea', 'Script', 'Thumbnails', 'Pencils', 'Inks', 'Done'];
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -21,26 +22,17 @@ export default function Manga({ id }) {
   const add = async () => { const n = (chs.at(-1)?.data.number || 0) + 1; const e = await create('chapter', `Chapter ${n}`, { number: n, status: 'Idea', pages: [] }); nav('manga', e.id); };
   return (
     <div className="page">
-      <div className="page-h"><h1>Manga</h1><span className="chip">{chs.length} chapters · {chs.reduce((a, c) => a + (c.data.pages?.length || 0), 0)} pages</span><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
+      <div className="page-h"><h1>Manga</h1><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
       {!chs.length ? <div className="empty"><div className="ico"><BookOpen size={28} /></div><h3>Start your first chapter</h3><p>Script it, thumbnail it and draw it panel by panel.</p><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div> : (
-        <div className="cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
-          {chs.map((c) => { const cover = c.data.pages?.[0]?.panels?.find((p) => p.image)?.image; return (
-            <div key={c.id} className="ecard" onClick={() => nav('manga', c.id)}>
-              <div className="art" style={{ background: '#e9e5dc' }}>{cover ? <img src={assetUrl(cover)} alt="" style={{ filter: 'grayscale(.2)' }} /> : <PageMini page={c.data.pages?.[0]} />}</div>
-              <div className="meta"><span>Chapter {c.data.number}</span><b>{c.name.replace(/^Chapter \d+$/, 'Untitled')}</b><div className="row" style={{ marginTop: 6 }}><StageChip e={c} /><span className="small mute">{c.data.pages?.length || 0} pp</span></div></div>
-            </div>); })}
-          <div className="ecard new" onClick={add}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New chapter</div></div>
-        </div>
+        <div className="wlist">{chs.map((c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={`${c.data.pages?.length || 0} pages`} />)}</div>
       )}
     </div>
   );
 }
 
-export function StageChip({ e }) {
-  if (e.type === 'episode') { const jobs = planJobs(e); return <span className="chip">{!(e.data.scenes || []).length ? 'Script' : jobs.length && jobs.every((j) => j.done) ? 'Ready' : 'Editing'}</span>; }
-  const st = stageState(e);
-  const cur = STAGES.find((x) => st[x.id].status !== 'approved') || STAGES.at(-1);
-  return <span className="chip">{cur.label}</span>;
+export function ChapterCover({ e }) {
+  const cover = e.data.pages?.[0]?.panels?.find((p) => p.image)?.image;
+  return cover ? <img src={assetUrl(cover)} alt="" loading="lazy" /> : <PageMini page={e.data.pages?.[0]} />;
 }
 
 function PageMini({ page }) {
@@ -52,25 +44,24 @@ function ChapterEditor({ id }) {
   const { ents, nav } = useStudio();
   const e = ents[id];
   if (!e) return null;
-  return <ChapterStages e={e} back={() => nav('manga')} />;
+  return <ChapterStages e={e} />;
 }
 
-function ChapterStages({ e, back }) {
+function ChapterStages({ e }) {
   const [stage, setStage, state] = useStage(e);
   return (
     <div className="prod">
-      <PipelineHeader e={e} medium="manga" stage={stage} setStage={setStage} state={state} back={back} />
-      {stage === 'script' ? <ScriptStage e={e} medium="manga" state={state} onNext={() => setStage('board')} />
+      <StepBar e={e} stage={stage} go={(s) => setStage(s.id)} />
+      {stage === 'script' ? <ScriptStage e={e} medium="manga" />
         : stage === 'production' ? <ProductionStage e={e} medium="manga" />
         : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={() => printChapter(e)} />
-        : <Storyboard id={e.id} state={state} onNext={() => setStage('production')} />}
+        : <Storyboard id={e.id} state={state} />}
     </div>
   );
 }
 
-function Storyboard({ id, state, onNext }) {
-  const { ents, update, nav, remove, toast, series } = useStudio();
-  const drawn = series?.data?.lettering === 'art';
+function Storyboard({ id, state }) {
+  const { ents, update, nav, remove } = useStudio();
   const e = ents[id];
   const [pi, setPi] = useState(0);
   const [fi, setFi] = useState(0);
@@ -100,7 +91,7 @@ function Storyboard({ id, state, onNext }) {
         </div>
         <div style={{ height: 20 }} />
         <button className="btn sm ghost danger" onClick={() => setConfirm(true)}><Trash2 size={13} />Delete chapter</button>
-        {pages.length > 0 && <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => printChapter(e, drawn)}><Printer size={13} />Print</button>}
+        {pages.length > 0 && <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => printChapter(e)}><Printer size={13} />Print</button>}
       </div>
 
       <div className="stage">
@@ -112,8 +103,6 @@ function Storyboard({ id, state, onNext }) {
             <button className="btn sm icon" onClick={() => move(-1)} title="Move page up"><ArrowUp size={14} /></button>
             <button className="btn sm icon" onClick={() => move(1)} title="Move page down"><ArrowDown size={14} /></button>
             <button className="btn sm icon ghost danger" title="Delete page" onClick={() => { setPages((ps) => ps.filter((_, i) => i !== pi)); setPi(Math.max(0, pi - 1)); }}><Trash2 size={14} /></button></>}
-          <span className="sp" />
-          {pages.length > 0 && <button className="btn sm pri" onClick={() => { setData((d) => ({ ...d, stages: approve({ ...e, data: d }, 'board') })); if (st === 'approved') onNext(); else toast('Storyboard approved'); }}><Check size={14} />{st === 'approved' ? 'Production' : 'Approve'}</button>}
         </div>
         {lay.anchor && <Menu anchor={lay.anchor} onClose={lay.close} width={300}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, padding: 6 }}>{Object.keys(PAGE_LAYOUTS).map((k) => <div key={k} className="mthumb" style={{ background: '#e9e5dc' }} onClick={() => { setLayout(k); lay.close(); }}><PageMini page={{ layout: k }} /></div>)}</div></Menu>}
         {!page ? (
@@ -124,7 +113,6 @@ function Storyboard({ id, state, onNext }) {
               {page.panels.slice(0, rects(page).length).map((p, i) => { const r = rects(page)[i]; return (
                 <div key={p.id} className={'panel' + (i === fi ? ' on' : '')} onClick={() => setFi(i)} style={{ left: `calc(${r[0] * 100}% + 10px)`, top: `calc(${r[1] * 100}% + 10px)`, width: `calc(${r[2] * 100}% - 14px)`, height: `calc(${r[3] * 100}% - 14px)` }}>
                   {p.image ? <img src={assetUrl(p.image)} alt="" /> : <span>{p.action || `Panel ${i + 1}`}</span>}
-                  {!(drawn && p.image) && (p.dialogue || []).slice(0, 3).map((d, k) => d.text && <span key={k} className={'bubble ' + (d.kind || 'speech')} style={{ [k % 2 ? 'right' : 'left']: 8, top: 8 + k * 34 }}>{d.text}</span>)}
                 </div>); })}
             </div>
             {page.panels.length > rects(page).length && <p className="small mute">{page.panels.length - rects(page).length} extra panels hidden by this layout</p>}
@@ -147,9 +135,9 @@ function Storyboard({ id, state, onNext }) {
   );
 }
 
-function printChapter(e, drawn) {
+function printChapter(e) {
   const w = open('', '_blank');
-  const pages = (e.data.pages || []).map((p) => `<div class="pg"><div class="in">${rects(p).map((r, i) => { const f = p.panels[i] || {}; return `<div class="pn" style="left:calc(${r[0] * 100}% + 1.5mm);top:calc(${r[1] * 100}% + 1.5mm);width:calc(${r[2] * 100}% - 3mm);height:calc(${r[3] * 100}% - 3mm)">${f.image ? `<img src="${location.origin}${assetUrl(f.image)}">` : `<i>${(f.action || '').replace(/</g, '&lt;')}</i>`}${(drawn && f.image ? [] : f.dialogue || []).map((d, k) => `<b class="${d.kind || 'speech'}" style="top:${6 + k * 30}px;${k % 2 ? 'right' : 'left'}:6px">${(d.text || '').replace(/</g, '&lt;')}</b>`).join('')}</div>`; }).join('')}</div></div>`).join('');
-  w.document.write(`<!doctype html><title>${e.name}</title><style>@page{size:B5;margin:0}body{margin:0;font:600 11px system-ui}.pg{position:relative;width:182mm;height:257mm;page-break-after:always}.in{position:absolute;inset:10mm}.pn{position:absolute;border:2.5px solid #000;overflow:hidden;box-sizing:border-box}.pn img{width:100%;height:100%;object-fit:cover}.pn i{display:block;padding:8px;color:#666}b{position:absolute;background:#fff;border:1.5px solid #000;border-radius:50%/40%;padding:5px 9px;max-width:60%}b.caption{border-radius:0}b.sfx{border:0;background:none;font-size:18px;font-weight:900}</style>${pages}<script>onload=()=>print()</script>`);
+  const pages = (e.data.pages || []).map((p) => `<div class="pg"><div class="in">${rects(p).map((r, i) => { const f = p.panels[i] || {}; return `<div class="pn" style="left:calc(${r[0] * 100}% + 1.5mm);top:calc(${r[1] * 100}% + 1.5mm);width:calc(${r[2] * 100}% - 3mm);height:calc(${r[3] * 100}% - 3mm)">${f.image ? `<img src="${location.origin}${assetUrl(f.image)}">` : `<i>${(f.action || '').replace(/</g, '&lt;')}</i>`}</div>`; }).join('')}</div></div>`).join('');
+  w.document.write(`<!doctype html><title>${e.name}</title><style>@page{size:B5;margin:0}body{margin:0;font:600 11px system-ui}.pg{position:relative;width:182mm;height:257mm;page-break-after:always}.in{position:absolute;inset:10mm}.pn{position:absolute;border:2.5px solid #000;overflow:hidden;box-sizing:border-box}.pn img{width:100%;height:100%;object-fit:cover}.pn i{display:block;padding:8px;color:#666}</style>${pages}<script>onload=()=>print()</script>`);
   w.document.close();
 }

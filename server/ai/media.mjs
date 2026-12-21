@@ -1,9 +1,9 @@
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf, normalizeData, lenOf } from '../../shared/schema.js';
-import { entityBlock, sceneContext, framePrompt, refImages, optimizePrompt } from '../../shared/compile.js';
+import { entityBlock, sceneContext, framePrompt, reletter, refImages, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON, route, PROVIDERS, tuning } from './providers.mjs';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
-import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
+import { scriptText, mediumOf, layoutFor, panelAspect } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob } from '../../shared/itemprompt.js';
@@ -37,7 +37,8 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes 
     const fmt = formatOf(medium, e.data.format);
     prompt = framePrompt(g, { series, frame: { ...f, location: f.location || scene?.location, time: f.time || scene?.time, mood: f.mood || scene?.mood }, medium, color: !!fmt.color, point: pointOf(e) });
     refs = refImages(g, { ...f, location: f.location || scene?.location });
-    aspect = medium === 'anime' ? '16:9' : f.aspect || (fmt.vertical ? '3:4' : '2:3');
+    const [pi, fi] = frame.split('.').map((x) => +x.slice(1));
+    aspect = medium === 'anime' ? '16:9' : f.aspect || panelAspect(e.data.pages[pi].layout, fi);
   } else if (e.type === 'character') {
     ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes }));
   } else if (e.type === 'item') {
@@ -57,7 +58,9 @@ const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel
 export async function generateFor(sid, args, signal, task) {
   task ||= imageTask(Entities.get(args.id), args);
   const job = buildImageJob(sid, args);
-  const prompt = args.prompt || job.prompt;
+  const e = Entities.get(args.id);
+  const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame), args.prompt) : args.prompt;
+  const prompt = own || job.prompt;
   const r = await image({ task, prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
   attach(args, asset.id);
