@@ -106,7 +106,9 @@ const STOP = new Set('a an the and or of to in on at for with by from is are be 
 const words = (s) => (String(s).toLowerCase().match(/[\p{L}\p{N}#'-]+/gu) || []).filter((w) => !STOP.has(w));
 
 export function optimizePrompt(input) {
-  let s = String(input || '').replace(/\r/g, '');
+  // Quoted text is lettering or a line of dialogue: it passes through word for word.
+  const quotes = [];
+  let s = String(input || '').replace(/\r/g, '').replace(/"[^"\n]*"/g, (q) => `\uE000${quotes.push(q) - 1}\uE001`);
   for (const re of FILLER) s = s.replace(re, (m, a, b, c) => (/detailed/i.test(m) ? 'highly detailed' : ''));
   // dedupe identical lines, then identical comma phrases within a line
   const seenLine = new Set();
@@ -118,7 +120,7 @@ export function optimizePrompt(input) {
   }).map((l) => {
     const seen = new Set();
     return l.split(/,\s*/).filter((p) => { const k = p.trim().toLowerCase(); if (!k || seen.has(k)) return false; seen.add(k); return true; }).join(', ');
-  }).join('\n').replace(/\n{3,}/g, '\n\n').replace(/\s+([.,;:])/g, '$1').trim();
+  }).join('\n').replace(/\n{3,}/g, '\n\n').replace(/\s+([.,;:])/g, '$1').trim().replace(/\uE000(\d+)\uE001/g, (m, i) => quotes[i]);
   const before = new Set(words(input)), after = new Set(words(s));
   const missing = [...before].filter((w) => !after.has(w));
   if (missing.length) return { text: String(input).trim(), before: tokens(input), after: tokens(input), lossless: true, missing: [] };
@@ -139,6 +141,29 @@ const castVisual = (g, cast, point) => cast.filter((c) => g[c.id]).map((c) => {
   return `${e.name}: ${f.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}`;
 });
 
+// A panel's lines are instructions: the image model draws them into the art, word for word.
+const CLEAN_ART = 'No text, no speech balloons, no sound effects, no captions, no lettering, leave clear space for balloons added later';
+const letteringOf = (g, frame) => (frame.dialogue || []).filter((d) => d.text?.trim()).map((d) => {
+  const text = `"${d.text.trim().replace(/\s+/g, ' ').replace(/["“”]/g, "'")}"`;
+  if (d.kind === 'sfx') return `Sound effect lettering: ${text}`;
+  if (d.kind === 'caption') return `Caption box: ${text}`;
+  return `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : ''}: ${text}`;
+});
+const letteringLines = (said) => said.length
+  ? [...said, 'Draw this lettering into the art in reading order, spelled exactly as written, nothing else written', 'Keep balloons and boxes small, whole and inside the frame, over empty background, never covering faces, hands or the main action']
+  : ['No text, no speech balloons, no sound effects'];
+// "Never draw text" would contradict the lettering, so those words drop out of the avoid list.
+const TEXT_WORD = /^(any |no |all )?(text|words?|letters?|lettering|captions?|dialogue|typography|sound effects|sfx|((speech|thought|word|text) )?(balloons?|bubbles?))$/i;
+const allowText = (list) => String(list || '').split(/\s*,\s*/).filter((x) => x && !TEXT_WORD.test(x.trim())).join(', ');
+
+// Hand-edited panel prompts saved when balloons were laid over the art still ask for none: swap in the panel's lines.
+export function reletter(g, frame, prompt) {
+  if (!prompt?.includes(CLEAN_ART)) return prompt;
+  const said = letteringOf(g, frame);
+  const out = prompt.replace(CLEAN_ART, () => letteringLines(said).join('\n'));
+  return said.length ? out.replace(/^Avoid: (.*)$/m, (m, list) => { const keep = allowText(list); return keep ? `Avoid: ${keep}` : ''; }).trim() : out;
+}
+
 export function framePrompt(g, { series, frame, medium = 'manga', point, color }) {
   const s = series?.data || {};
   const style = medium === 'manga' && color
@@ -149,8 +174,8 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color }
   const loc = frame.location && g[frame.location];
   const locFacts = loc ? entityFacts(loc, g, { focus: 'visual', point }).map(([, v]) => v) : [];
   const named = (frame.cast || []).filter((c) => g[c.id]).map((c) => g[c.id].name);
-  const lettered = medium === 'manga' && s.lettering === 'art';
-  const said = lettered ? (frame.dialogue || []).filter((d) => d.text).map((d) => d.kind === 'sfx' ? `Sound effect lettering: "${d.text}"` : d.kind === 'caption' ? `Caption box: "${d.text}"` : `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : ''}: "${d.text}"`) : [];
+  const said = medium === 'manga' ? letteringOf(g, frame) : [];
+  const avoid = said.length ? allowText(s.negative) : s.negative;
   const lines = [
     style.filter(Boolean).join(', '),
     'One single panel illustration, one continuous shot filling the frame, no panel borders, no gutters, no comic page layout',
@@ -161,9 +186,8 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color }
     frame.mood ? `Mood: ${frame.mood}` : '',
     named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',
     'Anyone else is an anonymous background extra: plain generic clothing, simple unremarkable faces, no distinctive hair, headbands or gear, never a character from an existing anime or manga',
-    ...said,
-    lettered ? (said.length ? 'Lettering only as listed, in English, nothing else written' : 'No text, no speech balloons, no sound effects') : 'No text, no speech balloons, no sound effects, no captions, no lettering, leave clear space for balloons added later',
-    s.negative ? `Avoid: ${s.negative}` : '',
+    ...(medium === 'manga' ? letteringLines(said) : [CLEAN_ART]),
+    avoid ? `Avoid: ${avoid}` : '',
   ];
   return optimizePrompt(lines.filter(Boolean).join('\n')).text;
 }

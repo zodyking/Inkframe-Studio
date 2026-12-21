@@ -118,6 +118,16 @@ export function layoutFor(n) {
   return n <= 1 ? 'splash' : n >= 6 ? '6' : String(n);
 }
 
+// Picture shape closest to the panel's own, so the page crops as little of the art (and its lettering) as possible.
+const PAGE_RATIO = 0.7;
+const SHAPES = { '16:9': 16 / 9, '3:2': 1.5, '1:1': 1, '2:3': 2 / 3, '9:16': 9 / 16 };
+export function panelAspect(layout, i) {
+  const r = (PAGE_LAYOUTS[layout] || PAGE_LAYOUTS['4'])[i];
+  if (!r) return '2:3';
+  const off = (x) => Math.abs(Math.log(SHAPES[x] / ((r[2] / r[3]) * PAGE_RATIO)));
+  return Object.keys(SHAPES).reduce((a, b) => (off(b) < off(a) ? b : a));
+}
+
 // ---------- Script text (for prompts and export) ----------
 export function scriptText(script, name = (id) => id) {
   return (script?.scenes || []).map((s, i) => [
