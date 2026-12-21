@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Plus, X, Sparkles, Copy, Upload, Play, Mic, Film, Trash2 } from 'lucide-react';
 import { SHOT_TYPES, ANGLES, MOVES } from '@shared/schema.js';
-import { framePrompt, tokens, sceneContext } from '@shared/compile.js';
+import { framePrompt, reletter, tokens, sceneContext } from '@shared/compile.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { SmartText } from '../ui/SmartText.jsx';
@@ -87,7 +87,7 @@ export function DialogueEditor({ lines, cast, medium, onChange }) {
   };
   return (
     <div>
-      <label className="f">{medium === 'anime' ? 'Dialogue' : 'Lettering'}</label>
+      <label className="f">{medium === 'anime' ? 'Dialogue' : 'Text for AI to draw'}</label>
       <div className="col" style={{ gap: 8 }}>
         {lines.map((l, i) => (
           <div key={l.id || i} className="item" style={{ margin: 0, padding: 10 }}>
@@ -117,6 +117,7 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
   const inp = useRef();
   const point = { track: medium, at: e.data.number || 0 };
   const prompt = useMemo(() => framePrompt(ents, { series, frame: { ...frame, location: frame.location || scene?.location, time: frame.time || scene?.time, mood: frame.mood || scene?.mood }, medium, point }), [ents, series, frame, scene, medium]);
+  const own = medium === 'manga' ? reletter(ents, frame, frame.prompt) : frame.prompt;
   const full = useMemo(() => sceneContext(ents, { series, cast: frame.cast || [], loc: frame.location || scene?.location, focus: 'all' }), [ents, series, frame, scene]);
   // Runs in the task queue: leaving the page doesn't stop it, and coming back shows it still going.
   const q = useJobs();
@@ -127,7 +128,7 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
   return (
     <div>
       <div className="slot" style={{ aspectRatio: aspect, borderStyle: frame.image ? 'solid' : 'dashed' }}>
-        {frame.video ? <video src={assetUrl(frame.video)} controls loop style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : frame.image ? <img src={assetUrl(frame.image)} alt="" /> : <span className="small">No art yet</span>}
+        {frame.video ? <video src={assetUrl(frame.video)} controls loop style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : frame.image ? <img src={assetUrl(frame.image)} alt="" style={medium === 'manga' ? { position: 'absolute', inset: 0, objectFit: 'contain' } : undefined} /> : <span className="small">No art yet</span>}
         {live && <div className="busy col"><Spinner /><JobBar job={live} /></div>}
       </div>
       <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); onChange({ ...frame, [f.type.startsWith('video') ? 'video' : 'image']: a.id, takes: [...(frame.takes || []), a.id] }); ev.target.value = ''; }} />
@@ -140,10 +141,10 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
       </div>
       {frame.takes?.length > 1 && <div className="row" style={{ marginTop: 8, overflowX: 'auto' }}>{frame.takes.filter((t) => t).map((t) => <img key={t} src={assetUrl(t)} onClick={() => onChange({ ...frame, image: t })} style={{ width: 56, height: 42, objectFit: 'cover', borderRadius: 6, cursor: 'pointer', outline: frame.image === t ? '2px solid var(--acc)' : 'none', flex: 'none' }} alt="" />)}</div>}
       {showP && <div style={{ marginTop: 8 }}>
-        <AutoText className="ta mono" value={frame.prompt ?? prompt} onChange={(v) => onChange({ ...frame, prompt: v === prompt ? undefined : v })} />
-        <div className="meter"><span>{tokens(frame.prompt ?? prompt)} tokens</span><span><b>{Math.max(0, Math.round(100 - tokens(frame.prompt ?? prompt) / Math.max(1, tokens(full)) * 100))}%</b> smaller than full sheets</span>
+        <AutoText className="ta mono" value={own ?? prompt} onChange={(v) => onChange({ ...frame, prompt: v === prompt ? undefined : v })} />
+        <div className="meter"><span>{tokens(own ?? prompt)} tokens</span><span><b>{Math.max(0, Math.round(100 - tokens(own ?? prompt) / Math.max(1, tokens(full)) * 100))}%</b> smaller than full sheets</span>
           {frame.prompt !== undefined && <a className="wl" onClick={() => onChange({ ...frame, prompt: undefined })}>Reset</a>}
-          <a className="wl" onClick={() => { navigator.clipboard.writeText(frame.prompt ?? prompt); toast('Prompt copied'); }}><Copy size={11} /> Copy</a></div>
+          <a className="wl" onClick={() => { navigator.clipboard.writeText(own ?? prompt); toast('Prompt copied'); }}><Copy size={11} /> Copy</a></div>
       </div>}
     </div>
   );

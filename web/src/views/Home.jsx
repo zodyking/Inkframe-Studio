@@ -110,7 +110,6 @@ export function Story() {
       </div></section>
       <section className="form-sec"><h2>Manga</h2><div className="grid2 two">
         <div className="wide"><label className="f">Finish</label><AutoText value={d.mangaStyle} onChange={(v) => set('mangaStyle', v)} placeholder="Black and white, screentones" /></div>
-        <div><label className="f">Lettering</label><select className="sel" value={d.lettering || 'overlay'} onChange={(e) => set('lettering', e.target.value)}><option value="overlay">Editor balloons</option><option value="art">Drawn in the art</option></select></div>
       </div></section>
       <section className="form-sec"><h2>Anime</h2><div className="grid2 two">
         <div className="wide"><label className="f">Finish</label><AutoText value={d.animeStyle} onChange={(v) => set('animeStyle', v)} placeholder="Cel shading, cinematic lighting" /></div>
