@@ -610,3 +610,9 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .chip.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); font-size: 11px; padding: 1px 8px; }
 .menu-group { position: sticky; top: -5px; z-index: 1; background: var(--float); padding: 9px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
 .menu:has(.menu-group) { max-height: 440px; }
+
+/* "/" reference picker */
+.slash-menu { z-index: 95; }
+.slash-h { display: flex; align-items: center; gap: 8px; padding: 4px 6px 8px; }
+.slash-h .icon-btn { width: auto; padding: 3px; border-radius: 6px; color: var(--mute); }
+.ta.lg { min-height: 104px; }

@@ -8,6 +8,7 @@ import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
+import { SmartText } from '../ui/SmartText.jsx';
 import './production.css';
 import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
 
@@ -84,7 +85,7 @@ export function AiDraft({ e, kind, scope, revise, initial = '', onApply, onClose
       footer={res ? <><button className="btn ghost" onClick={() => setRes(null)}>Back</button><button className="btn pri" onClick={() => { onApply(res); onClose(); }}><Check size={15} />Apply</button></>
         : <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !on} onClick={go}>{busy ? <Spinner /> : <Sparkles size={15} />}{revise || Number.isInteger(scope) ? 'Revise' : 'Draft'}</button></>}>
       {!on && <p className="dim">Connect a text model in Settings.</p>}
-      {!res ? <AutoText value={note} onChange={setNote} autoFocus placeholder={kind === 'script' ? (revise ? 'What should change?' : 'Direction — length, structure, the ending you want') : 'Direction — pacing, page turns, shots to linger on'} />
+      {!res ? <SmartText className="ta lg" value={note} onChange={setNote} autoFocus placeholder={(kind === 'script' ? (revise ? 'What should change?' : 'Direction — length, structure, the ending you want') : 'Direction — pacing, page turns, shots to linger on') + '  ·  / to insert'} />
         : <div className="col">{res.map((x, i) => kind === 'script'
           ? <div key={x.id} className="item" style={{ padding: 12 }}><b>{(Number.isInteger(scope) ? scope : i) + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{x.summary}</div>
             {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{name(b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {b.text}</> : <><span className="mute">[{b.kind}]</span> {b.text}</>}</div>)}</div>
@@ -128,7 +129,7 @@ export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
       <div className="stage" style={{ alignItems: 'stretch' }}>
         <div className="doc">
           <label className="f">Premise</label>
-          <AutoText className="ta" value={e.data.synopsis} onChange={(v) => setData((d) => ({ ...d, synopsis: v }))} placeholder={medium === 'manga' ? 'What happens in this chapter?' : 'What happens in this episode?'} />
+          <SmartText className="ta lg" value={e.data.synopsis} onChange={(v) => setData((d) => ({ ...d, synopsis: v }))} placeholder={medium === 'manga' ? 'What happens in this chapter?' : 'What happens in this episode?'} />
           <div className="row wrap" style={{ marginTop: 10 }}>
             <label className="small mute row" style={{ gap: 6 }}>Length <input className="inp" type="number" min="1" style={{ width: 70 }} value={e.data[target[0]] ?? target[2]} onChange={(ev) => setData((d) => ({ ...d, [target[0]]: +ev.target.value }))} /> {target[1]}</label>
             <span className="sp" />
@@ -150,7 +151,7 @@ export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
             <div className="fluid" style={{ margin: '8px 0 14px' }}>
               <div><label className="f">Location</label><RefField type="location" value={scene.location} onChange={(v) => setScene({ location: v })} /></div>
               <div><label className="f">Time</label><input className="inp" value={scene.time || ''} onChange={(ev) => setScene({ time: ev.target.value })} placeholder="Night" /></div>
-              <div style={{ gridColumn: '1/-1' }}><label className="f">Summary</label><input className="inp" value={scene.summary || ''} onChange={(ev) => setScene({ summary: ev.target.value })} /></div>
+              <div style={{ gridColumn: '1/-1' }}><label className="f">Summary</label><SmartText value={scene.summary || ''} onChange={(v) => setScene({ summary: v })} /></div>
             </div>
             {scene.beats.map((b, k) => (
               <div key={b.id} className={'beat ' + b.kind}>
@@ -160,7 +161,7 @@ export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
                     <select className="sel spk" value={b.speaker || ''} onChange={(ev) => setBeat(k, { speaker: ev.target.value })}><option value="">Speaker</option>{chars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
                     <input className="inp dir" value={b.direction || ''} onChange={(ev) => setBeat(k, { direction: ev.target.value })} placeholder="Delivery" />
                   </div>}
-                  <AutoText className="ta bare" value={b.text} onChange={(v) => setBeat(k, { text: v })} placeholder={b.kind === 'line' ? 'Line' : 'Description'}
+                  <SmartText className="ta bare" value={b.text} onChange={(v) => setBeat(k, { text: v })} placeholder={b.kind === 'line' ? 'Line' : 'Description'}
                     onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); const nb = { id: uid(), kind: b.kind === 'line' ? 'action' : 'line', text: '' }; setScene({ beats: [...scene.beats.slice(0, k + 1), nb, ...scene.beats.slice(k + 1)] }); } }} />
                 </div>
                 <button className="btn ghost sm icon" onClick={() => setScene({ beats: scene.beats.filter((_, j) => j !== k) })}><Trash2 size={13} /></button>

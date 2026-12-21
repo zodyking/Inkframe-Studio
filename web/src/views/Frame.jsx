@@ -5,6 +5,7 @@ import { SHOT_TYPES, ANGLES, MOVES } from '@shared/schema.js';
 import { framePrompt, tokens, sceneContext } from '@shared/compile.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
+import { SmartText } from '../ui/SmartText.jsx';
 import { AutoText, Picker, useMenu, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import { portraitOf } from './Record.jsx';
@@ -27,7 +28,7 @@ export function FrameInspector({ e, path, frame, scene, onChange, medium }) {
           <label className="row small" style={{ gridColumn: '1/-1', gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={!!frame.key} onChange={(ev) => set('key', ev.target.checked)} />Key shot</label>
         </>}
       </div>
-      <div><label className="f">Action</label><AutoText value={frame.action} onChange={(v) => set('action', v)} placeholder="What we see" /></div>
+      <div><label className="f">Action</label><SmartText value={frame.action} onChange={(v) => set('action', v)} placeholder="What we see" /></div>
       <div><label className="f">Location{scene?.location && !frame.location ? ' (from scene)' : ''}</label><RefField type="location" value={frame.location} onChange={(v) => set('location', v)} /></div>
       <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
         <div><label className="f">Time</label><input className="inp" value={frame.time || ''} onChange={(ev) => set('time', ev.target.value)} placeholder={scene?.time || 'Dusk'} /></div>
@@ -95,7 +96,7 @@ export function DialogueEditor({ lines, cast, medium, onChange }) {
               {medium === 'manga' && <select className="sel" style={{ width: 110 }} value={l.kind || 'speech'} onChange={(ev) => setL(i, 'kind', ev.target.value)}>{KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select>}
               <button className="btn ghost sm icon" onClick={() => onChange(lines.filter((_, j) => j !== i))}><Trash2 size={13} /></button>
             </div>
-            <AutoText className="ta" value={l.text} onChange={(v) => setL(i, 'text', v)} placeholder="Line" style={{ marginTop: 6 }} />
+            <SmartText className="ta" value={l.text} onChange={(v) => setL(i, 'text', v)} placeholder="Line" style={{ marginTop: 6 }} />
             {medium === 'anime' && <div className="row" style={{ marginTop: 6 }}>
               <input className="inp" value={l.direction || ''} onChange={(ev) => setL(i, 'direction', ev.target.value)} placeholder="Delivery — e.g. whispering, afraid" />
               {l.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(l.audio)).play()} title="Play"><Play size={13} /></button>}

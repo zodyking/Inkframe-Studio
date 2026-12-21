@@ -15,7 +15,8 @@ import {
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Media, drawFrame, audioItems, envelope, clipTime, exportVideo, exportStill } from '../lib/render.js';
-import { AutoText, Modal, Spinner, useAsync, Confirm } from '../ui/kit.jsx';
+import { SmartText } from '../ui/SmartText.jsx';
+import { Modal, Spinner, useAsync, Confirm } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { FrameInspector } from './Frame.jsx';
@@ -553,14 +554,14 @@ function CutScript({ e, tl, t, cfg, sel, select, run, stale, onRebuild }) {
               <button className="cs-tc" onClick={() => select({ kind: 'shot', id: s.id }, s.start)}>{mmss(s.start)}</button>
               <div className="sp col" style={{ gap: 2, minWidth: 0 }}>
                 <div className="cs-meta">{[f.shot, f.angle, f.move].filter(Boolean).join(' · ') || 'Shot'} <span className="mute">{s.dur}s</span></div>
-                <AutoText className="ta bare cs-action" value={f.action || ''} placeholder="Action" onFocus={() => select({ kind: 'shot', id: s.id })} onChange={(v) => run([{ op: 'set_shot', shot: s.id, set: { action: v } }])} />
+                <SmartText className="ta bare cs-action" value={f.action || ''} placeholder="Action" onFocus={() => select({ kind: 'shot', id: s.id })} onChange={(v) => run([{ op: 'set_shot', shot: s.id, set: { action: v } }])} />
                 {(f.dialogue || []).map((d, k) => { const ln = tl.lines.find((l) => l.path === s.path && l.line === k); const col = speakerColor(cfg, d.speaker, ents, d.color); return (
                   <div key={d.id || k} className={'cs-line' + (curLine && curLine.path === s.path && curLine.line === k ? ' live' : '') + (sel?.kind === 'line' && sel.id === s.id && sel.line === k ? ' sel' : '')}>
                     <select className="cs-spk" style={{ color: col }} value={d.speaker || ''} onChange={(ev) => run([{ op: 'set_line', shot: s.id, line: k, set: { speaker: ev.target.value } }])} onFocus={() => select({ kind: 'line', id: s.id, line: k })}>
                       <option value="">—</option>{chars.map((c) => <option key={c.id} value={c.id}>{c.name.toUpperCase()}</option>)}
                     </select>
                     {d.direction && <span className="cs-dir">({d.direction})</span>}
-                    <AutoText className="ta bare cs-text" value={d.text || ''} placeholder="Line" onFocus={() => select({ kind: 'line', id: s.id, line: k }, ln?.start)} onChange={(v) => run([{ op: 'set_line', shot: s.id, line: k, set: { text: v } }])} />
+                    <SmartText className="ta bare cs-text" value={d.text || ''} placeholder="Line" onFocus={() => select({ kind: 'line', id: s.id, line: k }, ln?.start)} onChange={(v) => run([{ op: 'set_line', shot: s.id, line: k, set: { text: v } }])} />
                     <button className="btn ghost sm icon cs-x" onClick={() => run([{ op: 'delete_line', shot: s.id, line: k }])} title="Remove line"><X size={12} /></button>
                   </div>); })}
                 <button className="cs-add" onClick={() => run([{ op: 'add_line', shot: s.id, set: { speaker: f.cast?.[0]?.id || '' } }])}><Plus size={12} />Line</button>
@@ -668,7 +669,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
       <div className="col" style={{ gap: 12 }}>
         <div className="row"><b className="sp">Title</b><span className="small mute">{tc(x.start)}</span><button className="btn ghost sm icon danger" onClick={() => { run([{ op: 'delete_title', id: x.id }]); setSel(null); }}><Trash2 size={13} /></button></div>
         <div className="seg sm wrap">{TITLE_STYLES.map(([v, l]) => <button key={v} className={x.style === v ? 'on' : ''} onClick={() => set({ style: v })}>{l}</button>)}</div>
-        <div><label className="f">Text</label><AutoText value={x.text || ''} onChange={(v) => set({ text: v })} autoFocus /></div>
+        <div><label className="f">Text</label><SmartText value={x.text || ''} onChange={(v) => set({ text: v })} autoFocus /></div>
         {x.style !== 'caption' && <div><label className="f">Subtitle</label><input className="inp" value={x.sub || ''} onChange={(ev) => set({ sub: ev.target.value })} /></div>}
         <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div><label className="f">Seconds</label><input className="inp" type="number" min="0.5" step="0.5" value={x.duration ?? 3} onChange={(ev) => set({ duration: +ev.target.value })} /></div>
@@ -682,7 +683,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
     return (
       <div className="col" style={{ gap: 12 }}>
         <div className="row"><b className="sp">Scene {sel.scene + 1}</b><button className="btn sm ai-btn" onClick={() => setAi({ scope: sel.scene })}><Wand2 size={13} />Redo</button><button className="btn ghost sm icon danger" onClick={() => { run([{ op: 'delete_scene', scene: sel.scene }]); setSel(null); }}><Trash2 size={13} /></button></div>
-        <div><label className="f">Summary</label><AutoText value={s.summary || ''} onChange={(v) => set({ summary: v })} /></div>
+        <div><label className="f">Summary</label><SmartText value={s.summary || ''} onChange={(v) => set({ summary: v })} /></div>
         <div><label className="f">Location</label><RefField type="location" value={s.location} onChange={(v) => set({ location: v })} /></div>
         <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
           <div><label className="f">Time</label><input className="inp" value={s.time || ''} onChange={(ev) => set({ time: ev.target.value })} placeholder="Night" /></div>
@@ -732,7 +733,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
         <div><b>{tl.shots.filter((s) => s.f.image || s.f.video).length}</b><span>With art</span></div>
         <div><b>{voiced}/{tl.lines.length}</b><span>Voiced</span></div>
       </div>
-      <div><label className="f">Premise</label><AutoText value={e.data.synopsis || ''} onChange={(v) => setData({ synopsis: v })} placeholder="What happens in this episode?" /></div>
+      <div><label className="f">Premise</label><SmartText className="ta lg" value={e.data.synopsis || ''} onChange={(v) => setData({ synopsis: v })} placeholder="What happens in this episode?" /></div>
       <div><label className="f">Adapts</label><div className="row wrap">{chs.map((c) => { const on = (e.data.adapts || []).includes(c.id); return <span key={c.id} className={'chip click' + (on ? ' vi' : '')} onClick={() => setData({ adapts: on ? e.data.adapts.filter((x) => x !== c.id) : [...(e.data.adapts || []), c.id] })}>Ch {c.data.number}</span>; })}{!chs.length && <span className="small mute">Anime original</span>}</div></div>
       <button className="btn ai-btn" onClick={() => setAi(tl.shots.length ? { revise: true } : {})}><Wand2 size={14} />{tl.shots.length ? 'Revise cut with AI' : 'Cut with AI'}</button>
       <button className="btn ghost sm danger" style={{ alignSelf: 'flex-start' }} onClick={onDelete}><Trash2 size={13} />Delete episode</button>
@@ -752,7 +753,7 @@ function LineCard({ f, k, line, cfg, run }) {
       <div className="row"><select className="sel" value={line.speaker || ''} onChange={(ev) => set({ speaker: ev.target.value })} style={{ color: col, fontWeight: 700 }}><option value="">Speaker</option>{(byType.character || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <input type="color" value={col} onChange={(ev) => set({ color: ev.target.value })} title="Caption color" />
         {line.color && <button className="btn ghost sm" onClick={() => set({ color: undefined })}>Auto</button>}</div>
-      <AutoText value={line.text || ''} onChange={(v) => set({ text: v })} placeholder="Line" autoFocus />
+      <SmartText value={line.text || ''} onChange={(v) => set({ text: v })} placeholder="Line" autoFocus />
       <div className="row">
         <input className="inp" value={line.direction || ''} onChange={(ev) => set({ direction: ev.target.value })} placeholder="Delivery" />
         {line.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(line.audio)).play()} title="Play"><Play size={13} /></button>}

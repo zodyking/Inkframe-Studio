@@ -3,7 +3,8 @@ import { Plus, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
 import { TYPES, fieldsOf } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { Modal, Spinner, useAsync, AutoText } from '../ui/kit.jsx';
+import { SmartText } from '../ui/SmartText.jsx';
+import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
@@ -91,7 +92,7 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
       <div className="col">
         <div><label className="f">Name</label><div className="name-wrap inp-wrap"><input className="inp" autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !concept && !photo && go()} placeholder={type === 'character' ? 'e.g. Nami Okora' : ''} />{type === 'character' && <NameGen data={data} concept={concept} onPick={setName} />}</div></div>
         {isChar && <div><label className="f">Gender</label><select className="sel" value={gender} onChange={(e) => setGender(e.target.value)}><option value="">{ai && (concept || photo) ? 'Let AI decide' : '—'}</option>{fieldsOf('character').find((f) => f.k === 'gender').opts.map((o) => <option key={o}>{o}</option>)}</select></div>}
-        {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><AutoText value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
+        {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><SmartText className="ta lg" value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
         {isChar && <div>
           <label className="f">Likeness photo</label>
           <div className={'like-drop' + (drag ? ' drag' : '') + (photo ? ' has' : '')} onClick={() => !photo && pick.current.click()}

@@ -6,7 +6,8 @@ import { ParamsTab } from './Params.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Field } from '../ui/fields.jsx';
-import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, AutoText, Lightbox } from '../ui/kit.jsx';
+import { SmartText } from '../ui/SmartText.jsx';
+import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, Lightbox } from '../ui/kit.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { viewFor, createMissingRefs } from '../ui/fields.jsx';
 import { NameGen, Say } from '../ui/names.jsx';
@@ -104,7 +105,7 @@ function AiFill({ e, sec, onDraft }) {
       <button className="btn sm ai-btn" disabled={busy} onClick={() => setAsk(true)}>{busy ? <Spinner /> : <Sparkles size={14} />}Write with AI</button>
       {ask && <Modal title={`Write ${sec.label.toLowerCase()}`} icon={<Sparkles size={18} className="ai" />} onClose={() => setAsk(false)}
         footer={<><button className="btn ghost" onClick={() => setAsk(false)}>Cancel</button><button className="btn pri" disabled={busy} onClick={go}>{busy ? <Spinner /> : <Wand2 size={15} />}Draft</button></>}>
-        <AutoText value={note} onChange={setNote} placeholder="Direction (optional) — e.g. three water-based abilities, one forbidden" autoFocus onKeyDown={(ev) => ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && go()} />
+        <SmartText className="ta lg" value={note} onChange={setNote} placeholder="Direction (optional) — e.g. three water-based abilities, one forbidden  ·  / to insert" autoFocus onKeyDown={(ev) => ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && go()} />
       </Modal>}
     </>
   );
