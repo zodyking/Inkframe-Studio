@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations } from './db.mjs';
-import { PROVIDERS, TASKS, status, listModels, route, voices, speak, video, keyOf } from './ai/providers.mjs';
+import { PROVIDERS, TASKS, status, listModels, route, voices, speak, video, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach, framePath } from './ai/media.mjs';
@@ -76,8 +76,8 @@ on('GET', '/api/assets/:id', ({ p, req, res }) => {
 });
 
 // --- Settings & providers
-on('GET', '/api/settings', async () => ({ routing: Settings.get('routing', { mode: 'balanced' }), providers: await status(), tasks: TASKS, prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), usage: Usage.summary() }));
-on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', b.routing); if (b.prefs) Settings.set('prefs', b.prefs); return { ok: true }; });
+on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), usage: Usage.summary() }));
+on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); return { ok: true }; });
 on('PUT', '/api/providers/:id', ({ p, b }) => {
   if (!PROVIDERS[p.id]) throw Object.assign(new Error('Unknown provider'), { status: 404 });
   if ('key' in b) Secrets.set('key:' + p.id, (b.key || '').trim());
@@ -246,6 +246,7 @@ const server = createServer(async (req, res) => {
   createReadStream(f).pipe(res);
 });
 
+try { Settings.set('routing', cleanRouting(Settings.get('routing', { mode: 'balanced' }))); } catch {}
 try { upgradeSamples(); } catch (e) { console.error('Sample upgrade failed:', e.message); }
 try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`); } catch (e) { console.error('Record repair failed:', e.message); }
 try { linkAllRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }

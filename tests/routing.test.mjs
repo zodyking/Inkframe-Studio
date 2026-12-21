@@ -60,3 +60,12 @@ test('OpenRouter image request uses input_references and a supported aspect', as
   assert.equal(body.input_references[0].image_url.url, 'data:image/png;base64,AA');
   assert.equal(r.images[0].mime, 'image/png');
 });
+
+test('a saved :batch pick is never sent; lists group by maker', async () => {
+  Settings.set('routing', { mode: 'balanced', write: { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5:batch' } });
+  assert.equal((await P.route('write')).model, 'anthropic/claude-sonnet-5.5');
+  assert.equal(P.cleanRouting({ quick: { provider: 'openrouter', model: 'openai/gpt-6.3-astra:batch' } }).quick.model, 'openai/gpt-6.3-astra');
+  assert.equal(P.cleanModel('meta/llama-4:free'), 'meta/llama-4:free');
+  const list = await P.listModels('openrouter', true, 'text');
+  assert.deepEqual(list.map((m) => m.maker), [...list.map((m) => m.maker)].sort());
+});

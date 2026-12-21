@@ -68,12 +68,12 @@ function ModelPick({ provider, task, value, onChange }) {
   const gone = value && list && list.length && !cur;
   return <>
     <button className="sel model-pick" style={{ flex: 1 }} onClick={m.open} disabled={!list}>
-      <span className="sp ell">{!list ? 'Loading models…' : value ? cur?.name || value : 'Recommended'}</span>
+      <span className="sp ell">{!list ? 'Loading models…' : value ? (cur ? `${cur.maker} · ${cur.short || cur.name}` : value) : 'Recommended'}</span>
       {gone && <span className="chip warn" title="This model isn't offered for this task any more. The recommended model is used instead.">Unavailable</span>}
     </button>
     <button className="btn ghost sm icon" title="Refresh models" onClick={() => load(true)}><RefreshCw size={13} /></button>
-    {m.anchor && list && <Picker anchor={m.anchor} onClose={m.close} width={420} placeholder={`Search ${list.length} models…`} selected={[value || '__rec']}
-      items={[{ id: '__rec', label: 'Recommended' }, ...list.map((x) => ({ id: x.id, label: x.name, hint: x.name !== x.id ? x.id.split('/').pop() : undefined }))]}
+    {m.anchor && list && <Picker anchor={m.anchor} onClose={m.close} width={440} limit={400} placeholder={`Search ${list.length} models…`} selected={[value || '__rec']}
+      items={[{ id: '__rec', label: 'Recommended' }, ...list.map((x) => ({ id: x.id, label: x.short || x.name, group: x.maker, search: x.id }))]}
       onPick={(x) => onChange(x.id === '__rec' ? '' : x.id)} />}
   </>;
 }
