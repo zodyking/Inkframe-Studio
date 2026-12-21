@@ -5,7 +5,7 @@ import { STAGES, formatOf, PAGE_LAYOUTS } from './schema.js';
 export const mediumOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 
 // Stable short hash of anything JSON-able (ignores generated media so art doesn't re-open a stage).
-const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed']);
+const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed', 'spoken']);
 export function sig(v) {
   const s = JSON.stringify(v ?? null, (k, x) => (MEDIA_KEYS.has(k) ? undefined : x));
   let h = 5381;
@@ -55,6 +55,23 @@ export function frames(e) {
   return out;
 }
 
+// ---------- Who speaks where ----------
+// Characters speak inside the clip of their shot; a line without a speaker is the narrator's and is recorded on its own.
+// f.spoken is the clip that carries the shot's lines, so a silent or imported clip still gets recorded voices.
+export function clipLines(e, f, { retake } = {}) {
+  const p = e.data.plan || {};
+  if (mediumOf(e) !== 'anime') return [];
+  if (!spokenIn(f) || retake) {
+    if (formatOf('anime', e.data.format).picture === 'image' || p.sound === false || p.speech === false) return [];
+    if (f.video && !retake) return [];
+  }
+  return (f.dialogue || []).filter((d) => d.text?.trim() && d.speaker && !d.audio && !['caption', 'sfx'].includes(d.kind));
+}
+// Whether the shot's clip carries its characters' voices.
+export const spokenIn = (f) => !!f?.video && f.spoken === f.video;
+// Seconds a clip needs to get through its lines.
+export const speechSeconds = (lines) => (lines.length ? lines.reduce((a, d) => a + lineSeconds(d) + 0.2, 0.3) : 0);
+
 // ---------- Job planning ----------
 // job: { id, kind: image|video|voice|music|sfx, path?, line?, cue?, label, done, after? }
 export function planJobs(e) {
@@ -66,9 +83,10 @@ export function planJobs(e) {
     const bank = f.bank && f.bank !== f.id && ids.has(f.bank) ? f.bank : undefined;
     const label = medium === 'manga' ? `Page ${+path.split('.')[0].slice(1) + 1}, panel ${+path.split('.')[1].slice(1) + 1}` : `Scene ${+path.split('.')[0].slice(1) + 1}, shot ${+path.split('.')[1].slice(1) + 1}`;
     jobs.push({ id: `img:${path}`, kind: 'image', path, frameId: f.id, ...(bank ? { bank } : {}), label, done: !!f.image });
-    const wantsVideo = fmt.picture === 'video' || (fmt.picture === 'key' && f.key);
-    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, frameId: f.id, label, done: !!f.video, after: `img:${path}` });
-    if (fmt.audio) (f.dialogue || []).forEach((d, k) => { if (d.text && (d.kind || 'speech') !== 'caption' && d.kind !== 'sfx') jobs.push({ id: `vo:${path}.${k}`, kind: 'voice', path, frameId: f.id, line: k, lineId: d.id, label: `${label}, line ${k + 1}`, done: !!d.audio }); });
+    const inClip = clipLines(e, f);
+    const wantsVideo = fmt.picture === 'video' || (fmt.picture === 'key' && (f.key || inClip.length > 0));
+    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, frameId: f.id, ...(inClip.length ? { talks: true } : {}), label, done: !!f.video, after: `img:${path}` });
+    if (fmt.audio) (f.dialogue || []).forEach((d, k) => { if (d.text && (d.kind || 'speech') !== 'caption' && d.kind !== 'sfx' && !inClip.includes(d)) jobs.push({ id: `vo:${path}.${k}`, kind: 'voice', path, frameId: f.id, line: k, lineId: d.id, label: `${label}, line ${k + 1}`, done: !!d.audio }); });
   }
   if (fmt.audio) for (const c of e.data.cues || []) if (c.prompt) jobs.push({ id: `cue:${c.id}`, kind: c.kind === 'music' ? 'music' : 'sfx', cue: c.id, label: c.label || c.prompt.slice(0, 48), done: !!c.audio });
   return jobs;

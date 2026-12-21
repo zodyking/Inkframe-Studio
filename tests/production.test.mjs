@@ -12,6 +12,7 @@ const { Series, Entities, Assets, Secrets, Settings, Usage } = await import('../
 const { cutGrid } = await import('../server/ai/grid.mjs');
 const { estimate, spentOn } = await import('../server/ai/costs.mjs');
 const director = await import('../server/ai/director.mjs');
+const { planJobs } = await import('../shared/director.js');
 const B = await import('../shared/budget.js');
 const S = await import('../shared/shots.js');
 
@@ -93,7 +94,7 @@ test('clip prompts describe motion, not the drawing', () => {
 });
 
 // ---------- A whole episode against a stand-in OpenRouter ----------
-const calls = { image: [], video: [], speech: [], music: [] };
+const calls = { image: [], video: [], speech: [], music: [], text: [] };
 let gridOk = true, tooBig = false;
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, opt = {}) => {
@@ -114,6 +115,7 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u === 'https://x/poll') return json({ status: 'completed', urls: ['https://x/clip.mp4'], usage: { cost: 0.3 } });
   if (u.endsWith('.mp4')) return new Response(Buffer.from('mp4'), { headers: { 'content-type': 'video/mp4' } });
   if (u.endsWith('/audio/speech')) { calls.speech.push(body); return body.response_format === 'pcm' ? new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/pcm' } }) : json({ error: { message: 'format' } }, 400); }
+  if (u.endsWith('/chat/completions') && !body.modalities) { calls.text.push(body); return json({ choices: [{ message: { content: '{"Nami":"Low, dry alto"}' } }] }); }
   if (u.endsWith('/chat/completions')) { calls.music.push(body); return new Response(`data: {"choices":[{"delta":{"audio":{"data":"${Buffer.from('ID3music').toString('base64')}"}}}]}\n\ndata: {"choices":[],"usage":{"cost":0.1}}\n\ndata: [DONE]\n`); }
   return json({}, 404);
 };
@@ -124,7 +126,7 @@ function episode(sid, n = 8, extra = {}) {
   const art = Assets.add(sid, { kind: 'image', mime: 'image/png', buf: PNG.sync.write(new PNG({ width: 4, height: 4 })), name: 'front' }).id;
   const c = Entities.create(sid, 'character', 'Nami', { hair: 'black bob', views: [{ slot: 'Front', asset: art }], voiceId: 'elsewhere' });
   const shots = Array.from({ length: n }, (_, i) => ({ id: `f${i}`, duration: 3, action: `beat ${i}`, cast: [{ id: c.id }], dialogue: i % 2 ? [{ id: `d${i}`, speaker: c.id, text: 'Hold the line' }] : [], key: i % 4 === 0, ...(i % 4 === 3 ? { bank: `f${i - 1}` } : {}) }));
-  return Entities.create(sid, 'episode', 'Pilot', { number: 1, format: 'limited', scenes: [{ id: 's', shots }], cues: [{ id: 'm', kind: 'music', prompt: 'piano', duration: 40 }, { id: 'x', kind: 'sfx', prompt: 'thud' }], ...extra });
+  return Entities.create(sid, 'episode', 'Pilot', { number: 1, format: 'limited', scenes: [{ id: 's', shots }], cues: [{ id: 'm', kind: 'music', prompt: 'piano', duration: 40 }, { id: 'x', kind: 'sfx', prompt: 'thud' }], plan: { speech: false }, ...extra });
 }
 const reset = () => Object.values(calls).forEach((l) => { l.length = 0; });
 
@@ -195,4 +197,44 @@ test('a 21-minute episode is priced in line with the study', async () => {
   const std = await estimate(s, mk({})), save = await estimate(s, mk({ tier: 'saver' }));
   console.log(`# standard ${JSON.stringify(std.kinds)} saver ${save.total}`);
   assert.ok(std.total > 30 && std.total < 45); assert.ok(save.total < std.total);
+});
+
+test('characters speak in their clips with one voice description; only the narrator is recorded', async () => {
+  reset();
+  const s = Series.create('V', { narrator: { voiceId: 'Puck', voiceDesc: 'Old storyteller' } }), e = episode(s.id, 4, { plan: {}, cues: [] });
+  const d0 = structuredClone(Entities.get(e.id).data); d0.scenes[0].shots[2].dialogue = [{ id: 'n', speaker: '', text: 'Long ago' }]; Entities.update(e.id, { data: d0 });
+  const est = await estimate(s, Entities.get(e.id));
+  assert.deepEqual([est.kinds.video.n, est.kinds.video.talking, est.kinds.voice.n], [3, 2, 1]);
+  const r = await director.run(s.id, { id: e.id, emit() {} });
+  assert.equal(r.failed, 0);
+  assert.equal(calls.text.length, 1, 'the missing voice description is written once');
+  const talk = calls.video.filter((b) => /Hold the line/.test(b.prompt));
+  assert.equal(talk.length, 2); assert.equal(calls.video.length, 3);
+  for (const b of talk) { assert.match(b.prompt, /Nami's voice, the same in every clip: Low, dry alto/); assert.match(b.prompt, /Nami says: \{Hold the line\}/); assert.equal(b.generate_audio, true); }
+  assert.deepEqual(calls.speech.filter((b) => b.response_format === 'pcm').map((b) => [b.input, b.voice]), [['Long ago', 'Puck']]);
+  const now = Entities.get(e.id), shots = now.data.scenes[0].shots;
+  assert.ok(shots[1].spoken === shots[1].video && shots[1].duration >= 4);
+  assert.ok(planJobs(now).every((j) => j.done));
+  // An imported clip has no voices in it, so its line goes back to being recorded.
+  shots[1].video = 'other';
+  assert.equal(planJobs(now).filter((j) => !j.done).map((j) => j.kind).join(), 'voice');
+});
+
+test('a line too long for any clip is recorded instead', async () => {
+  reset();
+  const s = Series.create('W', {}), e = episode(s.id, 2, { plan: { tier: 'saver' }, cues: [] });
+  const d = structuredClone(Entities.get(e.id).data); d.scenes[0].shots[1].dialogue[0].text = 'word '.repeat(60); d.scenes[0].shots[1].key = true; Entities.update(e.id, { data: d });
+  const r = await director.run(s.id, { id: e.id, emit() {} });
+  assert.equal(r.failed, 0);
+  assert.ok(calls.video.every((b) => !/word word/.test(b.prompt)));
+  assert.ok(Entities.get(e.id).data.scenes[0].shots[1].dialogue[0].audio);
+});
+
+test('what speaking clips cost on a 20-minute episode', async () => {
+  const s = Series.create('Long2', {}), scenes = [], c = Entities.create(s.id, 'character', 'A', { voiceDesc: 'x' });
+  Settings.set('rates', {});
+  // 12 shots a scene: 5 hold a line of about nine words, 2 more are key action.
+  for (let k = 0; k < 25; k++) scenes.push({ id: `k${k}`, shots: Array.from({ length: 12 }, (_, i) => ({ id: `k${k}f${i}`, duration: i < 5 ? 5 : 3.3, key: i === 6 || i === 9, dialogue: i < 5 ? [{ speaker: c.id, text: 'We only get one chance at this, so move' }] : [], ...(i % 4 === 3 ? { bank: `k${k}f${i - 2}` } : {}) })) });
+  const mk = (plan) => ({ id: 'l2', type: 'episode', data: { format: 'limited', scenes, plan } });
+  for (const p of [{}, { tier: 'saver' }, { speech: false }, { tier: 'saver', speech: false }]) { const x = await estimate(s, mk(p)); console.log('#', JSON.stringify(p), x.total.toFixed(2), JSON.stringify(x.kinds.video), x.kinds.image.cost.toFixed(2)); assert.ok(x.known); }
 });

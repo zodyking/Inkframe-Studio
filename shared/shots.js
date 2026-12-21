@@ -66,10 +66,20 @@ export function gridPrompt(g, { series, list, medium, color, point }) {
   ].filter(Boolean).join('\n')).text;
 }
 
+// How a character sounds, in words that never change between clips.
+export const voiceOf = (c) => c.data.voiceDesc?.trim().replace(/\s+/g, ' ').replace(/\.$/, '') || [c.data.age && `age ${c.data.age}`, c.data.gender, 'natural anime voice'].filter(Boolean).join(', ');
+
 // Clip prompt: the still already carries the look, so this only says what moves.
-export function motionPrompt(g, { frame: f, sound = true }) {
+// lines: dialogue the clip itself speaks. Clips can't share a voice, so each one gets the same description of it.
+export function motionPrompt(g, { frame: f, sound = true, lines = [], model = '' }) {
   const name = (id) => g[id]?.name;
   const speaking = [...new Set((f.dialogue || []).filter((d) => d.text && !['thought', 'caption', 'sfx'].includes(d.kind)).map((d) => name(d.speaker)).filter(Boolean))];
+  const quote = (t) => { const x = t.trim().replace(/\s+/g, ' '); return /seedance/.test(model) ? `{${x.replace(/[{}]/g, '')}}` : `"${x.replace(/["“”]/g, "'")}"`; };
+  const voices = [...new Set(lines.map((d) => d.speaker))].filter(name).map((id) => `${name(id)}'s voice, the same in every clip: ${voiceOf(g[id])}`);
+  const says = lines.map((d) => {
+    const seen = (f.cast || []).some((c) => c.id === d.speaker), who = name(d.speaker) || 'A voice';
+    return `${who}${d.kind === 'thought' ? ' thinks aloud in voice-over, lips closed' : seen ? ' says' : ', off screen, says'}${d.direction ? ` (${d.direction})` : ''}: ${quote(d.text)}`;
+  });
   const move = f.move && f.move !== 'Static' ? `Camera: ${f.move.toLowerCase()}, smooth and slow` : 'Camera: locked off, no movement';
   return [
     'Bring this exact frame to life as hand-drawn 2D TV anime. Keep the line art, cel shading, colors, faces, outfits and background exactly as drawn',
@@ -77,6 +87,7 @@ export function motionPrompt(g, { frame: f, sound = true }) {
     move,
     speaking.length ? `${speaking.join(' and ')} ${speaking.length > 1 ? 'talk' : 'talks'} with simple anime mouth movement` : '',
     'Clear poses with small secondary motion in hair and cloth. One continuous shot, no cuts, no morphing, no new characters, no text',
-    sound ? 'Sound: natural ambience and effects for the action only. No music, no speech' : '',
+    ...voices, ...says,
+    lines.length ? 'Only these lines are spoken, once each, in this order, word for word, by the character named. No subtitles. Sound: natural ambience and effects under the voices. No music, no narrator' : sound ? 'Sound: natural ambience and effects for the action only. No music, no speech' : '',
   ].filter(Boolean).join('.\n');
 }

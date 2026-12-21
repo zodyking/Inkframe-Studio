@@ -93,7 +93,7 @@ export function DialogueEditor({ lines, cast, medium, onChange, onVoice }) {
         {lines.map((l, i) => (
           <div key={l.id || i} className="item" style={{ margin: 0, padding: 10 }}>
             <div className="row">
-              {(l.kind || 'speech') !== 'caption' && (l.kind || 'speech') !== 'sfx' && <select className="sel" style={{ flex: 1 }} value={l.speaker || ''} onChange={(ev) => setL(i, 'speaker', ev.target.value)}><option value="">Speaker</option>{speakers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+              {(l.kind || 'speech') !== 'caption' && (l.kind || 'speech') !== 'sfx' && <select className="sel" style={{ flex: 1 }} value={l.speaker || ''} onChange={(ev) => setL(i, 'speaker', ev.target.value)}><option value="">{medium === 'anime' ? 'Narrator' : 'Speaker'}</option>{speakers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
               {medium === 'manga' && <select className="sel" style={{ width: 110 }} value={l.kind || 'speech'} onChange={(ev) => setL(i, 'kind', ev.target.value)}>{KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select>}
               <button className="btn ghost sm icon" onClick={() => onChange(lines.filter((_, j) => j !== i))}><Trash2 size={13} /></button>
             </div>

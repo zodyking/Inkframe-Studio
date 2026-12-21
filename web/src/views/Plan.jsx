@@ -1,5 +1,6 @@
 // Production plan: quality, clip model, sound, grids and spending limit, with live prices.
 import { useEffect, useMemo, useState } from 'react';
+import { formatOf } from '@shared/schema.js';
 import { TIERS, planOf, usd } from '@shared/budget.js';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
@@ -28,7 +29,7 @@ export function PlanBar({ e, medium, est, disabled }) {
   const set = (patch) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, plan: { ...(cur.data.plan || {}), ...patch } } }));
   const m = useMenu();
   const models = useMemo(() => (est?.models || []).map((x) => ({ id: x.id, label: x.name, hint: x.rate == null ? '' : `$${x.rate.toFixed(3)}/s · ${x.res}`, search: x.id })), [est]);
-  const clip = est?.clip;
+  const clip = est?.clip, moves = anime && formatOf('anime', e.data.format).picture !== 'image';
   return (
     <div className="plan" aria-disabled={disabled}>
       {anime && <div className="plan-f"><label className="f">Quality</label>
@@ -40,6 +41,7 @@ export function PlanBar({ e, medium, est, disabled }) {
         <div className="row" style={{ gap: 6 }}><span className="mute">$</span><input className="inp" type="number" min="0" step="5" style={{ width: 84 }} disabled={disabled} value={limit} placeholder="None" onChange={(ev) => setLimit(ev.target.value)} onBlur={() => +limit !== plan.limit && set({ limit: +limit || 0 })} onKeyDown={(ev) => ev.key === 'Enter' && ev.target.blur()} /></div></div>
       <div className="plan-f checks">
         {anime && clip && <label className="row small"><input type="checkbox" disabled={disabled} checked={plan.sound} onChange={(ev) => set({ sound: ev.target.checked })} />Clip sound</label>}
+        {moves && clip && <label className="row small"><input type="checkbox" disabled={disabled || !plan.sound} checked={plan.speech} onChange={(ev) => set({ speech: ev.target.checked })} />Characters speak in clips</label>}
         {est?.canGrid && <label className="row small" title="Cheaper, and keeps shots of a scene matching"><input type="checkbox" disabled={disabled} checked={plan.grid} onChange={(ev) => set({ grid: ev.target.checked })} />Four {anime ? 'shots' : 'panels'} per drawing</label>}
       </div>
     </div>

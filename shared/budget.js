@@ -8,11 +8,11 @@ export const TIERS = {
   showcase: { label: 'Showcase', res: '1080p', video: [/seedance-[\d.]+$/, /kling-v[\d.]+-pro$/, /veo-[\d.]+$/] },
 };
 
-// e.data.plan: { tier, model, sound, grid, limit }
+// e.data.plan: { tier, model, sound, speech, grid, limit }
 export function planOf(e) {
   const p = e?.data?.plan || {}, anime = mediumOf(e) === 'anime';
   const tier = TIERS[p.tier] ? p.tier : 'standard';
-  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0) };
+  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, speech: anime && p.sound !== false && p.speech !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0) };
 }
 
 // USD per second: [without sound, with sound]

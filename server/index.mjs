@@ -136,8 +136,9 @@ const WORK = {
   } },
   voice: { lane: 'audio', run: async (sid, b, x) => {
     const ch = b.character && Entities.get(b.character);
-    const r = await speak({ text: b.text, provider: b.provider || ch?.data?.voiceProvider || undefined, voiceId: b.voiceId || ch?.data?.voiceId, direction: b.direction, signal: x.signal });
-    return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${ch?.name || 'Line'}: ${b.text.slice(0, 40)}`, meta: { text: b.text, character: b.character, provider: r.provider, model: r.model } });
+    const v = director.voiceFor(sid, ch || null, b.direction);
+    const r = await speak({ text: b.text, ...v, provider: b.provider || v.provider, voiceId: b.voiceId || v.voiceId, signal: x.signal });
+    return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${ch?.name || 'Narrator'}: ${b.text.slice(0, 40)}`, meta: { text: b.text, character: b.character, provider: r.provider, model: r.model } });
   } },
   sound: { lane: 'audio', run: async (sid, b, x) => {
     const { sound } = await import('./ai/providers.mjs');
@@ -150,6 +151,7 @@ const WORK = {
   direct: { lane: 'image', run: async (sid, b, x) => {
     const r = await director.run(sid, { id: b.id, only: b.only, signal: x.signal, emit: (ev) => {
       if (ev.type === 'plan') x.step({ total: ev.total, done: 0, note: '' });
+      if (ev.type === 'more') x.step({ total: x.job().total + ev.total });
       if (ev.type === 'job' && ev.state === 'running') x.step({ current: ev.id, itemStarted: Date.now() });
       if (ev.type === 'job' && ev.state !== 'running') x.step({ current: '', done: x.job().done + 1, failed: x.job().failed + (ev.state === 'error' ? 1 : 0), note: ev.error || x.job().note });
     } });

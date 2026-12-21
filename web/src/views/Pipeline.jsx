@@ -14,7 +14,7 @@ import { currentStep } from '@shared/workflow.js';
 import './production.css';
 import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
-import { usd } from '@shared/budget.js';
+import { planOf, usd } from '@shared/budget.js';
 import { PlanBar, useEstimate, price } from './Plan.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -193,7 +193,7 @@ export function DirectorCard({ e, medium, onRun, bare }) {
   const est = useEstimate(e);
   // One step at a time: look at the stills before paying for clips.
   const steps = [
-    ['image', `Draw ${medium === 'manga' ? 'panels' : 'stills'}`, ImageIcon], ['video', 'Animate', Film], ['sound', 'Voices and sound', Mic],
+    ['image', `Draw ${medium === 'manga' ? 'panels' : 'stills'}`, ImageIcon], ['video', 'Animate', Film], ['sound', fmt.picture !== 'image' && planOf(e).speech ? 'Narration and sound' : 'Voices and sound', Mic],
   ].map(([k, label, Icon]) => { const list = missing.filter((j) => (k === 'sound' ? ['voice', 'music', 'sfx'].includes(j.kind) : j.kind === k)); const ks = k === 'sound' ? ['voice', 'music', 'sfx'] : [k]; const costs = ks.map((x) => est?.kinds[x]).filter(Boolean); return { k, label, Icon, list, cost: est && costs.every((c) => c.cost != null) ? costs.reduce((a, c) => a + c.cost, 0) : null }; }).filter((x) => x.list.length);
 
   return (
@@ -209,7 +209,7 @@ export function DirectorCard({ e, medium, onRun, bare }) {
             <div key={k} className="kind">
               <Icon size={16} /><span className="sp">{label}</span><b>{sum[k].done}/{sum[k].total}</b>
               <div className="bar"><i style={{ width: `${(sum[k].done / sum[k].total) * 100}%` }} /></div>
-              {est?.kinds[k] && <span className="cost">{est.kinds[k].cost == null ? 'Price unknown' : `${usd(est.kinds[k].cost)} left`}{est.kinds[k].reused ? ` · ${est.kinds[k].reused} reused` : ''}</span>}
+              {est?.kinds[k] && <span className="cost">{est.kinds[k].cost == null ? 'Price unknown' : `${usd(est.kinds[k].cost)} left`}{est.kinds[k].reused ? ` · ${est.kinds[k].reused} reused` : ''}{est.kinds[k].talking ? ` · ${est.kinds[k].talking} speaking` : ''}</span>}
             </div>
           ))}
           {!jobs.length && <span className="dim">Storyboard is empty.</span>}

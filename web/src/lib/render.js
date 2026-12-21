@@ -1,4 +1,5 @@
 // Compositor shared by the editor monitor and the exporter, so the preview is the render.
+import { spokenIn } from '@shared/director.js';
 import { CAPTION_FONTS, captionAt, shotAt, vertical, bitrateOf } from '@shared/editor.js';
 import { assetUrl } from './api.js';
 import { RATE, renderSound } from './sound.js';
@@ -268,7 +269,10 @@ export function audioItems(tl, mix) {
   const out = [];
   const gain = (k) => (mix?.[k]?.mute ? 0 : mix?.[k]?.vol ?? 1);
   for (const s of tl.shots) {
-    const f = s.f, vol = (f.volume ?? 1) * gain('clips'); if (!f.video || f.mute || !vol) continue;
+    const f = s.f, vol = (f.volume ?? 1) * gain('clips');
+    // A recorded take replaces the voice in the clip.
+    const retaken = spokenIn(f) && (f.dialogue || []).some((d) => d.speaker && d.audio);
+    if (!f.video || f.mute || retaken || !vol) continue;
     const from = +f.seek || 0, last = out.at(-1);
     // Pieces split from one clip and still side by side play as one.
     if (last && last.src === f.video && last.vol === vol && Math.abs(last.end - s.start) < 0.001 && Math.abs(last.from + last.end - last.start - from) < 0.011) { last.end = s.start + s.dur; continue; }
