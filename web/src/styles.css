@@ -588,3 +588,23 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
   .ps-gi p { margin: .5mm 0 0; font-size: 7pt; line-height: 1.35; }
   .ps-extra .bul { padding-left: 4mm; } .ps-extra p { margin: 0 0 2mm; }
 }
+
+/* Task tray */
+.tasks-tg { position: relative; overflow: hidden; margin-right: 8px; }
+.tasks-tg.on { color: var(--ai-text); border-color: var(--ai-line); }
+.tasks-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--grad); transition: width .4s; }
+.tasks { display: flex; flex-direction: column; gap: 2px; max-height: 420px; }
+.menu:has(.tasks) { max-height: 440px; }
+.task { padding: 8px 8px 9px; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
+.task + .task { border-top: 1px solid var(--line); border-radius: 0; }
+.task .row { gap: 8px; min-width: 0; }
+.task b { font-weight: 550; font-size: 13px; min-width: 0; }
+.task .ok { color: var(--ok); } .task .err, .task .small.err { color: var(--bad); }
+.menu .task .icon-btn { width: auto; padding: 3px; border-radius: 6px; color: var(--mute); }
+.task .bar, .gen-bar { height: 5px; border-radius: 9px; background: var(--panel2); overflow: hidden; }
+.task .bar i, .gen-bar i { display: block; height: 100%; background: var(--grad); transition: width .5s linear; }
+.task .bar i.idle { opacity: .35; }
+.tasks > .btn { justify-content: center; margin-top: 4px; }
+.busy.col { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.model-pick { display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; min-width: 0; }
+.chip.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); font-size: 11px; padding: 1px 8px; }

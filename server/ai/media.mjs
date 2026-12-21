@@ -50,10 +50,10 @@ export function buildImageJob(sid, { id, slot, frame, extra, part, brief, notes 
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
-export async function generateFor(sid, args, signal) {
+export async function generateFor(sid, args, signal, task = 'image') {
   const job = buildImageJob(sid, args);
   const prompt = args.prompt || job.prompt;
-  const r = await image({ prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
+  const r = await image({ task, prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
   attach(args, asset.id);
   return { ok: true, asset: asset.id };

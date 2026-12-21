@@ -8,6 +8,8 @@ import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Picker, useMenu, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import { portraitOf } from './Record.jsx';
+import { useJobs } from '../lib/jobs.jsx';
+import { JobBar } from '../ui/Tasks.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 
@@ -71,6 +73,7 @@ export function CastEditor({ cast, onChange }) {
 
 const KINDS = ['speech', 'thought', 'caption', 'sfx'];
 export function DialogueEditor({ lines, cast, medium, onChange }) {
+  const jobs = useJobs();
   const { ents, byType, sid, toast } = useStudio();
   const voiceOn = useConnected('voice');
   const [busy, setBusy] = useState(null);
@@ -78,7 +81,7 @@ export function DialogueEditor({ lines, cast, medium, onChange }) {
   const setL = (i, k, v) => onChange(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const voice = async (i) => {
     const l = lines[i]; setBusy(i);
-    try { const a = await api.post(`/series/${sid}/voice`, { text: l.text, character: l.speaker, direction: l.direction }); setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
+    try { const a = await jobs.run('voice', { text: l.text, character: l.speaker, direction: l.direction }); setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
     catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
   };
   return (
@@ -107,25 +110,24 @@ export function DialogueEditor({ lines, cast, medium, onChange }) {
 }
 
 export function FrameImage({ e, path, frame, medium, onChange, scene }) {
-  const { sid, ents, series, refresh, toast } = useStudio();
+  const { sid, ents, series, toast } = useStudio();
   const canImg = useConnected('image'), canVid = useConnected('video');
-  const [busy, setBusy] = useState(null);
   const [showP, setShowP] = useState(false);
   const inp = useRef();
   const point = { track: medium, at: e.data.number || 0 };
   const prompt = useMemo(() => framePrompt(ents, { series, frame: { ...frame, location: frame.location || scene?.location, time: frame.time || scene?.time, mood: frame.mood || scene?.mood }, medium, point }), [ents, series, frame, scene, medium]);
   const full = useMemo(() => sceneContext(ents, { series, cast: frame.cast || [], loc: frame.location || scene?.location, focus: 'all' }), [ents, series, frame, scene]);
-  const gen = async (kind) => {
-    setBusy(kind);
-    try { await api.post(`/series/${sid}/${kind}`, { id: e.id, frame: path, prompt: frame.prompt || undefined }); await refresh(e.id); }
-    catch (err) { toast(err.message, 'error'); } finally { setBusy(null); }
-  };
+  // Runs in the task queue: leaving the page doesn't stop it, and coming back shows it still going.
+  const q = useJobs();
+  const live = q.find('image', e.id, { frame: path }) || q.find('video', e.id, { frame: path });
+  const busy = live ? live.kind : null;
+  const gen = (kind) => q.run(kind, { id: e.id, frame: path, prompt: frame.prompt || undefined }).catch((err) => { if (!err.cancelled) toast(err.message, 'error'); });
   const aspect = medium === 'anime' ? '16/9' : '4/3';
   return (
     <div>
       <div className="slot" style={{ aspectRatio: aspect, borderStyle: frame.image ? 'solid' : 'dashed' }}>
         {frame.video ? <video src={assetUrl(frame.video)} controls loop style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : frame.image ? <img src={assetUrl(frame.image)} alt="" /> : <span className="small">No art yet</span>}
-        {busy && <div className="busy"><Spinner /></div>}
+        {live && <div className="busy col"><Spinner /><JobBar job={live} /></div>}
       </div>
       <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); onChange({ ...frame, [f.type.startsWith('video') ? 'video' : 'image']: a.id, takes: [...(frame.takes || []), a.id] }); ev.target.value = ''; }} />
       <div className="row wrap" style={{ marginTop: 8 }}>

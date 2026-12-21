@@ -9,6 +9,7 @@ import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import './production.css';
+import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -68,6 +69,7 @@ export function StaleBanner({ e, medium, onRebuild }) {
 // ---------- AI draft / revise ----------
 // kind: script | pages | scenes. Shows the result for review before applying.
 export function AiDraft({ e, kind, scope, revise, initial = '', onApply, onClose }) {
+  const jobs = useJobs();
   const { sid, ents } = useStudio();
   const on = useConnected('text');
   const [note, setNote] = useState(initial);
@@ -75,7 +77,7 @@ export function AiDraft({ e, kind, scope, revise, initial = '', onApply, onClose
   const [res, setRes] = useState(null);
   const unit = kind === 'script' ? 'scene' : kind === 'pages' ? 'page' : 'scene';
   const title = Number.isInteger(scope) ? `Redo ${unit} ${scope + 1}` : revise ? 'Revise with AI' : kind === 'script' ? 'Write script' : 'Storyboard from script';
-  const go = () => run(async () => { const r = await api.post(`/series/${sid}/draft`, { id: e.id, kind, instruction: note, revise, scope }); setRes(kind === 'script' ? r.patch.script.scenes : r.patch[kind]); });
+  const go = () => run(async () => { const r = await jobs.run('draft', { id: e.id, kind, instruction: note, revise, scope }); setRes(kind === 'script' ? r.patch.script.scenes : r.patch[kind]); });
   const name = (id) => ents[id]?.name;
   return (
     <Modal wide title={title} icon={<Wand2 size={18} className="ai" />} onClose={onClose}
@@ -207,33 +209,26 @@ export function ProductionStage({ e, medium }) {
 
 // Director: plans and produces every missing piece of media for a chapter or episode.
 export function DirectorCard({ e, medium, onRun, bare }) {
-  const { sid, refresh, update, toast, ents } = useStudio();
+  const { update, toast, nav } = useStudio();
   const jobs = useMemo(() => planJobs(e), [e]);
   const sum = jobSummary(jobs);
   const fmt = formatOf(medium, e.data.format);
-  const [run, setRun] = useState(null); // { state:{id:status}, total, done, error }
-  useEffect(() => { onRun?.(run); }, [run]);
+  // Production runs in the background task queue; this card just follows it.
+  const q = useJobs();
+  const live = q.find('direct', e.id);
+  useTick(!!live);
+  const run = live ? { state: live.current ? { [live.current]: 'running' } : {}, total: live.total, done: live.done, failed: live.failed } : null;
+  useEffect(() => { onRun?.(run); }, [live?.done, live?.current, !!live]);
   const [spotting, spot] = useAsync();
-  const ctrl = useRef();
   const textOn = useConnected('text');
   const tl = useMemo(() => (medium === 'anime' ? timeline(e) : null), [e, medium]);
   const over = tl ? overruns(tl) : [];
 
-  const direct = async (only) => {
-    const ac = new AbortController(); ctrl.current = ac;
-    setRun({ state: {}, total: 0, done: 0 });
-    try {
-      await api.stream(`/series/${sid}/direct`, { id: e.id, only }, (ev) => {
-        if (ev.type === 'plan') setRun((r) => ({ ...r, total: ev.total }));
-        if (ev.type === 'job') { setRun((r) => ({ ...r, state: { ...r.state, [ev.id]: ev.state }, done: r.done + (ev.state === 'done' || ev.state === 'error' ? 1 : 0), error: ev.error || r.error })); if (ev.state === 'done') refresh(e.id); }
-        if (ev.type === 'stop') { toast(ev.error, 'error'); }
-        if (ev.type === 'end') { toast(`${ev.ok} done${ev.failed ? `, ${ev.failed} failed` : ''}`, ev.failed ? 'warn' : 'ok'); }
-      }, ac.signal);
-    } catch (err) { if (err.name !== 'AbortError') toast(err.message, 'error'); }
-    await refresh(e.id); setRun(null);
-  };
+  const direct = (only) => q.run('direct', { id: e.id, only }).then(
+    (r) => toast(`${r.ok} done${r.failed ? `, ${r.failed} failed` : ''}`, r.failed ? 'warn' : 'ok'),
+    (err) => { if (!err.cancelled) toast(err.message, 'error', { label: 'Settings', run: () => nav('settings') }); });
   const doSpot = () => spot(async () => {
-    const r = await api.post(`/series/${sid}/spot`, { id: e.id });
+    const r = await q.run('spot', { id: e.id });
     const key = new Set(r.key);
     update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: [...(cur.data.cues || []).filter((c) => c.audio), ...r.cues], scenes: key.size ? cur.data.scenes.map((s, si) => ({ ...s, shots: s.shots.map((f, fi) => ({ ...f, key: key.has(`s${si}.f${fi}`) })) })) : cur.data.scenes } }));
   }, 'Music and sound placed');
@@ -257,9 +252,9 @@ export function DirectorCard({ e, medium, onRun, bare }) {
         </div>
         <div className="row wrap">
           {run ? <>
-            <div className="bar big sp"><i style={{ width: `${run.total ? (run.done / run.total) * 100 : 3}%` }} /></div>
-            <span className="small">{run.done}/{run.total}</span>
-            <button className="btn sm" onClick={() => ctrl.current?.abort()}><Square size={13} />Stop</button>
+            <div className="bar big sp"><i style={{ width: `${Math.max(3, progressOf(live) * 100)}%` }} /></div>
+            <span className="small">{run.done}/{run.total}{run.failed ? ` · ${run.failed} failed` : ''}</span>
+            <button className="btn sm" onClick={() => q.cancel(live.id)}><Square size={13} />Stop</button>
           </> : <>
             {medium === 'anime' && fmt.audio && <button className="btn sm" disabled={spotting || !textOn} onClick={doSpot}>{spotting ? <Spinner /> : <Music size={14} />}{e.data.cues?.length ? 'Re-spot music & SFX' : 'Spot music & SFX'}</button>}
             {medium === 'anime' && over.length > 0 && <button className="btn sm" onClick={() => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, scenes: fitDurations(cur.data.scenes) } }))}><Timer size={14} />Fit {over.length} shots to dialogue</button>}
@@ -291,6 +286,7 @@ function PageGrid({ e, run }) {
 }
 
 export function CueInspector({ e, id, tl, onClose }) {
+  const jobs = useJobs();
   const { update, sid, toast } = useStudio();
   const c = e.data.cues.find((x) => x.id === id);
   const can = useConnected(c.kind === 'music' ? 'music' : 'sfx');
@@ -298,7 +294,7 @@ export function CueInspector({ e, id, tl, onClose }) {
   const inp = useRef();
   const set = (patch) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: cur.data.cues.map((x) => (x.id === id ? { ...x, ...patch } : x)) } }));
   const shots = tl.shots;
-  const gen = () => run(async () => { const a = await api.post(`/series/${sid}/sound`, { kind: c.kind, prompt: c.prompt, seconds: c.duration, label: c.label }); set({ audio: a.id, takes: [...(c.takes || []), a.id] }); new Audio(assetUrl(a.id)).play(); });
+  const gen = () => run(async () => { const a = await jobs.run('sound', { kind: c.kind, prompt: c.prompt, seconds: c.duration, label: c.label }); set({ audio: a.id, takes: [...(c.takes || []), a.id] }); new Audio(assetUrl(a.id)).play(); });
   const suno = () => { navigator.clipboard.writeText(sunoText(c)); toast('Prompt copied for Suno'); window.open('https://suno.com/create', '_blank'); };
   return (
     <div className="cue-insp card pad">

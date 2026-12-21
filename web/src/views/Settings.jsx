@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, LogIn, LogOut, Check, RefreshCw, Gauge, Crown, Coins } from 'lucide-react';
+import { ExternalLink, LogIn, LogOut, Check, RefreshCw, Gauge, Crown, Coins, ChevronDown } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
-import { Spinner, useAsync, AutoText } from '../ui/kit.jsx';
+import { Spinner, useAsync, AutoText, Picker, useMenu } from '../ui/kit.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
 const GROUPS = [['Accounts', ['chatgpt']], ['Cloud', ['openrouter', 'anthropic', 'openai', 'gemini', 'elevenlabs', 'fal']], ['On this computer', ['ollama', 'lmstudio', 'comfyui', 'custom']]];
@@ -41,13 +41,14 @@ function Defaults({ settings, reload }) {
           {Object.entries(settings.tasks).map(([t, info], i) => {
             const pin = routing[t] || {}, r = resolved[t];
             const opts = connected.filter(([, p]) => p.caps.includes(info.cap));
+            const like = info.like && settings.tasks[info.like];
             return (
               <div key={t} className="row" style={{ padding: '14px 18px', borderTop: i ? '1px solid var(--line)' : 0 }}>
-                <div style={{ width: 150 }}><b>{info.label}</b><div className="small mute">{r ? `${settings.providers[r.provider]?.name} · ${r.model}` : 'Not available'}</div></div>
-                <select className="sel" style={{ width: 200 }} value={pin.provider || ''} onChange={(e) => save({ ...routing, [t]: e.target.value ? { provider: e.target.value } : undefined })}>
-                  <option value="">Automatic</option>{opts.map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}
+                <div style={{ width: 190 }}><b>{info.label}</b><div className="small mute ell" title={r ? r.model : ''}>{r ? `${settings.providers[r.provider]?.name} · ${r.model}` : opts.length ? 'Not available' : 'No provider connected'}</div></div>
+                <select className="sel" style={{ width: 200 }} value={pin.provider || ''} disabled={!opts.length} onChange={(e) => save({ ...routing, [t]: e.target.value ? { provider: e.target.value } : undefined })}>
+                  <option value="">{like ? `Same as ${like.label}` : 'Automatic'}</option>{opts.map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}
                 </select>
-                {pin.provider && <ModelPick provider={pin.provider} value={pin.model || ''} onChange={(m) => save({ ...routing, [t]: { ...pin, model: m } })} />}
+                {pin.provider && <ModelPick provider={pin.provider} task={t} value={pin.model || ''} onChange={(m) => save({ ...routing, [t]: { ...pin, model: m || undefined } })} />}
               </div>
             );
           })}
@@ -57,14 +58,23 @@ function Defaults({ settings, reload }) {
   );
 }
 
-function ModelPick({ provider, value, onChange }) {
-  const [list, setList] = useState([]);
-  const [q, setQ] = useState(value);
-  useEffect(() => { api.get(`/providers/${provider}/models`).then(setList).catch(() => setList([])); }, [provider]);
-  useEffect(() => setQ(value), [value]);
+// Only models the provider offers for this kind of task, searchable.
+function ModelPick({ provider, task, value, onChange }) {
+  const [list, setList] = useState(null);
+  const m = useMenu();
+  const load = (refresh) => api.get(`/providers/${provider}/models?task=${task}${refresh ? '&refresh=1' : ''}`).then(setList).catch(() => setList([]));
+  useEffect(() => { setList(null); load(); }, [provider, task]);
+  const cur = list?.find((x) => x.id === value);
+  const gone = value && list && list.length && !cur;
   return <>
-    <input className="inp" list={'m-' + provider} value={q} placeholder="Recommended model" onChange={(e) => setQ(e.target.value)} onBlur={() => q !== value && onChange(q)} style={{ flex: 1 }} />
-    <datalist id={'m-' + provider}>{list.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</datalist>
+    <button className="sel model-pick" style={{ flex: 1 }} onClick={m.open} disabled={!list}>
+      <span className="sp ell">{!list ? 'Loading models…' : value ? cur?.name || value : 'Recommended'}</span>
+      {gone && <span className="chip warn" title="This model isn't offered for this task any more. The recommended model is used instead.">Unavailable</span>}
+    </button>
+    <button className="btn ghost sm icon" title="Refresh models" onClick={() => load(true)}><RefreshCw size={13} /></button>
+    {m.anchor && list && <Picker anchor={m.anchor} onClose={m.close} width={420} placeholder={`Search ${list.length} models…`} selected={[value || '__rec']}
+      items={[{ id: '__rec', label: 'Recommended' }, ...list.map((x) => ({ id: x.id, label: x.name, hint: x.name !== x.id ? x.id.split('/').pop() : undefined }))]}
+      onPick={(x) => onChange(x.id === '__rec' ? '' : x.id)} />}
   </>;
 }
 
