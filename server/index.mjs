@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync, openSync, writeSync, closeSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -8,13 +8,14 @@ import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPOR
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
-import { generateFor, buildImageJob, draft, quick, attach, framePath } from './ai/media.mjs';
+import { generateFor, buildImageJob, draft, quick, attach } from './ai/media.mjs';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { estimateFor, spend } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
+import { cutout } from '../shared/workflow.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const WEB = join(ROOT, '..', 'web', 'dist');
@@ -40,7 +41,8 @@ const routes = [];
 const on = (m, p, h) => routes.push([m, new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), h]);
 
 // --- Library
-on('GET', '/api/series', () => Series.list());
+// Each series comes with up to three full-body cutouts for its cover.
+on('GET', '/api/series', () => Series.list().map((s) => ({ ...s, cast: Entities.byType(s.id, 'character').map(cutout).filter(Boolean).slice(0, 3) })));
 on('POST', '/api/series', async ({ b }) => b.sample ? seed() : Series.create(b.name || 'Untitled series', b.data || {}));
 on('GET', '/api/series/:id', ({ p }) => ({ series: Series.get(p.id), entities: Entities.all(p.id) }));
 on('PUT', '/api/series/:id', ({ p, b }) => Series.update(p.id, b));
@@ -169,7 +171,7 @@ on('POST', '/api/series/:id/jobs', ({ p, b }) => {
   // Asking again for work already waiting or running returns that task instead of a duplicate.
   const same = Jobs.list().find((j) => j.sid === p.id && j.kind === b.kind && ['queued', 'running'].includes(j.state) && j.key === JSON.stringify(args));
   if (same) return same;
-  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), target: args.id ? { id: args.id, frame: args.frame, slot: args.slot } : null }, (ctx) => w.run(p.id, args, ctx));
+  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot } : null }, (ctx) => w.run(p.id, args, ctx));
 });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });
@@ -178,12 +180,24 @@ on('DELETE', '/api/jobs', () => (Jobs.clear(), { ok: true }));
 
 // --- Renders: finished videos, captions and stills land in Documents/InkFrame Studio/Exports/<series>
 const clean = (s) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
+const free = (dir, name) => { const ext = extname(name), stem = name.slice(0, name.length - ext.length); let path = join(dir, name); for (let i = 2; existsSync(path); i++) path = join(dir, `${stem} (${i})${ext}`); return path; };
+// Long videos arrive in pieces while they render: open=1 starts a file, at=<byte> writes, end=1 finishes, drop=1 discards.
+const rendering = new Map();
 on('POST', '/api/series/:id/renders', async ({ p, q, req }) => {
+  const r = q.get('file') && rendering.get(q.get('file'));
+  if (q.get('file') && !r) throw Object.assign(new Error('That export is no longer open'), { status: 410 });
+  if (r) {
+    if (q.has('at')) { const b = await body(req, true), at = +q.get('at'); for (let n = 0; n < b.length;) n += writeSync(r.fd, b, n, b.length - n, at + n); return { ok: true }; }
+    rendering.delete(q.get('file')); closeSync(r.fd);
+    if (q.has('drop')) { rmSync(r.tmp, { force: true }); return { ok: true }; }
+    const path = free(r.dir, r.name); renameSync(r.tmp, path);
+    return { path, dir: r.dir };
+  }
   const s = Series.get(p.id); if (!s) throw Object.assign(new Error('not found'), { status: 404 });
   const dir = join(EXPORTS, clean(s.name)); mkdirSync(dir, { recursive: true });
-  const name = clean(q.get('name')), ext = extname(name), stem = name.slice(0, name.length - ext.length);
-  let path = join(dir, name);
-  for (let i = 2; existsSync(path); i++) path = join(dir, `${stem} (${i})${ext}`);
+  const name = clean(q.get('name'));
+  if (q.has('open')) { const file = randomBytes(9).toString('hex'), tmp = join(dir, `${file}.part`); rendering.set(file, { fd: openSync(tmp, 'w'), tmp, dir, name }); return { file }; }
+  const path = free(dir, name);
   writeFileSync(path, await body(req, true));
   return { path, dir };
 });

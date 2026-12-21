@@ -19,16 +19,19 @@ export function labelledRefs(g, list, { before } = {}) {
   return out;
 }
 
+// Can this frame share a drawing? Manga panels with lines can't: their lettering is part of the art.
+export const wordless = (e, f) => mediumOf(e) === 'anime' || !(f.dialogue || []).some((d) => d.text?.trim());
+
 // Split pictures still to draw into grids of four. Anime stays inside one scene; manga runs on across pages.
 // Leftovers of three share a grid with a spare cell; one or two are drawn alone.
 export function gridGroups(e, paths, aspectOf) {
-  const want = new Set(paths), runs = [];
+  const want = new Set(paths), runs = [], out = [];
   for (const x of frames(e)) {
     if (!want.has(x.path)) continue;
+    if (!wordless(e, x.f)) { out.push([x.path]); continue; }
     const key = `${mediumOf(e) === 'anime' ? x.group : ''}|${aspectOf(x)}`, last = runs.at(-1);
     if (last?.key === key) last.paths.push(x.path); else runs.push({ key, paths: [x.path] });
   }
-  const out = [];
   for (const r of runs) for (let i = 0; i < r.paths.length; i += 4) {
     const four = r.paths.slice(i, i + 4);
     if (four.length > 2) out.push(four); else four.forEach((p) => out.push([p]));

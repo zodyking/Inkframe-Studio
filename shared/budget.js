@@ -5,7 +5,7 @@ import { mediumOf } from './director.js';
 export const TIERS = {
   saver: { label: 'Saver', res: '720p', video: [/veo-[\d.]+-lite$/, /seedance-[\d.]+-mini$/] },
   standard: { label: 'Standard', res: '720p', video: [/seedance-[\d.]+-mini$/, /seedance-[\d.]+-fast$/, /wan-[\d.]+$/] },
-  showcase: { label: 'Showcase', res: '1080p', video: [/seedance-2\.5$/, /kling-v[\d.]+-pro$/, /veo-[\d.]+$/] },
+  showcase: { label: 'Showcase', res: '1080p', video: [/seedance-[\d.]+$/, /kling-v[\d.]+-pro$/, /veo-[\d.]+$/] },
 };
 
 // e.data.plan: { tier, model, sound, grid, limit }
@@ -17,6 +17,7 @@ export function planOf(e) {
 
 // USD per second: [without sound, with sound]
 const VIDEO = {
+  'bytedance/seedance-2.6': { '720p': [0.2527, 0.2527], '1080p': [0.6221, 0.6221] },
   'bytedance/seedance-2.5': { '480p': [0.1028, 0.1028], '720p': [0.2311, 0.2311], '1080p': [0.5686, 0.5686] },
   'bytedance/seedance-2.0': { '480p': [0.0673, 0.0673], '720p': [0.1512, 0.1512], '1080p': [0.3742, 0.3742] },
   'bytedance/seedance-2.0-fast': { '480p': [0.0538, 0.0538], '720p': [0.121, 0.121] },
@@ -57,9 +58,11 @@ export function skuRate(skus, { res = '720p', sound = true } = {}) {
     const [w, h] = PX[res] || PX['720p'];
     const rate = (/token/.test(k) ? (price * w * h * 24) / 1024 : price) / (/cent/.test(k) ? 100 : 1);
     const fit = (r ? 2 : 0) + (mute || loud ? 1 : 0);
-    if (!best || fit > best.fit) best = { fit, rate };
+    // Two prices that fit equally (quality grades): plan with the dearer one.
+    if (!best || fit > best.fit || (fit === best.fit && rate > best.rate)) best = { fit, rate };
   }
-  return best?.rate ?? null;
+  // Sold only with sound: muting it doesn't make it cheaper.
+  return best?.rate ?? (sound ? null : skuRate(skus, { res, sound: true }));
 }
 export function videoPrice(m, { res = '720p', sound = true } = {}) {
   const live = skuRate(m?.skus, { res, sound });
@@ -71,7 +74,7 @@ export function videoPrice(m, { res = '720p', sound = true } = {}) {
 // Closest resolution the model sells, never above the one asked for unless it has nothing smaller.
 export function pickRes(want, list) {
   if (!Array.isArray(list) || !list.length) return undefined;
-  const h = (r) => (/k$/i.test(r) ? { 1: 1024, 2: 1440, 4: 2160 }[parseInt(r, 10)] || 1080 : parseInt(r, 10) || 0);
+  const h = (r) => (r === '768p' ? 720 : /k$/i.test(r) ? { 1: 1024, 2: 1440, 4: 2160 }[parseInt(r, 10)] || 1080 : parseInt(r, 10) || 0);
   const s = [...list].sort((a, b) => h(a) - h(b));
   return s.filter((r) => h(r) <= h(want)).at(-1) || s[0];
 }
@@ -81,9 +84,11 @@ export function pickSeconds(want, list) {
   const s = (Array.isArray(list) ? list : []).map(Number).filter((x) => x > 0).sort((a, b) => a - b);
   return s.length ? s.find((x) => x >= need) || s.at(-1) : Math.max(4, need);
 }
+// Whether a model turns a still into a clip; the catalog also lists editors, upscalers and avatars.
+export const animates = (m) => m.frames === undefined || !!m.frames?.includes('first_frame');
 // The clip model a quality level uses: first family on its list that is on sale, newest first.
 export function pickClipModel(tier, models) {
-  const ok = (models || []).filter((m) => !Array.isArray(m.frames) || m.frames.includes('first_frame'));
+  const ok = (models || []).filter(animates);
   for (const re of TIERS[tier].video) {
     const hit = ok.filter((m) => re.test(m.id)).sort((a, b) => (b.created || 0) - (a.created || 0))[0];
     if (hit) return hit;

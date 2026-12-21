@@ -1,9 +1,9 @@
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { TYPES, fieldsOf, normalizeData, lenOf } from '../../shared/schema.js';
-import { entityBlock, sceneContext, framePrompt, optimizePrompt } from '../../shared/compile.js';
+import { entityBlock, sceneContext, framePrompt, reletter, optimizePrompt } from '../../shared/compile.js';
 import { chat, image, safeJSON, route, PROVIDERS, tuning } from './providers.mjs';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
-import { scriptText, mediumOf, layoutFor } from '../../shared/director.js';
+import { scriptText, mediumOf, layoutFor, frames, frameAspect } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob } from '../../shared/itemprompt.js';
@@ -21,9 +21,9 @@ const refData = (list) => list.map((x) => ({ a: Assets.get(x?.asset || x), note:
 const VISION = /^image\/(png|jpe?g|webp|gif)$/;
 const visionData = (list) => list.map((x) => ({ ...x, data: refData([x.asset])[0] })).filter((x) => x.data && VISION.test(x.data.mime) && x.data.b64.length < 5e6);
 
-// A panel or shot by address; with frameId, by identity, so edits made while the AI works don't misplace the result.
-export function framePath(e, path, frameId) {
-  if (frameId) return (e.type === 'chapter' ? (e.data.pages || []).flatMap((p) => p.panels || []) : (e.data.scenes || []).flatMap((s) => s.shots || [])).find((f) => f.id === frameId);
+// A frame by id when known (shots move while the AI works), else by address. A deleted frame gives nothing.
+export function framePath(e, path, id) {
+  if (id) return frames(e).find((x) => x.f.id === id)?.f;
   const [a, b] = String(path).split('.');
   const i = +a.slice(1), j = +b.slice(1);
   return e.type === 'chapter' ? e.data.pages?.[i]?.panels?.[j] : e.data.scenes?.[i]?.shots?.[j];
@@ -42,11 +42,11 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
   if (frame) {
     const f = framePath(e, frame, frameId); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
-    const scene = e.type === 'episode' ? e.data.scenes[+frame.split('.')[0].slice(1)] : null;
+    const scene = e.type === 'episode' ? e.data.scenes.find((x) => (x.shots || []).includes(f)) : null;
     const fmt = formatOf(medium, e.data.format);
     prompt = framePrompt(g, { series, frame: { ...f, location: f.location || scene?.location, time: f.time || scene?.time, mood: f.mood || scene?.mood }, medium, color: !!fmt.color, point: pointOf(e) });
     refs = labelledRefs(g, [{ ...f, location: f.location || scene?.location }], { before: medium === 'anime' ? sceneAnchor(scene, f) : null });
-    aspect = medium === 'anime' ? '16:9' : f.aspect || (fmt.vertical ? '3:4' : '2:3');
+    aspect = frameAspect(e, f);
   } else if (e.type === 'character') {
     ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes }));
   } else if (e.type === 'item') {
@@ -65,22 +65,25 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
 const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : args.part || e?.type === 'item' ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
 export async function generateFor(sid, args, signal, task) {
   task ||= imageTask(Entities.get(args.id), args);
+  const frameId = args.frame && (args.frameId || framePath(Entities.get(args.id), args.frame)?.id);
   const job = buildImageJob(sid, args);
-  const prompt = args.prompt || job.prompt;
+  const e = Entities.get(args.id);
+  const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame, frameId), args.prompt) : args.prompt;
+  const prompt = own || job.prompt;
   const r = await image({ task, prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
   learn(imageKey(r.model), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
-  attach(args, asset.id);
+  attach({ ...args, frameId }, asset.id);
   return { ok: true, asset: asset.id, cost: r.cost };
 }
 
 // Draw up to four shots in one picture, cut it apart and file each piece with its shot.
 export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid), medium = mediumOf(e);
-  const sceneOf = (p) => (e.type === 'episode' ? e.data.scenes[+p.split('.')[0].slice(1)] : null);
-  const list = shots.map(({ path, frameId }) => { const f = framePath(e, path, frameId), sc = sceneOf(path); return { ...f, location: f.location || sc?.location, time: f.time || sc?.time, mood: f.mood || sc?.mood }; });
+  const sceneOf = (f) => (e.type === 'episode' ? e.data.scenes.find((s) => (s.shots || []).includes(f)) : null);
+  const list = shots.map(({ path, frameId }) => { const f = framePath(e, path, frameId), sc = sceneOf(f); return { ...f, location: f.location || sc?.location, time: f.time || sc?.time, mood: f.mood || sc?.mood }; });
   const prompt = gridPrompt(g, { series, list, medium, color: !!formatOf(medium, e.data.format).color, point: pointOf(e) });
-  const refs = labelledRefs(g, list, { before: medium === 'anime' ? sceneAnchor(sceneOf(shots[0].path), list[0]) : null });
+  const refs = labelledRefs(g, list, { before: medium === 'anime' ? sceneAnchor(sceneOf(framePath(e, shots[0].path, shots[0].frameId)), list[0]) : null });
   const r = await image({ task, prompt, refs: refData(refs), aspect, resolution: '2K', signal });
   learn(imageKey(r.model, '2K'), 1, r.cost);
   let cells;

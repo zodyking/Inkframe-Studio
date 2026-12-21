@@ -1,9 +1,8 @@
 // What production work costs: rates learned from real bills, the live catalog, then list prices.
 import { Entities, Settings } from '../db.mjs';
-import { planJobs, frames, mediumOf, lineSeconds } from '../../shared/director.js';
-import { formatOf } from '../../shared/schema.js';
-import { planOf, imagePrice, videoPrice, pickClipModel, pickRes, pickSeconds } from '../../shared/budget.js';
-import { gridGroups } from '../../shared/shots.js';
+import { planJobs, frames, mediumOf, lineSeconds, frameAspect } from '../../shared/director.js';
+import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds } from '../../shared/budget.js';
+import { gridGroups, wordless } from '../../shared/shots.js';
 import { route, listModels } from './providers.mjs';
 
 // ---------- Rates ----------
@@ -27,7 +26,7 @@ export function spend(id, cost) { if (cost > 0) Settings.set(`spend:${id}`, Math
 
 // ---------- Choices ----------
 export const imageTaskOf = (e) => (mediumOf(e) === 'manga' ? 'imageBulk' : 'imageShot');
-export const aspectOf = (e) => { const fmt = formatOf(mediumOf(e), e.data.format); return (x) => (mediumOf(e) === 'anime' ? '16:9' : x.f.aspect || (fmt.vertical ? '3:4' : '2:3')); };
+export const aspectOf = (e) => (x) => frameAspect(e, x.f);
 
 // Clip settings for an episode: its own model, else the one pinned in Settings, else the quality level's.
 export async function clipPlan(e, task = 'videoBulk') {
@@ -45,7 +44,7 @@ export async function clipPlan(e, task = 'videoBulk') {
 }
 
 // Picture settings: how many shots share a drawing, and what each drawing costs.
-export async function picturePlan(e, series) {
+export async function picturePlan(e) {
   const plan = planOf(e), rt = await route(imageTaskOf(e));
   if (!rt) return null;
   const one = imageRate(rt.model), four = imageRate(rt.model, '2K');
@@ -54,9 +53,8 @@ export async function picturePlan(e, series) {
     const info = (await listModels('openrouter', false, 'image').catch(() => [])).find((m) => m.id === rt.model);
     big = !!info?.params?.resolution?.values?.includes?.('2K');
   }
-  // Lettering drawn into the art needs a full picture per panel.
-  const lettered = mediumOf(e) === 'manga' && series?.data?.lettering === 'art';
-  const canGrid = big && !lettered && (one == null || four == null || four < one * 3);
+  // Manga lettering is drawn into the art, so only panels without words can share a drawing.
+  const canGrid = big && frames(e).filter((x) => wordless(e, x.f)).length > 2 && (one == null || four == null || four < one * 3);
   return { ...rt, one, four, canGrid, grid: plan.grid && canGrid };
 }
 
@@ -68,7 +66,7 @@ export const soundPrice = (e, j) => (j.kind === 'music' ? SONG : j.kind === 'sfx
 export async function estimate(series, e) {
   const jobs = planJobs(e).filter((j) => !j.done), byPath = Object.fromEntries(frames(e).map((x) => [x.path, x.f]));
   const plan = planOf(e), anime = mediumOf(e) === 'anime';
-  const pic = await picturePlan(e, series), clip = anime ? await clipPlan(e) : null;
+  const pic = await picturePlan(e), clip = anime ? await clipPlan(e) : null;
   const kinds = {};
   const draw = jobs.filter((j) => j.kind === 'image' && !j.bank).map((j) => j.path);
   const groups = pic?.grid ? gridGroups(e, draw, aspectOf(e)) : draw.map((p) => [p]);
@@ -83,7 +81,7 @@ export async function estimate(series, e) {
     kinds, known, total: Object.values(kinds).reduce((a, k) => a + (k.cost || 0), 0), spent: spentOn(e.id),
     canGrid: !!pic?.canGrid,
     clip: clip && { model: clip.model, name: clip.name, res: clip.res, sound: clip.sound, rate: clip.rate },
-    models: clip ? clip.list.filter((m) => !Array.isArray(m.frames) || m.frames.includes('first_frame'))
+    models: clip ? clip.list.filter(animates)
       .map((m) => { const res = pickRes(plan.res, m.resolutions) || plan.res; return { id: m.id, name: m.short || m.name, maker: m.maker, res, rate: videoPrice(m, { res, sound: plan.sound && m.audio !== false }) }; })
       .sort((a, b) => (a.rate ?? 99) - (b.rate ?? 99)) : [],
   };

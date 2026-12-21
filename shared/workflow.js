@@ -1,0 +1,115 @@
+// The studio's workflow in one place: what the steps are, how far along each one is,
+// and what to do next. The sidebar, home page, lists and step bars all read from here,
+// so changing a step means changing it once.
+import { STAGES } from './schema.js';
+import { stageState, planJobs, boardOf } from './director.js';
+
+const LABELS = { episode: { board: 'Shots', production: 'Produce', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
+// Where a step lives, when it isn't a page of its own.
+const ROUTES = { episode: { delivery: 'edit' } };
+
+export const unitWord = (e) => (e.type === 'chapter' ? 'Chapter' : 'Episode');
+export const viewOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
+export const isFinished = (e) => e.data.status === 'Done';
+const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+// Steps of one chapter or episode: [{ id, label, sub, status, open }].
+export function unitSteps(e) {
+  const st = stageState(e), anime = e.type === 'episode';
+  return STAGES.map(({ id, label }) => {
+    let { status, open } = st[id];
+    if (anime) {
+      open = true;
+      if (status === 'locked') status = 'todo';
+      // Shots are edited on the timeline and never signed off on their own.
+      if (id === 'board' && ['draft', 'edited'].includes(status)) status = 'approved';
+    }
+    if (id === 'delivery' && isFinished(e)) status = 'approved';
+    return { id, label: LABELS[e.type]?.[id] || label, sub: ROUTES[e.type]?.[id] || id, status, open };
+  });
+}
+
+// The step to work on now. Work already storyboarded without a script doesn't go back for one.
+export function currentStep(e) {
+  const steps = unitSteps(e);
+  if (isFinished(e)) return steps.at(-1);
+  const drawn = boardOf(e).length > 0;
+  return steps.find((s) => s.status !== 'approved' && !(s.id === 'script' && s.status === 'todo' && drawn)) || steps.at(-1);
+}
+
+// The next action on a chapter or episode, worded as something to do.
+export function nextFor(e) {
+  const s = currentStep(e), manga = e.type === 'chapter';
+  const at = (label) => ({ label, view: viewOf(e), id: e.id, sub: s.sub, step: s.id });
+  if (isFinished(e)) return at('Open');
+  if (s.id === 'script') return at(s.status === 'todo' ? 'Write the script' : 'Approve the script');
+  if (s.id === 'board') {
+    if (s.status === 'stale') return at(manga ? 'Update the storyboard' : 'Update the shots');
+    return at(s.status === 'todo' || s.status === 'locked' ? (manga ? 'Storyboard the pages' : 'Plan the shots') : 'Approve the storyboard');
+  }
+  if (s.id === 'production') {
+    const left = planJobs(e).filter((j) => !j.done).length;
+    return at(manga ? `Draw ${count(left, 'panel')}` : `Produce ${count(left, 'item')}`);
+  }
+  return at(manga ? 'Publish' : 'Edit and export');
+}
+
+export const hasArt = (c) => [...(c.data.views || []), ...(c.data.images || [])].some((v) => v?.asset);
+// Full-body cutout for line-ups.
+export const cutout = (c) => (c.data.views || []).find((v) => v.slot === 'Front' && v.asset)?.asset;
+
+const castIn = (e) => {
+  const ids = new Set();
+  for (const g of boardOf(e)) for (const f of g.panels || g.shots || []) for (const c of f.cast || []) ids.add(c.id);
+  return ids;
+};
+
+// Stages of the whole series: [{ id, view, group, status: todo|doing|done, progress 0..1, note, optional }].
+export function seriesSteps(series, byType) {
+  const d = series?.data || {}, of = (t) => byType[t] || [];
+  const story = [d.logline, d.genre?.length || d.tone, d.artStyle].filter(Boolean).length;
+  const cast = of('character'), drawn = cast.filter(hasArt).length;
+  const places = of('location').length, worlds = of('world').length;
+  const codex = of('faction').length + of('item').length + of('lore').length;
+  const units = (type, one) => {
+    const list = of(type), done = list.filter(isFinished).length;
+    const parts = list.reduce((a, e) => a + unitSteps(e).filter((s) => s.status === 'approved').length / STAGES.length, 0);
+    return { progress: list.length ? parts / list.length : 0, done: list.length > 0 && done === list.length, note: list.length ? (done ? `${done} of ${list.length} finished` : count(list.length, one)) : 'Not started' };
+  };
+  const speaking = new Set(of('episode').flatMap((e) => (e.data.scenes || []).flatMap((s) => (s.shots || []).flatMap((f) => (f.dialogue || []).map((l) => l.speaker))).filter(Boolean)));
+  const voiced = cast.filter((c) => speaking.has(c.id) && c.data.voiceId).length, voices = cast.filter((c) => speaking.has(c.id)).length;
+  const rows = [
+    { id: 'story', group: 'plan', progress: story / 3, note: ['Not started', 'Started', 'Almost there', 'Ready'][story] },
+    { id: 'characters', group: 'plan', progress: cast.length ? Math.max(0.15, drawn / cast.length) : 0, note: cast.length ? `${drawn} of ${cast.length} drawn` : 'Not started' },
+    { id: 'world', group: 'plan', optional: true, progress: worlds || places ? 1 : 0, note: worlds || places ? count(places, 'place') : 'Optional' },
+    { id: 'codex', group: 'plan', optional: true, progress: codex ? 1 : 0, note: codex ? count(codex, 'entry', 'entries') : 'Optional' },
+    { id: 'manga', group: 'make', ...units('chapter', 'chapter') },
+    { id: 'anime', group: 'make', ...units('episode', 'episode') },
+    { id: 'voice', group: 'make', optional: true, progress: voices ? voiced / voices : 0, note: voices ? `${voiced} of ${voices} cast` : 'Optional' },
+  ];
+  return rows.map(({ done, ...r }) => ({ ...r, view: r.id, status: (done ?? r.progress >= 1) ? 'done' : r.progress > 0 ? 'doing' : 'todo' }));
+}
+
+// What to do next across the series, most useful first.
+// Each: { label, about?, view, id?, sub?, create? }.
+export function nextUp(series, byType) {
+  const d = series?.data || {}, out = [];
+  const cast = byType.character || [];
+  const units = [...(byType.chapter || []), ...(byType.episode || [])].filter((e) => !isFinished(e)).sort((a, b) => b.updated - a.updated);
+  if (!d.logline) out.push({ label: 'Write the premise', view: 'story' });
+  if (!d.artStyle) out.push({ label: 'Choose the art style', view: 'story' });
+  if (!cast.length) out.push({ label: 'Create your first character', view: 'characters' });
+  // Cast without reference art look different in every picture, so they come before the pictures.
+  const asked = new Set();
+  for (const e of units) {
+    const n = nextFor(e), about = `${unitWord(e)} ${e.data.number ?? ''}: ${e.name}`.replace(/ :/, ':');
+    if (n.step === 'production') {
+      const ids = castIn(e);
+      for (const c of cast) if (ids.has(c.id) && !hasArt(c) && !asked.has(c.id)) { asked.add(c.id); out.push({ label: `Design ${c.name}`, about: `Appears in ${unitWord(e).toLowerCase()} ${e.data.number ?? ''}`.trim(), view: 'characters', id: c.id, sub: 'look' }); }
+    }
+    out.push({ ...n, about });
+  }
+  if (cast.length && !units.length) out.push({ label: 'Start a chapter', view: 'manga' }, { label: 'Start an episode', view: 'anime' });
+  for (const c of cast) if (!hasArt(c) && !asked.has(c.id)) out.push({ label: `Design ${c.name}`, view: 'characters', id: c.id, sub: 'look' });
+  return out;
+}

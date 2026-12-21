@@ -1,14 +1,16 @@
 // Production pipeline shared by manga chapters and anime episodes:
 // stage bar, script editor, AI revise bar, director (production) and screening.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Check, Lock, Pencil, AlertTriangle, Sparkles, Wand2, Plus, Trash2, ArrowUp, ArrowDown, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Play, Pause, Square, Upload, Copy, ExternalLink, Timer, Star } from 'lucide-react';
-import { STAGES, FORMATS, formatOf, BEAT_KINDS, PAGE_LAYOUTS } from '@shared/schema.js';
-import { stageState, approve, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
+import { Check, AlertTriangle, Sparkles, Wand2, Plus, Trash2, ArrowUp, ArrowDown, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Play, Pause, Square, Upload, Copy, ExternalLink, Timer, Star } from 'lucide-react';
+import { STAGES, formatOf, BEAT_KINDS, PAGE_LAYOUTS } from '@shared/schema.js';
+import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
+import { soundInfo } from '../lib/sound.js';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import { SmartText } from '../ui/SmartText.jsx';
+import { currentStep } from '@shared/workflow.js';
 import './production.css';
 import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
@@ -17,45 +19,12 @@ import { PlanBar, useEstimate, price } from './Plan.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const STATUS_ICON = { approved: Check, edited: Pencil, stale: AlertTriangle, locked: Lock };
-const STATUS_LABEL = { todo: 'To do', draft: 'Draft', approved: 'Approved', edited: 'Edited', stale: 'Out of date', locked: 'Locked' };
 
-// Current stage from the route, else the first stage that still needs work.
+// Step on screen: from the address, else the one to work on now.
 export function useStage(e) {
   const { route, nav } = useStudio();
-  const state = stageState(e);
-  const skipScript = state.script.status === 'todo' && state.board.status !== 'todo';
-  const fallback = STAGES.find((s) => state[s.id].open && state[s.id].status !== 'approved' && !(s.id === 'script' && skipScript))?.id || 'board';
-  const stage = STAGES.some((s) => s.id === route.sub) ? route.sub : fallback;
-  return [stage, (s) => nav(route.view, e.id, s), state];
-}
-
-export function PipelineHeader({ e, medium, stage, setStage, state, back }) {
-  const { update } = useStudio();
-  const setData = (patch) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...patch } }));
-  const fmt = formatOf(medium, e.data.format);
-  return (
-    <div className="ph">
-      <button className="btn ghost sm" onClick={back}><ChevronLeft size={14} />{medium === 'manga' ? 'Chapters' : 'Episodes'}</button>
-      <div className="ph-title">
-        <span className="small mute">{medium === 'manga' ? 'Chapter' : 'Episode'} {e.data.number}</span>
-        <input className="inp bare" value={e.name} onChange={(ev) => update(e.id, { name: ev.target.value })} />
-      </div>
-      <div className="steps">
-        {STAGES.map((s, i) => {
-          const st = state[s.id]; const Icon = STATUS_ICON[st.status];
-          return (
-            <button key={s.id} className={`step ${st.status}${stage === s.id ? ' on' : ''}`} disabled={!st.open} onClick={() => setStage(s.id)} title={STATUS_LABEL[st.status]}>
-              <span className="n">{Icon ? <Icon size={12} /> : i + 1}</span><span>{s.label}</span>
-            </button>
-          );
-        })}
-      </div>
-      <select className="sel fmt" value={fmt.id} onChange={(ev) => setData({ format: ev.target.value })} title={fmt.note}>
-        {FORMATS[medium].map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-      </select>
-    </div>
-  );
+  const stage = STAGES.some((s) => s.id === route.sub) ? route.sub : currentStep(e).id;
+  return [stage, (s) => nav(route.view, e.id, s), stageState(e)];
 }
 
 // Banner when a stage was built from an older version of the previous one.
@@ -105,7 +74,7 @@ export function AiDraft({ e, kind, scope, revise, initial = '', onApply, onClose
 export const mergeDraft = (cur, res, scope) => (Number.isInteger(scope) ? cur.map((x, i) => (i === scope ? res[0] || x : x)) : res);
 
 // ---------- Script stage ----------
-export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
+export function ScriptStage({ e, medium }) {
   const { update, ents, toast } = useStudio();
   const [si, setSi] = useState(0);
   const [ai, setAi] = useState(null);
@@ -119,16 +88,14 @@ export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
   const moveScene = (d) => setScenes((ss) => { const n = [...ss], j = si + d; if (j < 0 || j >= n.length) return ss; [n[si], n[j]] = [n[j], n[si]]; setSi(j); return n; });
   const chars = Object.values(ents).filter((x) => x.type === 'character');
   const words = scenes.reduce((a, s) => a + s.beats.reduce((b, x) => b + String(x.text || '').split(/\s+/).filter(Boolean).length, 0), 0);
-  const st = state.script.status;
-  const lock = () => { setData((d) => ({ ...d, stages: approve({ ...e, data: d }, 'script') })); toast('Script approved'); onNext(); };
   const target = medium === 'manga' ? ['targetPages', 'pages', 18] : ['targetMinutes', 'min', 22];
 
   return (
-    <div className="split">
+    <div className="split two">
       <div className="side">
         <div className="row" style={{ marginBottom: 8 }}><b className="sp small">Scenes</b><button className="btn sm icon" onClick={addScene} title="Add scene"><Plus size={14} /></button></div>
         <div className="tree">{scenes.map((s, i) => <div key={s.id} className={'node' + (i === si ? ' on' : '')} onClick={() => setSi(i)}><span className="mute small">{i + 1}</span><span className="sp ell">{s.heading || ents[s.location]?.name || s.summary || 'Scene'}</span><span className="mute small">{s.beats.length}</span></div>)}</div>
-        {scenes.length > 0 && <div className="small mute" style={{ marginTop: 12 }}>{scenes.length} scenes · {words} words</div>}
+        {scenes.length > 0 && <div className="small mute" style={{ marginTop: 12 }}>{scenes.length} scene{scenes.length === 1 ? '' : 's'} · {words} words</div>}
       </div>
 
       <div className="stage" style={{ alignItems: 'stretch' }}>
@@ -139,12 +106,12 @@ export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
             <label className="small mute row" style={{ gap: 6 }}>Length <input className="inp" type="number" min="1" style={{ width: 70 }} value={e.data[target[0]] ?? target[2]} onChange={(ev) => setData((d) => ({ ...d, [target[0]]: +ev.target.value }))} /> {target[1]}</label>
             <span className="sp" />
             {scenes.length > 0 && <button className="btn sm" onClick={() => setAi({ revise: true })}><Wand2 size={14} />Revise with AI</button>}
-            <button className={'btn sm ' + (scenes.length ? '' : 'pri')} onClick={() => setAi({})}><Sparkles size={14} />{scenes.length ? 'Rewrite' : 'Write script with AI'}</button>
+            {scenes.length > 0 && <button className="btn sm" onClick={() => setAi({})}><Sparkles size={14} />Rewrite</button>}
             {scenes.length > 0 && <button className="btn sm" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={14} /></button>}
           </div>
         </div>
 
-        {!scene ? <div className="empty"><h3>No script yet</h3><p>Write it yourself or let AI draft it from the premise.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />Write script</button></div></div> : (
+        {!scene ? <div className="empty"><h3>No script yet</h3><p>Write it yourself or let AI draft it from the premise.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />Write with AI</button></div></div> : (
           <div className="doc screenplay">
             <div className="row">
               <input className="inp bare slug" value={scene.heading || ''} onChange={(ev) => setScene({ heading: ev.target.value })} placeholder={`Scene ${si + 1}`} />
@@ -179,23 +146,7 @@ export function ScriptStage({ e, medium, state, onNext, next = 'Storyboard' }) {
           </div>
         )}
       </div>
-
-      <div className="insp">
-        <ApproveCard status={st} label="script" onApprove={lock} disabled={!scenes.length} next={next} />
-      </div>
       {ai && <AiDraft e={e} kind="script" {...ai} onClose={() => setAi(null)} onApply={(res) => { setScenes((cur) => mergeDraft(cur, res, ai.scope)); if (!Number.isInteger(ai.scope)) setSi(0); }} />}
-    </div>
-  );
-}
-
-export function ApproveCard({ status, label, onApprove, disabled, next, extra }) {
-  return (
-    <div className="card pad approve">
-      <div className="row"><b className="sp">{label[0].toUpperCase() + label.slice(1)}</b><span className={'pill ' + status}>{STATUS_LABEL[status]}</span></div>
-      {extra}
-      <button className="btn pri" disabled={disabled} onClick={onApprove} style={{ width: '100%', justifyContent: 'center', marginTop: 12 }}>
-        <Check size={15} />{status === 'approved' ? `Continue to ${next}` : status === 'edited' ? 'Approve changes' : `Approve ${label}`}
-      </button>
     </div>
   );
 }
@@ -311,14 +262,14 @@ export function CueInspector({ e, id, tl, onClose }) {
   const inp = useRef();
   const set = (patch) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: cur.data.cues.map((x) => (x.id === id ? { ...x, ...patch } : x)) } }));
   const shots = tl.shots;
-  const gen = () => run(async () => { const a = await jobs.run('sound', { kind: c.kind, prompt: c.prompt, seconds: c.duration, label: c.label }); set({ audio: a.id, takes: [...(c.takes || []), a.id] }); new Audio(assetUrl(a.id)).play(); });
+  const gen = () => run(async () => { const a = await jobs.run('sound', { kind: c.kind, prompt: c.prompt, seconds: c.duration, label: c.label }); set({ audio: a.id, seek: undefined, takes: [...(c.takes || []), a.id] }); new Audio(assetUrl(a.id)).play(); });
   const suno = () => { navigator.clipboard.writeText(sunoText(c)); toast('Prompt copied for Suno'); window.open('https://suno.com/create', '_blank'); };
   return (
     <div className="cue-insp card pad">
       <div className="row"><b className="sp">{c.kind === 'music' ? 'Music cue' : c.kind === 'ambience' ? 'Ambience' : 'Sound effect'}</b><button className="btn ghost sm icon danger" onClick={() => { update(e.id, (cur) => ({ ...cur, data: { ...cur.data, cues: cur.data.cues.filter((x) => x.id !== id) } })); onClose(); }}><Trash2 size={13} /></button><button className="btn ghost sm" onClick={onClose}>Done</button></div>
       <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 10, marginTop: 10 }}>
         <div style={{ gridColumn: '1/3' }}><label className="f">Name</label><input className="inp" value={c.label || ''} onChange={(ev) => set({ label: ev.target.value })} /></div>
-        <div><label className="f">Type</label><select className="sel" value={c.kind} onChange={(ev) => set({ kind: ev.target.value, audio: undefined })}><option value="music">Music</option><option value="ambience">Ambience</option><option value="sfx">SFX</option></select></div>
+        <div><label className="f">Type</label><select className="sel" value={c.kind} onChange={(ev) => set({ kind: ev.target.value })}><option value="music">Music</option><option value="ambience">Ambience</option><option value="sfx">SFX</option></select></div>
         <div><label className="f">Volume</label><input type="range" min="0" max="1" step="0.05" value={c.volume ?? 0.8} onChange={(ev) => set({ volume: +ev.target.value })} style={{ width: '100%' }} /></div>
         <div style={{ gridColumn: '1/3' }}><label className="f">Starts on</label><select className="sel" value={c.at || ''} onChange={(ev) => set({ at: ev.target.value })}>{shots.map((s) => <option key={s.id} value={s.id}>Scene {s.scene + 1} · shot {+s.path.split('.f')[1] + 1} · {fmtT(s.start)}</option>)}</select></div>
         <div><label className="f">Offset (s)</label><input className="inp" type="number" step="0.25" value={c.offset || 0} onChange={(ev) => set({ offset: +ev.target.value })} /></div>
@@ -326,7 +277,7 @@ export function CueInspector({ e, id, tl, onClose }) {
         <div style={{ gridColumn: '1/-1' }}><label className="f">Prompt</label><AutoText value={c.prompt} onChange={(v) => set({ prompt: v, audio: c.audio })} placeholder={c.kind === 'music' ? 'Melancholic piano and strings, 70 bpm, builds to a swell' : 'Glass shard chime, close, short reverb'} /></div>
         {c.kind === 'music' && <div style={{ gridColumn: '1/-1' }}><label className="f">Lyrics</label><AutoText value={c.lyrics} onChange={(v) => set({ lyrics: v })} placeholder="Instrumental" /></div>}
       </div>
-      <input ref={inp} type="file" accept="audio/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); set({ audio: a.id, takes: [...(c.takes || []), a.id] }); ev.target.value = ''; }} />
+      <input ref={inp} type="file" accept="audio/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); const len = (await soundInfo(a.id))?.dur; if (!len) toast(`Couldn't read ${f.name}`, 'error'); else set({ audio: a.id, seek: undefined, duration: Math.round(len * 100) / 100, takes: [...(c.takes || []), a.id] }); ev.target.value = ''; }} />
       <div className="row wrap" style={{ marginTop: 12 }}>
         {c.audio && <audio src={assetUrl(c.audio)} controls style={{ height: 32, flex: 1, minWidth: 200 }} />}
         <span className="sp" />
@@ -346,7 +297,7 @@ export function DeliveryStage({ e, onPrint }) {
   return (
     <div className="prod-body">
       <div className="director">
-        <div className="row"><h3 className="sp">Delivery</h3>{left > 0 && <span className="pill edited">{left} items not produced</span>}</div>
+        <div className="row"><h3 className="sp">Publish</h3>{left > 0 && <span className="pill edited">{left} items not produced</span>}</div>
         <div className="deliver">
           <button className="tile" onClick={onPrint}><ImageIcon size={22} /><b>Print / PDF</b><span>B5 pages with lettering</span></button>
           <button className="tile" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={22} /><b>Script</b><span>Plain text</span></button>

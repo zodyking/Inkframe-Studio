@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { api } from './api.js';
+import { carryMedia, onlyMedia } from '@shared/editor.js';
 
 const Ctx = createContext(null);
 export const useStudio = () => useContext(Ctx);
@@ -16,7 +17,7 @@ export function StudioProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [assistant, setAssistant] = useState(() => localStorage.getItem('ink.assistant') === '1');
   const [settings, setSettings] = useState(null);
-  const timers = useRef({}), pending = useRef({}), live = useRef({});
+  const timers = useRef({}), pending = useRef({}), live = useRef({}), synced = useRef({}), saving = useRef({}), missed = useRef({});
   live.current = ents;
 
   useEffect(() => { const f = () => setRoute(parseHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
@@ -31,11 +32,13 @@ export function StudioProvider({ children }) {
   const loadSettings = useCallback(() => api.get('/settings').then(setSettings).catch(() => {}), []);
   useEffect(() => { loadSettings(); }, [loadSettings]);
 
+  // Adopt records from the server, keeping any with edits still on their way there.
+  const take = useCallback((list) => setEnts((s) => Object.fromEntries(list.map((e) => { if (s[e.id] && (pending.current[e.id] || saving.current[e.id])) { missed.current[e.id] = true; return [e.id, s[e.id]]; } synced.current[e.id] = e.data; return [e.id, e]; }))), []);
   const load = useCallback(async (sid) => {
     const r = await api.get(`/series/${sid}`);
     if (!r.series) { location.hash = ''; return; }
     setSeries(r.series);
-    setEnts(Object.fromEntries(r.entities.map((e) => [e.id, e])));
+    take(r.entities);
   }, []);
   useEffect(() => { if (route.sid && route.sid !== series?.id) load(route.sid).catch((e) => toast(e.message, 'error')); if (!route.sid) setSeries(null); }, [route.sid]);
 
@@ -46,10 +49,14 @@ export function StudioProvider({ children }) {
   }, [route.sid]);
 
   const flush = useCallback(async (id) => {
-    const e = live.current[id]; if (!e) return;
-    delete pending.current[id];
+    const e = live.current[id]; if (!e) { delete pending.current[id]; return; }
+    // One save at a time per record, so a slow save can't make the next one look stale.
+    if (saving.current[id]) { timers.current[id] = setTimeout(() => flush(id), 150); return; }
+    delete pending.current[id]; saving.current[id] = true;
     try {
       const r = await api.put(`/entities/${id}`, { name: e.name, data: e.data, expect: e.updated });
+      synced.current[id] = e.data;
+      if (missed.current[id]) { delete missed.current[id]; setTimeout(() => again.current?.(), 0); }
       setEnts((s) => {
         const n = s[id] ? { ...s, [id]: { ...s[id], updated: r.updated } } : { ...s };
         // Other characters whose relationships were linked by this save.
@@ -57,9 +64,15 @@ export function StudioProvider({ children }) {
         return n;
       });
     } catch (err) {
-      if (err.status === 409) { setEnts((s) => ({ ...s, [id]: err.data.current })); toast('This record changed elsewhere and was reloaded.', 'warn'); }
+      const now = err.status === 409 && err.data.current, base = synced.current[id];
+      if (now && base && (now.type === 'episode' || now.type === 'chapter') && onlyMedia(base, now.data)) {
+        // The AI attached art, clips or voices while this was being edited: keep both.
+        synced.current[id] = now.data;
+        setEnts((s) => (s[id] ? { ...s, [id]: { ...s[id], updated: now.updated, data: carryMedia(base, now.data, s[id].data) } } : s));
+        pending.current[id] = true; clearTimeout(timers.current[id]); timers.current[id] = setTimeout(() => flush(id), 50);
+      } else if (err.status === 409) { synced.current[id] = now.data; delete pending.current[id]; clearTimeout(timers.current[id]); setEnts((s) => ({ ...s, [id]: err.data.current })); toast('This record changed elsewhere and was reloaded.', 'warn'); }
       else toast(`Couldn't save: ${err.message}`, 'error');
-    }
+    } finally { delete saving.current[id]; }
   }, [toast]);
 
   const update = useCallback((id, fn) => {
@@ -87,10 +100,10 @@ export function StudioProvider({ children }) {
   }, [route.sid, toast, load]);
   const refresh = useCallback(async (id) => {
     if (!id) return load(route.sid);
-    if (pending.current[id]) return;
     const r = await api.get(`/series/${route.sid}`);
-    setSeries(r.series); setEnts(Object.fromEntries(r.entities.map((e) => [e.id, e])));
+    setSeries(r.series); take(r.entities);
   }, [route.sid, load]);
+  const again = useRef(); again.current = () => refresh().catch(() => {});
   const saveSeries = useCallback((patch) => {
     setSeries((s) => { const n = { ...s, ...patch, data: { ...s.data, ...(patch.data || {}) } }; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(() => api.put(`/series/${n.id}`, { name: n.name, data: n.data }).catch((e) => toast(e.message, 'error')), 450); return n; });
   }, [toast]);

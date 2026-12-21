@@ -40,7 +40,7 @@ async function lanes(list, n, fn) {
 export async function run(sid, { id, only, emit, signal }) {
   const e = Entities.get(id);
   if (!e || !['chapter', 'episode'].includes(e.type)) throw new Error('Open a chapter or episode');
-  const series = Series.get(sid), plan = planOf(e);
+  const plan = planOf(e);
   const todo = planJobs(e).filter((j) => !j.done && (!only?.length || only.includes(j.id)));
   emit({ type: 'plan', total: todo.length, jobs: todo.map((j) => j.id) });
   let ok = 0, failed = 0, skipped = 0, streak = 0, last = '', error = '', stop = '', held = 0, noGrid = 0;
@@ -75,7 +75,7 @@ export async function run(sid, { id, only, emit, signal }) {
   const picture = async () => {
     const draw = of('image').filter((j) => !j.bank), byPath = Object.fromEntries(draw.map((j) => [j.path, j]));
     if (draw.length) {
-      const pic = await picturePlan(e, series), task = imageTaskOf(e), aspect = aspectOf(e), at = Object.fromEntries(frames(e).map((x) => [x.path, x]));
+      const pic = await picturePlan(e), task = imageTaskOf(e), aspect = aspectOf(e), at = Object.fromEntries(frames(e).map((x) => [x.path, x]));
       const alone = (j) => unit([j], pic?.one, () => generateFor(sid, { id, frame: j.path, frameId: j.frameId, prompt: at[j.path].f.prompt }, signal, task));
       const groups = [];
       // Shots with a hand-written prompt keep it, so they are drawn alone.
@@ -120,7 +120,8 @@ function reuse(id, j) {
 // Animate one shot from its still, with the episode's clip settings.
 export async function makeClip(sid, { id, frame, frameId }, signal, task = 'video') {
   const e = Entities.get(id), f = framePath(e, frame, frameId);
-  if (!f?.image) throw new Error('Needs a still first');
+  if (!f) throw new Error('That shot was deleted');
+  if (!f.image) throw new Error('Needs a still first');
   const c = await clipPlan(e, task), still = Assets.get(f.image);
   const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
   const prompt = motionPrompt(g, { frame: f, sound: c?.sound });

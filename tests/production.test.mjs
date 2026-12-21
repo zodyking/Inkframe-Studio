@@ -64,6 +64,21 @@ test('clips are bought at the shortest length and nearest size on sale', () => {
   assert.equal(B.pickRes('720p', ['1080p']), '1080p');
 });
 
+test('real catalog entries: quality grades, sound-only prices, 768p and models that cannot animate a still', () => {
+  assert.equal(B.skuRate({ cents_per_second_output_low_720p: '10', cents_per_second_output_high_720p: '12', cents_per_second_reference_high_720p: '13' }, { res: '720p' }), 0.12);
+  assert.equal(B.skuRate({ duration_seconds_with_audio: '0.104256', duration_seconds_with_audio_720p: '0.069504' }, { res: '720p', sound: false }), 0.069504);
+  assert.equal(B.pickRes('720p', ['768p', '480p']), '768p');
+  const list = [{ id: 'bytedance/seedance-9.0-mini', frames: null, created: 9 }, { id: 'bytedance/seedance-8.0-mini', frames: [], created: 8 }, { id: 'bytedance/seedance-2.0-mini', frames: ['first_frame'], created: 1 }];
+  assert.equal(B.pickClipModel('standard', list).id, 'bytedance/seedance-2.0-mini');
+});
+
+test('manga panels with lines are drawn alone; wordless ones can share a drawing', () => {
+  const panels = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, aspect: '3:2', dialogue: i === 1 || i === 4 ? [{ text: 'Go!' }] : [] }));
+  const e = { type: 'chapter', data: { pages: [{ layout: '6', panels }] } };
+  const groups = S.gridGroups(e, panels.map((_, i) => `p0.f${i}`), (x) => x.f.aspect);
+  assert.deepEqual(groups.map((g) => g.join()).sort(), ['p0.f0,p0.f2,p0.f3,p0.f5', 'p0.f1', 'p0.f4']);
+});
+
 test('grids stay inside a scene and leave pairs alone', () => {
   const shots = (n, k) => Array.from({ length: n }, (_, i) => ({ id: `${k}${i}` }));
   const e = { type: 'episode', data: { scenes: [{ shots: shots(7, 'a') }, { shots: shots(2, 'b') }] } };
