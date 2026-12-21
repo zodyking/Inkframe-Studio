@@ -2,11 +2,10 @@
 // captions, inspector, director chat and platform exports. Preview and export share one compositor.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronLeft, Play, Pause, SkipBack, SkipForward, Scissors, Trash2, Copy, Plus, Type, Music, AudioLines, Wind, ZoomIn, ZoomOut, Maximize2,
+  Play, Pause, SkipBack, SkipForward, Scissors, Trash2, Copy, Plus, Type, Music, AudioLines, Wind, ZoomIn, ZoomOut, Maximize2,
   Undo2, Redo2, Download, Clapperboard, Sparkles, Wand2, Captions, Film, Image as ImageIcon, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
   FileText, Subtitles, Star, MessageSquareText, SlidersHorizontal, Mic, Square,
 } from 'lucide-react';
-import { FORMATS, formatOf } from '@shared/schema.js';
 import { MIN_SHOT, stageState, builtFrom, fitDurations, scriptText, planJobs, sunoText } from '@shared/director.js';
 import {
   PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, toVtt, cut, shotAt, anchor, applyOps, keepAnchors, carryMedia, onlyMedia, smartColor, speakerColor,
@@ -23,6 +22,8 @@ import { RefField } from '../ui/fields.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { ScriptStage, StaleBanner, AiDraft, mergeDraft, DirectorCard, CueInspector } from './Pipeline.jsx';
+import { StepBar } from '../ui/Flow.jsx';
+import { currentStep } from '@shared/workflow.js';
 import './editor.css';
 import { useJobs } from '../lib/jobs.jsx';
 
@@ -35,42 +36,20 @@ const safeName = (s) => String(s || 'Episode').replace(/[<>:"/\\|?*]/g, '').trim
 
 // Script while writing, editor once there is a cut.
 export function animeMode(e, sub) {
-  if (sub === 'script' || sub === 'edit') return sub;
+  if (sub === 'script') return sub;
+  if (['edit', 'board', 'production'].includes(sub)) return 'edit';
   return (e?.data.scenes || []).length ? 'edit' : 'script';
 }
 
-export function EpisodeWorkspace({ e, back }) {
+export function EpisodeWorkspace({ e }) {
   const { route, nav } = useStudio();
   const mode = animeMode(e, route.sub);
   const setMode = (m) => nav('anime', e.id, m);
-  if (mode === 'edit') return <Editor key={e.id} e={e} back={back} setMode={setMode} />;
+  if (mode === 'edit') return <Editor key={e.id} e={e} step={route.sub} setMode={setMode} />;
   return (
     <div className="prod">
-      <EpisodeBar e={e} mode={mode} setMode={setMode} back={back} />
-      <ScriptStage e={e} medium="anime" state={stageState(e)} next="Editor" onNext={() => setMode('edit')} />
-    </div>
-  );
-}
-
-function EpisodeBar({ e, mode, setMode, back, children }) {
-  const { update } = useStudio();
-  const fmt = formatOf('anime', e.data.format);
-  return (
-    <div className="ph ed-bar">
-      <button className="btn ghost sm" onClick={back}><ChevronLeft size={14} />Episodes</button>
-      <div className="ph-title">
-        <span className="small mute">Episode {e.data.number}</span>
-        <input className="inp bare" value={e.name} onChange={(ev) => update(e.id, { name: ev.target.value })} />
-      </div>
-      <div className="seg">
-        <button className={mode === 'script' ? 'on' : ''} onClick={() => setMode('script')}><FileText size={14} />Script</button>
-        <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}><Film size={14} />Editor</button>
-      </div>
-      <span className="sp" />
-      {children}
-      <select className="sel fmt" value={fmt.id} onChange={(ev) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, format: ev.target.value } }))} title={fmt.note}>
-        {FORMATS.anime.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-      </select>
+      <StepBar e={e} stage="script" go={(s) => setMode(s.sub)} />
+      <ScriptStage e={e} medium="anime" />
     </div>
   );
 }
@@ -114,7 +93,7 @@ function useClockValue(clock, hz = 8) {
 }
 
 // ---------- Editor ----------
-function Editor({ e, back, setMode }) {
+function Editor({ e, step, setMode }) {
   const { ents, update, assistant, setAssistant, toast, sid, remove, nav } = useStudio();
   const data = e.data;
   const tl = useMemo(() => cut(e), [data]);
@@ -128,6 +107,9 @@ function Editor({ e, back, setMode }) {
   const [left, setLeft] = useState('script');
   const [ai, setAi] = useState(null);
   const [dlg, setDlg] = useState(null); // export | produce | delete
+  // The step in the address opens the matching part of the editor.
+  useEffect(() => { if (step === 'board') setLeft('media'); if (step === 'production') setDlg('produce'); }, [step]);
+  const stage = step === 'edit' ? 'delivery' : step || currentStep(e).id;
   const hist = useHistory(e, update);
   const latest = useRef(data); latest.current = data;
   const tlRef = useRef(tl); tlRef.current = tl;
@@ -249,12 +231,10 @@ function Editor({ e, back, setMode }) {
 
   return (
     <div className="prod ed">
-      <EpisodeBar e={e} mode="edit" setMode={setMode} back={back}>
+      <StepBar e={e} stage={stage} go={(s) => setMode(s.sub)} next={<button className="btn pri" onClick={() => setDlg('export')} disabled={empty}><Download size={15} />Export</button>}>
         <button className="btn sm ghost icon" onClick={hist.undo} disabled={!canUndo} title="Undo (Ctrl Z)"><Undo2 size={15} /></button>
         <button className="btn sm ghost icon" onClick={hist.redo} disabled={!canRedo} title="Redo (Ctrl Shift Z)"><Redo2 size={15} /></button>
-        <button className="btn sm" onClick={() => setDlg('produce')} disabled={empty}><Clapperboard size={14} />Produce</button>
-        <button className="btn sm pri" onClick={() => setDlg('export')} disabled={empty}><Download size={14} />Export</button>
-      </EpisodeBar>
+      </StepBar>
 
       <div className={'ed-grid' + (assistant ? ' wide-r' : '')}>
         <aside className="ed-left">
@@ -299,7 +279,7 @@ function Editor({ e, back, setMode }) {
       </div>
 
       {ai && <AiDraft e={e} kind="scenes" {...ai} onClose={() => setAi(null)} onApply={applyDraft} />}
-      {dlg === 'produce' && <Modal wide title="Produce" icon={<Clapperboard size={18} className="ai" />} onClose={() => setDlg(null)}><DirectorCard e={e} medium="anime" bare /></Modal>}
+      {dlg === 'produce' && <Modal wide title="Produce" icon={<Clapperboard size={18} className="ai" />} onClose={() => { setDlg(null); if (step === 'production') setMode('edit'); }}><DirectorCard e={e} medium="anime" bare /></Modal>}
       {dlg === 'export' && <ExportDialog e={e} tl={tl} cues={capCues} cfg={cfg} out={out} mix={mix} t={clock.t} onClose={() => setDlg(null)} run={run} />}
       {dlg === 'delete' && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(e.id); nav('anime'); }} onClose={() => setDlg(null)} />}
     </div>

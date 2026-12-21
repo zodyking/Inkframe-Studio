@@ -66,7 +66,7 @@ export default function Assistant({ director }) {
       <div className="msgs">
         {!msgs.length && <div className="dim" style={{ padding: '30px 6px', textAlign: 'center' }}><Sparkles size={26} className="ai" /><p>{director ? 'Tell me what the cut needs.' : 'Ask for anything in your series. I can read, write, organize and illustrate it.'}</p></div>}
         {msgs.map((m, i) => (
-          <div key={i} className={'msg ' + m.role} style={m.error ? { borderColor: '#ff5d6c66' } : null}>
+          <div key={i} className={'msg ' + m.role} style={m.error ? { borderColor: 'var(--bad)' } : null}>
             {m.content}
             {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
             {m.steps?.filter((s) => !HIDDEN.has(s.name)).length > 0 && <div className="steps">{m.steps.filter((s) => !HIDDEN.has(s.name)).map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}

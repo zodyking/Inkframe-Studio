@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { optimizePrompt, sceneContext, entityFacts, framePrompt } from '../shared/compile.js';
+import { optimizePrompt, sceneContext, entityFacts, framePrompt, reletter } from '../shared/compile.js';
 
 const g = {
   a: { id: 'a', type: 'character', name: 'Aki', data: { hair: 'red', eyes: 'gold', goals: 'Find her sister', abilities: [{ name: 'Flare', description: 'fire burst' }, { name: 'Late Power', description: 'secret', unlock: { manga: 9 } }], outfits: [{ name: 'Coat', description: 'long black coat' }, { name: 'Gown', description: 'silk gown' }], relations: [{ target: 'b', kind: 'Rival' }, { target: 'z', kind: 'Friend' }] } },
@@ -38,15 +38,29 @@ test('frame prompt uses only the chosen outfit and visual fields', () => {
   assert.ok(p.includes('stilt houses'));
 });
 
-test('panel prompt: one shot, story cast only, lettering follows the series setting', () => {
-  const frame = { cast: [{ id: 'a' }], shot: 'Wide', dialogue: [{ speaker: 'a', kind: 'speech', text: 'Stand down.' }] };
-  const clean = framePrompt(g, { frame, medium: 'manga' });
-  assert.ok(/one single panel/i.test(clean) && /no panel borders/i.test(clean));
-  assert.ok(clean.includes(`Only named characters in this shot: ${g.a.name}`));
-  assert.ok(/anonymous background extra/i.test(clean) && /existing anime or manga/i.test(clean));
-  assert.ok(/no speech balloons/i.test(clean) && !clean.includes('Stand down.'));
-  const drawn = framePrompt(g, { frame, medium: 'manga', series: { data: { lettering: 'art' } } });
-  assert.ok(drawn.includes('"Stand down."') && !/no speech balloons/i.test(drawn));
-  const anime = framePrompt(g, { frame, medium: 'anime', series: { data: { lettering: 'art' } } });
-  assert.ok(!anime.includes('Stand down.'));
+test('panel prompt: one shot, story cast only, lines drawn into the art', () => {
+  const frame = { cast: [{ id: 'a' }], shot: 'Wide', dialogue: [{ speaker: 'a', kind: 'speech', text: 'No, no, no! Please, just go.' }, { kind: 'caption', text: 'The "last"\nnight.' }] };
+  const series = { data: { lettering: 'overlay', negative: 'text, watermark, speech bubbles' } };
+  const p = framePrompt(g, { frame, medium: 'manga', series });
+  assert.ok(/one single panel/i.test(p) && /no panel borders/i.test(p));
+  assert.ok(p.includes(`Only named characters in this shot: ${g.a.name}`));
+  assert.ok(/anonymous background extra/i.test(p) && /existing anime or manga/i.test(p));
+  assert.ok(p.includes('Speech balloon from Aki: "No, no, no! Please, just go."'));
+  assert.ok(p.includes(`Caption box: "The 'last' night."`));
+  assert.ok(/Avoid: watermark$/.test(p) && !/no speech balloons/i.test(p));
+  assert.equal(optimizePrompt(p).text, p);
+  const silent = framePrompt(g, { frame: { ...frame, dialogue: [] }, medium: 'manga', series });
+  assert.ok(/no speech balloons/i.test(silent) && silent.includes('Avoid: text'));
+  const anime = framePrompt(g, { frame, medium: 'anime', series });
+  assert.ok(!anime.includes('just go') && /no lettering/i.test(anime));
+});
+
+test('saved prompts from the overlay days get the panel lines', () => {
+  const frame = { dialogue: [{ speaker: 'a', kind: 'thought', text: 'Run $& now' }] };
+  const old = 'My own shot\nNo text, no speech balloons, no sound effects, no captions, no lettering, leave clear space for balloons added later\nAvoid: text, watermark';
+  const p = reletter(g, frame, old);
+  assert.ok(p.startsWith('My own shot\nThought balloon from Aki: "Run $& now"') && p.endsWith('Avoid: watermark'));
+  assert.ok(!/no text|added later/i.test(p));
+  assert.equal(reletter(g, frame, 'Mine'), 'Mine');
+  assert.equal(reletter(g, frame, undefined), undefined);
 });

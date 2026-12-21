@@ -305,7 +305,7 @@ function MapEmpty({ onGenerate, onBlank, onImage }) {
   return (
     <div className="card" style={{ padding: 48, textAlign: 'center' }}>{el}
       <div className="ico" style={{ width: 64, height: 64, borderRadius: 20, margin: '0 auto 14px', display: 'grid', placeItems: 'center', background: 'var(--panel2)', color: 'var(--acc)' }}><Globe size={28} /></div>
-      <h3 style={{ fontFamily: 'var(--serif)', fontSize: 22 }}>Give this world a map</h3>
+      <h3 style={{ fontSize: 22 }}>Give this world a map</h3>
       <div className="row" style={{ justifyContent: 'center', marginTop: 18 }}>
         <button className="btn pri" onClick={onGenerate}><Sparkles size={15} />Generate world</button>
         <button className="btn" onClick={onBlank}><Shuffle size={15} />Blank terrain</button>
