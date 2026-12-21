@@ -334,6 +334,14 @@ function coerce(f, v) {
 export function normalizeData(type, data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
   if (type === 'param') return normalizeParam(data);
+  if (type === 'chapter' || type === 'episode') {
+    const out = { ...data };
+    if ('synopsis' in out) out.synopsis = str(out.synopsis);
+    if ('hook' in out) out.hook = str(out.hook);
+    if ('moments' in out) out.moments = (typeof out.moments === 'string' ? out.moments.split('\n') : arr(out.moments)).map((m) => str(m?.text ?? m));
+    if ('cast' in out) out.cast = arr(out.cast).map(idOf).filter(Boolean);
+    return out;
+  }
   const fields = fieldsOf(type);
   if (!fields.length) return data;
   const out = { ...data };

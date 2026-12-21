@@ -17,6 +17,13 @@ export const boardOf = (e) => (mediumOf(e) === 'manga' ? e.data.pages || [] : e.
 const content = (e, stage) => (stage === 'script' ? e.data.script?.scenes || [] : stage === 'board' ? boardOf(e) : null);
 const hasContent = (e, stage) => (content(e, stage) || []).length > 0;
 
+// The summary a script was written from. A change to it marks the script out of date.
+export const planSig = (e) => sig([e.data.synopsis || '', e.data.moments || [], e.data.hook || '']);
+export const writtenFrom = (e) => {
+  const { from, ...script } = e.data.stages?.script || {};
+  return { ...(e.data.stages || {}), script: e.data.synopsis?.trim() ? { ...script, from: planSig(e) } : script };
+};
+
 // For each stage: { status: 'todo'|'draft'|'approved'|'edited'|'stale'|'locked', open: bool }
 export function stageState(e) {
   const st = e.data.stages || {};
@@ -36,9 +43,12 @@ export function stageState(e) {
     if (id === 'board' && hasContent(e, 'board') && st.board?.from && st.board.from !== sig(content(e, 'script'))) prevChangedSince = true;
     else prevChangedSince = false;
     if (prevChangedSince && status !== 'todo') status = 'stale';
+    // Script written from an older summary? It stays usable, so later stages keep their place.
+    const signed = status === 'approved';
+    if (id === 'script' && status !== 'todo' && a?.from && a.from !== planSig(e)) status = 'stale';
     const open = prevOk || hasContent(e, id);
     out[id] = { status: open ? status : 'locked', open };
-    prevOk = status === 'approved' || (id === 'board' && status === 'stale') || (id === 'production' && open);
+    prevOk = signed || (id === 'board' && status === 'stale') || (id === 'production' && open);
   }
   return out;
 }

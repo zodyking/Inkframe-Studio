@@ -10,7 +10,7 @@ export const LIVE = (j) => j.state === 'queued' || j.state === 'running';
 export function JobsProvider({ children }) {
   const { sid, refresh, toast } = useStudio();
   const [jobs, setJobs] = useState({});
-  const waiters = useRef({});
+  const waiters = useRef({}), early = useRef({});
   const ctx = useRef({}); ctx.current = { sid, refresh, toast };
 
   useEffect(() => {
@@ -31,17 +31,23 @@ export function JobsProvider({ children }) {
   }, []);
 
   const settle = (j) => {
-    const { sid, refresh, toast } = ctx.current;
+    const { sid, refresh } = ctx.current;
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
     if (j.kind === 'direct' && j.sid === sid && j.state !== 'cancelled') refresh(j.target?.id);
     const w = waiters.current[j.id]; delete waiters.current[j.id];
-    if (w) {
-      if (j.state === 'done') w.ok(j.result);
-      else if (j.state === 'cancelled') w.no(Object.assign(new Error('Cancelled'), { cancelled: true }));
-      else w.no(new ApiError(j.error || 'Task failed', j.code === 'no_provider' ? 412 : j.status || 500, j));
-      return;
-    }
-    // Nobody on screen is waiting for it: report here.
+    if (w) return answer(j, w);
+    // A quick task can end before its caller starts waiting, so hold the result a moment before reporting it here.
+    early.current[j.id] = j;
+    setTimeout(() => { if (early.current[j.id]) { delete early.current[j.id]; report(j); } }, 1500);
+  };
+  const answer = (j, w) => {
+    if (j.state === 'done') w.ok(j.result);
+    else if (j.state === 'cancelled') w.no(Object.assign(new Error('Cancelled'), { cancelled: true }));
+    else w.no(new ApiError(j.error || 'Task failed', j.code === 'no_provider' ? 412 : j.status || 500, j));
+  };
+  // Nobody on screen is waiting for it.
+  const report = (j) => {
+    const { toast } = ctx.current;
     if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
     else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
   };
@@ -51,6 +57,8 @@ export function JobsProvider({ children }) {
     const j = await api.post(`/series/${ctx.current.sid}/jobs`, { kind, args, label });
     setJobs((s) => ({ ...s, [j.id]: s[j.id] || j }));
     return new Promise((ok, no) => {
+      const ended = early.current[j.id];
+      if (ended) { delete early.current[j.id]; return answer(ended, { ok, no }); }
       const prev = waiters.current[j.id];
       waiters.current[j.id] = prev ? { ok: (r) => { prev.ok(r); ok(r); }, no: (e) => { prev.no(e); no(e); } } : { ok, no };
     });

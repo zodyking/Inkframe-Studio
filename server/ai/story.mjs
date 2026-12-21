@@ -1,0 +1,117 @@
+// Story writers: the series story script and arcs, chapter and episode plans, and single summaries.
+// Everything returns a draft; the caller decides what to save.
+import { Entities, Series, uid } from '../db.mjs';
+import { chat, safeJSON } from './providers.mjs';
+import { unusable } from './media.mjs';
+import { mentionContext } from '../../shared/mentions.js';
+import { scriptText } from '../../shared/director.js';
+import { bible, arcsOf, arcText, storyContext, castFor, roster, gist, titled, unitName, isBlank, inOrder, planText, hasDefaultName, STORY_RULE } from '../../shared/story.js';
+import { sceneContext } from '../../shared/compile.js';
+
+const JSON_RULE = 'Reply with JSON only. No commentary.';
+const text = (v) => (typeof v === 'string' ? v.trim() : Array.isArray(v) ? v.map(text).filter(Boolean).join('\n\n') : '');
+const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split('\n') : []).map((x) => text(x?.text ?? x).replace(/^[-•\d.\s]+(?=\S)/, '')).filter(Boolean);
+
+async function ask({ task, kind, system, user, ok, signal, maxTokens = 8000 }) {
+  let last;
+  for (let i = 0; i < 2; i++) {
+    const r = await chat({ task, system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens });
+    const out = safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, ''));
+    if (out && ok(out)) return { out, model: r.model };
+    last = r;
+    if (signal?.aborted) break;
+  }
+  throw unusable(last || {}, kind);
+}
+function load(sid) {
+  const series = Series.get(sid); if (!series) throw new Error('Series not found');
+  const all = Entities.all(sid);
+  return { series, all, g: Object.fromEntries(all.map((e) => [e.id, e])) };
+}
+const byName = (all, type, n) => {
+  const q = text(n).toLowerCase(); if (!q) return '';
+  const of = all.filter((e) => e.type === type);
+  return (of.find((e) => e.name.toLowerCase() === q) || of.find((e) => e.name.toLowerCase().split(/\s+/)[0] === q))?.id || '';
+};
+const castIds = (all, v) => [...new Set((Array.isArray(v) ? v : []).map((n) => byName(all, 'character', n)).filter(Boolean))];
+
+// The whole story, beginning to end, split into arcs. Blank premise fields are filled in too.
+export async function writeStory(sid, { instruction = '', revise, signal } = {}) {
+  const { series, all, g } = load(sid), d = series.data || {};
+  const told = inOrder(all.filter((e) => ['chapter', 'episode'].includes(e.type) && gist(e)));
+  const worlds = all.filter((e) => e.type === 'world' || e.type === 'faction').slice(0, 12).map((e) => `${e.name}: ${text(e.data.summary)}${e.data.powerSystem ? ` Power system: ${e.data.powerSystem}` : ''}`).join('\n');
+  const blank = [!d.logline && '"logline":"one sentence"', !d.genre?.length && '"genre":["2-4 items"]', !d.tone && '"tone":"2-6 words"'].filter(Boolean);
+  const cur = revise && (d.story || arcsOf(series).length);
+  const system = `You are the head writer of an anime and manga series. ${bible(series)}
+${cur ? 'Revise the story script below. Keep everything the direction does not ask to change, and keep arc names that still fit.' : 'Write the story script for the whole series: the overall story that every chapter and episode will follow.'} Tell it in prose from beginning to end, in 5 to 9 short paragraphs: the opening situation, what sets things off, how the conflict grows, the turning points, the climax and the ending. Say what the leads want, how they change, and give away every secret, because this is for the writers. Then split it into 3 to 6 arcs in order. ${all.some((e) => e.type === 'character') ? 'Build it around the existing characters, by the names given. Refer to any new role by description.' : 'Name the leads.'} ${told.length ? 'Chapters and episodes already written are canon; the story must fit them.' : ''} ${JSON_RULE}
+Shape: {${[...blank, '"story":"paragraphs separated by blank lines"', '"arcs":[{"name":"2-5 words","summary":"2-3 sentences: goal, conflict, how it ends"}]'].join(',')}}`;
+  const user = [
+    instruction && `Direction: ${instruction}`,
+    cur && `CURRENT STORY SCRIPT:\n${d.story || ''}\n\nCURRENT ARCS:\n${arcText(series)}`,
+    told.length && `ALREADY WRITTEN:\n${told.map((e) => `${titled(e)}: ${gist(e, 400)}`).join('\n')}`,
+    roster(g), worlds && `WORLD:\n${worlds}`, mentionContext(instruction, g),
+  ].filter(Boolean).join('\n\n') || 'Invent the story.';
+  const { out, model } = await ask({ task: 'storyScript', kind: 'story', system, user, signal, ok: (o) => text(o.story) });
+  // Arcs keep their identity through a revision, so chapters stay in them.
+  const old = arcsOf(series), used = new Set();
+  const named = (Array.isArray(out.arcs) ? out.arcs : []).filter((a) => a && (text(a.name) || text(a.summary)));
+  const arcs = named.map((a) => { const o = old.find((x) => !used.has(x.id) && text(x.name).toLowerCase() === text(a.name).toLowerCase()); if (o) used.add(o.id); return { id: o?.id, name: text(a.name), summary: text(a.summary) }; });
+  arcs.forEach((a, i) => { if (a.id) return; const o = arcs.length === old.length && !used.has(old[i].id) ? old[i] : null; if (o) used.add(o.id); a.id = o?.id || uid(); });
+  const patch = { story: text(out.story), ...(arcs.length ? { arcs } : {}) };
+  if (!d.logline && text(out.logline)) patch.logline = text(out.logline);
+  if (!d.tone && text(out.tone)) patch.tone = text(out.tone);
+  if (!d.genre?.length && list(out.genre).length) patch.genre = list(out.genre);
+  return { patch, model };
+}
+
+const PLAN_SHAPE = '"title":"2-6 words","summary":"3-5 sentences: what happens, start to finish","moments":["4-6 key moments in order, one sentence each"],"hook":"the last image or line that makes people want the next one","cast":["names of characters who appear"]';
+
+// Plan the next chapters or episodes from the story. Blank ones are filled before new ones are added.
+export async function planUnits(sid, { type = 'chapter', count = 5, arc = '', instruction = '', signal } = {}) {
+  if (!['chapter', 'episode'].includes(type)) throw new Error('Plan chapters or episodes');
+  const { series, all, g } = load(sid), n = Math.max(1, Math.min(24, Math.round(+count) || 5));
+  const mine = inOrder(all.filter((e) => e.type === type)), arcs = arcsOf(series), pick = arcs.find((a) => a.id === arc);
+  // Only blanks after the last written one: earlier gaps would need to be told backwards.
+  const lastTold = Math.max(0, ...mine.filter((e) => !isBlank(e)).map((e) => +e.data.number || 0));
+  const slots = mine.filter((e) => isBlank(e) && (+e.data.number || 0) > lastTold).slice(0, n).map((e) => ({ id: e.id, number: +e.data.number }));
+  for (let k = Math.max(0, ...mine.map((e) => +e.data.number || 0)); slots.length < n;) slots.push({ number: ++k });
+  const what = type === 'chapter' ? 'chapter' : 'episode', here = { id: '', type, name: '', data: { number: slots[0].number, arc } };
+  const source = type === 'episode' ? inOrder(all.filter((e) => e.type === 'chapter' && gist(e))) : [];
+  const system = `You are the head writer planning the ${type === 'chapter' ? 'manga chapters' : 'anime episodes'} of a series. ${bible(series)}
+Plan ${n} ${what}${n > 1 ? 's' : ''}, numbered ${slots.map((s) => s.number).join(', ')}. ${pick ? `They all belong to the arc "${pick.name}".` : arcs.length ? 'Say which arc each one belongs to, moving through the arcs in order.' : ''} Each has its own goal, obstacle and turn, and the ending of one sets up the next. ${source.length ? 'The manga chapters are the source: an episode may adapt one or more of them, in order; list their numbers in adapts.' : ''} ${STORY_RULE} Only characters from this story may be named. ${JSON_RULE}
+Shape: {"list":[{"number":${slots[0].number},${PLAN_SHAPE}${arcs.length && !pick ? ',"arc":"arc name"' : ''}${source.length ? ',"adapts":[1]' : ''}}]}`;
+  const user = [
+    instruction && `Direction: ${instruction}`, storyContext(series, all, here),
+    source.length && `MANGA CHAPTERS:\n${source.map((e) => `${titled(e)}: ${gist(e, 400)}`).join('\n')}`,
+    roster(g), mentionContext(instruction, g),
+  ].filter(Boolean).join('\n\n');
+  const { out, model } = await ask({ task: 'storyPlan', kind: 'plan', system, user, signal, maxTokens: Math.min(16000, 2000 + n * 700), ok: (o) => Array.isArray(o.list) && o.list.some((x) => text(x?.summary)) });
+  const units = out.list.filter((x) => text(x?.summary)).slice(0, n).map((x, i) => {
+    const a = pick || arcs.find((y) => text(y.name).toLowerCase() === text(x.arc).toLowerCase());
+    const adapts = source.length && Array.isArray(x.adapts) ? x.adapts.map((k) => source.find((e) => +e.data.number === +k)?.id).filter(Boolean) : [];
+    return { ...slots[i], name: text(x.title) || `${unitName({ type, data: slots[i] })}`, data: { synopsis: text(x.summary), moments: list(x.moments), hook: text(x.hook), cast: castIds(all, x.cast), ...(a ? { arc: a.id } : {}), ...(adapts.length ? { adapts } : {}) } };
+  });
+  return { type, units, model };
+}
+
+// One chapter or episode: plan it from the story, or sum up what its script already says.
+export async function writeSummary(sid, { id, from = 'story', instruction = '', signal } = {}) {
+  const { series, all, g } = load(sid), e = g[id];
+  if (!e || !['chapter', 'episode'].includes(e.type)) throw new Error('Open a chapter or episode');
+  const name = (x) => g[x]?.name || x, what = unitName(e).toLowerCase();
+  const script = e.data.script?.scenes?.length ? scriptText(e.data.script, name) : (e.data.pages || []).flatMap((p) => p.panels || []).concat((e.data.scenes || []).flatMap((s) => s.shots || [])).map((f) => [f.action, ...(f.dialogue || []).map((d) => `${name(d.speaker) || ''}: "${d.text}"`)].filter(Boolean).join(' ')).join('\n');
+  const recap = from === 'script' && script;
+  const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
+  const cast = castFor(e, g, instruction);
+  const system = `You are the head writer of a series. ${bible(series)}
+${recap ? `Summarize ${what} exactly as written below. Add nothing that is not in it.` : `${planText(e).replace(/^Summary: $/, '') ? `Improve the plan for ${what}, keeping its ideas and following the direction.` : `Plan ${what}.`} Give it its own goal, obstacle and turn. ${STORY_RULE}`} Only characters from this story may be named. ${JSON_RULE}
+Shape: {${PLAN_SHAPE}}`;
+  const user = recap ? `${titled(e)}\n\n${script.slice(0, 60000)}` : [
+    `${titled(e)}\n${planText(e)}`, instruction && `Direction: ${instruction}`,
+    src.length && `ADAPTS:\n${src.map((c) => `${titled(c)}: ${gist(c, 1200)}`).join('\n')}`,
+    storyContext(series, all, e), sceneContext(g, { cast: cast.map((x) => ({ id: x })), focus: 'story', point: { track: e.type === 'chapter' ? 'manga' : 'anime', at: +e.data.number || 0 } }), roster(g, cast), mentionContext(instruction, g, { skip: cast }),
+  ].filter(Boolean).join('\n\n');
+  const { out, model } = await ask({ task: 'storyPlan', kind: 'summary', system, user, signal, maxTokens: 3000, ok: (o) => text(o.summary) });
+  const who = castIds(all, out.cast);
+  return { patch: { synopsis: text(out.summary), moments: list(out.moments), hook: text(out.hook), ...(who.length ? { cast: who } : {}) }, name: hasDefaultName(e) ? text(out.title) : '', recap: !!recap, model };
+}

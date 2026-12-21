@@ -1,9 +1,9 @@
 // Production pipeline shared by manga chapters and anime episodes:
 // stage bar, script editor, AI revise bar, director (production) and screening.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, AlertTriangle, Sparkles, Wand2, Plus, Trash2, ArrowUp, ArrowDown, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Play, Pause, Square, Upload, Copy, ExternalLink, Timer, Star } from 'lucide-react';
+import { Check, AlertTriangle, Sparkles, Wand2, Plus, Trash2, ArrowUp, ArrowDown, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Play, Pause, Square, Upload, Copy, ExternalLink, Timer, Star, Pencil } from 'lucide-react';
 import { STAGES, formatOf, BEAT_KINDS, PAGE_LAYOUTS } from '@shared/schema.js';
-import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
+import { stageState, builtFrom, writtenFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { soundInfo } from '../lib/sound.js';
 import { api, assetUrl } from '../lib/api.js';
@@ -23,7 +23,7 @@ const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 // Step on screen: from the address, else the one to work on now.
 export function useStage(e) {
   const { route, nav } = useStudio();
-  const stage = STAGES.some((s) => s.id === route.sub) ? route.sub : currentStep(e).id;
+  const stage = route.sub === 'summary' || STAGES.some((s) => s.id === route.sub) ? route.sub : currentStep(e).id;
   return [stage, (s) => nav(route.view, e.id, s), stageState(e)];
 }
 
@@ -75,7 +75,8 @@ export const mergeDraft = (cur, res, scope) => (Number.isInteger(scope) ? cur.ma
 
 // ---------- Script stage ----------
 export function ScriptStage({ e, medium }) {
-  const { update, ents, toast } = useStudio();
+  const { update, ents, toast, nav, route } = useStudio();
+  const stale = stageState(e).script.status === 'stale';
   const [si, setSi] = useState(0);
   const [ai, setAi] = useState(null);
   const scenes = e.data.script?.scenes || [];
@@ -100,8 +101,13 @@ export function ScriptStage({ e, medium }) {
 
       <div className="stage" style={{ alignItems: 'stretch' }}>
         <div className="doc">
-          <label className="f">Premise</label>
-          <SmartText className="ta lg" value={e.data.synopsis} onChange={(v) => setData((d) => ({ ...d, synopsis: v }))} placeholder={medium === 'manga' ? 'What happens in this chapter?' : 'What happens in this episode?'} />
+          {stale && <div className="banner warn" style={{ marginBottom: 14 }}>
+            <AlertTriangle size={15} /><span className="sp">Summary changed since this script was written.</span>
+            <button className="btn sm" onClick={() => setData((d) => ({ ...d, stages: writtenFrom({ ...e, data: d }) }))}>Keep as is</button>
+            <button className="btn sm ai-btn" onClick={() => setAi({ revise: true, initial: 'Update the script to match the current summary.' })}><Wand2 size={13} />Update from summary</button>
+          </div>}
+          <div className="row"><label className="f sp">Summary</label><button className="btn sm ghost" onClick={() => nav(route.view, e.id, 'summary')}><Pencil size={13} />{e.data.synopsis ? 'Edit' : 'Add'}</button></div>
+          {e.data.synopsis && <p className="script-sum">{e.data.synopsis}</p>}
           <div className="row wrap" style={{ marginTop: 10 }}>
             <label className="small mute row" style={{ gap: 6 }}>Length <input className="inp" type="number" min="1" style={{ width: 70 }} value={e.data[target[0]] ?? target[2]} onChange={(ev) => setData((d) => ({ ...d, [target[0]]: +ev.target.value }))} /> {target[1]}</label>
             <span className="sp" />
@@ -111,7 +117,7 @@ export function ScriptStage({ e, medium }) {
           </div>
         </div>
 
-        {!scene ? <div className="empty"><h3>No script yet</h3><p>Write it yourself or let AI draft it from the premise.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />Write with AI</button></div></div> : (
+        {!scene ? <div className="empty"><h3>No script yet</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />Write with AI</button></div></div> : (
           <div className="doc screenplay">
             <div className="row">
               <input className="inp bare slug" value={scene.heading || ''} onChange={(ev) => setScene({ heading: ev.target.value })} placeholder={`Scene ${si + 1}`} />
@@ -146,7 +152,7 @@ export function ScriptStage({ e, medium }) {
           </div>
         )}
       </div>
-      {ai && <AiDraft e={e} kind="script" {...ai} onClose={() => setAi(null)} onApply={(res) => { setScenes((cur) => mergeDraft(cur, res, ai.scope)); if (!Number.isInteger(ai.scope)) setSi(0); }} />}
+      {ai && <AiDraft e={e} kind="script" {...ai} onClose={() => setAi(null)} onApply={(res) => { setScenes((cur) => mergeDraft(cur, res, ai.scope)); if (!Number.isInteger(ai.scope)) { setData((d) => ({ ...d, stages: writtenFrom({ ...e, data: d }) })); setSi(0); } }} />}
     </div>
   );
 }

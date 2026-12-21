@@ -23,6 +23,8 @@ export const TASKS = {
   agent: { label: 'Assistant chat', cap: 'text', group: 'Assistant', sub: 'Chat' },
   write: { label: 'All writing', cap: 'text', group: 'Writing', sub: 'Defaults' },
   quick: { label: 'Small helpers', cap: 'text', group: 'Writing', sub: 'Defaults' },
+  storyScript: { label: 'Story script and arcs', cap: 'text', like: 'write', group: 'Writing', sub: 'Story' },
+  storyPlan: { label: 'Chapter and episode summaries', cap: 'text', like: 'write', group: 'Writing', sub: 'Story' },
   scriptOutline: { label: 'Scene outline', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },
   scriptScenes: { label: 'Scene writing', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts', parts: true },
   scriptRevise: { label: 'Revisions and rewrites', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },

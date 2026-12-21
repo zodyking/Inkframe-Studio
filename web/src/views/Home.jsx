@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Plus, Upload, Download, Trash2, MoreHorizontal, ArrowRight, Image as ImageIcon, Music, Film } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { AutoText, Spinner, Confirm, Menu, useMenu, Lightbox, ThemeToggle } from '../ui/kit.jsx';
-import { Tags } from '../ui/fields.jsx';
+import { Spinner, Confirm, Menu, useMenu, Lightbox, ThemeToggle } from '../ui/kit.jsx';
 import { WorkRow, Ring, LineUp, castArt } from '../ui/Flow.jsx';
 import { ChapterCover } from './Manga.jsx';
 import { EpisodeCover } from './Anime.jsx';
@@ -84,36 +83,6 @@ export default function Home() {
       {units.length > 0 && <section><h2 className="h2">In production</h2>
         <div className="wlist">{units.map((e) => <WorkRow key={e.id} e={e} cover={e.type === 'chapter' ? <ChapterCover e={e} /> : <EpisodeCover e={e} />} />)}</div></section>}
       {confirm && <Confirm title={`Delete ${series.name}?`} body="This removes the series and all its records. Back it up first if you might need it." onOk={async () => { await api.del(`/series/${sid}`); location.hash = ''; }} onClose={() => setConfirm(false)} />}
-    </div>
-  );
-}
-
-// Story: the premise and the look every script and picture follows.
-export function Story() {
-  const { series, saveSeries } = useStudio();
-  if (!series) return null;
-  const d = series.data;
-  const set = (k, v) => saveSeries({ data: { [k]: v } });
-  return (
-    <div className="page narrow">
-      <div className="page-h"><h1>Story</h1></div>
-      <section className="form-sec"><h2>Premise</h2><div className="grid2 two">
-        <div className="wide"><label className="f">Logline</label><AutoText className="ta big" value={d.logline} onChange={(v) => set('logline', v)} placeholder="A salvager girl finds a memory of the end of the world" /></div>
-        <div><label className="f">Genre</label><Tags value={d.genre || []} onChange={(v) => set('genre', v)} /></div>
-        <div><label className="f">Audience</label><input className="inp" value={d.audience || ''} onChange={(e) => set('audience', e.target.value)} placeholder="Shonen" /></div>
-        <div className="wide"><label className="f">Tone</label><input className="inp" value={d.tone || ''} onChange={(e) => set('tone', e.target.value)} placeholder="Wistful, bright, with sudden dread" /></div>
-      </div></section>
-      <section className="form-sec"><h2>Look</h2><div className="grid2 two">
-        <div className="wide"><label className="f">Art style</label><AutoText value={d.artStyle} onChange={(v) => set('artStyle', v)} placeholder="Line weight, shading, proportions" /></div>
-        <div className="wide"><label className="f">Color script</label><input className="inp" value={d.coloring || ''} onChange={(e) => set('coloring', e.target.value)} placeholder="Teal, coral and pearl" /></div>
-        <div className="wide"><label className="f">Never draw</label><input className="inp" value={d.negative || ''} onChange={(e) => set('negative', e.target.value)} placeholder="text, watermark" /></div>
-      </div></section>
-      <section className="form-sec"><h2>Manga</h2><div className="grid2 two">
-        <div className="wide"><label className="f">Finish</label><AutoText value={d.mangaStyle} onChange={(v) => set('mangaStyle', v)} placeholder="Black and white, screentones" /></div>
-      </div></section>
-      <section className="form-sec"><h2>Anime</h2><div className="grid2 two">
-        <div className="wide"><label className="f">Finish</label><AutoText value={d.animeStyle} onChange={(v) => set('animeStyle', v)} placeholder="Cel shading, cinematic lighting" /></div>
-      </div></section>
     </div>
   );
 }

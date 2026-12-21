@@ -6,6 +6,7 @@ import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Modal, Spinner, useAsync, Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { StepBar, WorkRow } from '../ui/Flow.jsx';
+import { SummaryStage, PlanUnits, unitMeta } from './Story.jsx';
 import { useStage, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
 import { builtFrom, layoutFor } from '@shared/director.js';
 import { formatOf } from '@shared/schema.js';
@@ -16,16 +17,18 @@ const blankPanel = () => ({ id: uid(), cast: [], dialogue: [] });
 const rects = (p) => PAGE_LAYOUTS[p.layout] || PAGE_LAYOUTS['4'];
 
 export default function Manga({ id }) {
-  const { byType, create, nav } = useStudio();
+  const { byType, create, nav, series } = useStudio();
+  const [plan, setPlan] = useState(false);
   if (id) return <ChapterEditor id={id} />;
   const chs = byType.chapter || [];
   const add = async () => { const n = (chs.at(-1)?.data.number || 0) + 1; const e = await create('chapter', `Chapter ${n}`, { number: n, status: 'Idea', pages: [] }); nav('manga', e.id); };
   return (
     <div className="page">
-      <div className="page-h"><h1>Manga</h1><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
-      {!chs.length ? <div className="empty"><div className="ico"><BookOpen size={28} /></div><h3>Start your first chapter</h3><p>Script it, thumbnail it and draw it panel by panel.</p><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div> : (
-        <div className="wlist">{chs.map((c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={`${c.data.pages?.length || 0} pages`} />)}</div>
+      <div className="page-h"><h1>Manga</h1><span className="sp" /><button className="btn" onClick={() => setPlan(true)}><Wand2 size={15} />Plan chapters</button><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
+      {!chs.length ? <div className="empty"><div className="ico"><BookOpen size={28} /></div><h3>Start your first chapter</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={add}><Plus size={16} />New chapter</button><button className="btn pri" onClick={() => setPlan(true)}><Wand2 size={15} />Plan chapters</button></div></div> : (
+        <div className="wlist">{chs.map((c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={unitMeta(series, c, c.data.pages?.length ? `${c.data.pages.length} pages` : '')} />)}</div>
       )}
+      {plan && <PlanUnits type="chapter" onClose={() => setPlan(false)} />}
     </div>
   );
 }
@@ -52,7 +55,8 @@ function ChapterStages({ e }) {
   return (
     <div className="prod">
       <StepBar e={e} stage={stage} go={(s) => setStage(s.id)} />
-      {stage === 'script' ? <ScriptStage e={e} medium="manga" />
+      {stage === 'summary' ? <SummaryStage e={e} />
+        : stage === 'script' ? <ScriptStage e={e} medium="manga" />
         : stage === 'production' ? <ProductionStage e={e} medium="manga" />
         : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={() => printChapter(e)} />
         : <Storyboard id={e.id} state={state} />}
@@ -106,7 +110,7 @@ function Storyboard({ id, state }) {
         </div>
         {lay.anchor && <Menu anchor={lay.anchor} onClose={lay.close} width={300}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, padding: 6 }}>{Object.keys(PAGE_LAYOUTS).map((k) => <div key={k} className="mthumb" style={{ background: '#e9e5dc' }} onClick={() => { setLayout(k); lay.close(); }}><PageMini page={{ layout: k }} /></div>)}</div></Menu>}
         {!page ? (
-          <div className="empty"><h3>No pages yet</h3><p>Add a page or let AI storyboard the synopsis.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={() => addPage()}><Plus size={15} />Add page</button><button className="btn pri" onClick={() => setAiOpen({})}><Sparkles size={15} />{hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button></div></div>
+          <div className="empty"><h3>No pages yet</h3><p>Add a page or let AI storyboard the summary.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={() => addPage()}><Plus size={15} />Add page</button><button className="btn pri" onClick={() => setAiOpen({})}><Sparkles size={15} />{hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button></div></div>
         ) : (
           <>
             <div className="mpage">

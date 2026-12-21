@@ -9,6 +9,7 @@ import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, clea
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach } from './ai/media.mjs';
+import { writeStory, planUnits, writeSummary } from './ai/story.mjs';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
@@ -146,6 +147,9 @@ const WORK = {
     return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: b.label || String(b.prompt).slice(0, 40), meta: { prompt: b.prompt, cue: b.kind, provider: r.provider, model: r.model } });
   } },
   draft: { lane: 'text', run: (sid, b, x) => draft(sid, { ...b, signal: x.signal, onStep: (st) => x.step({ ...st, current: st.done < st.total ? 'part' : '', itemStarted: Date.now() }) }) },
+  story: { lane: 'text', run: (sid, b, x) => writeStory(sid, { ...b, signal: x.signal }) },
+  plan: { lane: 'text', run: (sid, b, x) => planUnits(sid, { ...b, signal: x.signal }) },
+  summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
   direct: { lane: 'image', run: async (sid, b, x) => {
@@ -159,11 +163,12 @@ const WORK = {
     return r;
   } },
 };
-const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
-  const e = Entities.get(a.id || a.character || a.world);
+  const id = a.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
   const where = a.frame && e ? (e.type === 'chapter' ? ` p${+x + 1} panel ${+y + 1}` : ` s${+x + 1} shot ${+y + 1}`) : '';
+  if (kind === 'plan') return a.type === 'episode' ? 'Episode plan' : 'Chapter plan';
   const what = kind === 'image' && a.slot ? (a.slot === 'Sheet' ? 'Model sheet' : `${a.slot} view`) : kind === 'sound' && a.label ? a.label : KIND[kind];
   return `${what}${e ? ` · ${e.name}${where}` : ''}`;
 }
