@@ -220,17 +220,22 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
 }
 
 // Models often ignore the length asked for: ask once for shorter wording, then cut whatever is still over.
-export async function fitDraft(e, patch, { tidy, signal } = {}) {
-  const cur = e.data || {}, list = overlong(e.type, patch, cur, { tidy });
+export async function fitDrafts(rows, { tidy, signal } = {}) {
+  const lists = rows.map(({ e, patch }) => overlong(e.type, patch, e.data || {}, { tidy })), all = lists.flat();
   let shorter = {};
-  if (list.length) try {
-    const r = await chat({ task: 'records', json: true, signal, maxTokens: 3000,
+  if (all.length) try {
+    const r = await chat({ task: 'records', json: true, signal, maxTokens: 6000,
       system: `Shorten each text to its length limit. Keep the meaning and the most specific words; write a complete short answer, never a cut-off sentence. Reply with JSON only: {"0":"shorter text","1":"..."} using the same numbers.`,
-      messages: [{ role: 'user', content: list.map((x, i) => `${i}. [at most ${x.limit.words ? `${x.limit.words} word${x.limit.words > 1 ? 's' : ''}` : `${x.limit.sentences} sentence${x.limit.sentences > 1 ? 's' : ''}`}; ${x.path.filter((p) => typeof p === 'string').join(' ')}] ${x.value.replace(/\s+/g, ' ')}`).join('\n') }] });
+      messages: [{ role: 'user', content: all.map((x, i) => `${i}. [at most ${x.limit.words ? `${x.limit.words} word${x.limit.words > 1 ? 's' : ''}` : `${x.limit.sentences} sentence${x.limit.sentences > 1 ? 's' : ''}`}; ${x.path.filter((p) => typeof p === 'string').join(' ')}] ${x.value.replace(/\s+/g, ' ')}`).join('\n') }] });
     shorter = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, '')) || {};
   } catch (err) { if (signal?.aborted) throw err; } // cut by rule instead
-  return fitPatch(e.type, patch, cur, { tidy, list, shorter });
+  let at = 0;
+  return rows.map(({ e, patch }, i) => {
+    const list = lists[i], mine = Object.fromEntries(list.map((_, n) => [n, shorter[at + n]])); at += list.length;
+    return fitPatch(e.type, patch, e.data || {}, { tidy, list, shorter: mine });
+  });
 }
+export const fitDraft = async (e, patch, opts) => (await fitDrafts([{ e, patch }], opts))[0];
 
 const WHAT = { script: 'script', pages: 'storyboard', scenes: 'shot list', outline: 'scene outline', story: 'story script', plan: 'plan', summary: 'summary' };
 export function unusable(r, kind) {
@@ -250,7 +255,7 @@ async function askList({ task, system, user, key, kind, signal, maxTokens = 8000
   throw unusable(last || {}, kind);
 }
 // Run fn over items, a few at a time, keeping order.
-async function pool(items, n, fn) {
+export async function pool(items, n, fn) {
   const out = new Array(items.length); let next = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); } }));
   return out;

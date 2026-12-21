@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
+import { Plus, Users, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
 import { TYPES, fieldOf } from '@shared/schema.js';
 import { genderIn } from '@shared/relations.js';
 import { nameTaken } from '@shared/profile.js';
@@ -12,20 +12,25 @@ import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
 import { NameGen } from '../ui/names.jsx';
 import { RelationPick, CharacterPick } from '../ui/Relations.jsx';
-import { useJobs } from '../lib/jobs.jsx';
+import { useJobs, LIVE } from '../lib/jobs.jsx';
+import { JobBar } from '../ui/Tasks.jsx';
 
 export default function Collection({ types, title }) {
-  const { byType, nav } = useStudio();
+  const { byType, nav, sid } = useStudio();
   const [type, setType] = useState(types[0]);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
   const [adding, setAdding] = useState(false);
+  const [several, setSeveral] = useState(false);
+  const jobs = useJobs();
+  const ai = useConnected('text');
   const T = TYPES[type];
   const facet = type === 'character' ? 'role' : 'kind';
   const all = byType[type] || [];
   const facets = [...new Set(all.map((e) => e.data[facet]).filter(Boolean))];
   const list = all.filter((e) => (!filter || e.data[facet] === filter) && (e.name + ' ' + (e.data.aliases || []).join(' ') + ' ' + (e.data.epithet || '')).toLowerCase().includes(q.toLowerCase()));
   const wide = type !== 'character';
+  const casting = wide ? [] : Object.values(jobs.jobs).filter((j) => j.kind === 'cast' && j.sid === sid && LIVE(j));
   return (
     <div className="page">
       <div className="page-h">
@@ -33,8 +38,10 @@ export default function Collection({ types, title }) {
         {types.length > 1 && <div className="seg">{types.map((t) => <button key={t} className={t === type ? 'on' : ''} onClick={() => { setType(t); setFilter(''); }}><TypeIcon type={t} size={14} />{TYPES[t].plural}</button>)}</div>}
         <span className="sp" />
         <div className="row" style={{ position: 'relative' }}><Search size={15} style={{ position: 'absolute', left: 10 }} className="mute" /><input className="inp" style={{ paddingLeft: 32, width: 220 }} placeholder={`Search ${T.plural.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {!wide && ai && <button className="btn" onClick={() => setSeveral(true)}><Users size={16} />Create several</button>}
         <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button>
       </div>
+      {casting.map((j) => <div key={j.id} className="todo-bar"><Spinner /><span className="dim small">Creating characters{j.note ? ` · ${j.note}` : ''}</span><JobBar job={j} /><button className="btn ghost sm" onClick={() => jobs.cancel(j.id)}>Stop</button></div>)}
       {facets.length > 1 && <div className="row wrap" style={{ marginBottom: 16 }}>
         <span className={'chip click' + (!filter ? ' acc' : '')} onClick={() => setFilter('')}>All {all.length}</span>
         {facets.map((f) => <span key={f} className={'chip click' + (filter === f ? ' acc' : '')} onClick={() => setFilter(f)}>{f} {all.filter((e) => e.data[facet] === f).length}</span>)}
@@ -52,7 +59,30 @@ export default function Collection({ types, title }) {
         </div>
       )}
       {adding && <NewRecord type={type} onClose={() => setAdding(false)} />}
+      {several && <NewCast onClose={() => setSeveral(false)} />}
     </div>
+  );
+}
+
+// One prompt, several characters, written in the background.
+function NewCast({ onClose }) {
+  const { sid } = useStudio();
+  const [prompt, setPrompt] = useState('');
+  const [count, setCount] = useState('');
+  const [full, setFull] = useState(false);
+  const [busy, run] = useAsync();
+  const go = () => prompt.trim() && !busy && run(async () => { await api.post(`/series/${sid}/jobs`, { kind: 'cast', args: { prompt: prompt.trim(), count: +count || 0, full } }); onClose(); });
+  return (
+    <Modal title="Create several characters" icon={<Users size={18} />} onClose={onClose}
+      footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !prompt.trim()} onClick={go}>{busy ? <Spinner /> : <Wand2 size={15} />}Create</button></>}>
+      <div className="col">
+        <div><label className="f">Who they are</label><SmartText className="ta lg" autoFocus value={prompt} onChange={setPrompt} placeholder="Filler members of the Ash clan, weak, nothing special" onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && go()} /></div>
+        <div className="nc-row two">
+          <div><label className="f">How many</label><input className="inp" type="number" min="1" max="30" aria-label="How many" placeholder="From the prompt" value={count} onChange={(e) => setCount(e.target.value)} /></div>
+          <div><label className="f">Detail</label><div className="seg"><button className={full ? '' : 'on'} onClick={() => setFull(false)}>Simple</button><button className={full ? 'on' : ''} onClick={() => setFull(true)}>Full profile</button></div></div>
+        </div>
+      </div>
+    </Modal>
   );
 }
 

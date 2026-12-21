@@ -6,6 +6,7 @@ import { entityBlock, tokens } from '../../shared/compile.js';
 import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
 import { keepPictured, keepRelations } from '../../shared/seen.js';
+import { writeCast } from './cast.mjs';
 import { overlong } from '../../shared/fit.js';
 import * as director from './director.mjs';
 import { estimateFor } from './costs.mjs';
@@ -30,6 +31,7 @@ const TOOLS = [
   { name: 'search', description: 'Find records by name, alias or content across the series. Use before acting on anything named by the user.', parameters: { type: 'object', properties: { query: { type: 'string' }, type: { type: 'string', enum: ALL_TYPES } }, required: ['query'] } },
   { name: 'get', description: 'Read a record in full.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'create', description: 'Create a record. data uses schema field keys. Ref fields accept ids or exact names.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ALL_TYPES }, name: { type: 'string' }, data: { type: 'object' } }, required: ['type', 'name'] } },
+  { name: 'create_characters', description: 'Create several new characters at once from one brief ("six weak guards of the Ash clan"). Plans distinct people, creates the clan if missing, and writes their profiles. Use this instead of repeated create when the user wants more than two characters. detail: simple (default; filler and side characters) or full (complete profiles, slower).', parameters: { type: 'object', properties: { brief: { type: 'string', description: 'what the user asked for, in their words' }, count: { type: 'integer', description: 'omit if the user gave none' }, detail: { type: 'string', enum: ['simple', 'full'] } }, required: ['brief'] } },
   { name: 'update', description: 'Change a record. set replaces fields; append adds items to list fields (abilities, outfits, forms, relations, arcs, laws, landmarks, trivia, pages, scenes).', parameters: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, set: { type: 'object' }, append: { type: 'object' } }, required: ['id'] } },
   { name: 'write_sections', description: 'Write or fill whole sections of a character/location/world/faction/item record with the studio writers (e.g. "write the wiki"). The writers look at the record\'s art and describe what is drawn instead of inventing looks, and never overwrite outfits/forms that already have images. Saves directly (undoable). sections: section ids (' + Object.entries(TYPES).filter(([, d]) => d.sections).map(([t, d]) => `${t}: ${d.sections.map((x) => x.id).join('|')}`).join('; ') + '); omit for all.', parameters: { type: 'object', properties: { id: { type: 'string' }, sections: { type: 'array', items: { type: 'string' } }, instruction: { type: 'string' } }, required: ['id'] } },
   { name: 'set_param', description: 'Set a Smart Parameter value on a character. Creates the parameter (and any new options) when missing. Use for story-specific traits the schema lacks (chakra nature, blood type, rank, element, quirk, house...). value: string, number or array of strings for kind "many".', parameters: { type: 'object', properties: { character: { type: 'string', description: 'character id' }, param: { type: 'string', description: 'parameter id or name' }, value: {}, kind: { type: 'string', enum: PARAM_KINDS.map((k) => k[0]) }, scope: { type: 'string', enum: ['series', 'faction', 'character'] }, target: { type: 'string', description: 'faction id for scope faction' }, options: { type: 'array', items: { type: 'string' } }, group: { type: 'string' } }, required: ['character', 'param', 'value'] } },
@@ -190,6 +192,11 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       changes.push({ id: e.id, created: true });
       emit({ type: 'changed', id: e.id });
       return { id: e.id, name: e.name, ...lengthNote(e.type, data) };
+    }
+    case 'create_characters': {
+      const r = await writeCast(sid, { prompt: a.brief, count: a.count, full: a.detail === 'full' }, { signal, step() {} });
+      changes.push(...r.changes); emit({ type: 'changed', id: r.changes[0]?.id });
+      return { ok: r.ok, failed: r.failed, names: r.names, ...(r.error ? { error_detail: r.error } : {}) };
     }
     case 'update': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };

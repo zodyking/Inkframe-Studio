@@ -27,7 +27,7 @@ export function StudioProvider({ children }) {
   const toast = useCallback((text, kind = 'info', action) => {
     const id = Math.random();
     setToasts((t) => [...t, { id, text, kind, action }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 7000 : 3500);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' || action ? 8000 : 3500);
   }, []);
 
   const loadSettings = useCallback(() => api.get('/settings').then(setSettings).catch(() => {}), []);

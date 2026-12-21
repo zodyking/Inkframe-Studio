@@ -6,6 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
+import { writeCast } from './ai/cast.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
@@ -151,6 +152,7 @@ const WORK = {
   story: { lane: 'text', run: (sid, b, x) => writeStory(sid, { ...b, signal: x.signal }) },
   plan: { lane: 'text', run: (sid, b, x) => planUnits(sid, { ...b, signal: x.signal }) },
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
+  cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
@@ -165,7 +167,7 @@ const WORK = {
     return r;
   } },
 };
-const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];

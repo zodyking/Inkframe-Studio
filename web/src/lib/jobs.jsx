@@ -22,7 +22,7 @@ export function JobsProvider({ children }) {
         if (d.type === 'snapshot') return setJobs(Object.fromEntries(d.jobs.map((j) => [j.id, j])));
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
-        if (d.kind === 'profile' && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
+        if (['profile', 'cast'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
         if (LIVE(d)) return;
         settle(d);
       };
@@ -35,6 +35,7 @@ export function JobsProvider({ children }) {
   const settle = (j) => {
     const { sid, refresh } = ctx.current;
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
+    if (j.kind === 'cast' && j.sid === sid) refresh();
     if (j.kind === 'direct' && j.sid === sid && j.state !== 'cancelled') refresh(j.target?.id);
     const w = waiters.current[j.id]; delete waiters.current[j.id];
     if (w) return answer(j, w);
@@ -51,6 +52,10 @@ export function JobsProvider({ children }) {
   const report = (j) => {
     const { toast } = ctx.current;
     if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
+    else if (j.kind === 'cast' && j.result) {
+      const { made, failed, error, changes } = j.result, sid = j.sid;
+      toast(`${made} character${made === 1 ? '' : 's'} created${failed ? `, ${failed} unfinished. ${error}` : ''}`, failed ? 'warn' : 'ok', { label: 'Undo', run: async () => { await api.post('/undo', { changes }); if (ctx.current.sid === sid) ctx.current.refresh(); } });
+    }
     else if (j.state === 'done' && j.kind === 'profile') toast(j.result?.failed ? `${j.label}: ${j.result.failed} part${j.result.failed > 1 ? 's' : ''} failed. ${j.result.error}` : `${j.label} written`, j.result?.failed ? 'warn' : 'ok');
     else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
   };
