@@ -1,6 +1,7 @@
 // What the AI can see of a record (its art and likeness photo), and the rules that keep
 // AI drafts true to that art: describe what is drawn, never redesign pictured items.
 import { fieldsOf, isEmpty } from './schema.js';
+import { fillColors } from './palette.js';
 import { overItem } from './expand.js';
 
 const LOOK_ORDER = ['Front', 'Close-up', 'Three-quarter', 'Back', 'Left', 'Right', 'Expressions', 'Sheet'];
@@ -108,6 +109,7 @@ export function guardDraft(e, sec, patch, { seen, asked } = {}) {
     if (f.t === 'images' || f.manual) delete out[f.k];
     else if (f.k === 'relations' && Array.isArray(out[f.k])) out[f.k] = keepRelations(d[f.k], out[f.k].filter((r) => r.target !== e.id));
     else if (lists.includes(f)) out[f.k] = guardList(f, d[f.k] || [], out[f.k], { seen });
+    else if (f.parts && look && !seen && !asked && !isEmpty(d[f.k])) out[f.k] = fillColors(d[f.k], out[f.k]);
     else if (lookOnly(f) && ((look && !seen) || (likeOnly && e.type === 'character')) && !asked && !isEmpty(d[f.k])) delete out[f.k];
   }
   return out;

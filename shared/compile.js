@@ -2,6 +2,7 @@
 // Picks only the facts a task needs (relevance), then packs them densely (compaction),
 // then proves nothing selected was dropped (verification).
 import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
+import { colorFacts, isMono } from './palette.js';
 import { paramFacts, paramText } from './params.js';
 import { relationText, partnerOf } from './relations.js';
 
@@ -17,7 +18,7 @@ export const colorText = (c) => (c.name && /#[0-9a-f]{3,8}\b/i.test(c.name) ? c.
 const refName = (g, v) => (typeof v === 'string' && g?.[v] ? g[v].name : String(v));
 
 // facts: [[label, value]] restricted to fields tagged for the given focus
-export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilities } = {}) {
+export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilities, mono } = {}) {
   if (!e) return [];
   const d = e.data || {};
   const want = (f) => focus === 'all' || f[focus];
@@ -41,6 +42,7 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
       }
       continue;
     }
+    if (f.parts) { out.push(...colorFacts(d, { mono, form })); continue; }
     const v = flat(d[f.k], g);
     if (v) out.push([f.label, v]);
   }
@@ -144,9 +146,9 @@ export function verify(prompt, facts) {
 }
 
 // ---------- Prompt builders ----------
-export const castVisual = (g, cast, point) => cast.filter((c) => g[c.id]).map((c) => {
+export const castVisual = (g, cast, point, { mono } = {}) => cast.filter((c) => g[c.id]).map((c) => {
   const e = g[c.id];
-  const f = entityFacts(e, g, { focus: 'visual', point, ...c });
+  const f = entityFacts(e, g, { focus: 'visual', point, mono, ...c });
   return `${e.name}: ${f.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}`;
 });
 
@@ -190,7 +192,7 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color }
     'One single panel illustration, one continuous shot filling the frame, no panel borders, no gutters, no comic page layout',
     [frame.shot && (/shot|view|pov|insert|over/i.test(frame.shot) ? frame.shot : frame.shot + ' shot'), frame.angle, medium === 'anime' && frame.move && frame.move !== 'Static' ? `${frame.move} camera` : ''].filter(Boolean).join(', '),
     frame.action,
-    ...castVisual(g, frame.cast || [], point),
+    ...castVisual(g, frame.cast || [], point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
     loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
     frame.mood ? `Mood: ${frame.mood}` : '',
     named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',
