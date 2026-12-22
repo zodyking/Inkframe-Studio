@@ -4,8 +4,8 @@
 .lib-b { max-width: 1400px; margin: 0 auto; padding: 8px 40px 64px; }
 .c0 { --c: #ffd23f; --ci: #171a1b; --ray: #ffe384; } .c1 { --c: #c93d25; --ci: #fff; --ray: #d9563f; } .c2 { --c: #1f66cc; --ci: #fff; --ray: #3a7cdb; } .c3 { --c: #187f49; --ci: #fff; --ray: #2b935c; }
 
-.stage { --px: 0; position: relative; height: clamp(340px, 47vh, 520px); border-radius: 22px; overflow: hidden; background: var(--c); color: var(--ci); transition: background .35s; }
-.stage.only { height: clamp(340px, calc(100vh - 140px), 680px); }
+.lib-stage { --px: 0; position: relative; height: clamp(340px, 47vh, 520px); border-radius: 22px; overflow: hidden; background: var(--c); color: var(--ci); transition: background .35s; }
+.lib-stage.only { height: clamp(340px, calc(100vh - 140px), 680px); }
 .stage-in { position: absolute; inset: 0; }
 .rays { position: absolute; left: 72%; top: 58%; width: 2600px; height: 2600px; margin: -1300px 0 0 -1300px; background: repeating-conic-gradient(var(--ray) 0 1.6deg, #0000 1.7deg 6deg, var(--ray) 6.1deg 9deg, #0000 9.1deg 12deg, var(--ray) 12.1deg 12.9deg, #0000 13deg 20deg); mask: radial-gradient(closest-side, #0000 14%, #000 42%); animation: rays-in .7s cubic-bezier(.1, .8, .2, 1) both, turn 240s linear infinite; }
 .stage-t { position: relative; z-index: 10; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 14px; width: 50%; height: 100%; padding: 36px 0 36px 48px; }
@@ -21,8 +21,8 @@
 .troupe { position: absolute; inset: 0; display: flex; justify-content: center; pointer-events: none; }
 .troupe span { flex: 0 1 auto; display: flex; justify-content: center; height: 100%; min-width: 0; animation: walk-on .6s calc(var(--d) * 90ms + 80ms) cubic-bezier(.2, .8, .2, 1) both; }
 .troupe img { flex: none; width: auto; }
-.stage .troupe span { width: 24%; transition: translate .5s cubic-bezier(.2, .8, .2, 1); translate: calc(var(--px) * (var(--d) * 14px - 34px)) 0; }
-.stage .troupe img { height: calc(168% - var(--d) * 14%); margin-top: calc(26px + var(--d) * 14px); }
+.lib-stage .troupe span { width: 24%; transition: translate .5s cubic-bezier(.2, .8, .2, 1); translate: calc(var(--px) * (var(--d) * 14px - 34px)) 0; }
+.lib-stage .troupe img { height: calc(168% - var(--d) * 14%); margin-top: calc(26px + var(--d) * 14px); }
 
 .mark { position: absolute; inset: 14% 0; margin: auto; height: 72%; animation: walk-on .6s .08s cubic-bezier(.2, .8, .2, 1) both; }
 .mark-c { fill: none; stroke: #fff; stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
