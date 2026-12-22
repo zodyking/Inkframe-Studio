@@ -79,6 +79,8 @@ test('text outside records: written, expanded and put back in the same place', a
   assert.equal((await writeText(s.id, { where: at })).base, 'b');
   assert.deepEqual(placeText(at, ch.data, 'c').script.scenes.map((x) => x.summary), ['a', 'c']);
   await assert.rejects(writeText(s.id, { where: { ...at, scene: 'gone' } }), /deleted/);
+  const file = Entities.create(s.id, 'note', 'Bells', { parent: ch.id, text: '# Rules' });
+  assert.equal((await writeText(s.id, { where: { at: 'note', id: file.id, k: 'text' } })).base, '# Rules'); assert.match(seen.at(-1).user, /"Bells"/);
 });
 
 test('a redone scene is found by id, and edits made meanwhile show in the fingerprint', async () => {

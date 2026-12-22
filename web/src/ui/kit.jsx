@@ -41,11 +41,11 @@ export function Menu({ anchor, onClose, children, width }) {
   useEffect(() => {
     const f = (e) => { if (!ref.current?.contains(e.target) && !anchor.contains(e.target)) onClose(); };
     const k = (e) => e.key === 'Escape' && onClose();
-    setTimeout(() => addEventListener('mousedown', f));
+    const wait = setTimeout(() => addEventListener('mousedown', f));
     addEventListener('keydown', k);
-    return () => { removeEventListener('mousedown', f); removeEventListener('keydown', k); };
+    return () => { clearTimeout(wait); removeEventListener('mousedown', f); removeEventListener('keydown', k); };
   }, [anchor, onClose]);
-  return createPortal(<div ref={ref} className="menu" style={{ ...pos, width, visibility: pos ? 'visible' : 'hidden' }}>{children}</div>, document.body);
+  return createPortal(<div ref={ref} className="menu" style={{ ...pos, width, opacity: pos ? 1 : 0 }}>{children}</div>, document.body);
 }
 
 export function useMenu() {

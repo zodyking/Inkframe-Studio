@@ -15,7 +15,7 @@ import Palette from './ui/Palette.jsx';
 import Home, { Assets } from './views/Home.jsx';
 import Library from './views/Library.jsx';
 import Launch from './ui/Launch.jsx';
-import { Story } from './views/Story.jsx';
+import { Story, StoryCrumbs } from './views/Story.jsx';
 import Collection from './views/Collection.jsx';
 import Record, { RecoverRecord } from './views/Record.jsx';
 import World from './views/World.jsx';
@@ -42,7 +42,7 @@ function SeriesSwitcher({ series }) {
       {list.map((s) => <button key={s.id} onClick={() => go(`/s/${s.id}/home`)}><span className="sw-ini sm">{s.name[0]}</span><span className="sp">{s.name}</span>{s.id === series.id && <Check size={14} />}</button>)}
       <div className="menu-sep" />
       <button onClick={() => go('')}><LayoutGrid size={15} />All series</button>
-      <button onClick={async () => { const s = await api.post('/series', { name: 'Untitled series' }); go(`/s/${s.id}/story`); }}><Plus size={15} />New series</button>
+      <button onClick={async () => { const s = await api.post('/series', { name: 'Untitled series' }); go(`/s/${s.id}/story/premise`); }}><Plus size={15} />New series</button>
     </Menu>}
   </>;
 }
@@ -117,12 +117,12 @@ function Shell() {
       </nav>
       <main className="main">
         <header className="topbar">
-          <Crumbs full={full} />
+          {view === 'story' ? <StoryCrumbs /> : <Crumbs full={full} />}
           <span className="sp" />
           <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
-        <div className={'body' + (full ? ' fixed' : '')}><Boundary key={`${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
+        <div className={'body' + (full || view === 'story' ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       <Boundary><DraftHost key={route.sid} /></Boundary>

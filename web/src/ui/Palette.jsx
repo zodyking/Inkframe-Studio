@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Sparkles } from 'lucide-react';
-import { TYPES } from '@shared/schema.js';
+import { TYPES, PRODUCTION } from '@shared/schema.js';
 import { useStudio } from '../lib/store.jsx';
 import { TypeIcon } from './icons.jsx';
 import { viewFor } from './fields.jsx';
@@ -14,8 +14,8 @@ export default function Palette({ onClose }) {
   const [hi, setHi] = useState(0);
   const items = useMemo(() => {
     const s = q.toLowerCase().trim();
-    const recs = Object.values(ents).filter((e) => e.type !== 'map' && e.type !== 'param' && (!s || e.name.toLowerCase().includes(s) || (e.data.aliases || []).some((a) => a.toLowerCase().includes(s))))
-      .slice(0, 30).map((e) => ({ k: e.id, icon: <TypeIcon type={e.type} />, label: e.name, hint: TYPES[e.type]?.label || e.type, run: () => nav(viewFor(e.type), e.id) }));
+    const recs = Object.values(ents).filter((e) => e.type !== 'map' && e.type !== 'param' && !e.data.folder && (!s || e.name.toLowerCase().includes(s) || (e.data.aliases || []).some((a) => a.toLowerCase().includes(s))))
+      .slice(0, 30).map((e) => ({ k: e.id, icon: <TypeIcon type={e.type} />, label: e.name, hint: TYPES[e.type]?.label || (e.type === 'note' ? 'Note' : PRODUCTION[e.type]) || e.type, run: () => nav(viewFor(e.type), e.id) }));
     const views = VIEWS.filter(([, l]) => !s || l.toLowerCase().includes(s)).map(([v, l]) => ({ k: v, icon: <TypeIcon type={v === 'characters' ? 'character' : v} />, label: l, hint: 'Go to', run: () => nav(v) }));
     const acts = s ? [
       { k: 'ask', icon: <Sparkles size={16} className="ai" />, label: `Ask assistant: “${q}”`, hint: 'AI', run: () => { setAssistant(true); setTimeout(() => { const t = document.querySelector('.compose textarea'); if (t) { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, q); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); } }, 60); } },

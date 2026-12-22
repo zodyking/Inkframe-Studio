@@ -1,6 +1,8 @@
 // The story from the top down: series story script → arcs → chapter and episode summaries → scripts.
 // Every writer gets its place in that story from here, so chapters follow on from one another.
 
+import { plain } from './rich.js';
+
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
 const word = (e) => (e.type === 'chapter' ? 'Chapter' : 'Episode');
 export const unitName = (e) => `${word(e)} ${e.data.number ?? ''}`.trim();
@@ -22,7 +24,7 @@ export const siblings = (e, all) => {
 // What happens in a chapter or episode: its script once written, otherwise its summary.
 export function gist(e, max = 700) {
   const told = (e.data.script?.scenes || []).map((s) => String(s.summary || '').trim()).filter(Boolean).join(' ');
-  return clip(told || e.data.synopsis, max);
+  return clip(plain(told || e.data.synopsis), max);
 }
 
 export const bible = (series) => {

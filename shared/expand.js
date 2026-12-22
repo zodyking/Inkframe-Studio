@@ -57,7 +57,7 @@ export const canWrite = (f, value) => (f.parts && !isEmpty(value) ? missingParts
 export const sectionOf = (sections, k) => sections.find((s) => s.fields.some((f) => f.k === k));
 
 // ---------- Text outside the record sections ----------
-// Where: { at: 'series', k } | { at: 'arc', arc, k } | { at: 'unit', id, k } | { at: 'scene', id, scene, k }
+// Where: { at: 'series', k } | { at: 'arc', arc, k } | { at: 'unit', id, k } | { at: 'scene', id, scene, k } | { at: 'note', id, k }
 export const TEXTS = {
   'series.logline': { label: 'Logline', len: '1 sentence' },
   'series.genre': { label: 'Genre', len: '2-4 items, 1-2 words each', list: true },
@@ -71,6 +71,7 @@ export const TEXTS = {
   'arc.summary': { label: 'Arc', len: '2-3 sentences', hint: 'goal, conflict, how it ends' },
   'unit.moments': { label: 'Key moments', len: '4-6 items, 1 sentence each', list: true, hint: 'what happens, in order' },
   'unit.hook': { label: 'Ends on', len: '1 sentence', hint: 'the last image or line that makes people want the next one' },
+  'note.text': { label: 'File', len: '2-6 short paragraphs', hint: 'working notes for this story; keep headings and lists' },
   'scene.summary': { label: 'Scene summary', len: '1-3 sentences', hint: 'what happens in this scene and how it ends' },
 };
 export const textSpec = (w) => TEXTS[`${w?.at}.${w?.k}`];
@@ -80,7 +81,7 @@ export function readText(w, series, ents) {
   if (w.at === 'series') return series?.data?.[w.k] ?? '';
   if (w.at === 'arc') { const a = (series?.data?.arcs || []).find((x) => x.id === w.arc); return a && (a[w.k] ?? ''); }
   const e = ents[w.id]; if (!e) return undefined;
-  if (w.at === 'unit') return e.data[w.k] ?? '';
+  if (w.at === 'unit' || w.at === 'note') return e.data[w.k] ?? '';
   const s = scenesOf(e).find((x) => x.id === w.scene); return s && (s[w.k] ?? '');
 }
 // The same place in fresh data with a new value: series.data for series and arcs, record data for the rest.

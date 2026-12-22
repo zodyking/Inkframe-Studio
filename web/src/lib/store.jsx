@@ -46,10 +46,12 @@ export function StudioProvider({ children }) {
   }, []);
   useEffect(() => { if (route.sid && route.sid !== series?.id) load(route.sid).catch((e) => toast(e.message, 'error')); if (!route.sid) setSeries(null); }, [route.sid]);
 
-  const nav = useCallback((view, id, sub) => {
+  // swap: take the place of this address instead of adding a step to go back to.
+  const nav = useCallback((view, id, sub, swap) => {
     const sid = route.sid;
     if (view === 'library') { location.hash = ''; return; }
-    location.hash = `/s/${sid}/${view}${id ? '/' + id : ''}${sub ? '/' + sub : ''}`;
+    const to = `/s/${sid}/${view}${id ? '/' + id : ''}${sub ? '/' + sub : ''}`;
+    if (swap) location.replace(`#${to}`); else location.hash = to;
   }, [route.sid]);
 
   const flush = useCallback(async (id) => {

@@ -128,7 +128,7 @@ export async function writeText(sid, { where, instruction = '', signal } = {}) {
   const spec = textSpec(where); if (!spec) throw new Error('Unknown field');
   const { series, all, g } = load(sid), d = series.data || {}, base = readText(where, series, g);
   if (base === undefined) throw new Error('This was deleted');
-  const now = [].concat(base).map(text).filter(Boolean), e = g[where.id], lim = limitsIn(spec.len);
+  const now = [].concat(base).map(text).filter(Boolean), e = where.at === 'note' ? undefined : g[where.id], file = where.at === 'note' && g[where.id], lim = limitsIn(spec.len);
   const looks = ['artStyle', 'coloring', 'mangaStyle', 'animeStyle', 'negative'].filter((k) => k !== where.k && d[k]).map((k) => `${textSpec({ at: 'series', k }).label}: ${d[k]}`).join('\n');
   const arc = where.at === 'arc' && arcsOf(series).find((a) => a.id === where.arc);
   const scenes = e?.data.script?.scenes || [], at = scenes.findIndex((s) => s.id === where.scene);
@@ -140,6 +140,7 @@ Shape: ${spec.list ? '{"value":["item"]}' : '{"value":"text"}'}`;
     looks && `LOOK:\n${looks}`,
     !spec.look && !e && d.story && `STORY SCRIPT:\n${String(d.story).slice(0, 12000)}`,
     !spec.look && !e && arcsOf(series).length && `ARCS:\n${arcText(series)}`,
+    file && `This is the file "${file.name}" in the author's notes.`,
     arc && `This is arc ${arcsOf(series).indexOf(arc) + 1}, "${arc.name || 'untitled'}".`,
     e && `${titled(e)}\n${planText(e)}`, e && storyContext(series, all, e, { full: where.at === 'unit' }),
     at >= 0 && `SCENES:\n${scenes.map((s, i) => `${i + 1}. ${s.heading || 'Scene'}: ${s.summary || ''}`).join('\n')}\n\nThis is scene ${at + 1}:\n${scriptText({ scenes: [scenes[at]] }, (x) => g[x]?.name || x)}`,

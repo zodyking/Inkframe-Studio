@@ -2,18 +2,18 @@ import { Plus, Clapperboard } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { WorkRow } from '../ui/Flow.jsx';
-import { PlanButton, unitMeta } from './Story.jsx';
+import { PlanButton, unitMeta, useNewUnit } from './Story.jsx';
 import { EpisodeWorkspace } from './Editor.jsx';
 
 const len = (e) => (e.data.scenes || []).reduce((a, s) => a + s.shots.reduce((b, f) => b + (+f.duration || 0), 0), 0);
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 export default function Anime({ id }) {
-  const { byType, create, nav, series } = useStudio();
+  const { byType, series } = useStudio(), newUnit = useNewUnit();
   if (id) return <EpisodeEditor id={id} />;
   const eps = byType.episode || [], chs = byType.chapter || [];
   const adapted = new Set(eps.flatMap((e) => e.data.adapts || []));
-  const add = async (adapts = []) => { const n = (eps.at(-1)?.data.number || 0) + 1; const src = chs.find((c) => c.id === adapts[0]); const e = await create('episode', src ? src.name : `Episode ${n}`, { number: n, status: 'Idea', adapts, scenes: [], synopsis: src?.data.synopsis || '', moments: src?.data.moments || [], hook: src?.data.hook || '', cast: src?.data.cast || [], ...(src?.data.arc ? { arc: src.data.arc } : {}) }); nav('anime', e.id); };
+  const add = async (adapts = []) => { const src = chs.find((c) => c.id === adapts[0]); newUnit('episode', src ? { adapts, synopsis: src.data.synopsis || '', moments: src.data.moments || [], hook: src.data.hook || '', cast: src.data.cast || [], ...(src.data.arc ? { arc: src.data.arc } : {}) } : {}, src?.name); };
   return (
     <div className="page">
       <div className="page-h"><h1>Anime</h1><span className="sp" /><PlanButton type="episode" /><button className="btn pri" onClick={() => add()}><Plus size={16} />New episode</button></div>

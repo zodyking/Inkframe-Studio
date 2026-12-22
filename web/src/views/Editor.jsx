@@ -21,9 +21,9 @@ import { Modal, Spinner, useAsync, Confirm } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { FrameInspector } from './Frame.jsx';
-import { SummaryStage } from './Story.jsx';
+import { ToStory } from './Story.jsx';
 import { DraftSlot } from '../ui/Draft.jsx';
-import { ScriptStage, StaleBanner, DirectorCard, CueInspector } from './Pipeline.jsx';
+import { StaleBanner, DirectorCard, CueInspector } from './Pipeline.jsx';
 import { StepBar } from '../ui/Flow.jsx';
 import { currentStep } from '@shared/workflow.js';
 import './editor.css';
@@ -45,16 +45,10 @@ export function animeMode(e, sub) {
 }
 
 export function EpisodeWorkspace({ e }) {
-  const { route, nav } = useStudio();
+  const { route } = useStudio();
   const mode = animeMode(e, route.sub);
-  const setMode = (m) => nav('anime', e.id, m);
-  if (mode === 'edit') return <Editor key={e.id} e={e} step={route.sub} setMode={setMode} />;
-  return (
-    <div className="prod">
-      <StepBar e={e} stage={mode} go={(s) => setMode(s.sub)} />
-      {mode === 'summary' ? <SummaryStage e={e} /> : <ScriptStage e={e} medium="anime" />}
-    </div>
-  );
+  // Summary and script open on the Story page.
+  return mode === 'edit' ? <Editor key={e.id} e={e} step={route.sub} /> : <ToStory id={e.id} sub={mode} />;
 }
 
 // ---------- Undo: every change to the episode, coalesced into bursts ----------
@@ -96,7 +90,7 @@ function useClockValue(clock, hz = 8) {
 }
 
 // ---------- Editor ----------
-function Editor({ e, step, setMode }) {
+function Editor({ e, step }) {
   const { ents, update, assistant, setAssistant, toast, sid, remove, nav } = useStudio();
   const data = e.data;
   const tl = useMemo(() => cut(e), [data]);
@@ -231,7 +225,7 @@ function Editor({ e, step, setMode }) {
 
   return (
     <div className="prod ed">
-      <StepBar e={e} stage={stage} go={(s) => setMode(s.sub)} next={<button className="btn pri" onClick={() => setDlg('export')} disabled={empty}><Download size={15} />Export</button>}>
+      <StepBar e={e} stage={stage} go={(s) => nav(s.view, e.id, s.sub)} next={<button className="btn pri" onClick={() => setDlg('export')} disabled={empty}><Download size={15} />Export</button>}>
         <button className="btn sm ghost icon" onClick={hist.undo} disabled={!canUndo} title="Undo (Ctrl Z)"><Undo2 size={15} /></button>
         <button className="btn sm ghost icon" onClick={hist.redo} disabled={!canRedo} title="Redo (Ctrl Shift Z)"><Redo2 size={15} /></button>
       </StepBar>
@@ -239,7 +233,7 @@ function Editor({ e, step, setMode }) {
       <div className={'ed-grid' + (assistant ? ' wide-r' : '')}>
         <aside className="ed-left">
           <div className="ed-tabs">
-            <button className={left === 'script' ? 'on' : ''} onClick={() => setLeft('script')}><FileText size={14} />Script</button>
+            <button className={left === 'script' ? 'on' : ''} onClick={() => setLeft('script')}><FileText size={14} />Transcript</button>
             <button className={left === 'media' ? 'on' : ''} onClick={() => setLeft('media')}><ImageIcon size={14} />Shots</button>
             <button className={left === 'captions' ? 'on' : ''} onClick={() => setLeft('captions')}><Captions size={14} />Captions</button>
           </div>
@@ -278,7 +272,7 @@ function Editor({ e, step, setMode }) {
           tools={{ splitAt, del, dup, addShot, addCue, addTitle }} />
       </div>
 
-      {dlg === 'produce' && <Modal wide title="Produce" icon={<Clapperboard size={18} className="ai" />} onClose={() => { setDlg(null); if (step === 'production') setMode('edit'); }}><DirectorCard e={e} medium="anime" bare /></Modal>}
+      {dlg === 'produce' && <Modal wide title="Produce" icon={<Clapperboard size={18} className="ai" />} onClose={() => { setDlg(null); if (step === 'production') nav('anime', e.id, 'edit'); }}><DirectorCard e={e} medium="anime" bare /></Modal>}
       {dlg === 'export' && <ExportDialog e={e} tl={tl} cues={capCues} cfg={cfg} out={out} mix={mix} t={clock.t} onClose={() => setDlg(null)} run={run} />}
       {dlg === 'delete' && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(e.id); nav('anime'); }} onClose={() => setDlg(null)} />}
     </div>
@@ -576,7 +570,7 @@ function Clip({ cls, item, P, sel, drag, wave, children }) {
 
 // ---------- Interactive script ----------
 function CutScript({ e, tl, t, cfg, sel, select, run, stale, onRebuild }) {
-  const { ents, byType } = useStudio();
+  const { ents, byType, nav } = useStudio();
   const [view, setView] = useState('cut');
   const live = useRef();
   const cur = shotAt(tl, t);
@@ -589,14 +583,15 @@ function CutScript({ e, tl, t, cfg, sel, select, run, stale, onRebuild }) {
       <div className="row" style={{ marginBottom: 10 }}>
         <div className="seg sm">
           <button className={view === 'cut' ? 'on' : ''} onClick={() => setView('cut')}>Cut</button>
-          <button className={view === 'source' ? 'on' : ''} onClick={() => setView('source')}>Screenplay</button>
+          <button className={view === 'source' ? 'on' : ''} onClick={() => setView('source')}>Script</button>
         </div>
         <span className="sp" />
-        {view === 'cut' && <button className="btn ghost sm icon" title="Copy script" onClick={() => navigator.clipboard.writeText(cutText(e, ents))}><Copy size={14} /></button>}
+        {view === 'cut' && <button className="btn ghost sm icon" title="Copy transcript" onClick={() => navigator.clipboard.writeText(cutText(e, ents))}><Copy size={14} /></button>}
+        {view === 'source' && <button className="btn ghost sm" onClick={() => nav('story', e.id, 'script')}>Edit</button>}
       </div>
       {stale && <StaleBanner e={e} medium="anime" onRebuild={onRebuild} />}
       {view === 'source' ? (
-        (e.data.script?.scenes || []).length ? <pre className="cs-src">{scriptText(e.data.script, (x) => ents[x]?.name)}</pre> : <p className="dim small">No screenplay yet.</p>
+        (e.data.script?.scenes || []).length ? <pre className="cs-src">{scriptText(e.data.script, (x) => ents[x]?.name)}</pre> : <p className="dim small">No script yet.</p>
       ) : tl.shots.map((s) => {
         const f = s.f, header = s.scene !== lastScene; lastScene = s.scene;
         const scene = e.data.scenes[s.scene];
@@ -724,7 +719,7 @@ function CaptionsPanel({ e, tl, cfg, cues, run }) {
 
 // ---------- Inspector ----------
 function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
-  const { ents, byType, update } = useStudio();
+  const { ents, byType, update, nav } = useStudio();
   if (sel?.kind === 'cue' && tl.cues.some((c) => c.id === sel.id)) return <div className="ed-cue"><CueInspector e={e} id={sel.id} tl={tl} onClose={() => setSel(null)} /></div>;
   if (sel?.kind === 'title') {
     const x = tl.titles.find((y) => y.id === sel.id); if (!x) return null;
@@ -798,7 +793,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
         <div><b>{tl.shots.filter((s) => s.f.image || s.f.video).length}</b><span>With art</span></div>
         <div><b>{voiced}/{tl.lines.length}</b><span>Voiced</span></div>
       </div>
-      <div><label className="f">Summary</label><SmartText className="ta lg" value={e.data.synopsis || ''} onChange={(v) => setData({ synopsis: v })} placeholder="What happens in this episode?" /></div>
+      <div className="row">{['summary', 'script'].map((k) => <button key={k} className="btn sm" onClick={() => nav('story', e.id, k)}><FileText size={14} />{k === 'summary' ? 'Summary' : 'Script'}</button>)}</div>
       <div><label className="f">Adapts</label><div className="row wrap">{chs.map((c) => { const on = (e.data.adapts || []).includes(c.id); return <span key={c.id} className={'chip click' + (on ? ' vi' : '')} onClick={() => setData({ adapts: on ? e.data.adapts.filter((x) => x !== c.id) : [...(e.data.adapts || []), c.id] })}>Ch {c.data.number}</span>; })}{!chs.length && <span className="small mute">Anime original</span>}</div></div>
       <DraftSlot slot={`doc:${e.id}:scenes`}><button className="btn ai-btn" onClick={() => setAi(tl.shots.length ? { revise: true } : {})}><Wand2 size={14} />{tl.shots.length ? 'Revise cut with AI' : 'Cut with AI'}</button></DraftSlot>
       <button className="btn ghost sm danger" style={{ alignSelf: 'flex-start' }} onClick={onDelete}><Trash2 size={13} />Delete episode</button>

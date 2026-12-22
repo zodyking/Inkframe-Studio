@@ -376,6 +376,8 @@ function coerce(f, v) {
 export function normalizeData(type, data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
   if (type === 'param') return normalizeParam(data);
+  // A file or folder the user added on the Story page (shared/files.js).
+  if (type === 'note') return { ...data, folder: !!data.folder, parent: idOf(data.parent), text: str(data.text) };
   if (type === 'chapter' || type === 'episode') {
     const out = { ...data };
     if ('synopsis' in out) out.synopsis = str(out.synopsis);

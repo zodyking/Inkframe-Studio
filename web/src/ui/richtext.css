@@ -1,0 +1,64 @@
+/* Writing surface: toolbar, prose, script */
+.rt { position: relative; }
+.rt-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 0; margin-bottom: 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.rt-bar > button:not(.btn, .fai) { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: none; color: var(--dim); cursor: pointer; }
+.rt-bar > button:not(.btn, .fai):hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.rt-bar > button.on:not(.btn, .fai) { background: var(--text); color: var(--bg); }
+.rt-bar > button:disabled { opacity: .35; cursor: default; }
+.rt-bar > button.rt-kind { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 128px; padding: 0 8px 0 10px; font-weight: 600; color: var(--text); }
+.rt-bar > i { width: 1px; height: 20px; margin: 0 6px; background: var(--line2); }
+.rt-bar .btn, .rt-bar .draft-live { margin-left: 6px; }
+.rt-page { min-height: 46vh; cursor: text; }
+.rt.short .rt-page { min-height: 150px; }
+.rt .ProseMirror { outline: none; white-space: pre-wrap; overflow-wrap: break-word; font-size: 16.5px; line-height: 1.7; }
+.rt .ProseMirror > *:first-child { margin-top: 0; }
+.ProseMirror p, .rt-read p { margin: 0 0 1em; }
+.ProseMirror h1, .ProseMirror h2, .ProseMirror h3 { margin: 1.4em 0 .45em; }
+.ProseMirror h1 { font-size: 26px; } .ProseMirror h2 { font-size: 21px; } .ProseMirror h3 { font-size: 17.5px; }
+.ProseMirror ul, .ProseMirror ol, .rt-read ul, .rt-read ol { margin: 0 0 1em; padding-left: 26px; }
+.ProseMirror li p { margin: 0 0 .25em; } .ProseMirror li ul, .ProseMirror li ol { margin: 0; }
+.ProseMirror li::marker { color: var(--mute); }
+.ProseMirror blockquote, .rt-read blockquote { margin: 0 0 1em; padding: 2px 0 2px 18px; border-left: 4px solid var(--hi); }
+.ProseMirror blockquote p:last-child { margin: 0; }
+.ProseMirror hr, .rt-read hr { height: 2px; border: 0; margin: 1.6em 0; background: var(--line2); border-radius: 2px; }
+.ProseMirror hr.ProseMirror-selectednode { background: var(--acc2); }
+.rt-empty::before { content: attr(data-ph); float: left; height: 0; color: var(--mute); font-weight: inherit; pointer-events: none; }
+.rt-read { line-height: 1.6; max-width: 72ch; }
+.rt-read > *:last-child { margin-bottom: 0; }
+
+/* The highlighted entry is the one Enter picks, wherever the pointer rests. */
+.slash-menu > button:hover:not(.hi) { background: none; }
+
+/* Script: scenes, then lines with their kind in the margin */
+.script .ProseMirror { counter-reset: scene; }
+.script .sc-t { margin: 0; min-width: 2px; flex: 1; }
+.sc { counter-increment: scene; margin: 40px 0 6px; scroll-margin-top: 64px; }
+.sc-h { display: flex; align-items: flex-start; gap: 12px; }
+.sc-n { flex: none; width: 28px; height: 28px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; background: var(--hi); color: var(--hi-ink); font: 800 13px/1 var(--display); user-select: none; }
+.sc-n::before { content: counter(scene); }
+.sc .sc-t { font: 700 20px/1.5 var(--display); }
+.sc-more { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--mute); cursor: pointer; }
+.sc-more:hover { background: var(--hover); color: var(--text); }
+.sc-meta { display: flex; align-items: center; gap: 4px; margin: 2px 0 0 32px; font-size: 13.5px; user-select: none; }
+.sc-loc, .bt-spk { border: 0; background: none; padding: 2px 8px; border-radius: 6px; cursor: pointer; font-weight: 600; color: var(--link); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-loc:hover, .bt-spk:hover { background: var(--hover); }
+.sc-loc.unset, .bt-spk.unset { color: var(--mute); font-weight: 500; }
+.sc-time, .bt-dir { border: 0; outline: none; background: none; padding: 2px 8px; border-radius: 6px; font-size: 13.5px; color: var(--dim); max-width: 100%; }
+.sc-time:hover, .bt-dir:hover { background: var(--hover); }
+.sc-time:focus, .bt-dir:focus { background: var(--panel2); color: var(--text); }
+.sc-time::placeholder, .bt-dir::placeholder { color: var(--mute); }
+.sc-gist { margin: 4px 0 16px 40px; font-size: 15px; line-height: 1.6; color: var(--dim); }
+.bt { contain: layout style; display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 5px 0; margin-left: 40px; }
+.bt-k { justify-self: start; align-self: start; border: 0; background: none; padding: 5px 8px; margin-left: -8px; border-radius: 6px; font-size: 12.5px; line-height: 1.3; color: var(--mute); cursor: pointer; user-select: none; }
+.bt-k:hover { background: var(--hover); color: var(--text); }
+.bt-who { display: flex; align-items: baseline; margin-left: -8px; user-select: none; }
+.bt-who[hidden] { display: none; }
+.bt-spk { font: 700 15px/1.4 var(--display); color: var(--text); }
+.bt-dir { font-style: italic; }
+.bt.line .bt-b, .bt.thought .bt-b { padding-left: 14px; border-left: 3px solid var(--hi); }
+.bt.thought .bt-b { border-left-style: dotted; } .bt.thought .sc-t { font-style: italic; }
+.bt.caption .sc-t { background: var(--panel2); border-radius: 4px; padding: 4px 10px; font-size: 15px; }
+.bt.sfx .sc-t { font: 800 17px/1.5 var(--display); font-style: italic; }
+.bt.music .sc-t, .bt.transition .sc-t { color: var(--dim); }
+.bt.transition .sc-t { text-align: right; }
+@container doc (max-width: 560px) { .bt { grid-template-columns: 1fr; gap: 0; margin-left: 0; } .sc-gist, .sc-meta { margin-left: 0; } }
