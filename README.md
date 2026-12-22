@@ -1,59 +1,142 @@
 <div align="center">
 
-<img src="docs/promo/banner.webp" alt="Inkframe Studio: Create Anime & Manga Series With AI" width="100%">
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/hero.webp" alt="Inkframe Studio: Create Anime & Manga Series With AI" width="100%"></a>
 
-<br><br>
-
-<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/download-windows.svg" width="440" alt="Download for Windows"></a>
-
-<sub><b>Free</b> · Windows 10 / 11 · Portable, no install · <a href="https://github.com/zodyking/Inkframe-Studio/releases/latest">Release notes</a></sub>
-
-<br><br>
-
-<img src="docs/promo/character-editor.webp" alt="Design every character" width="100%">
-<img src="docs/promo/character.webp" alt="Build a cast fans remember" width="100%">
-<img src="docs/promo/world.webp" alt="Map whole worlds" width="100%">
-<img src="docs/promo/manga.webp" alt="Storyboard manga pages" width="100%">
-<img src="docs/promo/anime.webp" alt="Edit episodes on a timeline" width="100%">
-<img src="docs/promo/voice.webp" alt="Give every character a voice" width="100%">
-<img src="docs/promo/connections.webp" alt="Use the AI you already have" width="100%">
-
-</div>
-
-## An assistant that knows your story
-
-Ask for anything: "generate abilities for Kaito" finds Kaito and writes them. Prompts carry only what a task needs (who's in the shot, their outfit, what's been revealed so far), so you spend fewer tokens. Every change is versioned and undoable.
-
-## AI connections
-
-Everything works offline. Add any of these in **Settings › Connections**, then pick **Best quality**, **Balanced** or **Lowest cost**, or pin a provider and model per task (assistant, writing, quick tasks, images, voice, video).
-
-| | Text | Images | Voice | Video |
-|---|:---:|:---:|:---:|:---:|
-| ChatGPT (sign in with your plan) | ✓ | | | |
-| OpenRouter | ✓ | ✓ | | |
-| Anthropic | ✓ | | | |
-| OpenAI | ✓ | ✓ | ✓ | |
-| Google Gemini | ✓ | ✓ | ✓ | |
-| ElevenLabs | | | ✓ | |
-| fal | | ✓ | | ✓ |
-| Ollama / LM Studio / any OpenAI-compatible server (local) | ✓ | | | |
-| ComfyUI (local) | | ✓ | | |
-
-Model lists are read live from each provider; presets pick the newest match. Claude is API-key only: Anthropic's "Sign in with Claude" is login-only and doesn't let apps use a Claude plan.
-
-<div align="center">
 <br>
 
-### Start your series today
+### You have the story. Now you have the studio.
 
-<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/download-windows.svg" width="360" alt="Download for Windows"></a>
+Write it, cast it, draw it, animate it and cut it, all in one free Windows app.
+
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/download.webp" width="420" alt="Download for Windows"></a>
+
+<sub><b>Free</b> · Windows 10 and 11 · One file, nothing to install · <a href="https://github.com/zodyking/Inkframe-Studio/releases/latest">Latest release</a></sub>
 
 <br><br>
+
+<img src="docs/promo/flow.webp" alt="Write, design, draw, animate" width="100%">
+
 </div>
 
+## You know this feeling
+
+The fight in chapter 12 has been in your head for years. Then you open six different tools, your hero comes back with a new face in every picture, and the idea goes back in the drawer.
+
+Inkframe Studio keeps the whole series in one place. Your characters, your world and your story so far go into every page and every shot, so you spend your time on the scene and not on explaining it again.
+
+<br>
+
+<img src="docs/promo/cast.webp" alt="Draw them once. Cast them forever. One model sheet becomes every angle, cut out and ready." width="100%">
+
+- **Start from anything.** A name, a sentence, or a photo.
+- **Keep their look.** Hair, eye and skin colors are locked and written into every art prompt.
+- **Fill the cast.** Create several characters at once, then see them side by side at their real heights.
+- **Tie them together.** Over 300 kinds of relationship, from twin sister to sworn enemy.
+- **Get a wiki for free.** Every character has a finished wiki page you can export as a PDF.
+
+<br>
+
+<img src="docs/promo/world.webp" alt="Build the world they fight over. Maps, nations, clans, uniforms and lore, all linked." width="100%">
+
+- **Generate a map**, then draw borders and drop in cities.
+- **Give clans their own** ranks, uniforms and family traits.
+- **Rename anyone, anytime.** The new name shows up everywhere it was used.
+
+<br>
+
+<img src="docs/promo/manga.webp" alt="Your manga, page after page." width="100%">
+
+- **Go from summary to script to storyboard to art**, with one clear next step on every screen.
+- **Direct each panel:** shot, angle, cast, outfit, dialogue and sound effects.
+- **Work in black and white manga, still-image manga or color webtoon.** Print it or save it as a PDF.
+
+<br>
+
+<img src="docs/promo/anime.webp" alt="Now press play. An episode playing in the Inkframe Studio video editor." width="100%">
+
+- **Edit on a real timeline** with clips, dialogue, music, ambience and sound effects.
+- **Tell the director what to change** and it recuts the scene for you.
+- **See the estimated price first,** and set a spending limit for the episode.
+- **Export for** YouTube, Shorts, TikTok, Reels, X or widescreen cinema, up to 4K.
+
+<br>
+
+<img src="docs/promo/ai.webp" alt="Bring the AI you already use. Sign in, paste a key, or run it on your own PC." width="100%">
+
+The app is free. You pay only the AI service you choose, or nothing at all with models on your own PC.
+
 <details>
-<summary><b>Build from source</b></summary>
+<summary><b>What each service can do</b></summary>
+
+<br>
+
+| | Writing | Images | Video | Voices | Music and sound |
+|---|:---:|:---:|:---:|:---:|:---:|
+| ChatGPT (sign in with your plan) | ✓ | | | | |
+| OpenRouter (one key for almost everything) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Claude (Anthropic API key) | ✓ | | | | |
+| OpenAI | ✓ | ✓ | | ✓ | |
+| Google Gemini | ✓ | ✓ | | ✓ | |
+| ElevenLabs | | | | ✓ | ✓ |
+| fal | | ✓ | ✓ | | ✓ |
+| Ollama, LM Studio or any OpenAI-compatible server | ✓ | | | | |
+| ComfyUI | | ✓ | | | |
+
+OpenRouter makes music but not sound effects.
+
+</details>
+
+## Your series stays yours
+
+- **No Inkframe account.** Download it, open it, start.
+- **Stored on your PC.** Everything you make lives in one encrypted file in your Documents folder.
+- **You choose what AI sees.** Only the AI services you connect receive your prompts and pictures.
+- **Works offline.** Write, plan, organize and edit without a connection. Cloud AI needs one.
+
+## Questions
+
+<details>
+<summary><b>Do I need to know how to draw?</b></summary>
+<br>
+No. Describe what you want and direct the result. If you do draw, upload your own art and use it anywhere in the series.
+</details>
+
+<details>
+<summary><b>Can I try it without paying for AI?</b></summary>
+<br>
+Yes. Open the built-in sample series and look around. You can write, plan and edit without any AI connected, or connect free models that run on your own PC.
+</details>
+
+<details>
+<summary><b>Windows says it protected my PC. What now?</b></summary>
+<br>
+Windows shows this for new apps that aren't signed yet. If you downloaded the file from this page, choose <b>More info</b>, then <b>Run anyway</b>.
+</details>
+
+<details>
+<summary><b>Is there a Mac or Linux version?</b></summary>
+<br>
+The download is for Windows. On other systems you can run it from source, below.
+</details>
+
+<br>
+
+<div align="center">
+
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/start.webp" alt="Episode one is waiting." width="100%"></a>
+
+<br><br>
+
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/download.webp" width="420" alt="Download for Windows"></a>
+
+</div>
+
+<br>
+
+<details>
+<summary><b>For developers</b></summary>
+
+<br>
 
 ```sh
 npm install && npm run build && npm start   # http://127.0.0.1:8797
@@ -71,6 +154,13 @@ Everything you make (records, images, audio, video, settings and keys) lives in 
 
 </details>
 
-## Notices
+<details>
+<summary><b>Notices</b></summary>
+
+<br>
 
 ChatGPT sign-in uses OpenAI's Sign-in with ChatGPT DevKit (`server/vendor/chatgpt-devkit`), licensed for **noncommercial use only**. Remove that folder before any commercial release; the rest of the app keeps working.
+
+Claude connects with an API key only: Anthropic's "Sign in with Claude" is login-only and doesn't let apps use a Claude plan.
+
+</details>
