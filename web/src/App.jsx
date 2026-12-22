@@ -10,6 +10,7 @@ import Tasks from './ui/Tasks.jsx';
 import { Ring } from './ui/Flow.jsx';
 import { seriesSteps } from '@shared/workflow.js';
 import { JobsProvider } from './lib/jobs.jsx';
+import DraftHost from './views/Drafts.jsx';
 import Palette from './ui/Palette.jsx';
 import Home, { Library, Assets } from './views/Home.jsx';
 import { Story } from './views/Story.jsx';
@@ -122,6 +123,7 @@ function Shell() {
         <div className={'body' + (full ? ' fixed' : '')}><Boundary key={`${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
+      <Boundary><DraftHost key={route.sid} /></Boundary>
       {palette && <Palette onClose={() => setPalette(false)} />}
       <Toasts />
     </div>

@@ -19,6 +19,7 @@ export function StudioProvider({ children }) {
   const [assistant, setAssistant] = useState(() => localStorage.getItem('ink.assistant') === '1');
   const [settings, setSettings] = useState(null);
   const timers = useRef({}), pending = useRef({}), live = useRef({}), synced = useRef({}), saving = useRef({}), missed = useRef({});
+  const dirty = useRef(null), sending = useRef(false); // series edits not on the server yet
   live.current = ents;
 
   useEffect(() => { const f = () => setRoute(parseHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
@@ -35,10 +36,11 @@ export function StudioProvider({ children }) {
 
   // Adopt records from the server, keeping any with edits still on their way there.
   const take = useCallback((list) => setEnts((s) => Object.fromEntries(list.map((e) => { if (s[e.id] && (pending.current[e.id] || saving.current[e.id])) { missed.current[e.id] = true; return [e.id, s[e.id]]; } synced.current[e.id] = e.data; return [e.id, e]; }))), []);
+  const adopt = (n) => setSeries((s) => (s?.id === n.id && (dirty.current || sending.current) ? s : n));
   const load = useCallback(async (sid) => {
     const r = await api.get(`/series/${sid}`);
     if (!r.series) { location.hash = ''; return; }
-    setSeries(r.series);
+    adopt(r.series);
     take(r.entities);
   }, []);
   useEffect(() => { if (route.sid && route.sid !== series?.id) load(route.sid).catch((e) => toast(e.message, 'error')); if (!route.sid) setSeries(null); }, [route.sid]);
@@ -109,12 +111,25 @@ export function StudioProvider({ children }) {
   const refresh = useCallback(async (id) => {
     if (!id) return load(route.sid);
     const r = await api.get(`/series/${route.sid}`);
-    setSeries(r.series); take(r.entities);
+    adopt(r.series); take(r.entities);
   }, [route.sid, load]);
   const again = useRef(); again.current = () => refresh().catch(() => {});
-  const saveSeries = useCallback((patch) => {
-    setSeries((s) => { const n = { ...s, ...patch, data: { ...s.data, ...(patch.data || {}) } }; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(() => api.put(`/series/${n.id}`, { name: n.name, data: n.data }).catch((e) => toast(e.message, 'error')), 450); return n; });
+  const flushSeries = useCallback(async () => {
+    const n = dirty.current; if (!n) return;
+    dirty.current = null; sending.current = true;
+    try { await api.put(`/series/${n.id}`, { name: n.name, data: n.data }); } catch (e) { toast(e.message, 'error'); } finally { sending.current = false; }
   }, [toast]);
+  const saveSeries = useCallback((patch) => {
+    setSeries((s) => { const n = { ...s, ...patch, data: { ...s.data, ...(patch.data || {}) } }; dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
+  }, [flushSeries]);
+  // Resolves once everything typed is on the server, so AI work starts from what is on screen.
+  const saved = useCallback(async (id) => {
+    clearTimeout(timers.current.__s); await flushSeries();
+    for (let i = 0; id && i < 60 && (pending.current[id] || saving.current[id]); i++) {
+      if (saving.current[id]) await new Promise((ok) => setTimeout(ok, 50));
+      else { clearTimeout(timers.current[id]); await flush(id); }
+    }
+  }, [flush, flushSeries]);
 
   const byType = useMemo(() => {
     const m = {};
@@ -123,7 +138,7 @@ export function StudioProvider({ children }) {
     return m;
   }, [ents]);
 
-  const value = { route, nav, series, ents, byType, update, setField, create, remove, refresh, saveSeries, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
+  const value = { route, nav, series, ents, byType, update, setField, create, remove, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -13,7 +13,7 @@ import { SmartText } from '../ui/SmartText.jsx';
 import { currentStep } from '@shared/workflow.js';
 import './production.css';
 import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
-import { JobBar } from '../ui/Tasks.jsx';
+import { DraftSlot, Label } from '../ui/Draft.jsx';
 import { planOf, usd } from '@shared/budget.js';
 import { PlanBar, useEstimate, price } from './Plan.jsx';
 
@@ -39,48 +39,16 @@ export function StaleBanner({ e, medium, onRebuild }) {
   );
 }
 
-// ---------- AI draft / revise ----------
-// kind: script | pages | scenes. Shows the result for review before applying.
-export function AiDraft({ e, kind, scope, revise, initial = '', onApply, onClose }) {
-  const jobs = useJobs();
-  const { sid, ents } = useStudio();
-  const on = useConnected('text');
-  const [note, setNote] = useState(initial);
-  const [busy, run] = useAsync();
-  const [res, setRes] = useState(null);
-  const unit = kind === 'script' ? 'scene' : kind === 'pages' ? 'page' : 'scene';
-  const title = Number.isInteger(scope) ? `Redo ${unit} ${scope + 1}` : revise ? 'Revise with AI' : kind === 'script' ? 'Write script' : 'Storyboard from script';
-  const go = () => run(async () => { const r = await jobs.run('draft', { id: e.id, kind, instruction: note, revise, scope }); setRes(kind === 'script' ? r.patch.script.scenes : r.patch[kind]); });
-  const name = (id) => ents[id]?.name;
-  const live = busy ? jobs.find('draft', e.id) : null;
-  return (
-    <Modal wide title={title} icon={<Wand2 size={18} className="ai" />} onClose={onClose}
-      footer={res ? <><button className="btn ghost" onClick={() => setRes(null)}>Back</button><button className="btn pri" onClick={() => { onApply(res); onClose(); }}><Check size={15} />Apply</button></>
-        : <><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !on} onClick={go}>{busy ? <Spinner /> : <Sparkles size={15} />}{revise || Number.isInteger(scope) ? 'Revise' : 'Draft'}</button></>}>
-      {!on && <p className="dim">Connect a text model in Settings.</p>}
-      {live && <div className="row" style={{ marginBottom: 10 }}><JobBar job={live} style={{ flex: 1, width: 'auto' }} /><span className="small mute">{live.note || (live.total > 1 ? `Part ${Math.min(live.done + 1, live.total)} of ${live.total}` : 'Writing')}</span></div>}
-      {!res ? <SmartText className="ta lg" value={note} onChange={setNote} autoFocus placeholder={(kind === 'script' ? (revise ? 'What should change?' : 'Direction — length, structure, the ending you want') : 'Direction — pacing, page turns, shots to linger on') + '  ·  / to insert'} />
-        : <div className="col">{res.map((x, i) => kind === 'script'
-          ? <div key={x.id} className="item" style={{ padding: 12 }}><b>{(Number.isInteger(scope) ? scope : i) + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{x.summary}</div>
-            {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{name(b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {b.text}</> : <><span className="mute">[{b.kind}]</span> {b.text}</>}</div>)}</div>
-          : kind === 'pages'
-            ? <div key={x.id} className="item" style={{ padding: 12 }}><b>Page {(Number.isInteger(scope) ? scope : i) + 1}</b> <span className="chip">{x.layout}</span>{x.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action}{(f.dialogue || []).map((d) => <span key={d.id} className="dim"> — {name(d.speaker) || d.kind}: “{d.text}”</span>)}</div>)}</div>
-            : <div key={x.id} className="item" style={{ padding: 12 }}><b>{(Number.isInteger(scope) ? scope : i) + 1}. {x.summary}</b> <span className="mute small">{name(x.location)} {x.time}</span>{x.shots.map((f) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{f.shot} · {f.move} · {f.duration}s{f.key ? ' · key' : ''}</span> {f.action}{(f.dialogue || []).map((d) => <span key={d.id} className="dim"> — {name(d.speaker)}: “{d.text}”</span>)}</div>)}</div>)}</div>}
-    </Modal>
-  );
-}
-
-// Apply an AI result to a list field, whole or at one index.
-export const mergeDraft = (cur, res, scope) => (Number.isInteger(scope) ? cur.map((x, i) => (i === scope ? res[0] || x : x)) : res);
-
 // ---------- Script stage ----------
 export function ScriptStage({ e, medium }) {
+  const { ask } = useJobs();
+  const setAi = (x) => ask({ kind: 'draft', args: { id: e.id, kind: 'script', ...x } });
   const { update, ents, toast, nav, route } = useStudio();
   const stale = stageState(e).script.status === 'stale';
   const [si, setSi] = useState(0);
-  const [ai, setAi] = useState(null);
   const scenes = e.data.script?.scenes || [];
   const scene = scenes[Math.min(si, scenes.length - 1)];
+  useEffect(() => { if (si && si >= scenes.length) setSi(Math.max(0, scenes.length - 1)); }, [scenes.length]);
   const setData = (fn) => update(e.id, (cur) => ({ ...cur, data: fn(cur.data) }));
   const setScenes = (fn) => setData((d) => ({ ...d, script: { ...(d.script || {}), scenes: fn(d.script?.scenes || []) } }));
   const setScene = (patch) => setScenes((ss) => ss.map((s, i) => (i === si ? { ...s, ...patch } : s)));
@@ -104,32 +72,31 @@ export function ScriptStage({ e, medium }) {
           {stale && <div className="banner warn" style={{ marginBottom: 14 }}>
             <AlertTriangle size={15} /><span className="sp">Summary changed since this script was written.</span>
             <button className="btn sm" onClick={() => setData((d) => ({ ...d, stages: writtenFrom({ ...e, data: d }) }))}>Keep as is</button>
-            <button className="btn sm ai-btn" onClick={() => setAi({ revise: true, initial: 'Update the script to match the current summary.' })}><Wand2 size={13} />Update from summary</button>
+            <button className="btn sm ai-btn" onClick={() => setAi({ revise: true, instruction: 'Update the script to match the current summary.' })}><Wand2 size={13} />Update from summary</button>
           </div>}
           <div className="row"><label className="f sp">Summary</label><button className="btn sm ghost" onClick={() => nav(route.view, e.id, 'summary')}><Pencil size={13} />{e.data.synopsis ? 'Edit' : 'Add'}</button></div>
           {e.data.synopsis && <p className="script-sum">{e.data.synopsis}</p>}
           <div className="row wrap" style={{ marginTop: 10 }}>
             <label className="small mute row" style={{ gap: 6 }}>Length <input className="inp" type="number" min="1" style={{ width: 70 }} value={e.data[target[0]] ?? target[2]} onChange={(ev) => setData((d) => ({ ...d, [target[0]]: +ev.target.value }))} /> {target[1]}</label>
             <span className="sp" />
-            {scenes.length > 0 && <button className="btn sm" onClick={() => setAi({ revise: true })}><Wand2 size={14} />Revise with AI</button>}
-            {scenes.length > 0 && <button className="btn sm" onClick={() => setAi({})}><Sparkles size={14} />Rewrite</button>}
+            {scenes.length > 0 && <DraftSlot sm slot={`doc:${e.id}:script`}><button className="btn sm" onClick={() => setAi({ revise: true })}><Wand2 size={14} />Revise with AI</button><button className="btn sm" onClick={() => setAi({})}><Sparkles size={14} />Rewrite</button></DraftSlot>}
             {scenes.length > 0 && <button className="btn sm" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={14} /></button>}
           </div>
         </div>
 
-        {!scene ? <div className="empty"><h3>No script yet</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />Write with AI</button></div></div> : (
+        {!scene ? <div className="empty"><h3>No script yet</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><DraftSlot slot={`doc:${e.id}:script`}><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />Write with AI</button></DraftSlot></div></div> : (
           <div className="doc screenplay">
             <div className="row">
               <input className="inp bare slug" value={scene.heading || ''} onChange={(ev) => setScene({ heading: ev.target.value })} placeholder={`Scene ${si + 1}`} />
               <button className="btn sm ghost icon" onClick={() => moveScene(-1)} title="Move up"><ArrowUp size={14} /></button>
               <button className="btn sm ghost icon" onClick={() => moveScene(1)} title="Move down"><ArrowDown size={14} /></button>
-              <button className="btn sm ai-btn" onClick={() => setAi({ scope: si })}><Wand2 size={13} />Redo scene</button>
+              <DraftSlot sm slot={`doc:${e.id}:script:${scene.id}`}><button className="btn sm ai-btn" onClick={() => setAi({ part: scene.id })}><Wand2 size={13} />Redo scene</button></DraftSlot>
               <button className="btn sm ghost icon danger" onClick={() => { setScenes((ss) => ss.filter((_, i) => i !== si)); setSi(Math.max(0, si - 1)); }} title="Delete scene"><Trash2 size={14} /></button>
             </div>
             <div className="fluid" style={{ margin: '8px 0 14px' }}>
               <div><label className="f">Location</label><RefField type="location" value={scene.location} onChange={(v) => setScene({ location: v })} /></div>
               <div><label className="f">Time</label><input className="inp" value={scene.time || ''} onChange={(ev) => setScene({ time: ev.target.value })} placeholder="Night" /></div>
-              <div style={{ gridColumn: '1/-1' }}><label className="f">Summary</label><SmartText value={scene.summary || ''} onChange={(v) => setScene({ summary: v })} /></div>
+              <div style={{ gridColumn: '1/-1' }}><Label text={{ at: 'scene', id: e.id, scene: scene.id, k: 'summary' }}>Summary</Label><SmartText value={scene.summary || ''} onChange={(v) => setScene({ summary: v })} /></div>
             </div>
             {scene.beats.map((b, k) => (
               <div key={b.id} className={'beat ' + b.kind}>
@@ -152,7 +119,6 @@ export function ScriptStage({ e, medium }) {
           </div>
         )}
       </div>
-      {ai && <AiDraft e={e} kind="script" {...ai} onClose={() => setAi(null)} onApply={(res) => { setScenes((cur) => mergeDraft(cur, res, ai.scope)); if (!Number.isInteger(ai.scope)) { setData((d) => ({ ...d, stages: writtenFrom({ ...e, data: d }) })); setSi(0); } }} />}
     </div>
   );
 }

@@ -7,6 +7,8 @@ import { mentionContext } from '../../shared/mentions.js';
 import { scriptText } from '../../shared/director.js';
 import { bible, arcsOf, arcText, storyContext, castFor, roster, gist, titled, unitName, isBlank, inOrder, planText, hasDefaultName, STORY_RULE } from '../../shared/story.js';
 import { sceneContext } from '../../shared/compile.js';
+import { EXPAND_RULE, textSpec, readText } from '../../shared/expand.js';
+import { limitsIn, sentencesIn, clip } from '../../shared/fit.js';
 
 const JSON_RULE = 'Reply with JSON only. No commentary.';
 const text = (v) => (typeof v === 'string' ? v.trim() : Array.isArray(v) ? v.map(text).filter(Boolean).join('\n\n') : '');
@@ -41,9 +43,10 @@ export async function writeStory(sid, { instruction = '', revise, signal } = {})
   const told = inOrder(all.filter((e) => ['chapter', 'episode'].includes(e.type) && gist(e)));
   const worlds = all.filter((e) => e.type === 'world' || e.type === 'faction').slice(0, 12).map((e) => `${e.name}: ${text(e.data.summary)}${e.data.powerSystem ? ` Power system: ${e.data.powerSystem}` : ''}`).join('\n');
   const blank = [!d.logline && '"logline":"one sentence"', !d.genre?.length && '"genre":["2-4 items"]', !d.tone && '"tone":"2-6 words"'].filter(Boolean);
-  const cur = revise && (d.story || arcsOf(series).length);
+  const cur = d.story || arcsOf(series).length;
+  const grow = instruction.trim() ? '' : ` ${EXPAND_RULE} Turn notes and fragments into finished prose.`;
   const system = `You are the head writer of an anime and manga series. ${bible(series)}
-${cur ? 'Revise the story script below. Keep everything the direction does not ask to change, and keep arc names that still fit.' : 'Write the story script for the whole series: the overall story that every chapter and episode will follow.'} Tell it in prose from beginning to end, in 5 to 9 short paragraphs: the opening situation, what sets things off, how the conflict grows, the turning points, the climax and the ending. Say what the leads want, how they change, and give away every secret, because this is for the writers. Then split it into 3 to 6 arcs in order. ${all.some((e) => e.type === 'character') ? 'Build it around the existing characters, by the names given. Refer to any new role by description.' : 'Name the leads.'} ${told.length ? 'Chapters and episodes already written are canon; the story must fit them.' : ''} ${JSON_RULE}
+${cur ? 'Revise the story script below. Keep everything the direction does not ask to change, and keep arc names that still fit.' + grow : 'Write the story script for the whole series: the overall story that every chapter and episode will follow.'} Tell it in prose from beginning to end, in 5 to 9 short paragraphs: the opening situation, what sets things off, how the conflict grows, the turning points, the climax and the ending. Say what the leads want, how they change, and give away every secret, because this is for the writers. Then split it into 3 to 6 arcs in order. ${all.some((e) => e.type === 'character') ? 'Build it around the existing characters, by the names given. Refer to any new role by description.' : 'Name the leads.'} ${told.length ? 'Chapters and episodes already written are canon; the story must fit them.' : ''} ${JSON_RULE}
 Shape: {${[...blank, '"story":"paragraphs separated by blank lines"', '"arcs":[{"name":"2-5 words","summary":"2-3 sentences: goal, conflict, how it ends"}]'].join(',')}}`;
   const user = [
     instruction && `Direction: ${instruction}`,
@@ -61,7 +64,7 @@ Shape: {${[...blank, '"story":"paragraphs separated by blank lines"', '"arcs":[{
   if (!d.logline && text(out.logline)) patch.logline = text(out.logline);
   if (!d.tone && text(out.tone)) patch.tone = text(out.tone);
   if (!d.genre?.length && list(out.genre).length) patch.genre = list(out.genre);
-  return { patch, model };
+  return { patch, model, base: { story: d.story || '', arcs: old } };
 }
 
 const PLAN_SHAPE = '"title":"2-6 words","summary":"3-5 sentences: what happens, start to finish","moments":["4-6 key moments in order, one sentence each"],"hook":"the last image or line that makes people want the next one","cast":["names of characters who appear"]';
@@ -75,21 +78,24 @@ export async function planUnits(sid, { type = 'chapter', count = 5, arc = '', in
   const lastTold = Math.max(0, ...mine.filter((e) => !isBlank(e)).map((e) => +e.data.number || 0));
   const slots = mine.filter((e) => isBlank(e) && (+e.data.number || 0) > lastTold).slice(0, n).map((e) => ({ id: e.id, number: +e.data.number }));
   for (let k = Math.max(0, ...mine.map((e) => +e.data.number || 0)); slots.length < n;) slots.push({ number: ++k });
+  // Slots the user has started on (a title, a moment, an ending) are planned around those notes.
+  const noted = slots.map((s) => s.id && g[s.id]).filter((e) => e && (!hasDefaultName(e) || e.data.moments?.length || e.data.hook)).map((e) => `${titled(e)}\n${planText(e).replace(/^Summary: \n?/, '')}`.trim()).join('\n\n');
   const what = type === 'chapter' ? 'chapter' : 'episode', here = { id: '', type, name: '', data: { number: slots[0].number, arc } };
   const source = type === 'episode' ? inOrder(all.filter((e) => e.type === 'chapter' && gist(e))) : [];
   const system = `You are the head writer planning the ${type === 'chapter' ? 'manga chapters' : 'anime episodes'} of a series. ${bible(series)}
-Plan ${n} ${what}${n > 1 ? 's' : ''}, numbered ${slots.map((s) => s.number).join(', ')}. ${pick ? `They all belong to the arc "${pick.name}".` : arcs.length ? 'Say which arc each one belongs to, moving through the arcs in order.' : ''} Each has its own goal, obstacle and turn, and the ending of one sets up the next. ${source.length ? 'The manga chapters are the source: an episode may adapt one or more of them, in order; list their numbers in adapts.' : ''} ${STORY_RULE} Only characters from this story may be named. ${JSON_RULE}
+Plan ${n} ${what}${n > 1 ? 's' : ''}, numbered ${slots.map((s) => s.number).join(', ')}. ${pick ? `They all belong to the arc "${pick.name}".` : arcs.length ? 'Say which arc each one belongs to, moving through the arcs in order.' : ''} Each has its own goal, obstacle and turn, and the ending of one sets up the next. ${source.length ? 'The manga chapters are the source: an episode may adapt one or more of them, in order; list their numbers in adapts.' : ''} ${STORY_RULE} Only characters from this story may be named.${noted ? ` Some already have the author's notes: the plan must use them. ${EXPAND_RULE}` : ''} ${JSON_RULE}
 Shape: {"list":[{"number":${slots[0].number},${PLAN_SHAPE}${arcs.length && !pick ? ',"arc":"arc name"' : ''}${source.length ? ',"adapts":[1]' : ''}}]}`;
   const user = [
     instruction && `Direction: ${instruction}`, storyContext(series, all, here),
     source.length && `MANGA CHAPTERS:\n${source.map((e) => `${titled(e)}: ${gist(e, 400)}`).join('\n')}`,
-    roster(g), mentionContext(instruction, g),
+    noted && `AUTHOR'S NOTES:\n${noted}`, roster(g), mentionContext(instruction, g),
   ].filter(Boolean).join('\n\n');
   const { out, model } = await ask({ task: 'storyPlan', kind: 'plan', system, user, signal, maxTokens: Math.min(16000, 2000 + n * 700), ok: (o) => Array.isArray(o.list) && o.list.some((x) => text(x?.summary)) });
   const units = out.list.filter((x) => text(x?.summary)).slice(0, n).map((x, i) => {
     const a = pick || arcs.find((y) => text(y.name).toLowerCase() === text(x.arc).toLowerCase());
     const adapts = source.length && Array.isArray(x.adapts) ? x.adapts.map((k) => source.find((e) => +e.data.number === +k)?.id).filter(Boolean) : [];
-    return { ...slots[i], name: text(x.title) || `${unitName({ type, data: slots[i] })}`, data: { synopsis: text(x.summary), moments: list(x.moments), hook: text(x.hook), cast: castIds(all, x.cast), ...(a ? { arc: a.id } : {}), ...(adapts.length ? { adapts } : {}) } };
+    const own = slots[i].id && g[slots[i].id];
+    return { ...slots[i], name: (own && !hasDefaultName(own) && own.name) || text(x.title) || `${unitName({ type, data: slots[i] })}`, data: { synopsis: text(x.summary), moments: list(x.moments), hook: text(x.hook), cast: castIds(all, x.cast), ...(a ? { arc: a.id } : {}), ...(adapts.length ? { adapts } : {}) } };
   });
   return { type, units, model };
 }
@@ -104,7 +110,7 @@ export async function writeSummary(sid, { id, from = 'story', instruction = '', 
   const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
   const cast = castFor(e, g, instruction);
   const system = `You are the head writer of a series. ${bible(series)}
-${recap ? `Summarize ${what} exactly as written below. Add nothing that is not in it.` : `${planText(e).replace(/^Summary: $/, '') ? `Improve the plan for ${what}, keeping its ideas and following the direction.` : `Plan ${what}.`} Give it its own goal, obstacle and turn. ${STORY_RULE}`} Only characters from this story may be named. ${JSON_RULE}
+${recap ? `Summarize ${what} exactly as written below. Add nothing that is not in it.` : `${planText(e).replace(/^Summary: $/, '') ? `Improve the plan for ${what}, keeping its ideas and following the direction. ${EXPAND_RULE}` : `Plan ${what}.`} Give it its own goal, obstacle and turn. ${STORY_RULE}`} Only characters from this story may be named. ${JSON_RULE}
 Shape: {${PLAN_SHAPE}}`;
   const user = recap ? `${titled(e)}\n\n${script.slice(0, 60000)}` : [
     `${titled(e)}\n${planText(e)}`, instruction && `Direction: ${instruction}`,
@@ -113,5 +119,36 @@ Shape: {${PLAN_SHAPE}}`;
   ].filter(Boolean).join('\n\n');
   const { out, model } = await ask({ task: 'storyPlan', kind: 'summary', system, user, signal, maxTokens: 3000, ok: (o) => text(o.summary) });
   const who = castIds(all, out.cast);
-  return { patch: { synopsis: text(out.summary), moments: list(out.moments), hook: text(out.hook), ...(who.length ? { cast: who } : {}) }, name: hasDefaultName(e) ? text(out.title) : '', recap: !!recap, model };
+  return { patch: { synopsis: text(out.summary), moments: list(out.moments), hook: text(out.hook), ...(who.length ? { cast: who } : {}) }, name: hasDefaultName(e) ? text(out.title) : '', recap: !!recap, model, base: { synopsis: e.data.synopsis || '', moments: e.data.moments || [], hook: e.data.hook || '' } };
+}
+
+// One text box outside the record sections: premise, look, an arc, a scene summary. Blank ones are written,
+// filled ones are expanded. where: see shared/expand.js.
+export async function writeText(sid, { where, instruction = '', signal } = {}) {
+  const spec = textSpec(where); if (!spec) throw new Error('Unknown field');
+  const { series, all, g } = load(sid), d = series.data || {}, base = readText(where, series, g);
+  if (base === undefined) throw new Error('This was deleted');
+  const now = [].concat(base).map(text).filter(Boolean), e = g[where.id], lim = limitsIn(spec.len);
+  const looks = ['artStyle', 'coloring', 'mangaStyle', 'animeStyle', 'negative'].filter((k) => k !== where.k && d[k]).map((k) => `${textSpec({ at: 'series', k }).label}: ${d[k]}`).join('\n');
+  const arc = where.at === 'arc' && arcsOf(series).find((a) => a.id === where.arc);
+  const scenes = e?.data.script?.scenes || [], at = scenes.findIndex((s) => s.id === where.scene);
+  const system = `You are the head writer of an anime and manga series. ${bible(series)}
+Write one field: "${spec.label}"${spec.hint ? ` (${spec.hint})` : ''}. Length: ${spec.len}${now.length && !lim.words ? ', or longer if the author already wrote more' : ''}. ${now.length ? EXPAND_RULE : 'Make it specific to this story.'} ${spec.look ? 'Describe only the drawing style, never plot or characters.' : `${STORY_RULE} Only characters from this story may be named.`} ${JSON_RULE}
+Shape: ${spec.list ? '{"value":["item"]}' : '{"value":"text"}'}`;
+  const user = [
+    now.length && `CURRENT TEXT:\n${now.join('\n')}`, instruction && `Direction: ${instruction}`,
+    looks && `LOOK:\n${looks}`,
+    !spec.look && !e && d.story && `STORY SCRIPT:\n${String(d.story).slice(0, 12000)}`,
+    !spec.look && !e && arcsOf(series).length && `ARCS:\n${arcText(series)}`,
+    arc && `This is arc ${arcsOf(series).indexOf(arc) + 1}, "${arc.name || 'untitled'}".`,
+    e && `${titled(e)}\n${planText(e)}`, e && storyContext(series, all, e, { full: where.at === 'unit' }),
+    at >= 0 && `SCENES:\n${scenes.map((s, i) => `${i + 1}. ${s.heading || 'Scene'}: ${s.summary || ''}`).join('\n')}\n\nThis is scene ${at + 1}:\n${scriptText({ scenes: [scenes[at]] }, (x) => g[x]?.name || x)}`,
+    !spec.look && roster(g),
+  ].filter(Boolean).join('\n\n');
+  const read = (o) => (spec.list ? list(o.value) : text(o.value));
+  const { out, model } = await ask({ task: 'records', kind: 'text', system, user, signal, maxTokens: 2500, ok: (o) => read(o).length });
+  // Same length rules as record fields; the author's own longer prose sets its own limit.
+  const cap = (s, old) => clip(s, lim.sentences && old ? { ...lim, sentences: Math.max(lim.sentences, sentencesIn(old).length + 2) } : lim);
+  const got = read(out);
+  return { value: spec.list ? got.map((x) => cap(x, '')).slice(0, Math.max(lim.items || 99, now.length)) : lim.words && now.length && now[0].split(/\s+/).length > lim.words ? got : cap(got, now[0]), base, model };
 }

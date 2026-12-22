@@ -1,15 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, LayoutGrid, Wand2, Check } from 'lucide-react';
 import { PAGE_LAYOUTS } from '@shared/schema.js';
-import { useStudio, useConnected } from '../lib/store.jsx';
-import { api, assetUrl } from '../lib/api.js';
-import { AutoText, Modal, Spinner, useAsync, Confirm, Menu, useMenu } from '../ui/kit.jsx';
+import { useStudio } from '../lib/store.jsx';
+import { assetUrl } from '../lib/api.js';
+import { Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { StepBar, WorkRow } from '../ui/Flow.jsx';
-import { SummaryStage, PlanUnits, unitMeta } from './Story.jsx';
-import { useStage, ScriptStage, ProductionStage, DeliveryStage, StaleBanner, AiDraft, mergeDraft } from './Pipeline.jsx';
-import { builtFrom, layoutFor } from '@shared/director.js';
-import { formatOf } from '@shared/schema.js';
+import { SummaryStage, PlanButton, unitMeta } from './Story.jsx';
+import { useStage, ScriptStage, ProductionStage, DeliveryStage, StaleBanner } from './Pipeline.jsx';
+import { useJobs } from '../lib/jobs.jsx';
+import { DraftSlot } from '../ui/Draft.jsx';
 
 export const STATUSES = ['Idea', 'Script', 'Thumbnails', 'Pencils', 'Inks', 'Done'];
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -18,17 +18,15 @@ const rects = (p) => PAGE_LAYOUTS[p.layout] || PAGE_LAYOUTS['4'];
 
 export default function Manga({ id }) {
   const { byType, create, nav, series } = useStudio();
-  const [plan, setPlan] = useState(false);
   if (id) return <ChapterEditor id={id} />;
   const chs = byType.chapter || [];
   const add = async () => { const n = (chs.at(-1)?.data.number || 0) + 1; const e = await create('chapter', `Chapter ${n}`, { number: n, status: 'Idea', pages: [] }); nav('manga', e.id); };
   return (
     <div className="page">
-      <div className="page-h"><h1>Manga</h1><span className="sp" /><button className="btn" onClick={() => setPlan(true)}><Wand2 size={15} />Plan chapters</button><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
-      {!chs.length ? <div className="empty"><div className="ico"><BookOpen size={28} /></div><h3>Start your first chapter</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={add}><Plus size={16} />New chapter</button><button className="btn pri" onClick={() => setPlan(true)}><Wand2 size={15} />Plan chapters</button></div></div> : (
+      <div className="page-h"><h1>Manga</h1><span className="sp" /><PlanButton type="chapter" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
+      {!chs.length ? <div className="empty"><div className="ico"><BookOpen size={28} /></div><h3>Start your first chapter</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={add}><Plus size={16} />New chapter</button><PlanButton type="chapter" pri /></div></div> : (
         <div className="wlist">{chs.map((c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={unitMeta(series, c, c.data.pages?.length ? `${c.data.pages.length} pages` : '')} />)}</div>
       )}
-      {plan && <PlanUnits type="chapter" onClose={() => setPlan(false)} />}
     </div>
   );
 }
@@ -69,11 +67,14 @@ function Storyboard({ id, state }) {
   const e = ents[id];
   const [pi, setPi] = useState(0);
   const [fi, setFi] = useState(0);
-  const [aiOpen, setAiOpen] = useState(null);
+  const { ask } = useJobs();
+  const setAiOpen = (x) => ask({ kind: 'draft', args: { id, kind: 'pages', ...x } });
   const [confirm, setConfirm] = useState(false);
   const lay = useMenu();
+  // A draft applied from anywhere can leave fewer pages than the one open here.
+  const count = e?.data.pages?.length || 0;
+  useEffect(() => { if (pi && pi >= count) { setPi(Math.max(0, count - 1)); setFi(0); } }, [count]);
   if (!e) return null;
-  const fmt = formatOf('manga', e.data.format);
   const hasScript = (e.data.script?.scenes || []).length > 0;
   const st = state.board.status;
   const pages = e.data.pages || [];
@@ -99,10 +100,10 @@ function Storyboard({ id, state }) {
       </div>
 
       <div className="stage">
-        {st === 'stale' && <StaleBanner e={e} medium="manga" onRebuild={() => setAiOpen({ revise: true, initial: 'Update the storyboard to match the current script.' })} />}
+        {st === 'stale' && <StaleBanner e={e} medium="manga" onRebuild={() => setAiOpen({ revise: true, instruction: 'Update the storyboard to match the current script.' })} />}
         <div className="row wrap" style={{ width: 'min(680px, 100%)' }}>
-          <button className="btn sm ai-btn" onClick={() => setAiOpen(pages.length ? { revise: true } : {})}><Wand2 size={14} />{pages.length ? 'Revise with AI' : hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button>
-          {page && <button className="btn sm ai-btn" onClick={() => setAiOpen({ scope: Math.min(pi, pages.length - 1) })}><Wand2 size={14} />Redo page</button>}
+          {pages.length > 0 && <DraftSlot sm slot={`doc:${id}:pages`}><button className="btn sm ai-btn" onClick={() => setAiOpen({ revise: true })}><Wand2 size={14} />Revise with AI</button></DraftSlot>}
+          {page && <DraftSlot sm slot={`doc:${id}:pages:${page.id}`}><button className="btn sm ai-btn" onClick={() => setAiOpen({ part: page.id })}><Wand2 size={14} />Redo page</button></DraftSlot>}
           {page && <><button className="btn sm" onClick={lay.open}><LayoutGrid size={14} />Layout</button>
             <button className="btn sm icon" onClick={() => move(-1)} title="Move page up"><ArrowUp size={14} /></button>
             <button className="btn sm icon" onClick={() => move(1)} title="Move page down"><ArrowDown size={14} /></button>
@@ -110,7 +111,7 @@ function Storyboard({ id, state }) {
         </div>
         {lay.anchor && <Menu anchor={lay.anchor} onClose={lay.close} width={300}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, padding: 6 }}>{Object.keys(PAGE_LAYOUTS).map((k) => <div key={k} className="mthumb" style={{ background: '#e9e5dc' }} onClick={() => { setLayout(k); lay.close(); }}><PageMini page={{ layout: k }} /></div>)}</div></Menu>}
         {!page ? (
-          <div className="empty"><h3>No pages yet</h3><p>Add a page or let AI storyboard the summary.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={() => addPage()}><Plus size={15} />Add page</button><button className="btn pri" onClick={() => setAiOpen({})}><Sparkles size={15} />{hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button></div></div>
+          <div className="empty"><h3>No pages yet</h3><p>Add a page or let AI storyboard the summary.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={() => addPage()}><Plus size={15} />Add page</button><DraftSlot slot={`doc:${id}:pages`}><button className="btn pri" onClick={() => setAiOpen({})}><Sparkles size={15} />{hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button></DraftSlot></div></div>
         ) : (
           <>
             <div className="mpage">
@@ -129,11 +130,6 @@ function Storyboard({ id, state }) {
         {frame ? <><div className="row" style={{ marginBottom: 12 }}><b className="sp">Panel {fi + 1}</b><span className="small mute">Page {pi + 1}</span></div>
           <FrameInspector e={e} path={`p${pi}.f${fi}`} frame={frame} medium="manga" onChange={setFrame} /></> : <p className="dim">Select a panel.</p>}
       </div>
-      {aiOpen && <AiDraft e={e} kind="pages" {...aiOpen} onClose={() => setAiOpen(null)} onApply={(res) => {
-        const fit = fmt.autoLayout ? res.map((p) => ({ ...p, layout: layoutFor(p.panels.length) })) : res;
-        setData((d) => { const next = { ...d, pages: mergeDraft(d.pages || [], fit, aiOpen.scope) }; return { ...next, stages: Number.isInteger(aiOpen.scope) ? next.stages : builtFrom({ ...e, data: next }) }; });
-        if (!Number.isInteger(aiOpen.scope)) { setPi(0); setFi(0); }
-      }} />}
       {confirm && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(id); nav('manga'); }} onClose={() => setConfirm(false)} />}
     </div>
   );

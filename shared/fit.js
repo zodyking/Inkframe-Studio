@@ -2,14 +2,15 @@
 // the model the length are read here as the limit, so the two can't drift apart.
 import { fieldsOf, lenOf } from './schema.js';
 
+// Limits read from a length text such as "4-6 items, 1-2 words each".
+export const limitsIn = (t) => ({ text: t, items: top(t, '(?:items?|lines)'), words: top(t, 'words?'), sentences: top(t, 'sentences?') });
 const top = (text, unit) => { const m = text.match(new RegExp(`(under )?(\\d+)(?:-(\\d+))? (?:\\w+ )?${unit}`)); return m ? +(m[3] || m[2]) - (m[1] ? 1 : 0) : 0; };
 export function limitOf(type, key, f) {
-  const t = lenOf(type, key, f);
-  return { text: t, items: top(t, '(?:items?|lines)'), words: top(t, 'words?'), sentences: top(t, 'sentences?') };
+  return limitsIn(lenOf(type, key, f));
 }
 
 const wordsIn = (s) => String(s).trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
-const sentencesIn = (s) => String(s).trim().match(/[^.!?…]+(?:[.!?…]+["'”’)]*|$)(?=\s|$)|\S[^]*?(?:[.!?…]+["'”’)]*(?=\s)|$)/g)?.map((x) => x.trim()).filter(Boolean) || [];
+export const sentencesIn = (s) => String(s).trim().match(/[^.!?…]+(?:[.!?…]+["'”’)]*|$)(?=\s|$)|\S[^]*?(?:[.!?…]+["'”’)]*(?=\s)|$)/g)?.map((x) => x.trim()).filter(Boolean) || [];
 const tooLong = (s, l) => (l.words ? wordsIn(s).length > l.words : l.sentences ? sentencesIn(s).length > l.sentences || wordsIn(s).length > l.sentences * 32 : false);
 
 // Words that can't end a short answer: "loyal to" reads as cut off.
@@ -51,13 +52,20 @@ const setAt = (o, [k, ...rest], v) => { if (!rest.length) { const c = Array.isAr
 // Values longer than their field allows. Ones already on the record are the user's and are left alone,
 // except short fields when tidy is on (the user reviews that draft before it is applied).
 export function overlong(type, patch, cur = {}, { tidy } = {}) {
+  // Prose the user wrote past the usual length sets its own limit, so expanding it never cuts it short.
+  const roomy = (x) => {
+    if (!x.limit.sentences) return x;
+    const [k, i, sub] = x.path, old = sub ? (cur[k] || []).find?.((it) => it?.id && it.id === patch[k][i].id)?.[sub] : i == null ? cur[k] : '';
+    const n = plain(old) ? sentencesIn(old).length : 0;
+    return n >= x.limit.sentences ? { ...x, limit: { ...x.limit, sentences: n + 2 } } : x;
+  };
   const kept = (x) => {
     const [k, i, sub] = x.path, old = cur[k];
     if (sub) return Array.isArray(old) && old.some((it) => it?.[sub] === x.value);
     const has = i == null ? old === x.value : Array.isArray(old) && old.includes(x.value);
     return has && !(tidy && x.limit.words);
   };
-  return strings(type, patch).filter((x) => tooLong(x.value, x.limit) && !kept(x));
+  return strings(type, patch).map(roomy).filter((x) => tooLong(x.value, x.limit) && !kept(x));
 }
 
 // shorter: { index in list: new text }. Anything still too long is clipped; lists of short picks are capped.

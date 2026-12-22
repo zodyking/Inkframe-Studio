@@ -1,6 +1,7 @@
 // What the AI can see of a record (its art and likeness photo), and the rules that keep
 // AI drafts true to that art: describe what is drawn, never redesign pictured items.
 import { fieldsOf, isEmpty } from './schema.js';
+import { overItem } from './expand.js';
 
 const LOOK_ORDER = ['Front', 'Close-up', 'Three-quarter', 'Back', 'Left', 'Right', 'Expressions', 'Sheet'];
 const ids = (v) => [].concat(v || []).map((x) => (typeof x === 'string' ? x : x?.asset)).filter(Boolean);
@@ -41,7 +42,8 @@ export function artFor(e, sec, { cap = 8 } = {}) {
 }
 
 // Prompt lines that tell the writer how to treat the art.
-export function artRules(e, sec, shown, { seen }) {
+// asked: the user picked this one field to expand, so its wording may grow even when the art can't be seen.
+export function artRules(e, sec, shown, { seen, asked }) {
   const look = lookArt(e).length > 0;
   const pictured = sec.fields.filter((f) => picturedLists(e.type).includes(f)).flatMap((f) => (e.data?.[f.k] || []).filter((it) => itemArt(f, it).length).map((it) => `${f.label.replace(/s$/, '')} "${it.name || 'Untitled'}"`));
   const lines = [];
@@ -49,7 +51,8 @@ export function artRules(e, sec, shown, { seen }) {
     lines.push(`ART. Attached images, in order: ${shown.map((x, i) => `${i + 1}. ${x.label}`).join('; ')}.`);
     if (look) lines.push('These images are the approved design. Every visual detail you write (build, face, hair, eyes, skin, marks, colors, clothing) must describe exactly what the images show. Never invent or change a look the art already fixes.');
     else if (shown.some((x) => x.likeness)) lines.push(`The likeness photo shows who ${e.name} is based on. Describe their look as an anime character drawn in this person's likeness (age, build, face, hair, eyes, skin).`);
-  } else if (look || pictured.length) lines.push(`${e.name} already has approved art you cannot see. Never change an appearance detail that is already written. Fill blank appearance fields only, staying true to every written detail (concept, palette, outfits, other fields).`);
+  } else if (asked && look) lines.push(`${e.name} already has approved art you cannot see. Reword and round out what is written, but add no visual detail that is not already written somewhere in the record.`);
+  else if (look || pictured.length) lines.push(`${e.name} already has approved art you cannot see. Never change an appearance detail that is already written. Fill blank appearance fields only, staying true to every written detail (concept, palette, outfits, other fields).`);
   if (pictured.length) lines.push(`Already drawn, keep exactly as they are (describe from their image only where blank): ${pictured.join(', ')}. You may add new items; they will be drawn later.`);
   return lines.join('\n');
 }
@@ -67,7 +70,7 @@ export function guardList(f, cur = [], next = [], { seen } = {}) {
   };
   const kept = cur.map((old) => {
     const nu = match(old);
-    if (!itemArt(f, old).length) return nu ? { ...nu, id: old.id, ...(ik ? { [ik]: old[ik] || [] } : {}), ...(old.unlock ? { unlock: old.unlock } : {}) } : old;
+    if (!itemArt(f, old).length) return nu ? { ...overItem(old, nu), ...(ik ? { [ik]: old[ik] || [] } : {}), ...(old.unlock ? { unlock: old.unlock } : {}) } : old;
     const m = { ...old };
     if (nu) for (const s of f.of) {
       if (s.k === ik || s.k === 'name' || s.t === 'unlock') continue;
@@ -96,7 +99,7 @@ export function keepRelations(cur = [], next = [], { drop } = {}) {
 
 // Apply all art rules to a section draft patch. A writer that cannot see the art (or only has a
 // likeness photo) fills blank appearance fields but never rewrites one already written.
-export function guardDraft(e, sec, patch, { seen } = {}) {
+export function guardDraft(e, sec, patch, { seen, asked } = {}) {
   const d = e.data || {}, out = { ...patch };
   const look = lookArt(e).length > 0, likeOnly = !look && likenessOf(e).length > 0;
   const lists = picturedLists(e.type);
@@ -105,7 +108,7 @@ export function guardDraft(e, sec, patch, { seen } = {}) {
     if (f.t === 'images' || f.manual) delete out[f.k];
     else if (f.k === 'relations' && Array.isArray(out[f.k])) out[f.k] = keepRelations(d[f.k], out[f.k].filter((r) => r.target !== e.id));
     else if (lists.includes(f)) out[f.k] = guardList(f, d[f.k] || [], out[f.k], { seen });
-    else if (lookOnly(f) && ((look && !seen) || (likeOnly && e.type === 'character')) && !isEmpty(d[f.k])) delete out[f.k];
+    else if (lookOnly(f) && ((look && !seen) || (likeOnly && e.type === 'character')) && !asked && !isEmpty(d[f.k])) delete out[f.k];
   }
   return out;
 }

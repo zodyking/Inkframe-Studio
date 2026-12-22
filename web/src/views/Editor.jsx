@@ -6,9 +6,9 @@ import {
   Undo2, Redo2, Download, Clapperboard, Sparkles, Wand2, Captions, Film, Image as ImageIcon, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
   FileText, Subtitles, Star, MessageSquareText, SlidersHorizontal, Mic, Square,
 } from 'lucide-react';
-import { MIN_SHOT, spokenIn, stageState, builtFrom, fitDurations, scriptText, planJobs, sunoText } from '@shared/director.js';
+import { MIN_SHOT, spokenIn, stageState, scriptText, planJobs, sunoText } from '@shared/director.js';
 import {
-  PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, toVtt, cut, shotAt, anchor, applyOps, keepAnchors, carryMedia, onlyMedia, smartColor, speakerColor,
+  PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, toVtt, cut, shotAt, anchor, applyOps, carryMedia, onlyMedia, smartColor, speakerColor,
   CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_POS, TRANSITIONS, TITLE_STYLES, MIX_TRACKS,
 } from '@shared/editor.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
@@ -22,7 +22,8 @@ import { RefField } from '../ui/fields.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { SummaryStage } from './Story.jsx';
-import { ScriptStage, StaleBanner, AiDraft, mergeDraft, DirectorCard, CueInspector } from './Pipeline.jsx';
+import { DraftSlot } from '../ui/Draft.jsx';
+import { ScriptStage, StaleBanner, DirectorCard, CueInspector } from './Pipeline.jsx';
 import { StepBar } from '../ui/Flow.jsx';
 import { currentStep } from '@shared/workflow.js';
 import './editor.css';
@@ -107,7 +108,8 @@ function Editor({ e, step, setMode }) {
   const [playing, setPlaying] = useState(false);
   const [sel, setSel] = useState(null); // { kind: shot|line|cue|title|scene, id, line, scene }
   const [left, setLeft] = useState('script');
-  const [ai, setAi] = useState(null);
+  const { ask } = useJobs();
+  const setAi = (x) => ask({ kind: 'draft', args: { id: e.id, kind: 'scenes', ...x } });
   const [dlg, setDlg] = useState(null); // export | produce | delete
   // The step in the address opens the matching part of the editor.
   useEffect(() => { if (step === 'board') setLeft('media'); if (step === 'production') setDlg('produce'); }, [step]);
@@ -223,10 +225,6 @@ function Editor({ e, step, setMode }) {
     },
   }), [clock, sel]);
 
-  const applyDraft = (res) => {
-    update(e.id, (cur) => { const d = cur.data; const next = keepAnchors(d, { ...d, scenes: fitDurations(mergeDraft(d.scenes || [], res, ai.scope)) }); return { ...cur, data: { ...next, stages: Number.isInteger(ai.scope) ? next.stages : builtFrom({ ...e, data: next }) } }; });
-    setSel(null);
-  };
   const st = stageState(e);
   const [canUndo, canRedo] = hist.can();
   const empty = !tl.shots.length;
@@ -246,7 +244,7 @@ function Editor({ e, step, setMode }) {
             <button className={left === 'captions' ? 'on' : ''} onClick={() => setLeft('captions')}><Captions size={14} />Captions</button>
           </div>
           <div className="ed-pane">
-            {left === 'script' && <CutScript e={e} tl={tl} t={t} cfg={cfg} sel={sel} select={select} run={run} stale={st.board.status === 'stale'} onRebuild={() => setAi({ revise: true, initial: 'Update the shots to match the current script.' })} />}
+            {left === 'script' && <CutScript e={e} tl={tl} t={t} cfg={cfg} sel={sel} select={select} run={run} stale={st.board.status === 'stale'} onRebuild={() => setAi({ revise: true, instruction: 'Update the shots to match the current script.' })} />}
             {left === 'media' && <ShotBin e={e} tl={tl} t={t} sel={sel} select={select} run={run} />}
             {left === 'captions' && <CaptionsPanel e={e} tl={tl} cfg={cfg} cues={capCues} run={run} />}
           </div>
@@ -258,7 +256,7 @@ function Editor({ e, step, setMode }) {
               <div className="ico"><Film size={28} /></div><h3>Build the cut</h3>
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button className="btn" onClick={() => { const id = run([{ op: 'add_scene' }]); setSel({ kind: 'shot', id }); }}><Plus size={15} />Add scene</button>
-                <button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />{(data.script?.scenes || []).length ? 'Cut from script' : 'Break down with AI'}</button>
+                <DraftSlot slot={`doc:${e.id}:scenes`}><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />{(data.script?.scenes || []).length ? 'Cut from script' : 'Break down with AI'}</button></DraftSlot>
               </div>
             </div>
           ) : <Monitor clock={clock} tl={tl} cues={capCues} cfg={cfg} preset={preset} out={out} media={media.current} playing={playing} setPlaying={setPlaying} run={run} />}
@@ -280,7 +278,6 @@ function Editor({ e, step, setMode }) {
           tools={{ splitAt, del, dup, addShot, addCue, addTitle }} />
       </div>
 
-      {ai && <AiDraft e={e} kind="scenes" {...ai} onClose={() => setAi(null)} onApply={applyDraft} />}
       {dlg === 'produce' && <Modal wide title="Produce" icon={<Clapperboard size={18} className="ai" />} onClose={() => { setDlg(null); if (step === 'production') setMode('edit'); }}><DirectorCard e={e} medium="anime" bare /></Modal>}
       {dlg === 'export' && <ExportDialog e={e} tl={tl} cues={capCues} cfg={cfg} out={out} mix={mix} t={clock.t} onClose={() => setDlg(null)} run={run} />}
       {dlg === 'delete' && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(e.id); nav('anime'); }} onClose={() => setDlg(null)} />}
@@ -749,7 +746,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
     const s = e.data.scenes[sel.scene], set = (p) => run([{ op: 'set_scene', scene: sel.scene, set: p }]);
     return (
       <div className="col" style={{ gap: 12 }}>
-        <div className="row"><b className="sp">Scene {sel.scene + 1}</b><button className="btn sm ai-btn" onClick={() => setAi({ scope: sel.scene })}><Wand2 size={13} />Redo</button><button className="btn ghost sm icon danger" onClick={() => { run([{ op: 'delete_scene', scene: sel.scene }]); setSel(null); }}><Trash2 size={13} /></button></div>
+        <div className="row"><b className="sp">Scene {sel.scene + 1}</b><DraftSlot sm slot={`doc:${e.id}:scenes:${s.id}`}><button className="btn sm ai-btn" onClick={() => setAi({ part: s.id })}><Wand2 size={13} />Redo</button></DraftSlot><button className="btn ghost sm icon danger" onClick={() => { run([{ op: 'delete_scene', scene: sel.scene }]); setSel(null); }}><Trash2 size={13} /></button></div>
         <div><label className="f">Summary</label><SmartText value={s.summary || ''} onChange={(v) => set({ summary: v })} /></div>
         <div><label className="f">Location</label><RefField type="location" value={s.location} onChange={(v) => set({ location: v })} /></div>
         <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -803,7 +800,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
       </div>
       <div><label className="f">Summary</label><SmartText className="ta lg" value={e.data.synopsis || ''} onChange={(v) => setData({ synopsis: v })} placeholder="What happens in this episode?" /></div>
       <div><label className="f">Adapts</label><div className="row wrap">{chs.map((c) => { const on = (e.data.adapts || []).includes(c.id); return <span key={c.id} className={'chip click' + (on ? ' vi' : '')} onClick={() => setData({ adapts: on ? e.data.adapts.filter((x) => x !== c.id) : [...(e.data.adapts || []), c.id] })}>Ch {c.data.number}</span>; })}{!chs.length && <span className="small mute">Anime original</span>}</div></div>
-      <button className="btn ai-btn" onClick={() => setAi(tl.shots.length ? { revise: true } : {})}><Wand2 size={14} />{tl.shots.length ? 'Revise cut with AI' : 'Cut with AI'}</button>
+      <DraftSlot slot={`doc:${e.id}:scenes`}><button className="btn ai-btn" onClick={() => setAi(tl.shots.length ? { revise: true } : {})}><Wand2 size={14} />{tl.shots.length ? 'Revise cut with AI' : 'Cut with AI'}</button></DraftSlot>
       <button className="btn ghost sm danger" style={{ alignSelf: 'flex-start' }} onClick={onDelete}><Trash2 size={13} />Delete episode</button>
     </div>
   );

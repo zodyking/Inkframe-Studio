@@ -11,7 +11,9 @@ import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, clea
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, buildImageJob, draft, quick, attach } from './ai/media.mjs';
-import { writeStory, planUnits, writeSummary } from './ai/story.mjs';
+import { writeStory, planUnits, writeSummary, writeText } from './ai/story.mjs';
+import { textSpec } from '../shared/expand.js';
+import { TYPES, fieldOf } from '../shared/schema.js';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
@@ -152,6 +154,7 @@ const WORK = {
   story: { lane: 'text', run: (sid, b, x) => writeStory(sid, { ...b, signal: x.signal }) },
   plan: { lane: 'text', run: (sid, b, x) => planUnits(sid, { ...b, signal: x.signal }) },
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
+  text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
@@ -169,9 +172,15 @@ const WORK = {
 };
 const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
-  const id = a.id || a.character || a.world, e = id ? Entities.get(id) : null;
+  const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
   const where = a.frame && e ? (e.type === 'chapter' ? ` p${+x + 1} panel ${+y + 1}` : ` s${+x + 1} shot ${+y + 1}`) : '';
+  if (kind === 'text') return `${textSpec(a.where)?.label || KIND.draft}${e ? ` · ${e.name}` : ''}`;
+  if (kind === 'draft' && a.only?.length === 1 && e) return `${fieldOf(e.type, a.only[0])?.label || KIND.draft} · ${e.name}`;
+  if (kind === 'draft' && e) {
+    const what = a.kind === 'section' ? (String(a.section).includes('+') ? 'Profile' : TYPES[e.type]?.sections.find((s) => s.id === a.section)?.label) : { script: 'Script', pages: 'Storyboard', scenes: 'Shots' }[a.kind];
+    if (what) return `${what} · ${e.name}`;
+  }
   if (kind === 'plan') return a.type === 'episode' ? 'Episode plan' : 'Chapter plan';
   const what = kind === 'image' && a.slot ? (a.slot === 'Sheet' ? 'Model sheet' : `${a.slot} view`) : kind === 'sound' && a.label ? a.label : KIND[kind];
   return `${what}${e ? ` · ${e.name}${where}` : ''}`;
@@ -180,12 +189,13 @@ on('POST', '/api/series/:id/jobs', ({ p, b }) => {
   const w = WORK[b.kind]; if (!w) throw Object.assign(new Error('Unknown task'), { status: 400 });
   const args = b.args || {};
   // Asking again for work already waiting or running returns that task instead of a duplicate.
-  const same = Jobs.list().find((j) => j.sid === p.id && j.kind === b.kind && ['queued', 'running'].includes(j.state) && j.key === JSON.stringify(args));
+  const same = Jobs.list().find((j) => j.sid === p.id && j.kind === b.kind && ['queued', 'running'].includes(j.state) && j.key === JSON.stringify(args) && j.keep === !!b.keep);
   if (same) return same;
-  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot } : null }, (ctx) => w.run(p.id, args, ctx));
+  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot } : null }, (ctx) => w.run(p.id, args, ctx));
 });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });
+on('POST', '/api/jobs/:id/close', ({ p }) => ({ ok: Jobs.close(p.id) }));
 on('DELETE', '/api/jobs/:id', ({ p }) => ({ ok: Jobs.cancel(p.id) }));
 on('DELETE', '/api/jobs', () => (Jobs.clear(), { ok: true }));
 
