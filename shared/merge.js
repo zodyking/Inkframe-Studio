@@ -6,6 +6,7 @@ export function mergeFields(base, server, local) {
     if (same(local.data[k], base[k])) continue;
     if (local.data[k] === undefined) delete data[k]; else data[k] = local.data[k];
   }
-  const renamed = local.name !== server.name && !/^(untitled|new \w+)$/i.test(local.name.trim());
+  // A character's name is saved on its own, never with their other fields.
+  const renamed = server.type !== 'character' && local.name !== server.name && !/^(untitled|new \w+)$/i.test(local.name.trim());
   return { ...server, name: renamed ? local.name : server.name, data };
 }
