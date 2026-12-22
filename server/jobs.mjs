@@ -10,8 +10,8 @@ const subs = new Set();
 const ctrl = new Map();
 
 const ended = (j) => !['queued', 'running'].includes(j.state) && !(j.keep && j.state === 'done');
-const pub = (j) => { const { run, ...rest } = j; return rest; };
-const emit = (j) => { const msg = `data: ${JSON.stringify(pub(j))}\n\n`; for (const res of subs) res.write(msg); };
+const pub = (j) => { const { run, fixes, ...rest } = j; return rest; };
+const emit = (j, extra) => { const msg = `data: ${JSON.stringify({ ...pub(j), ...extra })}\n\n`; for (const res of subs) res.write(msg); };
 
 export const Jobs = {
   list: () => [...jobs.values()].map(pub),
@@ -34,6 +34,15 @@ export const Jobs = {
     const j = jobs.get(id); if (!j) return false;
     j.keep = false; j.closed = true; j.result = null; emit(j);
     return true;
+  },
+  // A character was renamed: drafts still waiting, and tasks still being written, get the new name too.
+  rename(sid, label, fix) {
+    for (const j of jobs.values()) {
+      if (j.sid !== sid || (ended(j) && !j.keep)) continue;
+      j.label = label(j.label);
+      if (j.state === 'done') j.result = fix(j.result); else (j.fixes ||= []).push(fix);
+      emit(j, { renamed: true });
+    }
   },
   clear() { for (const [id, j] of jobs) if (ended(j)) jobs.delete(id); },
   subscribe(res) {
@@ -68,7 +77,7 @@ async function start(j) {
   try {
     const result = await j.run(ctx);
     if (ac.signal.aborted) return finish(j, 'cancelled');
-    j.result = result ?? null;
+    j.result = (j.fixes || []).reduce((r, fix) => fix(r), result ?? null);
     if (!j.total) typical[j.lane] = Math.round(typical[j.lane] * 0.7 + (Date.now() - j.started) * 0.3);
     else if (j.done) j.item = Math.round((Date.now() - j.started) / j.done);
     finish(j, j.total && j.failed >= j.total ? 'error' : 'done');
