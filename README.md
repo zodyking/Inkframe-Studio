@@ -14,7 +14,7 @@ Write it, cast it, draw it, animate it and cut it, all in one free Windows app.
 
 <br><br>
 
-<img src="docs/promo/flow.webp" alt="Write, design, draw, animate" width="100%">
+<img src="docs/promo/flow.webp" alt="One story runs through everything: story, characters, Codex, manga, anime." width="100%">
 
 </div>
 
@@ -26,25 +26,38 @@ Inkframe Studio keeps the whole series in one place. Your characters, your world
 
 <br>
 
-<img src="docs/promo/cast.webp" alt="Draw them once. Cast them forever. One model sheet becomes every angle, cut out and ready." width="100%">
+<!-- story -->
+<img src="docs/promo/wiki.webp" alt="Every hero gets a wiki. Looks, outfits, powers, bonds and history, built as you write." width="100%">
 
 - **Start from anything.** A name, a sentence, or a photo.
-- **Keep their look.** Hair, eye and skin colors are locked and written into every art prompt.
-- **Fill the cast.** Create several characters at once, then see them side by side at their real heights.
+- **Read it like a fan wiki.** Every character gets a finished page you can export as a PDF.
 - **Tie them together.** Over 300 kinds of relationship, from twin sister to sworn enemy.
-- **Get a wiki for free.** Every character has a finished wiki page you can export as a PDF.
 
 <br>
 
-<img src="docs/promo/world.webp" alt="Build the world they fight over. Maps, nations, clans, uniforms and lore, all linked." width="100%">
+<img src="docs/promo/cast.webp" alt="Draw them once. Cast them forever. One model sheet becomes every angle." width="100%">
 
-- **Generate a map**, then draw borders and drop in cities.
+- **Keep their look.** Hair, eye and skin colors are locked and written into every art prompt.
+- **Fill the cast.** Create several characters at once, then see them side by side at their real heights.
+
+<br>
+
+<img src="docs/promo/codex.webp" alt="Never lose a detail again. Clans, ranks, uniforms, weapons and lore live in the Codex." width="100%">
+
 - **Give clans their own** ranks, uniforms and family traits.
+- **Give every weapon and relic a page** with its owner, history and look.
 - **Rename anyone, anytime.** The new name shows up everywhere it was used.
 
 <br>
 
-<img src="docs/promo/manga.webp" alt="Your manga, page after page." width="100%">
+<img src="docs/promo/world.webp" alt="Build the world they fight over. Maps, nations, cities and borders, all linked to your cast." width="100%">
+
+- **Generate a map**, then draw borders and drop in cities.
+- **Set scenes in real places.** Every location can be the setting for a page or a shot.
+
+<br>
+
+<img src="docs/promo/manga.webp" alt="Your manga, page after page. Script, storyboard, art and lettering in one flow." width="100%">
 
 - **Go from summary to script to storyboard to art**, with one clear next step on every screen.
 - **Direct each panel:** shot, angle, cast, outfit, dialogue and sound effects.
