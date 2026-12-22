@@ -12,7 +12,9 @@ import { seriesSteps } from '@shared/workflow.js';
 import { JobsProvider } from './lib/jobs.jsx';
 import DraftHost from './views/Drafts.jsx';
 import Palette from './ui/Palette.jsx';
-import Home, { Library, Assets } from './views/Home.jsx';
+import Home, { Assets } from './views/Home.jsx';
+import Library from './views/Library.jsx';
+import Launch from './ui/Launch.jsx';
 import { Story } from './views/Story.jsx';
 import Collection from './views/Collection.jsx';
 import Record, { RecoverRecord } from './views/Record.jsx';
@@ -130,4 +132,4 @@ function Shell() {
   );
 }
 
-export default function App() { return <StudioProvider><JobsProvider><Shell /></JobsProvider></StudioProvider>; }
+export default function App() { return <><StudioProvider><JobsProvider><Shell /></JobsProvider></StudioProvider><Launch /></>; }

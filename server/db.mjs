@@ -106,7 +106,11 @@ const byName = (list) => list.sort((a, b) => cmp(a.type, b.type) || cmp(a.name, 
 const snap = (id, name, data, source) => db.prepare('INSERT INTO history(entity_id,name,data,source,at) VALUES(?,?,?,?,?)').run(id, E(name), E(data), source, now());
 
 export const Series = {
-  list: () => db.prepare('SELECT s.*, (SELECT COUNT(*) FROM entities e WHERE e.series_id=s.id AND e.type=\'character\') chars FROM series s ORDER BY updated DESC').all().map((r) => ({ ...rowS(r), chars: r.chars })),
+  list() {
+    const n = {};
+    for (const r of db.prepare('SELECT series_id, type, COUNT(*) n FROM entities GROUP BY series_id, type').all()) (n[r.series_id] ||= {})[r.type] = r.n;
+    return db.prepare('SELECT * FROM series ORDER BY updated DESC').all().map((r) => ({ ...rowS(r), counts: n[r.id] || {} }));
+  },
   get: (id) => rowS(db.prepare('SELECT * FROM series WHERE id=?').get(id)),
   create(name, data = {}) {
     const id = uid(), t = now();

@@ -47,8 +47,8 @@ const routes = [];
 const on = (m, p, h) => routes.push([m, new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), h]);
 
 // --- Library
-// Each series comes with up to three full-body cutouts for its cover.
-on('GET', '/api/series', () => Series.list().map((s) => ({ ...s, cast: Entities.byType(s.id, 'character').map(cutout).filter(Boolean).slice(0, 3) })));
+// Each series comes with full-body cutouts of its cast for the cover, and how much has been made.
+on('GET', '/api/series', () => Series.list().map((s) => ({ ...s, cast: Entities.byType(s.id, 'character').map(cutout).filter(Boolean).slice(0, 5) })));
 on('POST', '/api/series', async ({ b }) => b.sample ? seed() : Series.create(b.name || 'Untitled series', b.data || {}));
 on('GET', '/api/series/:id', ({ p }) => ({ series: Series.get(p.id), entities: Entities.all(p.id) }));
 on('PUT', '/api/series/:id', ({ p, b }) => Series.update(p.id, b));

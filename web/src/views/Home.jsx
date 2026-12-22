@@ -1,51 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { Plus, Upload, Download, Trash2, MoreHorizontal, ArrowRight, Image as ImageIcon, Music, Film } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Download, Trash2, MoreHorizontal, ArrowRight, Image as ImageIcon, Music, Film } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { Spinner, Confirm, Menu, useMenu, Lightbox, ThemeToggle } from '../ui/kit.jsx';
+import { Spinner, Confirm, Menu, useMenu, Lightbox } from '../ui/kit.jsx';
 import { WorkRow, Ring, LineUp, castArt } from '../ui/Flow.jsx';
 import { ChapterCover } from './Manga.jsx';
 import { EpisodeCover } from './Anime.jsx';
 import { nextUp, seriesSteps } from '@shared/workflow.js';
-
-// Each series keeps one cover color.
-const hue = (id) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
-
-export function Library() {
-  const [list, setList] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const file = useRef();
-  const load = () => api.get('/series').then(setList);
-  useEffect(() => { load(); }, []);
-  const open = (s, view = 'home') => (location.hash = `/s/${s.id}/${view}`);
-  const make = async (b, view) => { setBusy(true); try { open(await api.post('/series', b), view); } finally { setBusy(false); } };
-  const imp = async (f) => { setBusy(true); try { const r = await fetch('/api/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: await f.text() }); const d = await r.json(); if (!r.ok) throw new Error(d.error); open(d); } catch (e) { alert(e.message); } finally { setBusy(false); } };
-  const add = () => !busy && make({ name: 'Untitled series' }, 'story');
-  const sample = () => !busy && make({ sample: true });
-  return (
-    <div className="lib">
-      <header className="lib-h"><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" />
-        <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ThemeToggle /></header>
-      <input ref={file} type="file" accept=".inkframe,application/json" hidden onChange={(e) => e.target.files[0] && imp(e.target.files[0])} />
-      {!list ? <div className="lib-b"><Spinner /></div> : !list.length ? (
-        <div className="lib-b"><div className="first">
-          <h1>Make your first series</h1>
-          <div className="row"><button className="btn lg dark" onClick={add}><Plus size={18} />New series</button><button className="btn lg plain" onClick={sample}>Open the sample</button></div>
-        </div></div>
-      ) : (
-        <div className="lib-b">
-          <div className="page-h"><h1>Your series</h1><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New series</button></div>
-          <div className="covers">
-            {list.map((s) => <button key={s.id} className={'cover c' + hue(s.id)} onClick={() => open(s)}>
-              <span className="cover-art">{s.cast?.length ? <LineUp ids={s.cast} /> : <span className="cover-i">{s.name[0]}</span>}</span>
-              <span className="cover-t"><b>{s.name}</b><span>{s.data.logline || `${s.chars} character${s.chars === 1 ? '' : 's'}`}</span></span></button>)}
-            {!list.some((s) => s.name === 'Tidebound') && <button className="cover ghosted" onClick={sample}><span className="cover-art"><Plus size={26} /></span><span className="cover-t"><b>Tidebound</b><span>Sample series</span></span></button>}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 const NAMES = { story: 'Story', characters: 'Characters', world: 'World', manga: 'Manga', anime: 'Anime' };
 
