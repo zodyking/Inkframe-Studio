@@ -7,7 +7,7 @@ import { fileToDataUrl, Spinner } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
 import { viewFor } from './fields.jsx';
 
-const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', spot_audio: 'Spotted audio', run_director: 'Produced', production_status: 'Checked status', approve_stage: 'Approved' };
+const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', write_story: 'Wrote the story', plan_story_units: 'Planned', write_summary: 'Summarized', spot_audio: 'Spotted audio', run_director: 'Produced', production_status: 'Checked status', approve_stage: 'Approved' };
 const HIDDEN = new Set(['search', 'get', 'editor', 'production_status']);
 const DIRECTOR_SUGS = ['Tighten the pacing', 'Make a 60s vertical cut for Shorts', 'Add a title card and dissolves between scenes', 'Color captions by character with name prefixes', 'Spot music and SFX'];
 

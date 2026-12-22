@@ -12,6 +12,7 @@ import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob } from '../../shared/itemprompt.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { labelledRefs, gridPrompt } from '../../shared/shots.js';
+import { bible as bibleOf, storyContext, castFor, roster, planText, STORY_RULE } from '../../shared/story.js';
 import { cutGrid } from './grid.mjs';
 import { learn, imageKey } from './costs.mjs';
 
@@ -119,7 +120,8 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   const g = graphOf(sid), series = Series.get(sid);
   let e = g[id];
   if (!e) throw new Error('Record not found');
-  const bible = `Series: ${series.name}. ${series.data?.logline || ''} Tone: ${series.data?.tone || ''}`;
+  const bible = bibleOf(series);
+  const units = Object.values(g).filter((x) => x.type === e.type), who = ['chapter', 'episode'].includes(e.type) ? castFor(e, g, instruction) : [];
   let system, user, task = 'write', sec, shown = [], seen = false, rt;
   if (kind === 'section') {
     // Several sections in one request: "core+mind".
@@ -149,42 +151,45 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   } else if (kind === 'script') {
     const medium = mediumOf(e);
     const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
-    const cast = (e.data.cast || []).map((x) => ({ id: x }));
+    const cast = who.map((x) => ({ id: x }));
     const cur = e.data.script?.scenes || [];
     const scoped = Number.isInteger(scope) && cur[scope];
     const target = medium === 'manga' ? `about ${e.data.targetPages || 18} manga pages` : `a ${e.data.targetMinutes || 22} minute episode`;
     task = scoped || (cur.length && revise) ? 'scriptRevise' : 'scriptScenes';
-    system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? 'Revise the script below. Keep everything the direction does not ask to change.' : `Write the full script for ${target}.`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. ${CAST_RULE} Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
-    user = `${medium === 'manga' ? 'Chapter' : 'Episode'} ${e.data.number}: ${e.name}\nPremise: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.script?.scenes?.length ? scriptText(c.data.script, (x) => g[x]?.name || x) : c.data.synopsis || '')).join('\n')}\n${cur.length ? `CURRENT SCRIPT:\n${JSON.stringify({ scenes: cur.map(strip) })}` : ''}\n\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
+    system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? 'Revise the script below. Keep everything the direction does not ask to change.' : `Write the full script for ${target}.`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. ${CAST_RULE} ${STORY_RULE} Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
+    const place = (full) => storyContext(series, units, e, { full });
+    const write = (story) => `${medium === 'manga' ? 'Chapter' : 'Episode'} ${e.data.number}: ${e.name}\n${planText(e)}\n\n${story}\n${instruction ? 'Direction: ' + instruction : ''}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.script?.scenes?.length ? scriptText(c.data.script, (x) => g[x]?.name || x) : c.data.synopsis || '')).join('\n')}\n${cur.length ? `CURRENT SCRIPT:\n${JSON.stringify({ scenes: cur.map(strip) })}` : ''}\n\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}\n\n${roster(g, who)}`;
+    user = write(place(!scoped));
     // A whole chapter in one reply is long enough to be cut off: outline first, then write scenes in parts.
     if (task === 'scriptScenes' && (tuning('scriptScenes').parts ?? 1) > 0) {
-      const refs = mentionContext([instruction, e.data.synopsis], g, { skip: [e.id, ...(e.data.cast || [])], point: pointOf(e) });
-      const context = refs ? `${user}\n\n${refs}` : user;
-      return writeScript(sid, e, { medium, system, context, signal, onStep });
+      const refs = mentionContext([instruction, planText(e)], g, { skip: [e.id, ...who], point: pointOf(e) });
+      const add = (x) => (refs ? `${x}\n\n${refs}` : x);
+      // The outline sees the whole story; scenes follow the outline, so they only need their neighbours.
+      return writeScript(sid, e, { medium, system, context: add(user), brief: add(write(place(false))), signal, onStep });
     }
   } else if (kind === 'pages') {
     task = 'storyboard';
-    const cast = (e.data.cast || []).map((x) => ({ id: x }));
+    const cast = who.map((x) => ({ id: x }));
     const fmt = formatOf('manga', e.data.format);
     const cur = e.data.pages || [];
     const scoped = Number.isInteger(scope) && cur[scope];
     const script = e.data.script?.scenes?.length ? scriptText(e.data.script, (x) => g[x]?.name || x) : '';
     system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 3-6 panels per page'}. Use character and location NAMES exactly as given. ${CAST_RULE} ${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":["name"],"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
-    user = `Chapter ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : ''}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
+    user = `Chapter ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, who)}\n`}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
   } else if (kind === 'scenes') {
     task = 'shotlist';
     const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
     const cur = e.data.scenes || [];
     const scoped = Number.isInteger(scope) && cur[scope];
     const script = e.data.script?.scenes?.length ? scriptText(e.data.script, (x) => g[x]?.name || x) : '';
-    const castIds = new Set([...src.flatMap((c) => (c.data.pages || []).flatMap((p) => p.panels.flatMap((f) => (f.cast || []).map((x) => x.id)))), ...(e.data.script?.scenes || []).flatMap((s) => (s.beats || []).map((b) => b.speaker)).filter((x) => g[x])]);
+    const castIds = new Set([...who, ...src.flatMap((c) => (c.data.pages || []).flatMap((p) => p.panels.flatMap((f) => (f.cast || []).map((x) => x.id)))), ...(e.data.script?.scenes || []).flatMap((s) => (s.beats || []).map((b) => b.speaker)).filter((x) => g[x])]);
     const cast = [...castIds].map((id) => ({ id }));
     const fmt = formatOf('anime', e.data.format);
     system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark only the shots that need real animation (action, transformation, emotional peaks) with "key": true, at most a quarter of them; the rest are held drawings, so give those a camera move.' : ''}${fmt.picture !== 'image' && planOf(e).speech ? ' Characters speak inside animated clips, and every shot with character dialogue is animated without being marked key. Clips cost money by the second, so gather dialogue into fewer shots of 4-8 seconds that hold one or two lines each, spoken by characters in that shot, and carry the rest of the scene with silent held shots. Narration has no speaker.' : ''} Cut like TV anime: mostly 2-4 second shots, about 9 shots a minute in quiet talk and up to 19 in action. When the camera returns to a set-up already used in the scene (same framing, same characters, same poses), as in back-and-forth talk, set "bank" to that earlier shot's number in the scene, counting from 1, so its drawing is reused; aim for about a quarter of shots, never the first or an action shot. Action describes one clear pose or movement. Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"bank":null,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
-    user = `Episode ${e.data.number}: ${e.name}\nSynopsis: ${e.data.synopsis || ''}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...strip(x), shots: (x.shots || []).map((f) => ({ ...strip(f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
+    user = `Episode ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, [...castIds])}\n` + src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...strip(x), shots: (x.shots || []).map((f) => ({ ...strip(f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
   // Records named in the direction (inserted with "/") ride along as context.
-  const refs = mentionContext([instruction, kind === 'section' ? '' : e.data.synopsis], g, { skip: [e.id, ...(e.data.cast || [])], point: pointOf(e) });
+  const refs = mentionContext([instruction, kind === 'section' ? '' : planText(e)], g, { skip: [e.id, ...who], point: pointOf(e) });
   if (refs) user += `\n\n${refs}`;
   // Long storyboards and shot lists: one request per script scene, so no single reply gets too long.
   const sc = e.data.script?.scenes || [];
@@ -227,8 +232,8 @@ export async function fitDraft(e, patch, { tidy, signal } = {}) {
   return fitPatch(e.type, patch, cur, { tidy, list, shorter });
 }
 
-const WHAT = { script: 'script', pages: 'storyboard', scenes: 'shot list', outline: 'scene outline' };
-function unusable(r, kind) {
+const WHAT = { script: 'script', pages: 'storyboard', scenes: 'shot list', outline: 'scene outline', story: 'story script', plan: 'plan', summary: 'summary' };
+export function unusable(r, kind) {
   const why = r.cut ? 'The reply was too long and got cut off.' : !String(r.text || '').trim() ? 'The reply was empty.' : 'The reply was not in the expected format.';
   return Object.assign(new Error(`${r.model || 'The model'} didn't return a usable ${WHAT[kind] || 'draft'}. ${why} Try again, or pick another model in Settings › Writing.`), { code: 'bad_reply' });
 }
@@ -252,7 +257,7 @@ async function pool(items, n, fn) {
 }
 
 // Full script in parts: a scene outline, then scenes written a few at a time against it.
-async function writeScript(sid, e, { medium, system, context, signal, onStep }) {
+async function writeScript(sid, e, { medium, system, context, brief = context, signal, onStep }) {
   const pages = e.data.targetPages || 18, minutes = e.data.targetMinutes || 22;
   const size = medium === 'manga' ? `${pages} pages` : `${minutes} minutes`;
   const base = system.split('\nShape:')[0];
@@ -270,7 +275,7 @@ async function writeScript(sid, e, { medium, system, context, signal, onStep }) 
     const beats = grp.map((x) => `scene ${x.n + 1}: about ${Math.max(6, Math.round((+x.pages || +x.minutes || 2) * (medium === 'manga' ? 9 : 14)))} beats`).join('; ');
     const r = await askList({ task: 'scriptScenes', kind: 'script', key: 'scenes', signal,
       system: `${system}\nWrite ONLY scene${nums.length > 1 ? 's' : ''} ${nums.join(', ')} of the outline, in full, and return exactly ${nums.length} scene${nums.length > 1 ? 's' : ''} in order. Keep each scene's heading, location and time from the outline. Pick up where the previous scene ends and lead into the next. Length: ${beats}.`,
-      user: `OUTLINE:\n${outline}\n\n${context}` });
+      user: `OUTLINE:\n${outline}\n\n${brief}` });
     onStep?.({ done: 1 + ++done, total });
     return grp.map((x, i) => ({ ...x, ...(r.list[i] || {}), heading: r.list[i]?.heading || x.heading, location: r.list[i]?.location || x.location, time: r.list[i]?.time || x.time, summary: r.list[i]?.summary || x.summary }));
   });

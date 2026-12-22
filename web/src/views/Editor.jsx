@@ -21,6 +21,7 @@ import { Modal, Spinner, useAsync, Confirm } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { FrameInspector } from './Frame.jsx';
+import { SummaryStage } from './Story.jsx';
 import { ScriptStage, StaleBanner, AiDraft, mergeDraft, DirectorCard, CueInspector } from './Pipeline.jsx';
 import { StepBar } from '../ui/Flow.jsx';
 import { currentStep } from '@shared/workflow.js';
@@ -36,9 +37,10 @@ const safeName = (s) => String(s || 'Episode').replace(/[<>:"/\\|?*]/g, '').trim
 
 // Script while writing, editor once there is a cut.
 export function animeMode(e, sub) {
-  if (sub === 'script') return sub;
+  if (sub === 'script' || sub === 'summary') return sub;
   if (['edit', 'board', 'production'].includes(sub)) return 'edit';
-  return (e?.data.scenes || []).length ? 'edit' : 'script';
+  const s = e ? currentStep(e).sub : 'script';
+  return (e?.data.scenes || []).length ? 'edit' : s === 'summary' ? s : 'script';
 }
 
 export function EpisodeWorkspace({ e }) {
@@ -48,8 +50,8 @@ export function EpisodeWorkspace({ e }) {
   if (mode === 'edit') return <Editor key={e.id} e={e} step={route.sub} setMode={setMode} />;
   return (
     <div className="prod">
-      <StepBar e={e} stage="script" go={(s) => setMode(s.sub)} />
-      <ScriptStage e={e} medium="anime" />
+      <StepBar e={e} stage={mode} go={(s) => setMode(s.sub)} />
+      {mode === 'summary' ? <SummaryStage e={e} /> : <ScriptStage e={e} medium="anime" />}
     </div>
   );
 }
@@ -799,7 +801,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
         <div><b>{tl.shots.filter((s) => s.f.image || s.f.video).length}</b><span>With art</span></div>
         <div><b>{voiced}/{tl.lines.length}</b><span>Voiced</span></div>
       </div>
-      <div><label className="f">Premise</label><SmartText className="ta lg" value={e.data.synopsis || ''} onChange={(v) => setData({ synopsis: v })} placeholder="What happens in this episode?" /></div>
+      <div><label className="f">Summary</label><SmartText className="ta lg" value={e.data.synopsis || ''} onChange={(v) => setData({ synopsis: v })} placeholder="What happens in this episode?" /></div>
       <div><label className="f">Adapts</label><div className="row wrap">{chs.map((c) => { const on = (e.data.adapts || []).includes(c.id); return <span key={c.id} className={'chip click' + (on ? ' vi' : '')} onClick={() => setData({ adapts: on ? e.data.adapts.filter((x) => x !== c.id) : [...(e.data.adapts || []), c.id] })}>Ch {c.data.number}</span>; })}{!chs.length && <span className="small mute">Anime original</span>}</div></div>
       <button className="btn ai-btn" onClick={() => setAi(tl.shots.length ? { revise: true } : {})}><Wand2 size={14} />{tl.shots.length ? 'Revise cut with AI' : 'Cut with AI'}</button>
       <button className="btn ghost sm danger" style={{ alignSelf: 'flex-start' }} onClick={onDelete}><Trash2 size={13} />Delete episode</button>

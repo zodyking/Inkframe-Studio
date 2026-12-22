@@ -31,7 +31,7 @@ export function WorkRow({ e, cover, meta }) {
   return (
     <div className="wrow" onClick={open}>
       <div className={'wrow-pic ' + e.type}>{cover}</div>
-      <div className="wrow-t"><span>{unitWord(e)} {e.data.number}{meta ? ` · ${meta}` : ''}</span><b>{e.name}</b></div>
+      <div className="wrow-t"><span>{unitWord(e)} {e.data.number}{meta ? ` · ${meta}` : ''}</span><b>{e.name}</b>{e.data.synopsis && <p>{e.data.synopsis}</p>}</div>
       <Track e={e} />
       <button className="btn wrow-go" onClick={(ev) => { ev.stopPropagation(); open(); }}>{done ? <><Check size={15} className="okc" />Finished</> : <>{n.label}<ArrowRight size={15} /></>}</button>
     </div>
@@ -46,7 +46,7 @@ export function StepBar({ e, stage, go, children, next }) {
   const fmt = formatOf(medium, e.data.format);
   const setData = (fn) => update(e.id, (x) => ({ ...x, data: { ...x.data, ...fn(x) } }));
   const signOff = ['script', 'board'].includes(stage) && ['draft', 'edited'].includes(cur?.status);
-  const empty = ['script', 'board'].includes(stage) && cur?.status === 'todo';
+  const empty = ['summary', 'script', 'board'].includes(stage) && cur?.status === 'todo';
   const done = isFinished(e);
   const forward = () => { if (signOff) setData((x) => ({ stages: approve(x, stage) })); go(after); };
   const finish = () => { setData(() => ({ status: done ? 'Script' : 'Done' })); toast(done ? 'Reopened' : `${unitWord(e)} ${e.data.number ?? ''} finished`, 'ok'); };

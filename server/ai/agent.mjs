@@ -10,7 +10,9 @@ import { overlong } from '../../shared/fit.js';
 import * as director from './director.mjs';
 import { estimateFor } from './costs.mjs';
 import { planOf } from '../../shared/budget.js';
-import { approve, builtFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
+import { approve, builtFrom, writtenFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
+import { hasStory, arcsOf, arcText, gist, titled, inOrder } from '../../shared/story.js';
+import { writeStory, planUnits, writeSummary } from './story.mjs';
 import { FORMATS } from '../../shared/schema.js';
 import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
 
@@ -18,10 +20,11 @@ const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map', 'param'];
 
 const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
   + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. plan{tier(saver|standard|showcase), model(clip model id), sound(clips keep their own sound), grid(four shots per drawing), limit(USD, production stops there)}. An anime shot's bank is the id of an earlier shot whose drawing it reuses. Stages: script → storyboard → production → delivery. Produce stills first, let the user look, then animate; production_status gives the price.`
+  + `\nchapter & episode plan: synopsis (the summary: what happens), moments[] (key moments, one sentence each), hook (what it ends on), arc (arc id), cast[character ids].`
   + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
   + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
   + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts). Character values are set with set_param.`
-  + `\nseries bible (update_series): logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative`;
+  + `\nseries bible (update_series): story (the story script of the whole series), arcs[{id, name, summary}], logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative`;
 
 const TOOLS = [
   { name: 'search', description: 'Find records by name, alias or content across the series. Use before acting on anything named by the user.', parameters: { type: 'object', properties: { query: { type: 'string' }, type: { type: 'string', enum: ALL_TYPES } }, required: ['query'] } },
@@ -32,9 +35,12 @@ const TOOLS = [
   { name: 'set_param', description: 'Set a Smart Parameter value on a character. Creates the parameter (and any new options) when missing. Use for story-specific traits the schema lacks (chakra nature, blood type, rank, element, quirk, house...). value: string, number or array of strings for kind "many".', parameters: { type: 'object', properties: { character: { type: 'string', description: 'character id' }, param: { type: 'string', description: 'parameter id or name' }, value: {}, kind: { type: 'string', enum: PARAM_KINDS.map((k) => k[0]) }, scope: { type: 'string', enum: ['series', 'faction', 'character'] }, target: { type: 'string', description: 'faction id for scope faction' }, options: { type: 'array', items: { type: 'string' } }, group: { type: 'string' } }, required: ['character', 'param', 'value'] } },
   { name: 'delete', description: 'Delete a record (restorable from history). Only when the user clearly asks.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'update_series', description: 'Update the series bible / style guide.', parameters: { type: 'object', properties: { name: { type: 'string' }, set: { type: 'object' } } } },
-  { name: 'open', description: 'Show something in the app: a record id, or a view (home, characters, world, manga, anime, voice, library, settings). For a chapter, stage opens script|board|production|delivery; for an episode, script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
+  { name: 'open', description: 'Show something in the app: a record id, or a view (home, story, characters, world, manga, anime, voice, library, settings). For a chapter, stage opens summary|script|board|production|delivery; for an episode, summary|script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
   { name: 'generate_image', description: 'Generate artwork for a record: character reference slot (Front, Three-quarter, Side, Back, Face, Expressions), location/world/item gallery, or a manga panel / anime shot (pass frame path like "p0.f2" for page 0 panel 2 or "s1.f0" for scene 1 shot 0).', parameters: { type: 'object', properties: { id: { type: 'string' }, slot: { type: 'string' }, frame: { type: 'string' }, extra: { type: 'string', description: 'extra art direction' } }, required: ['id'] } },
-  { name: 'draft_stage', description: 'Write or revise a chapter/episode stage with the studio writers: "script" (screenplay from the premise), or "board" (manga pages/panels or anime scenes/shots, built from the script). Saves directly (undoable). Use scope to redo a single scene/page index.', parameters: { type: 'object', properties: { id: { type: 'string' }, stage: { type: 'string', enum: ['script', 'board'] }, instruction: { type: 'string' }, revise: { type: 'boolean', description: 'revise current content instead of starting over' }, scope: { type: 'integer' } }, required: ['id', 'stage'] } },
+  { name: 'write_story', description: 'Write the story script of the whole series and its arcs, or revise it (revise: true keeps what the instruction does not touch). Saves directly and replaces the current story script, so when there is one, only use it if the user asks.', parameters: { type: 'object', properties: { instruction: { type: 'string' }, revise: { type: 'boolean' } } } },
+  { name: 'plan_story_units', description: 'Plan the next chapters or episodes from the story script: title, summary, key moments, ending, cast and arc for each. Fills blank ones first, then adds new ones.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ['chapter', 'episode'] }, count: { type: 'integer' }, arc: { type: 'string', description: 'arc id, to plan inside one arc' }, instruction: { type: 'string' } }, required: ['type', 'count'] } },
+  { name: 'write_summary', description: 'Write the summary, key moments and ending of one chapter or episode. from "story" plans it from the story script; from "script" sums up what its script already says.', parameters: { type: 'object', properties: { id: { type: 'string' }, from: { type: 'string', enum: ['story', 'script'] }, instruction: { type: 'string' } }, required: ['id'] } },
+  { name: 'draft_stage', description: 'Write or revise a chapter/episode stage with the studio writers: "script" (screenplay from the summary), or "board" (manga pages/panels or anime scenes/shots, built from the script). Saves directly (undoable). Use scope to redo a single scene/page index.', parameters: { type: 'object', properties: { id: { type: 'string' }, stage: { type: 'string', enum: ['script', 'board'] }, instruction: { type: 'string' }, revise: { type: 'boolean', description: 'revise current content instead of starting over' }, scope: { type: 'integer' } }, required: ['id', 'stage'] } },
   { name: 'approve_stage', description: 'Approve (lock) the script or storyboard so the next stage builds from it.', parameters: { type: 'object', properties: { id: { type: 'string' }, stage: { type: 'string', enum: ['script', 'board'] } }, required: ['id', 'stage'] } },
   { name: 'spot_audio', description: 'Director: place music, ambience and sound-effect cues on an anime episode timeline (and mark key shots for limited animation). Replaces existing cues without audio.', parameters: { type: 'object', properties: { id: { type: 'string' }, instruction: { type: 'string' } }, required: ['id'] } },
   { name: 'production_status', description: 'Director: list stage status and what media is still missing for a chapter/episode.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
@@ -78,7 +84,8 @@ const lengthNote = (type, data, cur) => {
 };
 
 const withIds = (arr) => (arr || []).map((x) => (x && typeof x === 'object' && !x.id ? { id: uid(), ...x } : x));
-function fixProduction(type, d) {
+function fixProduction(type, d, sid) {
+  if (sid && Array.isArray(d.cast) && ['chapter', 'episode'].includes(type)) d.cast = d.cast.map((x) => resolveRef(sid, 'character', x));
   if (type === 'chapter' && d.pages) d.pages = withIds(d.pages).map((p) => ({ layout: '4', ...p, panels: withIds(p.panels).map((f) => ({ ...f, dialogue: withIds(f.dialogue) })) }));
   if (type === 'episode' && d.scenes) d.scenes = withIds(d.scenes).map((s) => ({ ...s, shots: withIds(s.shots).map((f) => ({ ...f, dialogue: withIds(f.dialogue) })) }));
   return d;
@@ -105,6 +112,16 @@ function indexOf(sid) {
   return Object.entries(by).map(([t, l]) => `${t}: ${l.slice(0, 120).join('; ')}${l.length > 120 ? ` …+${l.length - 120}` : ''}`).join('\n');
 }
 
+// The story in short: enough to answer questions and stay consistent without reading every record.
+function storyDigest(series, graph) {
+  const units = inOrder(Object.values(graph).filter((e) => ['chapter', 'episode'].includes(e.type) && gist(e)));
+  return [
+    hasStory(series) && `STORY SCRIPT: ${series.data.story.length > 2500 ? series.data.story.slice(0, 2500) + '… (cut)' : series.data.story}`,
+    arcsOf(series).length && `ARCS:\n${arcText(series)}`,
+    units.length && `SUMMARIES:\n${units.slice(-30).map((e) => `${titled(e)}: ${gist(e, 140)}`).join('\n')}`,
+  ].filter(Boolean).map((x) => x + '\n').join('');
+}
+
 const editorBrief = (e, graph, focus) => `YOU ARE THE DIRECTOR in the episode's video editor. You see and control the whole cut: picture, dialogue, captions, music, SFX, titles, transitions, reframing and outputs. Act through edit_cut (batch many ops in one call) and editor (seek/select/play). Think like an anime director and editor: pacing, shot rhythm, J-cuts, motivated transitions, readable captions, platform-ready framing. When asked for platform versions, set output presets and reframe focus for vertical. Keep replies to one or two sentences.
 Output presets: ${PRESETS.map((p) => `${p.id} (${p.group} ${p.label} ${p.w}x${p.h})`).join(', ')}.
 Transitions: ${TRANSITIONS.map((x) => x[0]).join('|')}. Title styles: ${TITLE_STYLES.map((x) => x[0]).join('|')}.
@@ -125,10 +142,11 @@ Rules:
 - Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
+- The story goes from the top down: story script and arcs, then a summary for each chapter and episode, then scripts. Write a missing summary before its script, and keep both true to the story script.
 - Chapters follow script → storyboard → production → delivery; episodes follow script → editor (the cut is scenes/shots, edited in the video editor, exported from there). Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
 - Never invent ids. Keep replies short: say what you changed, no markdown headings.
 Series: ${series?.name} — ${series?.data?.logline || ''}
-User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}${focus?.stage ? `, ${focus.stage} stage` : ''}
+${storyDigest(series, graph)}User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}${focus?.stage ? `, ${focus.stage} stage` : ''}
 ${editing ? editorBrief(open, graph, focus) + `\nEPISODE [${open.id}] ${open.name}: ${open.data.synopsis || ''}` : open ? `OPEN RECORD [${open.id}]:\n${open.type === 'chapter' || open.type === 'episode' ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : 'No record open.'}
 INDEX:\n${indexOf(seriesId)}
 SCHEMA:\n${schemaDigest()}`;
@@ -167,7 +185,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       const data = {};
       for (const [k, v] of Object.entries(a.data || {})) data[k] = TYPES[a.type] ? normalize(sid, a.type, k, v) : v;
       if (a.type === 'character' && data.relations) data.relations = realRelations(null, data.relations);
-      const clean = a.type === 'param' ? normalizeParam(data) : materializeRefs(sid, a.type, fixProduction(a.type, data), 'ai');
+      const clean = a.type === 'param' ? normalizeParam(data) : materializeRefs(sid, a.type, fixProduction(a.type, data, sid), 'ai');
       const e = Entities.create(sid, a.type, a.name, clean, 'ai');
       changes.push({ id: e.id, created: true });
       emit({ type: 'changed', id: e.id });
@@ -182,7 +200,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
         data[k] = [...(data[k] || []), ...add];
       }
       if (e.type === 'character' && (a.set?.relations || a.append?.relations)) data.relations = realRelations(e, data.relations);
-      const clean = e.type === 'param' ? normalizeParam(data) : materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data)), 'ai');
+      const clean = e.type === 'param' ? normalizeParam(data) : materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid), 'ai');
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });
       emit({ type: 'changed', id: e.id });
@@ -231,6 +249,33 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       emit({ type: 'changed', series: true });
       return { ok: true };
     }
+    case 'write_story': {
+      const r = await writeStory(sid, { instruction: a.instruction, revise: !!a.revise, signal });
+      Series.update(sid, { data: { ...Series.get(sid).data, ...r.patch } });
+      emit({ type: 'changed', series: true });
+      return { ok: true, ...r.patch };
+    }
+    case 'plan_story_units': {
+      const r = await planUnits(sid, { type: a.type, count: a.count, arc: a.arc, instruction: a.instruction, signal });
+      const made = r.units.map((u) => {
+        const cur = u.id && Entities.get(u.id);
+        const e = cur ? Entities.update(cur.id, { name: u.name, data: { ...cur.data, ...u.data } }, { source: 'ai' })
+          : Entities.create(sid, r.type, u.name, { number: u.number, status: 'Idea', ...(r.type === 'chapter' ? { pages: [] } : { scenes: [] }), ...u.data }, 'ai');
+        changes.push(cur ? { id: e.id, hist: lastHist(e.id) } : { id: e.id, created: true });
+        emit({ type: 'changed', id: e.id });
+        return { id: e.id, number: u.number, name: u.name, summary: u.data.synopsis };
+      });
+      return { ok: true, planned: made };
+    }
+    case 'write_summary': {
+      const e = Entities.get(a.id); if (!e || e.seriesId !== sid || !['chapter', 'episode'].includes(e.type)) return { error: 'not a chapter or episode' };
+      const r = await writeSummary(sid, { id: e.id, from: a.from, instruction: a.instruction, signal });
+      const cur = Entities.get(e.id), data = { ...cur.data, ...r.patch };
+      if (r.recap) data.stages = writtenFrom({ ...cur, data });
+      Entities.update(e.id, { name: r.name || undefined, data }, { source: 'ai' });
+      changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
+      return { ok: true, ...r.patch };
+    }
     case 'draft_stage': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid || !['chapter', 'episode'].includes(e.type)) return { error: 'not a chapter or episode' };
       const kind = a.stage === 'script' ? 'script' : e.type === 'chapter' ? 'pages' : 'scenes';
@@ -246,6 +291,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       } else data[key] = val;
       if (kind === 'scenes') data.scenes = fitDurations(data.scenes);
       if (kind !== 'script') data.stages = builtFrom({ ...e, data });
+      else if (!Number.isInteger(a.scope)) data.stages = writtenFrom({ ...e, data });
       Entities.update(e.id, { data }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
       return { ok: true, count: kind === 'script' ? data.script.scenes.length : data[kind].length };

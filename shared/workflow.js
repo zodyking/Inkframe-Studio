@@ -2,6 +2,7 @@
 // and what to do next. The sidebar, home page, lists and step bars all read from here,
 // so changing a step means changing it once.
 import { STAGES } from './schema.js';
+import { hasStory, hasSummary } from './story.js';
 import { stageState, planJobs, boardOf } from './director.js';
 
 const LABELS = { episode: { board: 'Shots', production: 'Produce', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
@@ -16,7 +17,9 @@ const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 // Steps of one chapter or episode: [{ id, label, sub, status, open }].
 export function unitSteps(e) {
   const st = stageState(e), anime = e.type === 'episode';
-  return STAGES.map(({ id, label }) => {
+  // The summary comes first. It is never signed off: having one is enough.
+  const summary = { id: 'summary', label: 'Summary', sub: 'summary', status: hasSummary(e) || isFinished(e) ? 'approved' : 'todo', open: true };
+  return [summary, ...STAGES.map(({ id, label }) => {
     let { status, open } = st[id];
     if (anime) {
       open = true;
@@ -26,15 +29,15 @@ export function unitSteps(e) {
     }
     if (id === 'delivery' && isFinished(e)) status = 'approved';
     return { id, label: LABELS[e.type]?.[id] || label, sub: ROUTES[e.type]?.[id] || id, status, open };
-  });
+  })];
 }
 
-// The step to work on now. Work already storyboarded without a script doesn't go back for one.
+// The step to work on now. Work already storyboarded without a script, or written without a summary, doesn't go back for one.
 export function currentStep(e) {
   const steps = unitSteps(e);
   if (isFinished(e)) return steps.at(-1);
-  const drawn = boardOf(e).length > 0;
-  return steps.find((s) => s.status !== 'approved' && !(s.id === 'script' && s.status === 'todo' && drawn)) || steps.at(-1);
+  const drawn = boardOf(e).length > 0, begun = drawn || (e.data.script?.scenes || []).length > 0;
+  return steps.find((s) => s.status !== 'approved' && !(s.id === 'summary' && begun) && !(s.id === 'script' && s.status === 'todo' && drawn)) || steps.at(-1);
 }
 
 // The next action on a chapter or episode, worded as something to do.
@@ -42,7 +45,8 @@ export function nextFor(e) {
   const s = currentStep(e), manga = e.type === 'chapter';
   const at = (label) => ({ label, view: viewOf(e), id: e.id, sub: s.sub, step: s.id });
   if (isFinished(e)) return at('Open');
-  if (s.id === 'script') return at(s.status === 'todo' ? 'Write the script' : 'Approve the script');
+  if (s.id === 'summary') return at('Write the summary');
+  if (s.id === 'script') return at(s.status === 'stale' ? 'Update the script' : s.status === 'todo' ? 'Write the script' : 'Approve the script');
   if (s.id === 'board') {
     if (s.status === 'stale') return at(manga ? 'Update the storyboard' : 'Update the shots');
     return at(s.status === 'todo' || s.status === 'locked' ? (manga ? 'Storyboard the pages' : 'Plan the shots') : 'Approve the storyboard');
@@ -67,19 +71,19 @@ const castIn = (e) => {
 // Stages of the whole series: [{ id, view, group, status: todo|doing|done, progress 0..1, note, optional }].
 export function seriesSteps(series, byType) {
   const d = series?.data || {}, of = (t) => byType[t] || [];
-  const story = [d.logline, d.genre?.length || d.tone, d.artStyle].filter(Boolean).length;
+  const story = [d.logline, d.genre?.length || d.tone, d.artStyle, hasStory(series)].filter(Boolean).length;
   const cast = of('character'), drawn = cast.filter(hasArt).length;
   const places = of('location').length, worlds = of('world').length;
   const codex = of('faction').length + of('item').length + of('lore').length;
   const units = (type, one) => {
     const list = of(type), done = list.filter(isFinished).length;
-    const parts = list.reduce((a, e) => a + unitSteps(e).filter((s) => s.status === 'approved').length / STAGES.length, 0);
+    const parts = list.reduce((a, e) => a + unitSteps(e).filter((s) => s.status === 'approved').length / (STAGES.length + 1), 0);
     return { progress: list.length ? parts / list.length : 0, done: list.length > 0 && done === list.length, note: list.length ? (done ? `${done} of ${list.length} finished` : count(list.length, one)) : 'Not started' };
   };
   const speaking = new Set(of('episode').flatMap((e) => (e.data.scenes || []).flatMap((s) => (s.shots || []).flatMap((f) => (f.dialogue || []).map((l) => l.speaker))).filter(Boolean)));
   const voiced = cast.filter((c) => speaking.has(c.id) && (c.data.voiceId || c.data.voiceDesc)).length, voices = cast.filter((c) => speaking.has(c.id)).length;
   const rows = [
-    { id: 'story', group: 'plan', progress: story / 3, note: ['Not started', 'Started', 'Almost there', 'Ready'][story] },
+    { id: 'story', group: 'plan', progress: story / 4, note: ['Not started', 'Started', 'Started', 'Almost there', 'Ready'][story] },
     { id: 'characters', group: 'plan', progress: cast.length ? Math.max(0.15, drawn / cast.length) : 0, note: cast.length ? `${drawn} of ${cast.length} drawn` : 'Not started' },
     { id: 'world', group: 'plan', optional: true, progress: worlds || places ? 1 : 0, note: worlds || places ? count(places, 'place') : 'Optional' },
     { id: 'codex', group: 'plan', optional: true, progress: codex ? 1 : 0, note: codex ? count(codex, 'entry', 'entries') : 'Optional' },
@@ -95,10 +99,15 @@ export function seriesSteps(series, byType) {
 export function nextUp(series, byType) {
   const d = series?.data || {}, out = [];
   const cast = byType.character || [];
-  const units = [...(byType.chapter || []), ...(byType.episode || [])].filter((e) => !isFinished(e)).sort((a, b) => b.updated - a.updated);
+  // Work under way comes first, latest on top. Of the ones not begun, only the earliest chapter and episode are next.
+  const open = (t) => (byType[t] || []).filter((e) => !isFinished(e));
+  const begun = (e) => boardOf(e).length > 0 || (e.data.script?.scenes || []).length > 0;
+  const fresh = (t) => open(t).filter((e) => !begun(e)).sort((a, b) => (a.data.number ?? 0) - (b.data.number ?? 0)).slice(0, 1);
+  const units = [...[...open('chapter'), ...open('episode')].filter(begun).sort((a, b) => b.updated - a.updated), ...fresh('chapter'), ...fresh('episode')];
   if (!d.logline) out.push({ label: 'Write the premise', view: 'story' });
   if (!d.artStyle) out.push({ label: 'Choose the art style', view: 'story' });
   if (!cast.length) out.push({ label: 'Create your first character', view: 'characters' });
+  if (!hasStory(series)) out.push({ label: 'Write the story script', view: 'story' });
   // Cast without reference art look different in every picture, so they come before the pictures.
   const asked = new Set();
   for (const e of units) {

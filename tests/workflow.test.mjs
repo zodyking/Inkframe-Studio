@@ -4,11 +4,12 @@ import { unitSteps, currentStep, nextFor, seriesSteps, nextUp } from '../shared/
 import { approve } from '../shared/director.js';
 
 const scene = { id: 's', beats: [{ id: 'b', kind: 'action', text: 'x' }] };
-const chapter = (data = {}) => ({ id: 'c1', type: 'chapter', name: 'One', updated: 1, data: { number: 1, ...data } });
+const chapter = (data = {}) => ({ id: 'c1', type: 'chapter', name: 'One', updated: 1, data: { number: 1, synopsis: 'plan', ...data } });
 const signed = (e, ...stages) => stages.reduce((x, s) => ({ ...x, data: { ...x.data, stages: approve(x, s) } }), e);
 const pages = (image) => [{ id: 'p', layout: 'splash', panels: [{ id: 'f', image, cast: [{ id: 'k' }] }] }];
 
 test('a chapter walks script, storyboard, art, publish, finished', () => {
+  assert.equal(nextFor(chapter({ synopsis: '' })).label, 'Write the summary');
   assert.equal(nextFor(chapter()).label, 'Write the script');
   const written = chapter({ script: { scenes: [scene] } });
   assert.equal(nextFor(written).label, 'Approve the script');
@@ -28,10 +29,24 @@ test('episode steps are never locked and route to the editor', () => {
 });
 
 test('home starts at the premise and puts undrawn cast before their pictures', () => {
-  assert.deepEqual(nextUp({ data: {} }, {}).map((n) => n.view), ['story', 'story', 'characters']);
-  const series = { data: { logline: 'x', artStyle: 'y', tone: 'z' } };
+  assert.deepEqual(nextUp({ data: {} }, {}).map((n) => n.view), ['story', 'story', 'characters', 'story']);
+  const series = { data: { logline: 'x', artStyle: 'y', tone: 'z', story: 's' } };
   const boarded = signed(chapter({ script: { scenes: [scene] }, pages: pages() }), 'script', 'board');
   const kai = { id: 'k', type: 'character', name: 'Kai', data: {} };
   assert.deepEqual(nextUp(series, { character: [kai], chapter: [boarded] }).map((n) => n.label), ['Design Kai', 'Draw 1 panel']);
   assert.equal(seriesSteps(series, {}).find((s) => s.id === 'story').status, 'done');
+});
+
+test('work written before summaries existed does not go back for one', () => {
+  const old = chapter({ synopsis: '', script: { scenes: [scene] } });
+  assert.equal(nextFor(old).label, 'Approve the script');
+  assert.equal(unitSteps(old)[0].status, 'todo');
+});
+
+test('of many planned chapters only the first is next', () => {
+  const series = { data: { logline: 'x', artStyle: 'y', story: 's' } };
+  const list = [3, 1, 2].map((n) => ({ ...chapter({ number: n }), id: 'c' + n, name: 'N' + n, updated: n }));
+  const kai = { id: 'k', type: 'character', name: 'Kai', data: { views: [{ slot: 'Front', asset: 'a' }] } };
+  const todo = nextUp(series, { character: [kai], chapter: list });
+  assert.deepEqual(todo.map((n) => [n.label, n.id]), [['Write the script', 'c1']]);
 });

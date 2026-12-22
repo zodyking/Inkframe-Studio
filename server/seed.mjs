@@ -62,6 +62,11 @@ export function upgradeSamples() {
 
 // An original sample series so a new user sees a living studio, not an empty form.
 export function seed() {
+  const arcs = [
+    { id: uid(), name: 'The Singing Glass', summary: 'Nami finds the Last Memory and refuses to hand it over. She loses her home port and gains a hunter.' },
+    { id: uid(), name: 'Across the Reach', summary: 'The crew follows her mother\'s trail from city to city while borrowing eats away at Nami. Kaito starts to help them.' },
+    { id: uid(), name: 'The Drowning', summary: 'The Last Memory opens and the Synod moves to wake Lanternwake\'s leviathan. Nami gives up what she wanted most to stop it.' },
+  ];
   const s = Series.create('Tidebound', {
     logline: 'In a drowned archipelago where memories wash ashore as glass, a salvager girl finds one that remembers the end of the world.',
     genre: ['Fantasy', 'Adventure', 'Mystery'], tone: 'Wistful, bright, with sudden dread', audience: 'Shonen / young adult',
@@ -69,6 +74,14 @@ export function seed() {
     mangaStyle: 'black and white manga, fine screentones, heavy blacks for night scenes',
     animeStyle: 'anime key visual, cinematic backlight, watercolor backgrounds', coloring: 'teal, coral and pearl palette',
     negative: 'text, watermark, extra fingers, deformed hands',
+    story: [
+      'Lanternwake lives off the dead. When people drown, their memories harden into tideglass, and salvage divers like Nami Okora haul it up for the Tide Synod to buy and lock away. Nami dives with Goro and Kaede, and carries one blank shard: all that is left of her mother.',
+      'In a wreck she finds a glass that sings. It is the Last Memory, a record of the day the old world sank, and Kaito Venn, a young warden, has orders to take it. Nami escapes by borrowing a dead sailor\'s skill with her bare hands, something only a trained glasswright should be able to do.',
+      'On the run across the Pearl Reach, she learns the price: each borrowed memory costs one of her own. She keeps paying, because every shard brings her closer to her mother. Kaito follows, and what he sees in the Synod\'s vaults makes him doubt his orders.',
+      'The Last Memory finally opens. The Drowning was no disaster. The Synod\'s founders woke a leviathan to win a war, then sealed every memory of it. Nami\'s mother found out, and emptied her own glass so nobody could read it.',
+      'To stop the truth spreading, the Synod prepares to wake the leviathan beneath Lanternwake. Nami sings the city\'s dead back to sleep with it, giving up the memory of her mother\'s voice to do so. The Synod falls, the glass goes home to its families, and Kaito tells her the one thing she can no longer remember.',
+    ].join('\n\n'),
+    arcs,
   });
   const id = s.id, E = (t, n, d) => Entities.create(id, t, n, d);
   const world = E('world', 'Maremond', {
@@ -132,7 +145,8 @@ export function seed() {
     ] },
   ] };
   const ch1 = E('chapter', 'The Glass That Sang', {
-    number: 1, status: 'Thumbnails', format: 'studio', script, stages: {}, synopsis: 'Nami dives a wreck and finds a singing tideglass. Kaito arrives to confiscate it; she borrows a dead sailor\'s skill to escape.',
+    number: 1, status: 'Thumbnails', format: 'studio', script, stages: {}, synopsis: 'Nami dives a wreck and finds a singing tideglass. Kaito arrives to confiscate it; she borrows a dead sailor\'s skill to escape.', arc: arcs[0].id, hook: 'The glass sings again, in her mother\'s voice.', cast: [nami.id, kai.id, goro.id, kaede.id],
+    moments: ['Lanternwake wakes on the leviathan\'s back and Nami dives.', 'Inside the wreck, a shard of tideglass sings to her.', 'Kaito demands the glass on deck, and the crew steps in.', 'Nami borrows a dead sailor\'s skill and gets away.'],
     pages: [
       { id: uid(), layout: 'splash', panels: [{ id: uid(), shot: 'Extreme wide', angle: "Bird's eye", action: 'Lanternwake at dawn on the back of a colossal sleeping leviathan, fishing boats leaving the harbor', location: harbor.id, time: 'Dawn', dialogue: [{ id: uid(), kind: 'caption', text: 'Everyone who dies at sea leaves something behind.' }], cast: [] }] },
       { id: uid(), layout: '4', panels: [
@@ -143,7 +157,7 @@ export function seed() {
       ] },
     ],
   });
-  const ep1 = E('episode', 'The Glass That Sang', { number: 1, status: 'Script', format: 'limited', script, adapts: [ch1.id], synopsis: 'Adapts chapter 1 with an extended cold open of Lanternwake waking up.', scenes: [
+  const ep1 = E('episode', 'The Glass That Sang', { number: 1, status: 'Script', format: 'limited', script, adapts: [ch1.id], synopsis: 'Adapts chapter 1 with an extended cold open of Lanternwake waking up.', arc: arcs[0].id, hook: 'The glass sings again, in her mother\'s voice.', cast: [nami.id, kai.id, goro.id, kaede.id], scenes: [
     { id: uid(), location: harbor.id, time: 'Dawn', mood: 'Hopeful', summary: 'Cold open on the harbor', shots: [
       { id: uid(), shot: 'Extreme wide', angle: "Bird's eye", move: 'Crane', duration: 6, action: 'Camera descends over the leviathan city as lanterns go out one by one', cast: [], dialogue: [] },
       { id: uid(), shot: 'Medium', angle: 'Eye level', move: 'Push in', duration: 3, action: 'Nami snaps her goggles down and dives', cast: [cast(nami, { outfit: 'Diving gear' })], dialogue: [{ id: uid(), speaker: nami.id, text: 'Tide\'s turning! I\'m going in!', direction: 'excited, shouting over wind' }] },
