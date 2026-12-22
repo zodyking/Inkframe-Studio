@@ -9,6 +9,8 @@ import { Readable } from 'node:stream';
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { normalizeData, fieldsOf, kindFromName, isId } from '../shared/schema.js';
+import { renamer, renameIn, renameOwn, renameUnit } from '../shared/rename.js';
+import { Jobs } from './jobs.mjs';
 import { mirrorRelations, partnerOf, roleOf, genderOf, worded } from '../shared/relations.js';
 
 const win = process.platform === 'win32';
@@ -154,14 +156,43 @@ export const Entities = {
     const last = db.prepare('SELECT at, source FROM history WHERE entity_id=? ORDER BY at DESC LIMIT 1').get(id);
     // snapshot at most once per 2 minutes of user typing, always for AI edits
     if (source !== 'user' || !last || now() - last.at > 120000 || last.source !== 'user') snap(id, cur.name, cur.data, source);
-    const data = patch.data ? patch.data : cur.data;
-    db.prepare('UPDATE entities SET name=?, data=?, updated=? WHERE id=?').run(E(patch.name ?? cur.name), E(data), now(), id);
+    let data = patch.data ? patch.data : cur.data;
+    const name = String(patch.name ?? cur.name).trim() || cur.name;
+    const fn = cur.type === 'character' && name !== cur.name && this.renamer(cur, name);
+    if (fn) data = renameOwn(data, fn);
+    db.prepare('UPDATE entities SET name=?, data=?, updated=? WHERE id=?').run(E(cur.type === 'character' ? name : patch.name ?? cur.name), E(data), now(), id);
     Series.touch(cur.seriesId);
     const out = this.get(id);
     // Characters on the other end of a relationship get the matching entry.
     if (cur.type === 'character' && patch.data) out.linked = this.link(cur, out);
+    if (fn) Object.assign(out, this.spread(out, fn, out.linked));
     return out;
   },
+  renamer(e, to) {
+    const all = this.all(e.seriesId).filter((x) => x.id !== e.id), named = (types) => all.filter((x) => types.includes(x.type)).map((x) => x.name);
+    return renamer(e.name, to, { others: named(['character']), places: named(['world', 'location', 'faction', 'lore']), texts: JSON.stringify([Series.get(e.seriesId)?.data, all.map((x) => [x.name, x.data]), e.data]) });
+  },
+  // A character's new name, everywhere else it was written. Returns what changed.
+  spread: ({ id, seriesId }, fn, linked = []) => tx(() => {
+    const changed = new Map(linked.map((x) => [x.id, x])), out = {};
+    for (const e of Entities.all(seriesId)) {
+      if (e.id === id) continue;
+      const name = e.type === 'character' ? e.name : fn(e.name);
+      const data = ['chapter', 'episode'].includes(e.type) ? renameUnit(e, fn) : renameIn(e.data, fn);
+      if (name === e.name && data === e.data) continue;
+      snap(e.id, e.name, e.data, 'rename');
+      db.prepare('UPDATE entities SET name=?, data=?, updated=? WHERE id=?').run(E(name), E(data), now(), e.id);
+      changed.set(e.id, Entities.get(e.id));
+    }
+    const s = Series.get(seriesId), next = s && { name: fn(s.name), data: renameIn(s.data, fn) };
+    if (s && (next.name !== s.name || next.data !== s.data)) out.series = Series.update(seriesId, next);
+    for (const a of db.prepare('SELECT id, name FROM assets WHERE series_id=?').all(seriesId)) {
+      const was = S(a.name), name = fn(was);
+      if (name !== was) db.prepare('UPDATE assets SET name=? WHERE id=?').run(E(name), a.id);
+    }
+    Jobs.rename(seriesId, fn, (v) => renameIn(v, fn));
+    return { ...out, linked: [...changed.values()] };
+  }),
   // Write mirrored relationships; returns the changed records.
   link(before, after) {
     return mirrorRelations(before, after, (x) => this.get(x)).map(({ id, relations }) => {

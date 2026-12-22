@@ -20,7 +20,8 @@ export function StudioProvider({ children }) {
   const [settings, setSettings] = useState(null);
   const timers = useRef({}), pending = useRef({}), live = useRef({}), synced = useRef({}), saving = useRef({}), missed = useRef({});
   const dirty = useRef(null), sending = useRef(false); // series edits not on the server yet
-  live.current = ents;
+  const renaming = useRef(Promise.resolve()), seriesNow = useRef(null);
+  live.current = ents; seriesNow.current = series;
 
   useEffect(() => { const f = () => setRoute(parseHash()); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   useEffect(() => localStorage.setItem('ink.assistant', assistant ? '1' : '0'), [assistant]);
@@ -57,7 +58,7 @@ export function StudioProvider({ children }) {
     if (saving.current[id]) { timers.current[id] = setTimeout(() => flush(id), 150); return; }
     delete pending.current[id]; saving.current[id] = true;
     try {
-      const r = await api.put(`/entities/${id}`, { name: e.name, data: e.data, expect: e.updated });
+      const r = await api.put(`/entities/${id}`, { ...(e.type === 'character' ? {} : { name: e.name }), data: e.data, expect: e.updated });
       synced.current[id] = e.data;
       if (missed.current[id]) { delete missed.current[id]; setTimeout(() => again.current?.(), 0); }
       setEnts((s) => {
@@ -123,13 +124,35 @@ export function StudioProvider({ children }) {
     setSeries((s) => { const n = { ...s, ...patch, data: { ...s.data, ...(patch.data || {}) } }; dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
   }, [flushSeries]);
   // Resolves once everything typed is on the server, so AI work starts from what is on screen.
-  const saved = useCallback(async (id) => {
+  const settle = useCallback(async (id) => {
     clearTimeout(timers.current.__s); await flushSeries();
     for (let i = 0; id && i < 60 && (pending.current[id] || saving.current[id]); i++) {
       if (saving.current[id]) await new Promise((ok) => setTimeout(ok, 50));
       else { clearTimeout(timers.current[id]); await flush(id); }
     }
   }, [flush, flushSeries]);
+  const saved = useCallback(async (id) => { await renaming.current; await settle(id); }, [settle]);
+  // A character's new name shows at once; the server then changes every mention of the old one.
+  const rename = useCallback((id, name) => {
+    const was = live.current[id]?.name;
+    setEnts((s) => (s[id] ? { ...s, [id]: { ...s[id], name } } : s));
+    return (renaming.current = renaming.current.then(async () => {
+      for (const k of Object.keys({ [id]: 1, ...pending.current })) await settle(k);
+      const base = seriesNow.current;
+      const { linked = [], series: told, ...r } = await api.post(`/entities/${id}/rename`, { name });
+      const news = [r, ...linked].filter((x) => !pending.current[x.id] && !saving.current[x.id]);
+      for (const x of news) synced.current[x.id] = x.data;
+      setEnts((s) => ({ ...s, ...Object.fromEntries(news.filter((x) => s[x.id]).map((x) => [x.id, x.id === id ? { ...x, name: s[id].name } : x])) }));
+      // Story text typed during the round trip stays; everything else takes the new name.
+      if (told) setSeries((s) => {
+        if (s?.id !== told.id) return s;
+        const n = { ...told, name: s.name === base.name ? told.name : s.name, data: { ...told.data } };
+        for (const k in s.data) if (s.data[k] !== base.data[k]) n.data[k] = s.data[k];
+        if (dirty.current) dirty.current = n;
+        return n;
+      });
+    }).catch((e) => { setEnts((s) => (s[id]?.name === name ? { ...s, [id]: { ...s[id], name: was } } : s)); toast(`Couldn't rename: ${e.message}`, 'error'); }));
+  }, [settle, toast]);
 
   const byType = useMemo(() => {
     const m = {};
@@ -138,7 +161,7 @@ export function StudioProvider({ children }) {
     return m;
   }, [ents]);
 
-  const value = { route, nav, series, ents, byType, update, setField, create, remove, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
+  const value = { route, nav, series, ents, byType, update, rename, setField, create, remove, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

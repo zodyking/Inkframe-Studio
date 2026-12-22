@@ -58,6 +58,7 @@ on('DELETE', '/api/series/:id', ({ p }) => (Series.remove(p.id), { ok: true }));
 on('POST', '/api/series/:id/entities', ({ p, b }) => Entities.create(p.id, b.type, b.name, b.data));
 on('GET', '/api/entities/:id', ({ p, res }) => Entities.get(p.id) || (send(res, 404, { error: 'missing' }), undefined));
 on('PUT', '/api/entities/:id', ({ p, b, res }) => { const r = Entities.update(p.id, b, { expect: b.expect }); if (r.error === 'conflict') { send(res, 409, r); return; } return r; });
+on('POST', '/api/entities/:id/rename', ({ p, b, res }) => { const r = Entities.update(p.id, { name: String(b.name || '') }); if (r.error) { send(res, 404, { error: 'missing' }); return; } return r; });
 on('DELETE', '/api/entities/:id', ({ p }) => (Entities.remove(p.id), { ok: true }));
 on('GET', '/api/entities/:id/history', ({ p }) => Entities.history(p.id));
 on('POST', '/api/entities/:id/restore/:hid', ({ p }) => Entities.restore(p.id, +p.hid));
