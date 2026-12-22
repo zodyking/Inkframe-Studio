@@ -11,6 +11,7 @@ import { FieldInput } from '../ui/fields.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { DraftSlot } from '../ui/Draft.jsx';
 
 const rand = () => Math.floor(Math.random() * 1e6);
 const inWorld = (l, wid, ents) => { let c = l, n = 0; while (c && n++ < 20) { if (c.data.world === wid) return true; if (c.data.world) return false; c = ents[c.data.parent]; } return false; };
@@ -23,7 +24,7 @@ export default function World() {
   const [wid, setWid] = useState(() => localStorage.getItem('ink.world.' + sid));
   const world = worlds.find((w) => w.id === wid) || worlds[0];
   useEffect(() => { if (world) localStorage.setItem('ink.world.' + sid, world.id); }, [world, sid]);
-  const [gen, setGen] = useState(false);
+  const { ask } = useJobs();
   if (!world) return (
     <div className="page"><div className="empty"><div className="ico"><Globe size={28} /></div><h3>Build your first world</h3>
       <button className="btn pri" style={{ marginTop: 14 }} onClick={async () => { const w = await create('world', 'New world'); setWid(w.id); }}><Plus size={16} />New world</button></div></div>
@@ -36,10 +37,9 @@ export default function World() {
         <button className="btn ghost sm icon" title="New world" onClick={async () => { const w = await create('world', `World ${worlds.length + 1}`); setWid(w.id); }}><Plus size={15} /></button>
         <span className="sp" />
         <button className="btn" onClick={() => nav('world', world.id)}><ExternalLink size={15} />Details</button>
-        <button className="btn pri" onClick={() => setGen(true)}><Sparkles size={16} />Generate</button>
+        <DraftSlot slot={`world:${world.id}`}><button className="btn pri" onClick={() => ask({ kind: 'worldplan', args: { world: world.id } })}><Sparkles size={16} />Generate</button></DraftSlot>
       </div>
-      <Builder key={world.id} world={world} onGenerate={() => setGen(true)} />
-      {gen && <GenerateWorld world={world} onClose={() => setGen(false)} />}
+      <Builder key={world.id} world={world} onGenerate={() => ask({ kind: 'worldplan', args: { world: world.id } })} />
     </div>
   );
 }
@@ -105,7 +105,7 @@ function Builder({ world, onGenerate }) {
         {selected && <Inspector key={selected.id} l={selected} world={world} regions={regions} onTool={(t) => { setSel(selected.id); setTool(t); setDraft([]); }} onDivide={() => autoBorders(selected)} onDelete={() => setConfirm({ title: `Delete ${selected.name}?`, body: 'Places inside it stay.', ok: 'Delete', run: () => { const up = selected.data.parent; for (const k of locs.filter((x) => x.data.parent === selected.id)) update(k.id, (e) => ({ ...e, data: { ...e.data, parent: up || undefined, world: up ? undefined : world.id } })); remove(selected.id); setSel(null); } })} />}
       </aside>
       <section style={{ minWidth: 0 }}>
-        {!map ? <MapEmpty onGenerate={onGenerate} onBlank={() => saveMap({ procedural: { ...DEFAULTS, seed: rand() } })} onImage={(a) => saveMap({ image: a })} /> : (
+        {!map ? <MapEmpty world={world} onGenerate={onGenerate} onBlank={() => saveMap({ procedural: { ...DEFAULTS, seed: rand() } })} onImage={(a) => saveMap({ image: a })} /> : (
           <>
             <div className="wb-bar">
               <div className="seg">
@@ -300,14 +300,14 @@ function TerrainPanel({ p, onChange }) {
   );
 }
 
-function MapEmpty({ onGenerate, onBlank, onImage }) {
+function MapEmpty({ world, onGenerate, onBlank, onImage }) {
   const [el, pick] = useUpload(onImage);
   return (
     <div className="card" style={{ padding: 48, textAlign: 'center' }}>{el}
       <div className="ico" style={{ width: 64, height: 64, borderRadius: 20, margin: '0 auto 14px', display: 'grid', placeItems: 'center', background: 'var(--panel2)', color: 'var(--acc)' }}><Globe size={28} /></div>
       <h3 style={{ fontSize: 22 }}>Give this world a map</h3>
       <div className="row" style={{ justifyContent: 'center', marginTop: 18 }}>
-        <button className="btn pri" onClick={onGenerate}><Sparkles size={15} />Generate world</button>
+        <DraftSlot slot={`world:${world.id}`}><button className="btn pri" onClick={onGenerate}><Sparkles size={15} />Generate world</button></DraftSlot>
         <button className="btn" onClick={onBlank}><Shuffle size={15} />Blank terrain</button>
         <button className="btn" onClick={pick}><Upload size={15} />Upload</button>
       </div>
@@ -389,17 +389,17 @@ function Inspector({ l, world, regions, onTool, onDivide, onDelete }) {
 // ---------------- Generate ----------------
 const IDEAS = ['Floating sky islands ruled by rival wind guilds', 'A frozen empire on the edge of a dying sun', 'Desert city-states built around buried mecha', 'An archipelago of spirit shrines and pirate clans', 'Two continents at war across a haunted strait'];
 
-function GenerateWorld({ world, onClose }) {
+// Without job: the description. With job: the plan that came back.
+export function GenerateWorld({ world, args, job, onClose }) {
   const jobs = useJobs();
-  const { sid, ents, byType, create, update, nav } = useStudio();
+  const { ents, byType, create, update, nav } = useStudio();
   const canWrite = useConnected('text');
   const [map, saveMap] = useMap(world);
   const [prompt, setPrompt] = useState(() => localStorage.getItem('ink.worldprompt.' + world.id) || '');
-  const [nations, setNations] = useState(5);
-  const [places, setPlaces] = useState(2);
-  const [plan, setPlan] = useState(null);
+  const [nations, setNations] = useState(args.nations || 5);
+  const [places, setPlaces] = useState(args.places ?? 2);
+  const plan = job?.result;
   const [seed, setSeed] = useState(rand);
-  const [busy, run] = useAsync();
   const [applying, apply] = useAsync();
   useEffect(() => localStorage.setItem('ink.worldprompt.' + world.id, prompt), [prompt, world.id]);
   const locs = (byType.location || []).filter((l) => inWorld(l, world.id, ents));
@@ -422,7 +422,7 @@ function GenerateWorld({ world, onClose }) {
     return { proc, regs };
   }, [plan, seed]);
 
-  const generate = () => run(async () => { const r = await jobs.run('worldplan', { world: world.id, prompt, nations, places }); setPlan(r); setSeed(rand()); });
+  const generate = () => { jobs.start('worldplan', { world: world.id, prompt, nations, places }); onClose(); };
   const commit = () => apply(async () => {
     const { proc, regs } = laid;
     await saveMap({ procedural: proc });
@@ -442,20 +442,20 @@ function GenerateWorld({ world, onClose }) {
     }
     const w = plan.world || {};
     update(world.id, (e) => ({ ...e, data: { ...e.data, summary: e.data.summary || w.summary, tone: e.data.tone || w.tone, era: e.data.era || w.era, genre: e.data.genre?.length ? e.data.genre : w.genre } }));
-    onClose();
+    jobs.close(job.id); onClose();
   }, 'World generated');
 
   return (
     <Modal wide title={plan ? 'Your world' : 'Generate world'} icon={<Sparkles size={18} className="ai" />} onClose={onClose}
       footer={plan ? <>
-        <button className="btn ghost" onClick={() => setPlan(null)}>Back</button>
+        <button className="btn ghost" onClick={() => { jobs.close(job.id); onClose(); }}>Discard</button>
         <button className="btn" onClick={() => setSeed(rand())}><Shuffle size={15} />New terrain</button>
         <span className="sp" />
-        <button className="btn" disabled={busy} onClick={generate}>{busy ? <Spinner /> : <RefreshCw size={15} />}Try again</button>
+        <button className="btn" onClick={() => { onClose(); jobs.ask({ kind: 'worldplan', args: job.args }); }}><RefreshCw size={15} />Try again</button>
         <button className="btn pri" disabled={applying} onClick={commit}>{applying ? <Spinner /> : <Check size={15} />}{map ? 'Replace map' : 'Create world'}</button>
       </> : <>
         <span className="sp" />
-        {canWrite ? <button className="btn pri" disabled={busy} onClick={generate}>{busy ? <Spinner /> : <Sparkles size={15} />}Generate</button>
+        {canWrite ? <button className="btn pri" onClick={generate}><Sparkles size={15} />Generate</button>
           : <button className="btn pri" onClick={() => { onClose(); nav('settings'); }}>Connect AI</button>}
       </>}>
       {!plan ? (

@@ -631,3 +631,18 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .nc-rel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .todo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 18px; }
 .todo-bar .jobbar { flex: 1; min-width: 160px; }
+
+/* AI writing in the page: progress in place of the button, and the small button beside a field's label */
+.draft-live { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 4px 0 10px; border-radius: 9px; background: var(--ai-bg); color: var(--ai-text); font-size: 13px; font-weight: 500; }
+.draft-live .spin { width: 14px; height: 14px; }
+.f-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; margin-bottom: 3px; }
+.f-h label.f { margin: 0; }
+.fai { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 5px; border: 0; border-radius: 6px; background: none; color: var(--mute); font-size: 12px; font-weight: 600; cursor: pointer; transition: color .12s, background .12s; }
+.fai:hover, .fai:focus-visible, .fai.on, :focus-within > .f-h > .fai { color: var(--ai-text); }
+.fai:hover, .fai.on { background: var(--ai-bg); }
+.fai .spin { width: 13px; height: 13px; }
+.arc-b .fai { height: 30px; padding: 0 8px; }
+.diff .v + .v { margin-top: 4px; }
+.diff .v.was { background: none; border-left-color: var(--line2); color: var(--mute); }
+.modal-f .sp { flex: 1; }
+.task .btn.sm.pri { width: auto; height: 24px; padding: 0 9px; justify-content: center; }

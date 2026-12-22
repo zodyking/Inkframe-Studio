@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Wand2, Check, Eye, FileDown } from 'lucide-react';
+import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Eye, FileDown } from 'lucide-react';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
 import { paramFacts } from '@shared/params.js';
 import { relationText } from '@shared/relations.js';
@@ -7,10 +7,10 @@ import { ParamsTab } from './Params.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Field } from '../ui/fields.jsx';
-import { SmartText } from '../ui/SmartText.jsx';
+import { DraftSlot } from '../ui/Draft.jsx';
 import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, Lightbox } from '../ui/kit.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
-import { viewFor, createMissingRefs } from '../ui/fields.jsx';
+import { viewFor } from '../ui/fields.jsx';
 import { NameGen, Say } from '../ui/names.jsx';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
@@ -31,7 +31,6 @@ export default function Record({ id }) {
   const e = ents[id];
   const [mode, setMode] = useState(() => (route.sub ? 'edit' : localStorage.getItem('ink.mode') || 'wiki'));
   const [tab, setTab] = useState(route.sub || 'core');
-  const [draft, setDraft] = useState(null);
   const [hist, setHist] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const more = useMenu();
@@ -73,7 +72,7 @@ export default function Record({ id }) {
           {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.label}{countOf(e, s, ents)}</button>)}</div>
           <div className="sec">
-            <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} onDraft={setDraft} /></div>
+            <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} /></div>
             {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : <div className={sec.fields.length === 1 ? '' : 'grid2'}>
               {sec.fields.map((f) => (
                 <div key={f.k} style={f.t === 'long' || f.t === 'list' || f.t === 'images' || f.t === 'colors' ? { gridColumn: '1/-1' } : null}>
@@ -85,7 +84,6 @@ export default function Record({ id }) {
           {e.type === 'character' && sec.id === 'core' && <ParamsTab e={e} />}
         </>
       )}
-      {draft && <DraftReview e={e} sec={sec} draft={draft} onClose={() => setDraft(null)} />}
       {hist && <HistoryModal e={e} onClose={() => setHist(false)} />}
       {confirm && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(id); nav(viewFor(e.type)); }} onClose={() => setConfirm(false)} />}
     </div>
@@ -115,50 +113,12 @@ function StillBlank({ e, onOpen }) {
   );
 }
 
-function AiFill({ e, sec, onDraft }) {
-  const jobs = useJobs();
-  const { sid } = useStudio();
+function AiFill({ e, sec }) {
+  const { drafts, ask } = useJobs();
   const on = useConnected('text');
-  const [busy, run] = useAsync();
-  const [ask, setAsk] = useState(false);
-  const [note, setNote] = useState('');
   if (!on || sec.fields.every((f) => f.t === 'images')) return null;
-  const go = () => run(async () => { const r = await jobs.run('draft', { id: e.id, kind: 'section', section: sec.id, instruction: note }); setAsk(false); onDraft(r.patch); });
-  return (
-    <>
-      <button className="btn sm ai-btn" disabled={busy} onClick={() => setAsk(true)}>{busy ? <Spinner /> : <Sparkles size={14} />}Write with AI</button>
-      {ask && <Modal title={`Write ${sec.label.toLowerCase()}`} icon={<Sparkles size={18} className="ai" />} onClose={() => setAsk(false)}
-        footer={<><button className="btn ghost" onClick={() => setAsk(false)}>Cancel</button><button className="btn pri" disabled={busy} onClick={go}>{busy ? <Spinner /> : <Wand2 size={15} />}Draft</button></>}>
-        <SmartText className="ta lg" value={note} onChange={setNote} placeholder="Direction (optional) — e.g. three water-based abilities, one forbidden  ·  / to insert" autoFocus onKeyDown={(ev) => ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && go()} />
-      </Modal>}
-    </>
-  );
-}
-
-function DraftReview({ e, sec, draft, onClose }) {
-  const { update, ents, create } = useStudio();
-  const keys = sec.fields.map((f) => f.k).filter((k) => draft[k] !== undefined && JSON.stringify(draft[k]) !== JSON.stringify(e.data[k]));
-  const [pick, setPick] = useState(() => new Set(keys));
-  const show = (v) => (Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? x.name || x.hex || (x.target && ents[x.target]?.name) || x.rule || x.fact || '' : ents[x]?.name || x)).join(' · ') : ents[v]?.name || String(v ?? ''));
-  const apply = async () => {
-    const patch = await createMissingRefs(e.type, Object.fromEntries([...pick].map((k) => [k, draft[k]])), ents, create);
-    update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...patch } })); onClose();
-  };
-  return (
-    <Modal wide title="Review draft" icon={<Sparkles size={18} className="ai" />} onClose={onClose}
-      footer={<><button className="btn ghost" onClick={onClose}>Discard</button><button className="btn pri" disabled={!pick.size} onClick={apply}><Check size={15} />Apply {pick.size} change{pick.size === 1 ? '' : 's'}</button></>}>
-      {!keys.length && <p className="dim">No changes suggested.</p>}
-      <div className="diff">
-        {keys.map((k) => {
-          const f = sec.fields.find((x) => x.k === k);
-          return [
-            <label key={k + 'k'} className="k row"><input type="checkbox" checked={pick.has(k)} onChange={() => setPick((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; })} />{f.label}</label>,
-            <div key={k + 'v'} className="v">{f.t === 'list' ? (draft[k] || []).map((it, i) => k === 'relations' ? <div key={i} style={{ marginBottom: 6 }}>{relationText(it, e.name, ents[it.target]?.name || it.target)}</div> : <div key={i} style={{ marginBottom: 6 }}><b>{it.name || it.rule || it.fact || ents[it.target]?.name}</b>{(it.description || it.detail || it.appearance) ? ' — ' + (it.description || it.detail || it.appearance) : ''}</div>) : show(draft[k])}</div>,
-          ];
-        })}
-      </div>
-    </Modal>
-  );
+  const job = drafts.findLast((j) => j.kind === 'draft' && j.args.id === e.id && j.args.kind === 'section' && !j.args.only && j.args.section.split('+').includes(sec.id));
+  return <DraftSlot sm job={job} slot={`sec:${e.id}:${sec.id}`}><button className="btn sm ai-btn" onClick={() => ask({ kind: 'draft', args: { id: e.id, kind: 'section', section: sec.id } })}><Sparkles size={14} />Write with AI</button></DraftSlot>;
 }
 
 export function HistoryModal({ e, onClose }) {

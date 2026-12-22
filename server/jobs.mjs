@@ -9,6 +9,7 @@ const jobs = new Map();
 const subs = new Set();
 const ctrl = new Map();
 
+const ended = (j) => !['queued', 'running'].includes(j.state) && !(j.keep && j.state === 'done');
 const pub = (j) => { const { run, ...rest } = j; return rest; };
 const emit = (j) => { const msg = `data: ${JSON.stringify(pub(j))}\n\n`; for (const res of subs) res.write(msg); };
 
@@ -18,7 +19,7 @@ export const Jobs = {
   // spec: { sid, kind, lane, label, target }, run(ctx) -> result
   submit(spec, run) {
     const lane = LANES[spec.lane] ? spec.lane : 'text';
-    const j = { id: randomUUID(), sid: spec.sid, kind: spec.kind, lane, label: spec.label || spec.kind, key: spec.key || '', target: spec.target || null, state: 'queued', done: 0, total: 0, failed: 0, note: '', error: '', result: null, created: Date.now(), started: 0, ended: 0, eta: typical[lane], run };
+    const j = { id: randomUUID(), sid: spec.sid, kind: spec.kind, lane, label: spec.label || spec.kind, key: spec.key || '', target: spec.target || null, keep: !!spec.keep, state: 'queued', done: 0, total: 0, failed: 0, note: '', error: '', result: null, created: Date.now(), started: 0, ended: 0, eta: typical[lane], run };
     jobs.set(j.id, j); trim(); emit(j); pump();
     return pub(j);
   },
@@ -28,7 +29,13 @@ export const Jobs = {
     else if (j.state === 'running') ctrl.get(id)?.abort();
     return true;
   },
-  clear() { for (const [id, j] of jobs) if (!['queued', 'running'].includes(j.state)) jobs.delete(id); },
+  // keep: a draft waiting to be read. It stays, with its result, until it is applied or thrown away.
+  close(id) {
+    const j = jobs.get(id); if (!j) return false;
+    j.keep = false; j.closed = true; j.result = null; emit(j);
+    return true;
+  },
+  clear() { for (const [id, j] of jobs) if (ended(j)) jobs.delete(id); },
   subscribe(res) {
     subs.add(res);
     res.write(`data: ${JSON.stringify({ type: 'snapshot', jobs: Jobs.list() })}\n\n`);
@@ -79,6 +86,6 @@ function finish(j, state, e) {
 
 // Keep the last 60 finished tasks.
 function trim() {
-  const old = [...jobs.values()].filter((j) => !['queued', 'running'].includes(j.state)).sort((a, b) => b.created - a.created).slice(60);
+  const old = [...jobs.values()].filter(ended).sort((a, b) => b.created - a.created).slice(60);
   for (const j of old) jobs.delete(j.id);
 }

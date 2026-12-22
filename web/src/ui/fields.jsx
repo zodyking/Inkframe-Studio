@@ -12,6 +12,7 @@ import { isRegion, colorOf } from '../lib/regions.js';
 import { pronounce } from '@shared/pronounce.js';
 import { useJobs } from '../lib/jobs.jsx';
 import { JobBar } from './Tasks.jsx';
+import { FieldAi } from './Draft.jsx';
 import { RelationsField } from './Relations.jsx';
 
 const autoSay = (e) => (e.data.sayAuto?.name === e.name ? e.data.sayAuto.text : pronounce(e.name)?.text) || '—';
@@ -20,7 +21,7 @@ const uid = () => Math.random().toString(36).slice(2, 12);
 export function Field({ f, value, onChange, entity, compact }) {
   const body = <FieldInput f={f} value={value} onChange={onChange} entity={entity} />;
   if (f.t === 'list' || (f.t === 'images' && !compact && !f.source)) return body;
-  return <div><label className="f">{f.label}</label>{body}</div>;
+  return <div className="fld"><div className="f-h"><label className="f">{f.label}</label><FieldAi f={f} entity={entity} value={value} /></div>{body}</div>;
 }
 
 export function FieldInput({ f, value, onChange, entity, part }) {
@@ -155,7 +156,7 @@ function ListField({ f, value, onChange, entity }) {
           </div>
         );
       })}
-      <button className="btn sm" onClick={() => { const n = { id: uid() }; setOpen((s) => new Set(s).add(n.id)); onChange([...value, n]); }}><Plus size={14} />Add {f.label.replace(/s$/, '').replace(/ies$/, 'y').toLowerCase()}</button>
+      <div className="row fld"><button className="btn sm" onClick={() => { const n = { id: uid() }; setOpen((s) => new Set(s).add(n.id)); onChange([...value, n]); }}><Plus size={14} />Add {f.label.replace(/s$/, '').replace(/ies$/, 'y').toLowerCase()}</button><FieldAi f={f} entity={entity} value={value} /></div>
     </div>
   );
 }

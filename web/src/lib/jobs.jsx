@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { api, ApiError } from './api.js';
 import { useStudio } from './store.jsx';
 
@@ -7,11 +7,24 @@ const Ctx = createContext(null);
 export const useJobs = () => useContext(Ctx);
 export const LIVE = (j) => j.state === 'queued' || j.state === 'running';
 
+// A draft is a writing task whose result waits to be read. Its slot is the place it was asked from.
+export function slotOf(kind, a) {
+  if (kind === 'text') return `text:${JSON.stringify(a.where)}`;
+  if (kind === 'plan') return `plan:${a.type}`;
+  if (kind === 'summary') return `sum:${a.id}`;
+  if (kind === 'worldplan') return `world:${a.world}`;
+  if (kind === 'draft') return a.kind === 'section' ? (a.only ? `field:${a.id}:${a.only[0]}` : `sec:${a.id}:${a.section}`) : `doc:${a.id}:${a.kind}${a.part ? `:${a.part}` : ''}`;
+  return kind;
+}
+
 export function JobsProvider({ children }) {
-  const { sid, refresh, toast } = useStudio();
+  const { sid, refresh, toast, saved } = useStudio();
   const [jobs, setJobs] = useState({});
+  const [asking, ask] = useState(null); // { kind, args, note }: direction being typed before a draft starts
+  const [reviewing, review] = useState(null); // id of the draft being read
+  const [undos, setUndos] = useState({}); // slot -> { next, run }: fields the AI just changed
   const waiters = useRef({}), early = useRef({}), seen = useRef({});
-  const ctx = useRef({}); ctx.current = { sid, refresh, toast };
+  const ctx = useRef({}); ctx.current = { sid, refresh, toast, saved, jobs };
 
   useEffect(() => {
     let es, retry;
@@ -23,7 +36,7 @@ export function JobsProvider({ children }) {
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
         if (['profile', 'cast'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
-        if (LIVE(d)) return;
+        if (LIVE(d) || d.closed) return;
         settle(d);
       };
       es.onerror = () => { es.close(); retry = setTimeout(open, 2000); };
@@ -39,6 +52,7 @@ export function JobsProvider({ children }) {
     if (j.kind === 'direct' && j.sid === sid && j.state !== 'cancelled') refresh(j.target?.id);
     const w = waiters.current[j.id]; delete waiters.current[j.id];
     if (w) return answer(j, w);
+    if (j.keep) return report(j);
     // A quick task can end before its caller starts waiting, so hold the result a moment before reporting it here.
     early.current[j.id] = j;
     setTimeout(() => { if (early.current[j.id]) { delete early.current[j.id]; report(j); } }, 1500);
@@ -51,7 +65,12 @@ export function JobsProvider({ children }) {
   // Nobody on screen is waiting for it.
   const report = (j) => {
     const { toast } = ctx.current;
-    if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
+    if (j.keep && j.state === 'error') {
+      const a = JSON.parse(j.key), again = j.sid !== ctx.current.sid ? undefined : j.code === 'no_provider' ? { label: 'Settings', run: () => { location.hash = `/s/${j.sid}/settings`; } } : { label: 'Try again', run: () => (a.auto ? start(j.kind, a) : ask({ kind: j.kind, args: a })) };
+      toast(`${j.label}: ${j.error}`, 'error', again);
+    }
+    else if (j.keep && j.state === 'done' && !JSON.parse(j.key).auto) toast(`${j.label} is ready`, 'ok', j.sid === ctx.current.sid ? { label: 'Review', run: () => review(j.id) } : undefined);
+    else if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
     else if (j.kind === 'cast' && j.result) {
       const { made, failed, error, changes } = j.result, sid = j.sid;
       toast(`${made} character${made === 1 ? '' : 's'} created${failed ? `, ${failed} unfinished. ${error}` : ''}`, failed ? 'warn' : 'ok', { label: 'Undo', run: async () => { await api.post('/undo', { changes }); if (ctx.current.sid === sid) ctx.current.refresh(); } });
@@ -71,12 +90,27 @@ export function JobsProvider({ children }) {
       waiters.current[j.id] = prev ? { ok: (r) => { prev.ok(r); ok(r); }, no: (e) => { prev.no(e); no(e); } } : { ok, no };
     });
   }, []);
+  const drafts = useMemo(() => Object.values(jobs).filter((j) => j.keep && j.sid === sid && (LIVE(j) || j.state === 'done')).sort((a, b) => a.created - b.created).map((j) => { const args = JSON.parse(j.key); return { ...j, args, slot: slotOf(j.kind, args) }; }), [jobs, sid]);
+  const draftAt = useCallback((slot) => drafts.findLast((j) => j.slot === slot), [drafts]);
+  const close = useCallback((id) => { setJobs((s) => (s[id] ? { ...s, [id]: { ...s[id], keep: false } } : s)); return api.post(`/jobs/${id}/close`).catch(() => {}); }, []);
+  // Start writing and let go: nothing waits on it. auto: applied as soon as it is done, with Undo.
+  const start = useCallback(async (kind, args) => {
+    const { sid, saved, toast, jobs } = ctx.current, slot = slotOf(kind, args);
+    try {
+      await saved(args.id || args.where?.id || args.world);
+      // A new draft takes the place of the last one asked for here, finished or not.
+      for (const j of Object.values(jobs)) if (j.keep && j.sid === sid && slotOf(j.kind, JSON.parse(j.key)) === slot) { if (LIVE(j)) await api.del(`/jobs/${j.id}`); else if (j.state === 'done') close(j.id); }
+      setUndos(({ [slot]: _, ...rest }) => rest);
+      const j = await api.post(`/series/${sid}/jobs`, { kind, args, keep: true });
+      setJobs((s) => ({ ...s, [j.id]: s[j.id] || j }));
+    } catch (e) { toast(e.message, 'error'); }
+  }, [close]);
   const cancel = useCallback((id) => api.del(`/jobs/${id}`), []);
-  const clear = useCallback(async () => { await api.del('/jobs'); setJobs((s) => Object.fromEntries(Object.entries(s).filter(([, j]) => LIVE(j)))); }, []);
+  const clear = useCallback(async () => { await api.del('/jobs'); setJobs((s) => Object.fromEntries(Object.entries(s).filter(([, j]) => LIVE(j) || (j.keep && j.state === 'done')))); }, []);
   // Live task for a record (and optionally a frame or slot), so buttons can show it after navigating back.
   const find = useCallback((kind, id, extra = {}) => Object.values(jobs).find((j) => LIVE(j) && j.kind === kind && j.target?.id === id && Object.entries(extra).every(([k, v]) => j.target?.[k] === v)), [jobs]);
 
-  return <Ctx.Provider value={{ jobs, run, cancel, clear, find }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ jobs, run, cancel, clear, find, start, close, drafts, draftAt, asking, ask, reviewing, review, undos, setUndos }}>{children}</Ctx.Provider>;
 }
 
 // 0..1. Exact for multi-step tasks; estimated from typical run time for single calls.

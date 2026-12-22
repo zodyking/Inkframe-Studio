@@ -117,18 +117,11 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
       // Written in the background, section by section, while the page is open.
       await api.post(`/series/${sid}/jobs`, { kind: 'profile', args: { id: e.id, concept: concept.trim() } });
     } else if (withAi) {
-      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, 2);
-      let named = !!name.trim();
-      try {
-        for (const s of secs) {
-          const r = await jobs.run('draft', { id: e.id, kind: 'section', section: s.id, instruction: `Concept: ${concept.trim()}${named ? '' : '. Also invent a fitting name; put it in "name".'}` });
-          const { name: n, ...patch } = r.patch;
-          const rename = !named && n; if (rename) named = true;
-          update(e.id, (cur) => ({ ...cur, name: rename ? n : cur.name, data: { ...cur.data, ...patch } }));
-        }
-      } catch (err) { toast(err.message, 'error'); } // the record exists: open it rather than offer to create it again
+      // Written in the background too, and filled in as soon as it is ready.
+      const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, 2).map((s) => s.id);
+      jobs.start('draft', { id: e.id, kind: 'section', section: secs.join('+'), auto: true, instruction: `Concept: ${concept.trim()}${name.trim() ? '' : '. Also invent a fitting name; put it in "name".'}` });
     }
-    onClose(); nav(viewFor(type), e.id, isChar ? 'core' : undefined);
+    onClose(); nav(viewFor(type), e.id, isChar || withAi ? 'core' : undefined);
   });
   return (
     <Modal title={`New ${T.label.toLowerCase()}`} icon={<TypeIcon type={type} size={18} />} onClose={onClose}
@@ -155,7 +148,6 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
           </div>
           <input ref={pick} type="file" accept="image/*" hidden onChange={(ev) => { takePhoto(ev.target.files[0]); ev.target.value = ''; }} />
         </div>}
-        {busy && withAi && !isChar && <div className="row dim small"><Spinner />Writing profile…</div>}
       </div>
     </Modal>
   );

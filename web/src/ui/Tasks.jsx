@@ -7,18 +7,18 @@ const STATE = { queued: 'Waiting', running: 'Working', done: 'Done', error: 'Fai
 
 // Top-bar task tray: every queued and running AI task with its own progress bar.
 export default function Tasks() {
-  const { jobs, cancel, clear } = useJobs();
+  const { jobs, cancel, clear, review } = useJobs();
   const { sid } = useStudio();
   const m = useMenu();
   const list = Object.values(jobs).filter((j) => !sid || j.sid === sid).sort((a, b) => (LIVE(b) - LIVE(a)) || b.created - a.created);
-  const live = list.filter(LIVE);
+  const live = list.filter(LIVE), ready = list.filter((j) => j.keep && j.state === 'done' && j.sid === sid && !JSON.parse(j.key).auto);
   useTick(live.length > 0);
   if (!list.length) return null;
   const overall = live.length ? live.reduce((a, j) => a + progressOf(j), 0) / live.length : 1;
   return (
     <>
       <button className={'btn sm tasks-tg' + (live.length ? ' on' : '')} onClick={m.open} title="Tasks">
-        <ListChecks size={15} />{live.length ? `${live.length} running` : 'Tasks'}
+        <ListChecks size={15} />{live.length ? `${live.length} running` : ready.length ? `${ready.length} to review` : 'Tasks'}
         {live.length > 0 && <i className="tasks-bar" style={{ width: `${overall * 100}%` }} />}
       </button>
       {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={340}>
@@ -30,7 +30,8 @@ export default function Tasks() {
                 <div className="row">
                   {j.state === 'done' ? <Check size={14} className="ok" /> : j.state === 'error' ? <AlertCircle size={14} className="err" /> : j.state === 'queued' ? <Clock size={14} className="mute" /> : null}
                   <b className="sp ell">{j.label}</b>
-                  <span className="small mute">{j.total ? `${j.done}/${j.total}` : STATE[j.state]}</span>
+                  <span className="small mute">{j.total ? `${j.done}/${j.total}` : ready.includes(j) ? '' : STATE[j.state]}</span>
+                  {ready.includes(j) && <button className="btn sm pri" onClick={() => { m.close(); review(j.id); }}>Review</button>}
                   {LIVE(j) && <button className="icon-btn" title="Cancel" onClick={() => cancel(j.id)}><X size={13} /></button>}
                 </div>
                 {LIVE(j) && <div className="bar"><i style={{ width: `${Math.max(3, p * 100)}%` }} className={j.state === 'queued' ? 'idle' : ''} /></div>}
@@ -38,7 +39,7 @@ export default function Tasks() {
               </div>
             );
           })}
-          {list.length > live.length && <button className="btn sm ghost" onClick={clear}>Clear finished</button>}
+          {list.length > live.length + ready.length && <button className="btn sm ghost" onClick={clear}>Clear finished</button>}
         </div>
       </Menu>}
     </>
