@@ -38,7 +38,7 @@ export function JobsProvider({ children }) {
         if (d.type === 'snapshot') return setJobs(Object.fromEntries(d.jobs.map((j) => [j.id, j])));
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
-        if (['profile', 'cast'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
+        if (['profile', 'cast', 'dress'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
         if (LIVE(d) || d.closed || d.renamed) return;
         settle(d);
       };
@@ -51,7 +51,7 @@ export function JobsProvider({ children }) {
   const settle = (j) => {
     const { sid, refresh } = ctx.current;
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
-    if (j.kind === 'cast' && j.sid === sid) refresh();
+    if (['cast', 'dress'].includes(j.kind) && j.sid === sid) refresh();
     if (j.kind === 'direct' && j.sid === sid && j.state !== 'cancelled') refresh(j.target?.id);
     const art = j.state === 'done' && (j.result?.sheets || j.result);
     if (art?.uncut?.length || Object.keys(art?.problems || {}).length) finishSheets(j, art);
@@ -86,13 +86,15 @@ export function JobsProvider({ children }) {
     else if (j.keep && j.state === 'done' && !JSON.parse(j.key).auto) toast(`${j.label} is ready`, 'ok', j.sid === ctx.current.sid ? { label: 'Review', run: () => review(j.id) } : undefined);
     else if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
     else if (j.kind === 'cast' && j.result) {
-      const { made, failed, error, changes, sheets, copy } = j.result, sid = j.sid;
+      const { made, failed, error, changes, sheets, copy, waiting } = j.result, sid = j.sid;
       const art = sheets ? `, ${sheets.ok} sheet${sheets.ok === 1 ? '' : 's'} drawn${sheets.failed ? `, ${sheets.failed} not drawn. ${sheets.error}` : ''}` : copy ? '. Connect an image service in Settings to draw their sheets' : '';
-      toast(`${made} character${made === 1 ? '' : 's'} created${failed ? `, ${failed} unfinished. ${error}` : ''}${art}`, failed || sheets?.failed ? 'warn' : 'ok', { label: 'Undo', run: async () => { await api.post('/undo', { changes }); if (ctx.current.sid === sid) ctx.current.refresh(); } });
+      toast(`${made} character${made === 1 ? '' : 's'} created${failed ? `, ${failed} unfinished. ${error}` : ''}${art}${waiting?.length ? `. ${waiting.length} need${waiting.length === 1 ? 's' : ''} an outfit` : ''}`, failed || sheets?.failed ? 'warn' : 'ok', { label: 'Undo', run: async () => { await api.post('/undo', { changes }); if (ctx.current.sid === sid) ctx.current.refresh(); } });
     }
     else if (j.state === 'done' && j.kind === 'profile' && j.result?.copy && !j.result.failed) toast(`${j.result?.name || j.label} written`, 'ok', { label: 'Copy sheet prompt', run: async () => {
       try { const e = await api.get(`/entities/${j.target.id}`); toast(await copyPrompt(j.sid, { id: e.id, slot: 'Sheet' }, e.data)); } catch (err) { toast(err.message, 'error'); }
     } });
+    else if (j.state === 'done' && j.kind === 'dress') { const r = j.result || {}; if (r.made) toast(r.failed ? `Outfits: ${r.failed} unfinished. ${r.error}` : `Outfit${r.made > 1 ? 's' : ''} ready${r.drawn ? `, ${r.drawn} sheet${r.drawn > 1 ? 's' : ''} drawn` : ''}`, r.failed ? 'warn' : 'ok'); }
+    else if (j.state === 'done' && j.kind === 'profile' && j.result?.ask && !j.result.failed) toast(`${j.result.name} needs an outfit`, 'ok', { label: 'Choose', run: () => { location.hash = `/s/${j.sid}/characters/${j.target.id}/outfits`; } });
     else if (j.state === 'done' && j.kind === 'profile') toast(j.result?.failed ? `${j.result?.name || j.label}: ${j.result.failed} part${j.result.failed > 1 ? 's' : ''} failed. ${j.result.error}` : `${j.result?.name || j.label} written`, j.result?.failed ? 'warn' : 'ok');
     else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
   };

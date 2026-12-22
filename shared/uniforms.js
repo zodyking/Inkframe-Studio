@@ -3,11 +3,15 @@
 // Ranks come from two places:
 //   universal: Smart Parameters used as ranks ("Rank": Genin, Chunin, Jonin). A character's value is in data.params.
 //   internal:  a faction's own ladder, data.ranks. A character's place on it is data.standing = { [factionId]: rankItemId }.
+// Being entitled to a uniform never puts it on anyone. The user picks, and a character's picks are
+// data.uniforms = [uniformId], data.dress = the one worn by default ('own' = their own clothes, '' = nobody chose yet),
+// data.passed = [uniformId] already turned down. data.outfitAsk = { batch, sheet } marks someone the AI writers left
+// undressed until the user answers; server/ai/dress.mjs finishes them.
 // A uniform lists ranks as internal rank ids or plain names; a name matches a rank of that name anywhere.
 import { revealed } from './schema.js';
 import { paramList, paramsFor, paramValue } from './params.js';
 
-export const ALWAYS = 'Always', ON_DUTY = 'On duty';
+export const EVERYDAY = 'Everyday', ON_DUTY = 'On duty';
 const low = (s) => String(s ?? '').trim().toLowerCase();
 const arr = (v) => (Array.isArray(v) ? v : []);
 const uniforms = (g) => Object.values(g || {}).filter((x) => x?.type === 'uniform');
@@ -95,7 +99,44 @@ export function uniformsFor(ch, g, point) {
   return all.filter((u) => revealed(u.data?.unlock, point)).map((u) => ({ u, n: claim(u, ch, groups, held) })).filter((x) => x.n)
     .sort((a, b) => b.n - a.n || a.u.name.localeCompare(b.u.name)).map((x) => x.u);
 }
-export const wearersOf = (u, g) => Object.values(g).filter((c) => c?.type === 'character' && uniformsFor(c, g).includes(u)).sort((a, b) => a.name.localeCompare(b.name));
+// Uniforms the user has given a character, the default first.
+export function givenTo(ch, g, point) {
+  const d = ch?.data || {};
+  return [...new Set([d.dress, ...arr(d.uniforms)])].map((id) => g[id]).filter((u) => u?.type === 'uniform' && revealed(u.data?.unlock, point));
+}
+// Uniforms to ask about: theirs to wear, but neither given nor turned down.
+export const offersFor = (ch, g) => { const done = new Set([ch?.data?.dress, ...arr(ch?.data?.uniforms), ...arr(ch?.data?.passed)]); return uniformsFor(ch, g).filter((u) => !done.has(u.id)); };
+// The AI writers don't invent clothes, or draw anyone, while this is an open question.
+export const undecided = (ch, g) => !ch?.data?.dress && !arr(ch?.data?.outfits).length && !givenTo(ch, g).length && offersFor(ch, g).length > 0;
+
+// Everything the character's groups wear, for the picture list: [{ group, items }]. What fits their rank comes first.
+export function outfitGroups(people, g) {
+  const out = new Map(), seen = new Set(), put = (k, name, u) => { if (seen.has(u.id)) return; seen.add(u.id); if (!out.has(k)) out.set(k, { key: k, name, items: [] }); out.get(k).items.push(u); };
+  for (const ch of people) for (const { e } of groupsOf(ch, g)) { const mine = new Set(uniformsFor(ch, g)); for (const u of uniformsOfGroup(e.id, g).sort((a, b) => mine.has(b) - mine.has(a))) put(e.id, e.name, u); }
+  for (const ch of people) for (const u of [...uniformsFor(ch, g), ...givenTo(ch, g)]) put('', 'Other uniforms', u);
+  return [...out.values()];
+}
+// Affiliations and places a text names ("two guards of the Ash clan"), as a stand-in character who belongs to them.
+export function belongsTo(text, g, { affiliation = [], origin = '' } = {}) {
+  const t = ` ${String(text || '')} `, esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), at = (s, f = '') => new RegExp(`(?<![\\p{L}\\p{N}])${esc(s)}(?![\\p{L}\\p{N}])`, 'u' + f).test(t);
+  const named = (type) => Object.values(g).filter((x) => x?.type === type && x.name.trim().length > 2 && (at(x.name.replace(/^the\s+/i, ''), 'i') || (bareName(x.name).length > 2 && at(bareName(x.name))))).map((x) => x.id);
+  return { id: '', type: 'character', name: '', data: { affiliation: [...new Set([...affiliation, ...named('faction')])], origin: origin || named('location')[0] || '' } };
+}
+const bareName = (n) => String(n).replace(/^the\s+/i, '').replace(/\s+(clan|guild|order|army|crew|cult|company|school|family)$/i, '').trim();
+
+// The user's answer. picks: uniform ids in the order chosen, or [] for their own clothes. shown: everything on the list.
+export function dressAs(ch, picks, g, shown = []) {
+  const d = ch.data;
+  const fits = new Set(uniformsFor(ch, g).map((u) => u.id));
+  // Several people share one answer: each takes the picks that fit them, or the first when none does.
+  const own = picks.filter((id) => fits.has(id)), mine = picks.length > 1 && own.length ? own : picks.slice(0, own.length ? undefined : 1);
+  return { ...d, uniforms: mine, dress: mine[0] || 'own', passed: [...new Set([...arr(d.passed), ...shown, ...offersFor(ch, g).map((u) => u.id)])].filter((id) => !mine.includes(id)) };
+}
+export const passOffers = (ch, g) => ({ ...ch.data, passed: [...new Set([...arr(ch.data.passed), ...offersFor(ch, g).map((u) => u.id)])] });
+
+const people = (g) => Object.values(g).filter((c) => c?.type === 'character').sort((a, b) => a.name.localeCompare(b.name));
+export const wearersOf = (u, g) => people(g).filter((c) => givenTo(c, g).includes(u));
+export const eligibleFor = (u, g) => people(g).filter((c) => uniformsFor(c, g).includes(u));
 // Uniforms that name this faction or place itself.
 export const uniformsOfGroup = (id, g) => uniforms(g).filter((u) => arr(u.data?.factions).includes(id) || arr(u.data?.places).includes(id)).sort((a, b) => a.name.localeCompare(b.name));
 
@@ -103,19 +144,16 @@ const asUniform = (u) => u && { kind: 'uniform', key: u.id, name: u.name, u };
 const asOwn = (o) => o && { kind: 'own', key: o.name, name: o.name, item: o };
 
 // What a character has on. outfit: chosen for the shot (an outfit's name, or a uniform's id or name).
-// Otherwise their own setting, then a uniform worn always, their first outfit, and last the uniform for duty.
+// Otherwise what the user chose for them, else their own first outfit.
 export function wearing(ch, g, { outfit, point } = {}) {
   const own = arr(ch?.data?.outfits).filter((x) => x && revealed(x.unlock, point));
   const all = uniforms(g), find = (k) => all.find((u) => u.id === k) || all.find((u) => low(u.name) === low(k));
   if (outfit) { const hit = asOwn(own.find((x) => x.name === outfit)) || asUniform(find(outfit)); if (hit) return hit; }
-  const set = ch?.data?.dress;
-  if (set && set !== 'own') { const u = all.find((x) => x.id === set && revealed(x.data?.unlock, point)); if (u) return asUniform(u); }
-  if (set === 'own' && own.length) return asOwn(own[0]);
-  const mine = set === 'own' ? [] : uniformsFor(ch, g, point);
-  return asUniform(mine.find((u) => u.data.occasion === ALWAYS)) || asOwn(own[0]) || asUniform(mine.find((u) => !u.data.occasion || u.data.occasion === ON_DUTY)) || null;
+  const mine = givenTo(ch, g, point), set = mine.find((u) => u.id === ch.data.dress);
+  return asUniform(set) || asOwn(own[0]) || asUniform(mine[0]) || null;
 }
-// The assigned uniform a character wears by default. New characters who have one need no invented outfit.
-export const dutyUniform = (ch, g) => { const w = wearing({ ...ch, data: { ...ch.data, outfits: [] } }, g); return w?.kind === 'uniform' ? w.u : null; };
+// The uniform a character wears by default. New characters who have one need no invented outfit.
+export const dutyUniform = (ch, g) => (ch?.data?.dress === 'own' ? null : givenTo(ch, g)[0] || null);
 
 // The cast of a shot with uniforms its action asks for by name ("Aki arrives in Jonin gear"), for those entitled to them.
 export function dressed(g, f, point) {
@@ -145,7 +183,7 @@ export function wardrobeText(g, ids, point) {
   const lines = ids.map((id) => g[id]).filter(Boolean).map((ch) => {
     const now = wearing(ch, g, { point });
     const own = arr(ch.data.outfits).filter((o) => o?.name && revealed(o.unlock, point)).map((o) => ({ key: o.name, name: o.name, tag: 'own clothes' }));
-    const list = [...own, ...uniformsFor(ch, g, point).map((u) => ({ key: u.id, name: u.name, tag: `uniform, ${low(u.data.occasion || ON_DUTY)}` }))];
+    const list = [...own, ...givenTo(ch, g, point).map((u) => ({ key: u.id, name: u.name, tag: `uniform, ${low(u.data.occasion || ON_DUTY)}` }))];
     return list.length > 1 ? `${ch.name}: ${list.map((x) => `"${x.name}" (${x.tag}${x.key === now?.key ? ', default' : ''})`).join('; ')}` : '';
   }).filter(Boolean);
   return lines.length ? `WARDROBE:\n${lines.join('\n')}` : '';

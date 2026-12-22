@@ -33,12 +33,14 @@ const NAMED = [
 ];
 
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
-const families = (s) => { const w = words(s); return FAMILIES.flatMap((f, i) => (f.some((x) => w.includes(x)) ? [i] : [])); };
+export const families = (s) => { const w = words(s); return FAMILIES.flatMap((f, i) => (f.some((x) => w.includes(x)) ? [i] : [])); };
+export const isShade = (w) => SHADE.test(w);
+export const isColor = (w, part) => !!(HEX[w] || (part === 'Skin' && SKIN[w]) || FAMILIES.some((f) => f.includes(w)));
 const known = (w) => SHADE.test(w) || FAMILIES.some((f) => f.includes(w));
 // "Violet", "Pale Amber": a color, even when somebody is called Violet or Amber.
 export const plainColor = (s) => { const w = words(s); return w.length > 0 && w.every((x) => known(x) || HEX[x]); };
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const far = (a, b) => { const x = rgb(a), y = rgb(b), m = (x[0] + y[0]) / 2, [r, g, l] = x.map((v, i) => v - y[i]); return Math.sqrt((2 + m / 256) * r * r + 4 * g * g + (3 - m / 256) * l * l); };
+export const far = (a, b) => { const x = rgb(a), y = rgb(b), m = (x[0] + y[0]) / 2, [r, g, l] = x.map((v, i) => v - y[i]); return Math.sqrt((2 + m / 256) * r * r + 4 * g * g + (3 - m / 256) * l * l); };
 export function hex6(h) {
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(String(h || '').trim());
   return m ? '#' + (m[1].length === 3 ? [...m[1]].map((c) => c + c).join('') : m[1]).toLowerCase() : '';
@@ -120,7 +122,7 @@ export function changeColors(cur = [], next = []) {
   return assignParts([...next, ...cur.filter((c) => (c.part ? !named.has(c.part) : !same(c)))]);
 }
 
-const tone = (h) => { const [r, g, b] = rgb(h), l = (r * 0.3 + g * 0.59 + b * 0.11) / 255; return l > 0.88 ? 'white' : l > 0.65 ? 'light grey' : l > 0.4 ? 'mid grey' : l > 0.18 ? 'dark grey' : 'solid black'; };
+export const tone = (h) => { const [r, g, b] = rgb(h), l = (r * 0.3 + g * 0.59 + b * 0.11) / 255; return l > 0.88 ? 'white' : l > 0.65 ? 'light grey' : l > 0.4 ? 'mid grey' : l > 0.18 ? 'dark grey' : 'solid black'; };
 // Prompt facts. mono: black and white art, where the locks become fixed tones.
 export function colorFacts(d, { mono, form } = {}) {
   const say = (c) => [c.part.toLowerCase(), c.name, mono ? `(${tone(c.hex)})` : c.hex === '#888888' && c.name ? '' : c.hex].filter(Boolean).join(' ');

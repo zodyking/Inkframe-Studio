@@ -3,9 +3,10 @@
 import { Entities, Series, tx, materializeRefs } from '../db.mjs';
 import { TYPES, isEmpty, normalizeData, lenOf, fieldOf } from '../../shared/schema.js';
 import { paramsFor, paramValue, hasValue } from '../../shared/params.js';
-import { fillColors, missingParts } from '../../shared/palette.js';
+import { fillColors, lockedOf, missingParts } from '../../shared/palette.js';
 import { ESSENTIALS, placeholder } from '../../shared/profile.js';
-import { dutyUniform, isRankParam, laddersOf } from '../../shared/uniforms.js';
+import { dutyUniform, isRankParam, laddersOf, undecided } from '../../shared/uniforms.js';
+import { withTraits } from '../../shared/kin.js';
 import { entityBlock } from '../../shared/compile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { draft, fitDraft } from './media.mjs';
@@ -17,8 +18,8 @@ const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['forms'], ['story', 'vo
 const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relations']);
 const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
 const writable = (id) => secs[id].fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.k);
-// Someone with an assigned uniform wears that, so no outfit is made up for them.
-const blanksIn = (e, ids, g) => ids.flatMap(writable).filter((k) => (isEmpty(e.data[k]) && !(k === 'outfits' && dutyUniform(e, g))) || (k === 'palette' && missingParts(e.data).length > 0));
+// Someone dressed in a uniform wears that, and someone who could be waits for the user's answer: no outfit is made up for them.
+const blanksIn = (e, ids, g) => ids.flatMap(writable).filter((k) => (isEmpty(e.data[k]) && !(k === 'outfits' && (dutyUniform(e, g) || undecided(e, g)))) || (k === 'palette' && missingParts(e.data).length > 0));
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
 const gone = () => new Error('This character was deleted');
 
@@ -77,7 +78,8 @@ async function writeExtras(sid, id, about, signal) {
 }
 
 // sheet: also draw the character sheet and split it into views, once the look and outfit are written.
-export async function writeProfile(sid, { id, concept = '', sheet }, { signal, step }) {
+// Someone the AI places in a group with uniforms is left undressed and undrawn until the user picks (data.outfitAsk).
+export async function writeProfile(sid, { id, concept = '', sheet, batch }, { signal, step }) {
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
   const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
@@ -105,6 +107,12 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
       const add = Object.fromEntries(Object.entries(rest).filter(([k, v]) => only.includes(k) && !isEmpty(v) && isEmpty(cur.data[k])));
       if (only.includes('palette') && !isEmpty(rest.palette) && missingParts(cur.data).length) add.palette = fillColors(cur.data.palette, rest.palette);
       if (add.outfits) add.outfits = add.outfits.slice(0, 1);
+      // The clan's locked colors, except where the user already chose.
+      if (['palette', 'hair', 'eyes', 'skin'].some((k) => k in add)) {
+        const keep = new Set([...lockedOf(cur.data).map((c) => c.part), ...['hair', 'eyes', 'skin'].filter((k) => !isEmpty(cur.data[k]))]);
+        const now = { ...cur, data: { ...cur.data, ...add } }, fit = withTraits(now, graphOf(sid), { keep });
+        for (const k of ['palette', 'hair', 'eyes', 'skin']) if (fit[k] !== now.data[k]) add[k] = fit[k];
+      }
       Entities.update(id, { name: name && placeholder(cur.name) ? name : cur.name, data: materializeRefs(sid, 'character', { ...cur.data, ...add }, 'ai') }, { source: 'ai' });
       return Object.keys(add).length;
     });
@@ -114,8 +122,9 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
   // Drawn while the other sections are written, since a picture takes as long as several of them.
   const draw = !!sheet && await canDraw();
   let art, drawn, sheetError = '', artFrom, finished = false;
+  const waits = () => { const g = graphOf(sid); return !!g[id] && undecided(g[id], g); };
   const startArt = () => {
-    if (!draw || art) return;
+    if (!draw || art || waits()) return;
     artFrom = Date.now();
     art = autoSheet(sid, id, signal).then((r) => { drawn = r; sheetError = r?.why || ''; }, (err) => { if (!signal?.aborted) { failed++; sheetError = err.message; last = new Error(`Character sheet: ${err.message}`); } })
       .then(() => { finished = true; step({ done: ++done, failed }); });
@@ -123,7 +132,9 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
 
   const total = todo.length + (draw ? 1 : 0);
   step({ total, done: 0 });
+  let waited = false;
   for (const ids of todo) {
+    waited ||= ids.includes('outfits') && waits();
     const extras = ids === 'extras';
     step({ current: extras ? 'extras' : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : ids.map((x) => secs[x].label).join(', ') });
     try {
@@ -147,6 +158,14 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
     step({ current: '', done: ++done, failed });
     if (ids !== 'extras' && ids.includes('look')) startArt();
   }
+  if (waits()) {
+    const e = Entities.get(id);
+    Entities.update(id, { data: { ...e.data, outfitAsk: { batch: batch || id, sheet: !!sheet } } }, { source: 'ai' });
+    if (draw) step({ total: total - 1 });
+    return { ok: done - failed, failed, name: e.name, error: last?.message, ask: true };
+  }
+  // Answered with their own clothes while the rest was being written.
+  if (waited && blanksIn(Entities.get(id) || { data: {} }, ['outfits'], graphOf(sid)).includes('outfits')) await write(['outfits'], ['outfits']).catch((err) => { if (signal?.aborted) throw err; failed++; last = err; });
   startArt();
   if (art && !finished) { step({ current: 'sheet', itemStarted: artFrom, note: 'Character sheet' }); await art; step({ current: '' }); }
   if (failed && failed === total) throw last;

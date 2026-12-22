@@ -5,7 +5,8 @@ import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
 import { colorFacts, isMono } from './palette.js';
 import { paramFacts, paramText } from './params.js';
 import { relationText, partnerOf } from './relations.js';
-import { wearing, uniformText, uniformsFor, ranksOf, rankName, dressed } from './uniforms.js';
+import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uniforms.js';
+import { traitFacts } from './kin.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -48,8 +49,9 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
     if (v) out.push([f.label, v]);
   }
   if (g && e.type === 'character') {
+    if (focus === 'all' || focus === 'visual') out.push(...traitFacts(e, g, { mono }));
     if (focus === 'visual') { const w = wearing(e, g, { outfit, point }); if (w?.kind === 'uniform') out.push(['Uniform', uniformText(w.u, e, g, { mono })]); }
-    if (focus === 'all') for (const u of uniformsFor(e, g, point)) out.push(['Uniform', uniformText(u, e, g)]);
+    if (focus === 'all') for (const u of givenTo(e, g, point)) out.push(['Uniform', uniformText(u, e, g)]);
     if (focus === 'all' || focus === 'story') for (const r of ranksOf(e, g)) if (r.group) out.push(['Rank', `${r.name} of ${r.group.name}`]);
   }
   if (g && (focus === 'all' || focus === 'story' || focus === 'visual')) {

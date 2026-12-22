@@ -1,13 +1,14 @@
 // Uniforms and ranks: who wears what, seen from the clan or nation, from the character and from the uniform itself.
 import { useState } from 'react';
 import { Plus, Link2, X, Shirt, Check } from 'lucide-react';
-import { uniformsFor, uniformsOfGroup, uniformPic, wearersOf, wearing, laddersOf, ranksOf, rankChoices, rankName, isRankParam, ALWAYS, ON_DUTY } from '@shared/uniforms.js';
+import { uniformsFor, uniformsOfGroup, uniformPic, wearersOf, eligibleFor, givenTo, wearing, laddersOf, ranksOf, rankChoices, rankName, isRankParam, outfitGroups, EVERYDAY, ON_DUTY } from '@shared/uniforms.js';
 import { paramList, withOptions } from '@shared/params.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Picker, useMenu } from '../ui/kit.jsx';
 import { portraitOf } from './Record.jsx';
 import { NewRecord } from './Collection.jsx';
+import { DressModal } from './Dress.jsx';
 
 const low = (s) => String(s || '').trim().toLowerCase();
 const forRank = (u, r) => (u.data.ranks || []).some((x) => x === r.key || low(rankName(x, {})) === low(r.name));
@@ -30,7 +31,7 @@ function UniformCard({ u, note, on, onDrop, children }) {
   );
 }
 
-const Face = ({ c }) => { const p = portraitOf(c); return <span className="uni-face">{p ? <img src={assetUrl(p)} alt="" /> : c.name[0]}</span>; };
+export const Face = ({ c }) => { const p = portraitOf(c); return <span className="uni-face">{p ? <img src={assetUrl(p)} alt="" /> : c.name[0]}</span>; };
 
 // The universal rank list, made on first use.
 function useRankParam() {
@@ -103,13 +104,15 @@ const RankSelect = ({ c, f }) => {
 // On a faction: every member, their rank there and what it puts them in.
 export function Roster({ e }) {
   const { byType, ents, nav } = useStudio();
+  const [dress, setDress] = useState(false);
   const ladder = (e.data.ranks || []).filter((r) => r.name?.trim());
   const at = (c) => { const i = ladder.findIndex((r) => r.id === c.data.standing?.[e.id]); return i < 0 ? 99 : i; };
   const people = (byType.character || []).filter((c) => (ladder.length ? laddersOf(c, ents).includes(e) : (c.data.affiliation || []).includes(e.id))).sort((a, b) => at(a) - at(b) || a.name.localeCompare(b.name));
   if (!people.length) return null;
   return (
     <div className="sec">
-      <div className="sec-h"><h3>Members</h3></div>
+      <div className="sec-h"><h3>Members</h3><span className="sp" />{uniformsOfGroup(e.id, ents).length > 0 && <button className="btn sm" onClick={() => setDress(true)}><Shirt size={14} />Dress members</button>}</div>
+      {dress && <DressModal people={people} onClose={() => setDress(false)} />}
       <div className="roster">{people.map((c) => { const w = wearing(c, ents); return (
         <div key={c.id} className="roster-r"><Face c={c} /><a className="wl" onClick={() => nav('characters', c.id)}>{c.name}</a>
           <span className="dim small sp">{w?.name}</span>
@@ -126,29 +129,31 @@ export function Standing({ e }) {
   return <div className="sec"><div className="sec-h"><h3>Rank</h3></div><div className="grid2">{list.map((f) => <div key={f.id}><label className="f">{f.name}</label><RankSelect c={e} f={f} /></div>)}</div></div>;
 }
 
-// On a character's Outfits tab: uniforms that are theirs through clan, nation or rank, and what they wear when nothing is said.
+// On a character's Outfits tab: the uniforms they were given, and what they wear when nothing is said.
 export function Wardrobe({ e }) {
-  const { ents, setField, create, nav } = useStudio();
-  const m = useMenu();
-  const list = uniformsFor(e, ents), own = (e.data.outfits || []).filter((o) => o.name), now = wearing(e, ents);
-  const auto = wearing({ ...e, data: { ...e.data, dress: '' } }, ents);
-  const set = e.data.dress && (e.data.dress === 'own' || ents[e.data.dress]) ? e.data.dress : '';
-  const extra = set && set !== 'own' && !list.some((u) => u.id === set) ? [ents[set]] : [];
+  const { ents, setField, update, create, nav } = useStudio();
+  const m = useMenu(), [pick, setPick] = useState(false);
+  const list = givenTo(e, ents), own = (e.data.outfits || []).filter((o) => o.name), now = wearing(e, ents);
+  const any = outfitGroups([e], ents).length > 0;
+  const drop = (u) => update(e.id, (cur) => { const left = (cur.data.uniforms || []).filter((x) => x !== u.id); return { ...cur, data: { ...cur.data, uniforms: left, dress: cur.data.dress === u.id ? left[0] || 'own' : cur.data.dress, passed: [...new Set([...(cur.data.passed || []), u.id])] } }; });
   const share = async (o) => {
     const held = ranksOf(e, ents), fac = (e.data.affiliation || []).filter((id) => ents[id]).slice(0, 1);
-    const u = await create('uniform', o.name, { occasion: ALWAYS, factions: fac, ranks: held.filter((r) => !r.group || fac.includes(r.group.id)).slice(0, 1).map((r) => r.key), ...(fac.length ? {} : { wearers: [e.id] }), description: o.description || '', palette: o.colors || [], images: (o.image || []).filter((x) => x?.asset) });
+    const u = await create('uniform', o.name, { occasion: EVERYDAY, factions: fac, ranks: held.filter((r) => !r.group || fac.includes(r.group.id)).slice(0, 1).map((r) => r.key), ...(fac.length ? {} : { wearers: [e.id] }), description: o.description || '', palette: o.colors || [], images: (o.image || []).filter((x) => x?.asset) });
+    update(e.id, (cur) => ({ ...cur, data: { ...cur.data, uniforms: [u.id, ...(cur.data.uniforms || [])], dress: u.id } }));
     nav('codex', u.id, 'core');
   };
-  if (!list.length && !own.length && !extra.length) return null;
+  if (!list.length && !own.length && !any) return null;
   return (
     <div className="ward">
-      {[...list, ...extra].length > 0 && <div className="uni-list">{[...list, ...extra].map((u) => <UniformCard key={u.id} u={u} on={now?.key === u.id} />)}</div>}
+      {list.length > 0 && <div className="uni-list">{list.map((u) => <UniformCard key={u.id} u={u} on={now?.key === u.id} onDrop={() => drop(u)} />)}</div>}
       <div className="grid2">
-        <div><label className="f">Wears by default</label><select className="sel" value={set} onChange={(ev) => setField(e.id, 'dress', ev.target.value)}>
-          <option value="">Automatic{auto ? `: ${auto.name}` : ''}</option>{own.length > 0 && <option value="own">Own outfit: {own[0].name}</option>}{[...list, ...extra].map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
-        {(list.length > 0 || extra.length > 0) && <div><label className="f">How they wear a uniform</label><input className="inp" value={e.data.wearStyle || ''} onChange={(ev) => setField(e.id, 'wearStyle', ev.target.value)} placeholder="Sleeves torn off, collar open" /></div>}
+        {list.length > 0 && <div><label className="f">Wears by default</label><select className="sel" value={now?.kind === 'uniform' ? now.key : 'own'} onChange={(ev) => setField(e.id, 'dress', ev.target.value)}>
+          <option value="own">Own outfit{own[0] ? `: ${own[0].name}` : ''}</option>{list.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>}
+        {list.length > 0 && <div><label className="f">How they wear a uniform</label><input className="inp" value={e.data.wearStyle || ''} onChange={(ev) => setField(e.id, 'wearStyle', ev.target.value)} placeholder="Sleeves torn off, collar open" /></div>}
       </div>
-      {own.length > 0 && <div className="row"><button className="btn sm" onClick={own.length === 1 ? () => share(own[0]) : m.open}><Shirt size={14} />Turn into a uniform</button></div>}
+      <div className="row">{any && <button className="btn sm" onClick={() => setPick(true)}><Shirt size={14} />Choose a uniform</button>}
+        {own.length > 0 && <button className="btn sm" onClick={own.length === 1 ? () => share(own[0]) : m.open}><Link2 size={14} />Turn into a uniform</button>}</div>
+      {pick && <DressModal people={[e]} onClose={() => setPick(false)} />}
       {m.anchor && <Picker anchor={m.anchor} onClose={m.close} items={own.map((o) => ({ id: o.id, label: o.name }))} onPick={(i) => share(own.find((o) => o.id === i.id))} />}
     </div>
   );
@@ -157,7 +162,7 @@ export function Wardrobe({ e }) {
 // Clothes to pick from for one character in a shot or picture. others: uniforms that aren't theirs, for disguises.
 export function OutfitSelect({ ch, value, onChange, others = true, point }) {
   const { ents, byType } = useStudio();
-  const own = (ch.data.outfits || []).filter((o) => o.name), mine = uniformsFor(ch, ents, point), rest = others ? (byType.uniform || []).filter((u) => !mine.includes(u)) : [];
+  const own = (ch.data.outfits || []).filter((o) => o.name), mine = [...new Set([...givenTo(ch, ents, point), ...uniformsFor(ch, ents, point)])], rest = others ? (byType.uniform || []).filter((u) => !mine.includes(u)) : [];
   if (!own.length && !mine.length && !rest.length) return null;
   const now = wearing(ch, ents, { point }), picked = value && wearing(ch, ents, { outfit: value, point });
   return (
@@ -169,18 +174,18 @@ export function OutfitSelect({ ch, value, onChange, others = true, point }) {
     </select>
   );
 }
-export const hasChoice = (ch, ents) => (ch.data.outfits || []).filter((o) => o.name).length + uniformsFor(ch, ents).length > 1;
+export const hasChoice = (ch, ents) => (ch.data.outfits || []).filter((o) => o.name).length + new Set([...givenTo(ch, ents), ...uniformsFor(ch, ents)]).size > 1;
 
-// Everyone who gets this uniform, on its own page.
+// Everyone who has this uniform or could be given it, on its own page.
 export function Wearers({ e, wiki }) {
-  const { ents, nav } = useStudio();
-  const list = wearersOf(e, ents);
+  const { ents, nav, update } = useStudio();
+  const has = wearersOf(e, ents), list = wiki ? has : [...has, ...eligibleFor(e, ents).filter((c) => !has.includes(c))];
   if (wiki) return list.length > 0 && <section className="wsec"><h2>Worn by</h2><ul className="bul">{list.map((c) => <li key={c.id}><a className="wl" onClick={() => nav('characters', c.id)}>{c.name}</a>{ranksOf(c, ents).length > 0 && <span className="dim"> · {ranksOf(c, ents).map((r) => r.name).join(', ')}</span>}</li>)}</ul></section>;
   return (
     <div className="sec">
-      <div className="sec-h"><h3>Worn by</h3>{list.length > 0 && <span className="mute">{list.length}</span>}</div>
+      <div className="sec-h"><h3>Members it fits</h3>{list.length > 0 && <span className="mute">{list.length}</span>}</div>
       {list.length ? <div className="roster">{list.map((c) => { const on = wearing(c, ents)?.key === e.id; return (
-        <div key={c.id} className="roster-r"><Face c={c} /><a className="wl" onClick={() => nav('characters', c.id, 'outfits')}>{c.name}</a><span className="dim small sp">{ranksOf(c, ents).map((r) => r.name).join(', ')}</span>{on && <span className="chip"><Check size={12} />By default</span>}</div>); })}</div>
+        <div key={c.id} className="roster-r"><Face c={c} /><a className="wl" onClick={() => nav('characters', c.id, 'outfits')}>{c.name}</a><span className="dim small sp">{ranksOf(c, ents).map((r) => r.name).join(', ')}</span>{on ? <span className="chip"><Check size={12} />By default</span> : <button className="btn ghost sm" onClick={() => update(c.id, (cur) => ({ ...cur, data: { ...cur.data, uniforms: [...new Set([...(cur.data.uniforms || []), e.id])], dress: e.id } }))}>Wear</button>}</div>); })}</div>
         : <p className="dim small">Nobody yet. Assign an affiliation, a place or a rank.</p>}
     </div>
   );
@@ -189,6 +194,6 @@ export function Wearers({ e, wiki }) {
 // Wiki: a group's or a character's uniforms.
 export function UniformsWiki({ e }) {
   const { ents } = useStudio();
-  const list = e.type === 'character' ? uniformsFor(e, ents) : uniformsOfGroup(e.id, ents);
+  const list = e.type === 'character' ? givenTo(e, ents) : uniformsOfGroup(e.id, ents);
   return list.length > 0 && <section className="wsec"><h2>Uniforms</h2><div className="uni-list">{list.map((u) => <UniformCard key={u.id} u={u} note={e.type === 'character' ? undefined : [u.data.occasion || ON_DUTY, (u.data.ranks || []).map((r) => rankName(r, ents)).join(', ')].filter(Boolean).join(' · ')} />)}</div></section>;
 }

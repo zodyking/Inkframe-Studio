@@ -14,7 +14,10 @@ import { TypeIcon } from '../ui/icons.jsx';
 import { viewFor } from '../ui/fields.jsx';
 import { NameGen, Say } from '../ui/names.jsx';
 import { GroupUniforms, Roster, Standing, Wardrobe, Wearers, UniformsWiki } from './Uniforms.jsx';
-import { dutyUniform, ranksOf, rankName, uniformsOfGroup } from '@shared/uniforms.js';
+import { OutfitOffer } from './Dress.jsx';
+import { GroupTraits, MemberTraits } from './Traits.jsx';
+import { traitsFor, traitState } from '@shared/kin.js';
+import { dutyUniform, undecided, ranksOf, rankName, uniformsOfGroup } from '@shared/uniforms.js';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
 import { useJobs } from '../lib/jobs.jsx';
@@ -46,8 +49,9 @@ export default function Record({ id }) {
   if (!e) return <div className="empty"><h3>Not found</h3><p>This record was deleted.</p></div>;
   const T = TYPES[e.type];
   const setMode2 = (m) => { setMode(m); localStorage.setItem('ink.mode', m); };
-  // Places big enough to have a uniform of their own get a tab for it.
-  const tabs = e.type === 'location' && (PLACES.includes(e.data.kind || '') || uniformsOfGroup(id, ents).length) ? [...T.sections, { id: 'uniforms', label: 'Uniforms', fields: [] }] : T.sections;
+  // Places big enough to have a people of their own get tabs for their traits and uniforms.
+  const big = PLACES.includes(e.data.kind || '');
+  const tabs = e.type !== 'location' ? T.sections : [...T.sections.filter((s) => s.id !== 'traits' || big || e.data.sharedTraits?.length), ...(big || uniformsOfGroup(id, ents).length ? [{ id: 'uniforms', label: 'Uniforms', fields: [] }] : [])];
   const sec = tabs.find((s) => s.id === tab) || T.sections[0];
   const pic = portraitOf(e);
 
@@ -77,14 +81,16 @@ export default function Record({ id }) {
         </Menu>}
       </div>
 
+      {e.type === 'character' && <OutfitOffer key={id} e={e} />}
       {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
         <>
           {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.tab || s.label}{countOf(e, s, ents)}</button>)}</div>
           {sec.id !== 'uniforms' && <div className="sec">
             <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} /></div>
-            {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : <div className={sec.fields.length === 1 || sec.id === 'outfits' ? '' : 'grid2'}>
+            {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : sec.id === 'traits' ? <GroupTraits e={e} /> : <div className={sec.fields.length === 1 || sec.id === 'outfits' ? '' : 'grid2'}>
               {sec.id === 'outfits' && <Wardrobe e={e} />}
+              {e.type === 'character' && sec.id === 'look' && <MemberTraits e={e} />}
               {sec.fields.filter((f) => f.k !== 'wearStyle').map((f) => (
                 <div key={f.k} style={f.t === 'long' || f.t === 'list' || f.t === 'images' || f.t === 'colors' ? { gridColumn: '1/-1' } : null}>
                   <Field f={f} value={e.data[f.k]} onChange={(v) => setField(id, f.k, v)} entity={e} />
@@ -123,7 +129,7 @@ function CharacterName({ e, onDraft }) {
 }
 
 const countOf = (e, s, ents) => {
-  const n = s.id === 'bonds' ? relationsOf(e, ents).length : s.id === 'gear' && e.type === 'character' ? gearOf(e, ents).length : s.fields.filter((f) => !f.manual).length === 1 && s.fields[0].t === 'list' ? (e.data[s.fields[0].k] || []).length : 0;
+  const n = s.id === 'bonds' ? relationsOf(e, ents).length : s.id === 'gear' && e.type === 'character' ? gearOf(e, ents).length : s.fields.filter((f) => !f.manual).length === 1 && s.fields[0]?.t === 'list' ? (e.data[s.fields[0].k] || []).length : 0;
   return n ? <span className="mute" style={{ marginLeft: 6 }}>{n}</span> : null;
 };
 
@@ -134,7 +140,7 @@ function StillBlank({ e, onOpen }) {
   const ai = useConnected('text');
   const [, run] = useAsync();
   const live = jobs.find('profile', e.id);
-  const missing = missingSections(e, { alone: (byType.character || []).length < 2, dressed: !!dutyUniform(e, ents) });
+  const missing = missingSections(e, { alone: (byType.character || []).length < 2, dressed: !!dutyUniform(e, ents) || undecided(e, ents) });
   if (live) return <div className="todo-bar"><Spinner /><span className="dim small">{live.note === 'Character sheet' ? 'Drawing the character sheet' : `Writing ${(live.note || 'profile').toLowerCase()}`}</span><JobBar job={live} /><button className="btn ghost sm" onClick={() => jobs.cancel(live.id)}>Stop</button></div>;
   const undrawn = !hasArt(e);
   // Why the automatic sheet isn't finished, until its views are in place.
@@ -315,6 +321,7 @@ function Wiki({ e, onEdit }) {
   const infoFields = fieldsOf(e.type).filter((f) => info.has(f.k) && !isEmpty(d[f.k]));
   const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear', ...(isChar ? ['palette'] : [])]);
   const params = paramFacts(e, ents);
+  const kin = isChar ? traitsFor(e, ents).filter((t) => t.detail || traitState(d, t) === 'open') : [];
   const ranks = isChar ? ranksOf(e, ents).filter((r) => r.group) : [];
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const debutM = app.ch[0], debutA = app.ep[0];
@@ -334,6 +341,8 @@ function Wiki({ e, onEdit }) {
         <table><tbody>
           {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td><Value f={f} v={d[f.k]} /></td></tr>)}
           {isChar && lookRows(d).map((r) => <tr key={r.label}><th>{r.label}</th><td><LookColor r={r} /></td></tr>)}
+          {[...new Set(kin.map((t) => t.from.id))].map((gid) => [<tr key={'k' + gid}><td colSpan={2} className="grp"><Ref id={gid} /> traits</td></tr>,
+            ...kin.filter((t) => t.from.id === gid).map((t) => <tr key={t.id}><th>{t.part}</th><td>{traitState(d, t) === 'open' && t.colors.length > 0 && <div>{t.colors.map((c) => <LookColor key={c.hex} r={{ c }} />)}</div>}{t.detail}</td></tr>)])}
           {ranks.length > 0 && <><tr><td colSpan={2} className="grp">Rank</td></tr>{ranks.map((r) => <tr key={r.key}><th><Ref id={r.group.id} /></th><td>{r.name}</td></tr>)}</>}
           {groups.map((gname) => [
             gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,

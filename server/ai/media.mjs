@@ -11,7 +11,8 @@ import { planOf } from '../../shared/budget.js';
 import { relationChoices } from '../../shared/relations.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob, uniformJob } from '../../shared/itemprompt.js';
-import { wardrobeText, WARDROBE_RULE, dutyUniform, rankChoices, rankKeys, wearing } from '../../shared/uniforms.js';
+import { wardrobeText, WARDROBE_RULE, dutyUniform, givenTo, rankChoices, rankKeys } from '../../shared/uniforms.js';
+import { traitRule } from '../../shared/kin.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { labelledRefs, gridPrompt } from '../../shared/shots.js';
 import { EXPAND_RULE, keepWritten, stampOf } from '../../shared/expand.js';
@@ -155,9 +156,10 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     // Uniforms are designed once in the Codex: the writer adds a character's other clothes, never another version of one.
     const uniform = e.type === 'character' && sec.fields.some((f) => f.k === 'outfits' || f.k === 'concept') && dutyUniform(e, g);
     const wears = uniform ? `\n${e.name} already has the "${uniform.name}" uniform, listed under Uniform. Never redesign it${sec.fields.some((f) => f.k === 'outfits') ? ' or list it as an outfit; outfits are their other clothes' : ''}.` : '';
+    const kin = e.type === 'character' && sec.fields.some((f) => ['hair', 'eyes', 'skin', 'face', 'marks', 'build', 'concept', 'palette'].includes(f.k)) ? traitRule(e, g) : '';
     const rankNames = sec.fields.some((f) => f.ranks) ? `\nExisting ranks: ${rankChoices(g, e.data.factions).map((r) => `${r.name} (${r.from})`).slice(0, 60).join('; ') || 'none'}. In "ranks", use only these names, without the part in brackets.` : '';
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
-    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters, at most one entry each unless two truly apply.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}${wears}${rankNames}\nShape:\n{${spec}}`;
+    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters, at most one entry each unless two truly apply.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}${wears}${kin ? `\n${kin}${asked ? ' Break this only if the direction says so outright.' : ''}` : ''}${rankNames}\nShape:\n{${spec}}`;
     // Links only work with records that exist, so the writer sees which ones do.
     const wants = new Set(sec.fields.flatMap((f) => (f.manual ? [] : [f.ref, ...(f.of || []).map((x) => x.ref)])).filter(Boolean));
     const roster = [...wants].map((t) => {
@@ -369,9 +371,10 @@ function resolveNames(sid, kind, out, type, cur = {}) {
     const id = n && typeof n === 'object' ? find('character', n.name) || (g[n.id]?.type === 'character' ? n.id : undefined) : find('character', n);
     if (!id) return null;
     const want = typeof n?.outfit === 'string' && n.outfit.trim(), own = want && (g[id].data.outfits || []).find((o) => o.name?.toLowerCase() === want.toLowerCase());
-    const w = want && wearing(g[id], g, { outfit: own?.name || want }), hit = w && w.name.toLowerCase() === want.toLowerCase();
+    // Only what the user has given them: a writer never puts somebody in a uniform on its own.
+    const hit = own?.name || (want && givenTo(g[id], g).find((u) => u.name.toLowerCase() === want.toLowerCase())?.id);
     const form = (g[id].data.forms || []).find((x) => x.name && x.name === n?.form)?.name;
-    return { id, ...(hit ? { outfit: w.key } : {}), ...(form ? { form } : {}) };
+    return { id, ...(hit ? { outfit: hit } : {}), ...(form ? { form } : {}) };
   };
   const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: [].concat(f.cast || []).map(castOf).filter(Boolean), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
   if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: find('character', b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
