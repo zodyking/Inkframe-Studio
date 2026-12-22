@@ -627,6 +627,7 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 /* New character */
 .warn-t { color: var(--acc); }
 .nc-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.nc-row.two { grid-template-columns: 1fr 1fr; }
 .nc-rel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .todo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -8px 0 18px; }
 .todo-bar .jobbar { flex: 1; min-width: 160px; }

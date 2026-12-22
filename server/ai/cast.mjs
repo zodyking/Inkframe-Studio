@@ -1,0 +1,140 @@
+// Bulk character creator: one prompt ("six weak clan guards, nothing special") becomes several records.
+// A roster is planned first so everyone differs, the records are created, then filled in: a few people
+// per request for simple characters, or the whole profile writer for each full one.
+import { Entities, Series, tx, materializeRefs } from '../db.mjs';
+import { fieldOf, isEmpty, lenOf, normalizeData } from '../../shared/schema.js';
+import { entityBlock, sceneContext } from '../../shared/compile.js';
+import { mentionContext } from '../../shared/mentions.js';
+import { nameTaken, placeholder } from '../../shared/profile.js';
+import { chat, safeJSON } from './providers.mjs';
+import { fitDrafts, pool } from './media.mjs';
+import { writeProfile } from './profile.mjs';
+
+export const MAX_CAST = 30;
+const PER = 5;
+const SIMPLE = ['species', 'status', 'occupation', 'summary', 'height', 'build', 'face', 'hair', 'eyes', 'skin', 'palette', 'traits', 'goals', 'fears', 'speech', 'backstory', 'voiceDesc'];
+const PLAIN = 'Follow the brief literally, including how strong and how important these characters are. If it asks for filler, weak, ordinary or background characters, keep them that way: no hidden power, no secret past, no special destiny, no signature technique. Make them easy to tell apart by age, build, hair and manner instead. Never use characters from other works.';
+
+const list = (v) => (Array.isArray(v) ? v : []);
+const str = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+const json = (r) => safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, '')) || {};
+const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
+// "the Ash clan" and "Ash" are the same group.
+const bare = (n) => str(n).toLowerCase().replace(/^the\s+/, '').replace(/\s+(clan|guild|order|army|crew|cult|company|school|family)$/, '').trim();
+const pickOf = (k, v) => fieldOf('character', k).opts.find((o) => o.toLowerCase() === str(v).toLowerCase()) || '';
+
+async function planRoster(sid, { prompt, count, full }, signal) {
+  const g = graphOf(sid), all = Object.values(g), s = Series.get(sid);
+  const of = (t) => all.filter((x) => x.type === t);
+  const refs = mentionContext([prompt], g, {});
+  const want = count || 0, found = [];
+  let affiliation = '', origin = '';
+  for (let i = 0; i < 2 && (!i || found.length < want || !found.length); i++) {
+    const more = want ? `exactly ${want - found.length}` : `as many as the brief asks for, or 5 if it gives no number (never more than ${MAX_CAST})`;
+    const r = await chat({ task: 'records', json: true, signal, maxTokens: 8000,
+      system: `You cast an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''} Tone: ${s.data?.tone || ''}\nPlan new characters from the brief: ${more}. ${PLAIN}\nNames fit the setting and the group, and none is already used. If the brief names a clan, group or place, put it in "affiliation" or "origin", using the exact existing name when it exists. Give relations only when the brief asks for them; "is" says what this character is to target (Son, Rival...).\nReply with JSON only.\nShape: {"affiliation":"group they all belong to, or empty","origin":"existing location, or empty","characters":[{"name":"","gender":"${fieldOf('character', 'gender').opts.join('|')}","age":"number","role":"${fieldOf('character', 'role').opts.join('|')}","concept":"1 sentence: who they are and what sets them apart","relations":[{"target":"name","is":""}]}]}`,
+      messages: [{ role: 'user', content: `Brief: ${prompt}\n\nExisting groups: ${of('faction').map((x) => x.name).join('; ') || 'none'}\nExisting locations: ${of('location').map((x) => x.name).slice(0, 60).join('; ') || 'none'}\nNames already used: ${[...of('character'), ...found].map((x) => x.name).slice(0, 200).join('; ') || 'none'}${refs ? `\n\n${refs}` : ''}` }] });
+    const out = json(r);
+    affiliation ||= str(out.affiliation); origin ||= str(out.origin);
+    for (const c of list(out.characters)) {
+      const name = str(c?.name).slice(0, 60);
+      if (!name || placeholder(name) || nameTaken(name, of('character')) || nameTaken(name, found.map((x) => ({ id: x.name, name: x.name })))) continue;
+      found.push({ name, gender: pickOf('gender', c.gender), age: str(c.age), role: pickOf('role', c.role) || (full ? 'Supporting' : 'Background'), concept: str(c.concept), relations: list(c.relations) });
+    }
+  }
+  if (!found.length) throw Object.assign(new Error('The AI returned no characters. Try again, or pick another model in Settings › Writing.'), { code: 'bad_reply' });
+  return { affiliation, origin, cast: found.slice(0, want || MAX_CAST) };
+}
+
+function createRoster(sid, { affiliation, origin, cast }) {
+  return tx(() => {
+    const all = Entities.all(sid);
+    const group = affiliation && (all.find((x) => x.type === 'faction' && bare(x.name) === bare(affiliation))?.id || affiliation);
+    const place = origin && all.find((x) => x.type === 'location' && x.name.toLowerCase() === origin.toLowerCase())?.id;
+    const made = cast.map((c) => Entities.create(sid, 'character', c.name, materializeRefs(sid, 'character', normalizeData('character', {
+      gender: c.gender, age: c.age, role: c.role, concept: c.concept, ...(group ? { affiliation: [group] } : {}), ...(place ? { origin: place } : {}),
+    }), 'ai'), 'ai').id);
+    // Relationships need everyone to exist first. The other side writes itself.
+    cast.forEach((c, i) => {
+      for (const r of c.relations.slice(0, 6)) {
+        const target = str(r?.is) && Entities.findByName(sid, 'character', str(r.target)), cur = Entities.get(made[i]), have = cur.data.relations || [];
+        if (!target || target === cur.id || have.some((x) => x.target === target)) continue;
+        Entities.update(cur.id, { data: { ...cur.data, relations: [...have, { id: `${cur.id.slice(0, 8)}${have.length}`, target, is: str(r.is) }] } }, { source: 'ai' });
+      }
+    });
+    return made;
+  });
+}
+
+// What the group already looks like, so a clan's new members share its traits.
+function groupContext(sid, ids) {
+  const g = graphOf(sid), aff = g[ids[0]]?.data.affiliation?.[0];
+  if (!g[aff]) return '';
+  const kin = Object.values(g).filter((x) => x.type === 'character' && !ids.includes(x.id) && (x.data.affiliation || []).includes(aff)).slice(0, 4);
+  const look = kin.map((x) => `${x.name}: ${['species', 'hair', 'eyes', 'skin'].map((k) => x.data[k]).filter(Boolean).join('; ')}; abilities ${(x.data.abilities || []).map((a) => a.name).join(', ') || 'none'}`);
+  return [entityBlock(g[aff], g, { focus: 'all' }), look.length && `Members so far (share the group's common traits, not their personal ones):\n${look.join('\n')}`].filter(Boolean).join('\n');
+}
+
+async function fillSimple(sid, ids, { prompt, group }, signal) {
+  const g = graphOf(sid), s = Series.get(sid), people = ids.map((id) => g[id]).filter(Boolean);
+  if (!people.length) return 0;
+  const world = Object.values(g).find((x) => x.type === 'world');
+  const spec = SIMPLE.map((k) => { const f = fieldOf('character', k), n = lenOf('character', k, f); return `"${k}": ${f.opts ? `one of ${f.opts.join('|')}` : f.t === 'colors' ? '[{"hex":"#rrggbb","name":""}] (3 colors)' : k === 'backstory' ? 'string (1-2 sentences)' : `${f.t === 'tags' ? '[strings]' : 'string'} (${n})`}`; }).join(', ');
+  const ab = (k) => lenOf('character', k);
+  const r = await chat({ task: 'records', json: true, signal, maxTokens: 9000,
+    system: `You write characters for an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''}\nFill in every character listed. ${PLAIN} Respect each field's length: short fields are a word or two, never a sentence. Reply with JSON only, one entry per character, same names.\nShape: {"characters":[{"name":"", ${spec}, "outfits":[{"name":"${ab('outfits.name')}","description":"${ab('outfits.description')}"}] (1 item), "abilities":[{"name":"${ab('abilities.name')}","type":"one of ${fieldOf('character', 'abilities').of.find((x) => x.k === 'type').opts.join('|')}","rank":"${ab('abilities.rank')}","description":"${ab('abilities.description')}","limits":"${ab('abilities.limits')}"}] (1-2 items, at the level the brief asks for)}]}`,
+    messages: [{ role: 'user', content: `Brief for the group: ${prompt}\n\nCharacters:\n${people.map((e) => `- ${e.name}: ${[e.data.gender, e.data.age, e.data.role, e.data.concept].filter(Boolean).join(', ')}`).join('\n')}${group ? `\n\n${group}` : ''}${world ? `\n\n${sceneContext(g, { extra: [world.id], focus: 'story' })}` : ''}` }] });
+  if (signal?.aborted) return 0;
+  const got = list(json(r).characters), keys = new Set([...SIMPLE, 'outfits', 'abilities']);
+  const rows = people.map((e, i) => {
+    const x = got.find((c) => str(c?.name).toLowerCase() === e.name.toLowerCase()) || (got.length === people.length && got[i]);
+    return x && { e, patch: normalizeData('character', Object.fromEntries(Object.entries(x).filter(([k, v]) => keys.has(k) && !isEmpty(v)))) };
+  }).filter(Boolean);
+  const fitted = await fitDrafts(rows, { signal });
+  if (signal?.aborted) return 0;
+  return tx(() => rows.reduce((n, { e }, i) => {
+    const cur = Entities.get(e.id); if (!cur) return n;
+    const add = Object.fromEntries(Object.entries(fitted[i]).filter(([k, v]) => !isEmpty(v) && isEmpty(cur.data[k])));
+    if (!Object.keys(add).length) return n;
+    Entities.update(e.id, { data: { ...cur.data, ...add } }, { source: 'ai' });
+    return n + 1;
+  }, 0));
+}
+
+export async function writeCast(sid, { prompt = '', count, full }, { signal, step }) {
+  prompt = str(prompt);
+  if (!prompt) throw Object.assign(new Error('Describe the characters to create'), { status: 400 });
+  count = Math.min(MAX_CAST, Math.max(0, Math.round(+count) || 0));
+  const began = Date.now();
+  step({ total: 0, done: 0, note: 'Choosing who they are' });
+  const roster = await planRoster(sid, { prompt, count, full }, signal);
+  if (signal?.aborted) return { ok: 0, failed: 0, changes: [] };
+  const factions = new Set(Entities.byType(sid, 'faction').map((x) => x.id));
+  const ids = createRoster(sid, roster), group = groupContext(sid, ids);
+  const size = full ? 1 : PER, groups = [];
+  for (let i = 0; i < ids.length; i += size) groups.push(ids.slice(i, i + size));
+  let done = 0, failed = 0, last;
+  step({ total: ids.length + 1, done: 1, note: `0 of ${ids.length} written` });
+  await pool(groups, 3, async (part) => {
+    if (signal?.aborted) return;
+    let ok = 0;
+    try {
+      if (full) {
+        const e = Entities.get(part[0]);
+        const r = e && await writeProfile(sid, { id: e.id, concept: `${e.data.concept || e.name}. Group brief: ${prompt}. ${PLAIN}` }, { signal, step() {} });
+        if (r && !r.failed) ok = 1; else if (r?.error) last = new Error(r.error);
+      } else {
+        ok = await fillSimple(sid, part, { prompt, group }, signal);
+        // Someone left out of a long reply gets a second try.
+        const left = part.filter((id) => { const e = Entities.get(id); return e && isEmpty(e.data.summary) && isEmpty(e.data.traits); });
+        if (left.length && !signal?.aborted) ok += await fillSimple(sid, left, { prompt, group }, signal);
+      }
+    } catch (err) { if (signal?.aborted) return; last = err; }
+    done += part.length; failed += Math.max(0, part.length - ok);
+    step({ done: 1 + done, failed, note: `${done} of ${ids.length} written` });
+  });
+  const mine = new Set(ids);
+  // Everything this made, so one undo takes it all back.
+  const changes = Entities.all(sid).filter((x) => mine.has(x.id) || (x.created >= began && ((x.type === 'item' && mine.has(x.data.owner)) || (x.type === 'faction' && !factions.has(x.id) && ids.some((id) => Entities.get(id)?.data.affiliation?.includes(x.id)))))).map((x) => ({ id: x.id, created: true }));
+  return { ok: ids.length - failed, failed, made: ids.length, names: ids.map((id) => Entities.get(id)?.name).filter(Boolean), error: failed ? last?.message || 'The AI left some of them out.' : '', changes };
+}
