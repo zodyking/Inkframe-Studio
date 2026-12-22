@@ -3,6 +3,7 @@
 import { Entities, Series, tx, materializeRefs } from '../db.mjs';
 import { TYPES, isEmpty, normalizeData, lenOf, fieldOf } from '../../shared/schema.js';
 import { paramsFor, paramValue, hasValue } from '../../shared/params.js';
+import { fillColors, missingParts } from '../../shared/palette.js';
 import { ESSENTIALS, placeholder } from '../../shared/profile.js';
 import { dutyUniform, isRankParam, laddersOf } from '../../shared/uniforms.js';
 import { entityBlock } from '../../shared/compile.js';
@@ -17,7 +18,7 @@ const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relation
 const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
 const writable = (id) => secs[id].fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.k);
 // Someone with an assigned uniform wears that, so no outfit is made up for them.
-const blanksIn = (e, ids, g) => ids.flatMap(writable).filter((k) => isEmpty(e.data[k]) && !(k === 'outfits' && dutyUniform(e, g)));
+const blanksIn = (e, ids, g) => ids.flatMap(writable).filter((k) => (isEmpty(e.data[k]) && !(k === 'outfits' && dutyUniform(e, g))) || (k === 'palette' && missingParts(e.data).length > 0));
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
 const gone = () => new Error('This character was deleted');
 
@@ -102,6 +103,7 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
     return tx(() => {
       const cur = Entities.get(id); if (!cur) throw gone();
       const add = Object.fromEntries(Object.entries(rest).filter(([k, v]) => only.includes(k) && !isEmpty(v) && isEmpty(cur.data[k])));
+      if (only.includes('palette') && !isEmpty(rest.palette) && missingParts(cur.data).length) add.palette = fillColors(cur.data.palette, rest.palette);
       if (add.outfits) add.outfits = add.outfits.slice(0, 1);
       Entities.update(id, { name: name && placeholder(cur.name) ? name : cur.name, data: materializeRefs(sid, 'character', { ...cur.data, ...add }, 'ai') }, { source: 'ai' });
       return Object.keys(add).length;

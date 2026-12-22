@@ -4,6 +4,7 @@
 import { Entities, Series, tx, materializeRefs } from '../db.mjs';
 import { fieldOf, isEmpty, lenOf, normalizeData } from '../../shared/schema.js';
 import { entityBlock, sceneContext } from '../../shared/compile.js';
+import { COLOR_SHAPE } from '../../shared/palette.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { nameTaken, placeholder } from '../../shared/profile.js';
 import { dutyUniform, rankChoices, withRank } from '../../shared/uniforms.js';
@@ -85,7 +86,7 @@ async function fillSimple(sid, ids, { prompt, group }, signal) {
   if (!people.length) return 0;
   const world = Object.values(g).find((x) => x.type === 'world');
   const uniform = Object.fromEntries(people.map((e) => [e.id, dutyUniform(e, g)]));
-  const spec = SIMPLE.map((k) => { const f = fieldOf('character', k), n = lenOf('character', k, f); return `"${k}": ${f.opts ? `one of ${f.opts.join('|')}` : f.t === 'colors' ? '[{"hex":"#rrggbb","name":""}] (3 colors)' : k === 'backstory' ? 'string (1-2 sentences)' : `${f.t === 'tags' ? '[strings]' : 'string'} (${n})`}`; }).join(', ');
+  const spec = SIMPLE.map((k) => { const f = fieldOf('character', k), n = lenOf('character', k, f); return `"${k}": ${f.opts ? `one of ${f.opts.join('|')}` : f.parts ? COLOR_SHAPE : k === 'backstory' ? 'string (1-2 sentences)' : `${f.t === 'tags' ? '[strings]' : 'string'} (${n})`}`; }).join(', ');
   const ab = (k) => lenOf('character', k);
   const r = await chat({ task: 'records', json: true, signal, maxTokens: 9000,
     system: `You write characters for an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''}\nFill in every character listed. ${PLAIN} Respect each field's length: short fields are a word or two, never a sentence. Reply with JSON only, one entry per character, same names.\nShape: {"characters":[{"name":"", ${spec}, "outfits":[{"name":"${ab('outfits.name')}","description":"${ab('outfits.description')}"}] (exactly 1 item)}]}`,

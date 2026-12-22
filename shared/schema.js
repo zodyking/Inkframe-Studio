@@ -1,10 +1,12 @@
 import { heightText } from './height.js';
 import { normalizeParam } from './params.js';
+import { assignParts } from './palette.js';
 import { RELATION_KINDS, normalizeRelations } from './relations.js';
 
 // One schema drives the editor, the wiki view, AI tools and the context compiler.
 // Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story?, manual? } (manual: AI writers leave it to the user)
 // t: text | long | num | select | tags | ref | refs | colors | list | images | unlock
+// parts (on colors): each color belongs to a body part, see palette.js.
 // Tags on a field say which AI tasks it matters to: visual (art), voice (speech), story (writing).
 
 const unlock = { k: 'unlock', label: 'Revealed at', t: 'unlock', story: 1 };
@@ -88,7 +90,7 @@ export const TYPES = {
         { k: 'eyes', label: 'Eyes', t: 'text', visual: 1 },
         { k: 'skin', label: 'Skin', t: 'text', visual: 1 },
         { k: 'marks', label: 'Distinguishing marks', t: 'text', visual: 1 },
-        { k: 'palette', label: 'Signature colors', t: 'colors', visual: 1 },
+        { k: 'palette', label: 'Locked colors', t: 'colors', visual: 1, parts: 1 },
         { k: 'views', label: 'Reference sheet', t: 'images', visual: 1, slots: ['Front', 'Left', 'Right', 'Three-quarter', 'Back', 'Close-up', 'Expressions'], sheet: 1 },
       ] },
       { id: 'outfits', label: 'Outfits', fields: [
@@ -228,7 +230,7 @@ export const TYPES = {
 const LEN = {
   character: {
     epithet: '2-4 words', aliases: '0-3 items, 1-3 words each', species: '1-2 words', age: '1-2 words, a number', birthday: '1-3 words, month and day', occupation: '1-3 words', summary: '2-3 sentences',
-    concept: '1 sentence', height: '1-3 words, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words', palette: '3-6 colors',
+    concept: '1 sentence', height: '1-3 words, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words',
     traits: '4-6 items, 1-2 words each', goals: '1-2 words, e.g. Avenge Father', fears: '1-2 words, e.g. Deep water', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '1-2 words, e.g. Blunt', catchphrases: '1-2 lines, 2-5 words each',
     backstory: '4-8 sentences in 1-2 short paragraphs', voiceDesc: '4-10 words', voiceSample: '4-10 words, a spoken line',
     outfits: '1 item', abilities: '3-4 items', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
@@ -381,6 +383,7 @@ export function normalizeData(type, data) {
     const c = coerce(f, out[f.k]);
     if (c === undefined) delete out[f.k]; else out[f.k] = c;
   }
+  if (type === 'character' && out.palette) out.palette = assignParts(out.palette, out);
   if (type === 'character' && out.relations) out.relations = normalizeRelations(out.relations, out.gender);
   if (type === 'character' && 'standing' in out && (!out.standing || typeof out.standing !== 'object' || Array.isArray(out.standing))) out.standing = {};
   if (type === 'character' && 'params' in out && (!out.params || typeof out.params !== 'object' || Array.isArray(out.params))) out.params = {};

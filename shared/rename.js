@@ -1,6 +1,7 @@
 // Renaming a character rewrites the name wherever it was typed: wiki text, scripts, panels, dialogue, story, titles.
 // Plain search and replace, with care for first names, shared family names and names that are also ordinary words.
 import { pronounce } from './pronounce.js';
+import { plainColor } from './palette.js';
 import { placeholder } from './profile.js';
 import { approve, planSig, sig } from './director.js';
 
@@ -65,7 +66,10 @@ export function renamer(from, to, { others = [], places = [], texts = '' } = {})
 }
 
 // Settings and links, not prose.
-const FIXED = new Set(['id', 'asset', 'hex', 'kind', 'type', 'role', 'status', 'gender', 'category', 'slot', 'is', 'shot', 'angle', 'move', 'format', 'layout', 'transition', 'style', 'font', 'position', 'voiceId', 'voiceProvider', 'provider', 'model', 'sayAuto', 'stages']);
+const FIXED = new Set(['id', 'asset', 'hex', 'part', 'kind', 'type', 'role', 'status', 'gender', 'category', 'slot', 'is', 'shot', 'angle', 'move', 'format', 'layout', 'transition', 'style', 'font', 'position', 'voiceId', 'voiceProvider', 'provider', 'model', 'sayAuto', 'stages']);
+
+// Fields that may hold nothing but a color.
+const LOOKS = new Set(['hair', 'eyes', 'skin']);
 
 // Rewrites every piece of text inside a value; the same value comes back when nothing changed.
 export function renameIn(v, fn, skip) {
@@ -75,6 +79,7 @@ export function renameIn(v, fn, skip) {
   let out = v;
   for (const [k, x] of Object.entries(v)) {
     if (FIXED.has(k) || skip?.has(k)) continue;
+    if (typeof x === 'string' && (LOOKS.has(k) || (k === 'name' && v.hex)) && plainColor(x)) continue;
     const n = renameIn(x, fn);
     if (n !== x) { if (out === v) out = { ...v }; out[k] = n; }
   }

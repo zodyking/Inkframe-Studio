@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Plus, X, Trash2, Copy, ChevronDown, ChevronRight, Upload, Sparkles, ImagePlus, ArrowUp, Scissors } from 'lucide-react';
 import SheetSplit from './SheetSplit.jsx';
 import { copyPrompt } from '../lib/copyprompt.js';
@@ -7,6 +7,7 @@ import { TYPES, kindFromName, isId, isEmpty } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Picker, useMenu, Img, Spinner, Lightbox, useAsync, Modal } from './kit.jsx';
+import { CORE_PARTS, PARTS, partLabel, partOf, rename, startHex } from '@shared/palette.js';
 import { hasArt, hasLook } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
@@ -36,7 +37,7 @@ export function FieldInput({ f, value, onChange, entity, part }) {
     case 'tags': if (f.ranks) return <RankField value={value || []} onChange={onChange} entity={entity} />; return <Tags value={value || []} onChange={onChange} />;
     case 'ref': return <RefField type={f.ref} value={value} onChange={onChange} exclude={entity?.id} />;
     case 'refs': return <RefField type={f.ref} multi value={value || []} onChange={onChange} exclude={entity?.id} />;
-    case 'colors': return <Colors value={value || []} onChange={onChange} />;
+    case 'colors': return f.parts ? <PartColors value={value || []} onChange={onChange} entity={entity} /> : <Colors value={value || []} onChange={onChange} />;
     case 'list': return f.k === 'relations' && entity ? <RelationsField value={value || []} onChange={onChange} entity={entity} /> : <ListField f={f} value={value || []} onChange={onChange} entity={entity} />;
     case 'images': return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
     case 'unlock': return <Unlock value={value || {}} onChange={onChange} />;
@@ -113,6 +114,49 @@ function Colors({ value, onChange }) {
       <button className="btn ghost sm icon" onClick={() => onChange([...value, { hex: '#ff6f8e', name: '' }])} aria-label="Add color"><Plus size={14} /></button>
       {value.length > 0 && <input className="inp bare" style={{ flex: 1, minWidth: 160 }} placeholder="Name the colors, e.g. teal hair, coral scarf" value={value.map((c) => c.name || '').join(', ').replace(/(, )+$/, '')}
         onChange={(e) => { const n = e.target.value.split(','); onChange(value.map((c, i) => ({ ...c, name: (n[i] || '').trim() }))); }} />}
+    </div>
+  );
+}
+
+// Named body colors: hair, eyes and skin are always offered, the rest are added when the character has them.
+function PartColors({ value, onChange, entity }) {
+  const m = useMenu(), d = entity?.data || {};
+  const split = value.some((c) => /^(Left|Right) eye$/.test(c.part)), taken = new Set(value.map((c) => c.part));
+  const open = CORE_PARTS.filter((p) => !taken.has(p) && !(p === 'Eyes' && split));
+  const add = (part) => { const hex = startHex(d, part); onChange(place([...value, { part, hex, name: rename('', hex, part) }])); };
+  const set = (c, patch) => onChange(place(value.map((x) => (x === c ? { ...x, ...patch } : x))));
+  const drop = (c) => onChange(value.filter((x) => x !== c));
+  const free = PARTS.filter((p) => !taken.has(p));
+  return (
+    <div className="parts">
+      {CORE_PARTS.map((p) => { const c = value.find((x) => x.part === p); return c ? <PartColor key={p} c={c} set={set} drop={drop} />
+        : open.includes(p) && <button key={p} type="button" className="part blank" onClick={() => add(p)}><span className="sw"><Plus size={14} /></span><span className="mute">{partLabel(p)}</span></button>; })}
+      {value.filter((c) => !CORE_PARTS.includes(c.part)).map((c, i) => <PartColor key={c.part || `loose${i}`} c={c} set={set} drop={drop} free={c.part ? null : free} />)}
+      <button type="button" className="btn ghost sm" onClick={m.open}><Plus size={14} />Add color</button>
+      {m.anchor && <Picker anchor={m.anchor} onClose={m.close} placeholder="Body part" items={free.map((p) => ({ id: p, label: partLabel(p) }))}
+        onPick={(i) => add(i.id)} onCreate={(name) => { const p = partOf(name); if (!taken.has(p)) add(p); }} />}
+    </div>
+  );
+}
+const place = (list) => { const at = (c) => (c.part ? PARTS.indexOf(c.part) + 1 || 90 : 99); return [...list].sort((a, b) => at(a) - at(b)); };
+
+function PartColor({ c, set, drop, free }) {
+  const pick = useRef(), now = useRef(); now.current = { c, set };
+  // The name follows once the picker settles, not on every step of the drag.
+  useEffect(() => {
+    const el = pick.current, done = () => { const { c: x, set: put } = now.current; put(x, { hex: el.value, name: rename(x.name, el.value, x.part) }); };
+    el.addEventListener('change', done);
+    return () => el.removeEventListener('change', done);
+  }, []);
+  const label = partLabel(c.part);
+  return (
+    <div className="part">
+      <span className="sw" style={{ background: c.hex }}><input ref={pick} type="color" aria-label={label} value={c.hex} onChange={(e) => set(c, { hex: e.target.value })} /></span>
+      <div className="part-t">
+        {free ? <select aria-label="Body part" value="" onChange={(e) => set(c, { part: e.target.value })}><option value="">Choose a body part</option>{free.map((p) => <option key={p}>{p}</option>)}</select> : <small>{label}</small>}
+        <input value={c.name || ''} placeholder={c.hex} aria-label={`${label} name`} onChange={(e) => set(c, { name: e.target.value })} />
+      </div>
+      <button type="button" className="btn ghost sm icon" aria-label={`Remove ${label.toLowerCase()}`} onClick={() => drop(c)}><X size={13} /></button>
     </div>
   );
 }

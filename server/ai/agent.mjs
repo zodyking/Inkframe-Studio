@@ -2,6 +2,7 @@
 import { Entities, Series, History, uid, materializeRefs } from '../db.mjs';
 import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KINDS } from '../../shared/params.js';
 import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
+import { PARTS, assignParts, changeColors } from '../../shared/palette.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
 import { withRank, laddersOf, rankChoices, rankKeys, uniformsFor, isRankParam } from '../../shared/uniforms.js';
 import { chat } from './providers.mjs';
@@ -21,7 +22,7 @@ import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES,
 
 const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map', 'param'];
 
-const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
+const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.parts ? `[part(${PARTS.join('|')}),hex,name] (body colors only, never clothes)` : f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
   + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. plan{tier(saver|standard|showcase), model(clip model id), sound(clips keep their own sound), grid(four shots per drawing), limit(USD, production stops there)}. An anime shot's bank is the id of an earlier shot whose drawing it reuses. Stages: script → storyboard → production → delivery. Produce stills first, let the user look, then animate; production_status gives the price.`
   + `\nchapter & episode plan: synopsis (the summary: what happens), moments[] (key moments, one sentence each), hook (what it ends on), arc (arc id), cast[character ids].`
   + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
@@ -216,6 +217,9 @@ async function exec(sid, name, a, { emit, changes, signal }) {
         const add = TYPES[e.type] ? normalize(sid, e.type, k, Array.isArray(v) ? v : [v]) : withIds(Array.isArray(v) ? v : [v]);
         data[k] = [...(data[k] || []), ...add];
       }
+      // Naming one locked color changes that one; the others stay.
+      const colors = e.type === 'character' && (a.set?.palette || a.append?.palette);
+      if (colors) data.palette = changeColors(e.data.palette, assignParts(normalize(sid, e.type, 'palette', colors), data));
       if (e.type === 'character' && (a.set?.relations || a.append?.relations)) data.relations = realRelations(e, data.relations);
       const clean = e.type === 'param' ? normalizeParam(data) : uniformRanks(sid, e.type, materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid), 'ai'));
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });

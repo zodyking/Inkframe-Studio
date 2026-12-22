@@ -1,5 +1,6 @@
 // Prompts for production pictures: labelled references, shot grids and clip motion.
 import { castVisual, entityFacts, optimizePrompt, refImages } from './compile.js';
+import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
 import { dressed, wearing, uniformPic } from './uniforms.js';
 
@@ -67,7 +68,7 @@ export function gridPrompt(g, { series, list, medium, color, point }) {
     style.filter(Boolean).join(', '),
     'A 2 by 2 grid of four separate pictures, all the same size, divided by one straight vertical and one straight horizontal pure white gutter crossing at the exact center. Each picture is full bleed inside its cell and nothing crosses a gutter',
     'All four belong to the same sequence: identical character designs, outfits, colors, line weight and rendering',
-    ...castVisual(g, cast, point), ...places, ...cells,
+    ...castVisual(g, cast, point, { mono: medium === 'manga' && !color && isMono(style[0]) }), ...places, ...cells,
     'Anyone else is an anonymous background extra with plain clothing, never a character from an existing anime or manga',
     'No text, no speech balloons, no captions, no numbers, no labels',
     s.negative ? `Avoid: ${s.negative}` : '',

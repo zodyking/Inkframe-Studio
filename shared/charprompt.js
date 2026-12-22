@@ -2,6 +2,7 @@
 // Carries the series look (style, line work, coloring, avoid list) and the character's visual canon,
 // and always asks for a transparent background.
 import { entityBlock, colorText } from './compile.js';
+import { lockedOf } from './palette.js';
 import { likenessOf } from './seen.js';
 import { wearing, uniformPic } from './uniforms.js';
 
@@ -88,6 +89,7 @@ export function characterJob(e, g, series, { slot, part, brief, notes, outfit: w
     outfit && refs.length && `The attached image shows ${e.name}; use it only for art style and color harmony. ${NO_PERSON}.`,
     !outfit && fromLike && `The attached photo is the likeness reference. Draw ${e.name} in its likeness: keep the recognizable face shape, features, hairstyle, hair and eye color, skin tone and build, redrawn as an original character in the art style above${part ? '' : ' with the clothing described above, or the clothing in the photo if none is described'}.`,
     !outfit && base > 0 && !fromLike && `The ${uniform ? 'first ' : ''}attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : clothes?.kind === 'uniform' || wear ? `, but dress ${e.name} in the ${clothes?.name}` : ''}.`,
+    !outfit && base > 0 && lockedOf(d).length > 0 && `Where the ${uniform ? 'first ' : ''}attached image differs from the locked colors, the locked colors win${part?.list === 'forms' ? ', except where the transformation changes them' : ''}.`,
     uniform && `The ${base ? 'last ' : ''}attached image is the ${clothes.name} uniform. ${e.name} wears exactly this: same garments, emblem and colors, and nothing else is taken from that image.`,
     `Background: ${outfit ? 'outfit only' : which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
     `Canvas: ${CANVAS[aspect]}.`,

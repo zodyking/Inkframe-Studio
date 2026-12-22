@@ -1,3 +1,4 @@
+import { signatureHex } from '@shared/palette.js';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Users, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
 import { TYPES, fieldOf } from '@shared/schema.js';
@@ -55,7 +56,7 @@ export default function Collection({ types, title }) {
         <div className="cards" style={wide ? { gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' } : null}>
           {list.map((e) => { const p = portraitOf(e); return (
             <div key={e.id} className="ecard" onClick={() => nav(viewFor(type), e.id)}>
-              <div className={'art' + (wide ? ' wide' : '')} style={!p && e.data.palette?.[0]?.hex ? { background: `color-mix(in srgb, ${e.data.palette[0].hex} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
+              <div className={'art' + (wide ? ' wide' : '')} style={!p && signatureHex(e.data) ? { background: `color-mix(in srgb, ${signatureHex(e.data)} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
               <div className="meta"><b>{e.name}</b><span>{type === 'uniform' ? wornBy(e, ents) : [e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
             </div>); })}
           <div className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>

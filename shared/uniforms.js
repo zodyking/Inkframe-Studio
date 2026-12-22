@@ -129,12 +129,12 @@ export function dressed(g, f, point) {
 }
 
 const tidy = (s) => String(s || '').trim().replace(/\s+/g, ' ').replace(/[.;,\s]+$/, '');
-const colors = (list) => arr(list).map((c) => [c?.name, c?.hex].filter(Boolean).join(' ')).filter(Boolean).join(', ');
-// A uniform in words, as this character wears it.
-export function uniformText(u, ch, g) {
+const colors = (list, mono) => arr(list).map((c) => (mono ? [c?.name] : [c?.name, c?.hex]).filter(Boolean).join(' ')).filter(Boolean).join(', ');
+// A uniform in words, as this character wears it. mono: for black and white pages, colors by name only.
+export function uniformText(u, ch, g, { mono } = {}) {
   const d = u.data || {};
   const ids = new Set(arr(d.factions)), marks = ch ? ranksOf(ch, g).filter((r) => r.insignia && ids.has(r.group?.id)) : [];
-  const facts = [tidy(d.description), tidy(d.accessories), d.materials && `made of ${tidy(d.materials)}`, d.insignia && `emblem: ${tidy(d.insignia)}`, colors(d.palette) && `colors ${colors(d.palette)}`,
+  const facts = [tidy(d.description), tidy(d.accessories), d.materials && `made of ${tidy(d.materials)}`, d.insignia && `emblem: ${tidy(d.insignia)}`, colors(d.palette, mono) && `colors ${colors(d.palette, mono)}`,
     ...marks.map((r) => `${r.name} rank mark: ${tidy(r.insignia)}`), ch?.data?.wearStyle && `worn their own way: ${tidy(ch.data.wearStyle)}`].filter(Boolean);
   return `${u.name}${facts.length ? `: ${facts.join('; ')}` : ''}`;
 }
