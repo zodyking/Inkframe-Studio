@@ -1,19 +1,27 @@
 // Prompts for production pictures: labelled references, shot grids and clip motion.
 import { castVisual, entityFacts, optimizePrompt, refImages } from './compile.js';
 import { frames, mediumOf } from './director.js';
+import { dressed, wearing, uniformPic } from './uniforms.js';
 
 const SPOT = ['top left', 'top right', 'bottom left', 'bottom right'];
 const framing = (f) => [f.shot && (/shot|view|pov|insert|over/i.test(f.shot) ? f.shot : `${f.shot} shot`), f.angle].filter(Boolean).join(', ');
 
 // Reference pictures with a note telling the model what each one is for.
 // before: an earlier drawing from the same scene, for light, color and rendering.
-export function labelledRefs(g, list, { before } = {}) {
+export function labelledRefs(g, list, { before, point } = {}) {
   const out = [], seen = new Set();
   const add = (asset, note) => { if (asset && !seen.has(asset)) { seen.add(asset); out.push({ asset, note }); } };
-  for (const f of list) for (const c of f.cast || []) {
-    const e = g[c.id];
-    if (e) add(refImages(g, { cast: [c] })[0], `${e.name}'s design. Keep this exact face, hair, build, outfit and colors`);
+  // Clothes pictured on their own (a uniform, an outfit) come after the people, one picture for everyone wearing them.
+  const clothes = new Map();
+  for (const f of list) for (const c of dressed(g, f, point)) {
+    const e = g[c.id]; if (!e) continue;
+    const w = c.form ? null : wearing(e, g, { outfit: c.outfit, point });
+    const pic = w?.kind === 'uniform' ? uniformPic(w.u) : c.outfit && w?.kind === 'own' ? w.item.image?.find((x) => x?.asset)?.asset : null;
+    if (!pic && w?.kind !== 'uniform') { add(refImages(g, { cast: [c] })[0], `${e.name}'s design. Keep this exact face, hair, build, outfit and colors`); continue; }
+    add(refImages(g, { cast: [{ id: c.id }] })[0], `${e.name}'s design. Keep this exact face, hair and build. ${e.name} wears the ${w.name} instead of the clothes shown here${pic ? '' : ', as described in the text'}`);
+    if (pic) clothes.set(pic, { name: w.name, who: [...new Set([...(clothes.get(pic)?.who || []), e.name])] });
   }
+  for (const [pic, { name, who }] of clothes) add(pic, `the ${name}, worn by ${who.join(' and ')}. Copy its garments, emblem and colors exactly, and nothing else from this picture`);
   for (const f of list) { const loc = g[f.location]; if (loc) add(refImages(g, { location: f.location })[0], `the setting, ${loc.name}. Keep its architecture and palette`); }
   if (before) add(before, 'an earlier shot of this scene. Match its light, color and line quality, not its composition');
   return out;
@@ -44,7 +52,7 @@ export function gridPrompt(g, { series, list, medium, color, point }) {
   const style = medium === 'manga'
     ? (color ? ['full color webtoon panel, clean lineart, soft cel shading', s.artStyle, s.coloring] : [s.mangaStyle || 'black and white manga, screentone shading, clean inked lineart', s.artStyle])
     : [s.animeStyle || 'anime key visual, cel shading, cinematic lighting', s.artStyle, s.coloring];
-  const cast = [...new Map(list.flatMap((f) => f.cast || []).map((c) => [`${c.id}|${c.outfit || ''}|${c.form || ''}`, c])).values()];
+  const cast = [...new Map(list.flatMap((f) => dressed(g, f, point)).map((c) => [`${c.id}|${c.outfit || ''}|${c.form || ''}`, c])).values()];
   const places = [...new Set(list.map((f) => f.location))].filter((id) => g[id]).map((id) => {
     const facts = entityFacts(g[id], g, { focus: 'visual', point }).map(([, v]) => v);
     return `Setting ${g[id].name}: ${facts.join(', ')}`;

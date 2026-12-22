@@ -1,6 +1,7 @@
 // Smart Parameters: story-specific character fields the user defines (e.g. "Chakra nature").
 // A parameter is a record of type 'param' in the series:
-//   data = { kind: one|many|text|number, options: [], scope: series|faction|character, target, group, visual }
+//   data = { kind: one|many|text|number, options: [], scope: series|faction|character, target, group, visual, rank }
+// rank: its options are ranks that uniforms can be assigned to; unset, a parameter named "Rank" counts as one.
 // scope says which characters carry it: every character, members of one affiliation, or one character.
 // Values live on the character: data.params = { [paramId]: value }.
 

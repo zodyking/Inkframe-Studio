@@ -12,12 +12,13 @@ import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
 import { NameGen } from '../ui/names.jsx';
 import { RelationPick, CharacterPick } from '../ui/Relations.jsx';
+import { wornBy } from './Uniforms.jsx';
 import { useJobs, LIVE } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
 import { CastLineup } from '../ui/CastLineup.jsx';
 
 export default function Collection({ types, title }) {
-  const { byType, nav, sid } = useStudio();
+  const { byType, nav, sid, ents } = useStudio();
   const [type, setType] = useState(types[0]);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
@@ -26,7 +27,7 @@ export default function Collection({ types, title }) {
   const jobs = useJobs();
   const ai = useConnected('text');
   const T = TYPES[type];
-  const facet = type === 'character' ? 'role' : 'kind';
+  const facet = type === 'character' ? 'role' : type === 'uniform' ? 'occasion' : 'kind';
   const all = byType[type] || [];
   const facets = [...new Set(all.map((e) => e.data[facet]).filter(Boolean))];
   const list = all.filter((e) => (!filter || e.data[facet] === filter) && (e.name + ' ' + (e.data.aliases || []).join(' ') + ' ' + (e.data.epithet || '')).toLowerCase().includes(q.toLowerCase()));
@@ -55,7 +56,7 @@ export default function Collection({ types, title }) {
           {list.map((e) => { const p = portraitOf(e); return (
             <div key={e.id} className="ecard" onClick={() => nav(viewFor(type), e.id)}>
               <div className={'art' + (wide ? ' wide' : '')} style={!p && e.data.palette?.[0]?.hex ? { background: `color-mix(in srgb, ${e.data.palette[0].hex} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
-              <div className="meta"><b>{e.name}</b><span>{[e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
+              <div className="meta"><b>{e.name}</b><span>{type === 'uniform' ? wornBy(e, ents) : [e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
             </div>); })}
           <div className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>
         </div>
@@ -117,7 +118,7 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
     // A likeness photo becomes the reference for the character's first art.
     const like = photo ? [{ asset: (await api.upload(sid, photo.file)).id }] : null;
     const e = await create(type, name.trim() || (withAi ? 'Untitled' : `New ${T.label.toLowerCase()}`), {
-      ...data, ...(like ? { likeness: like } : {}),
+      ...data, ...(type === 'uniform' && !withAi ? { occasion: 'Always' } : {}), ...(like ? { likeness: like } : {}),
       ...(isChar && concept.trim() ? { concept: concept.trim() } : {}),
       ...(rel.target && rel.is ? { relations: [{ id: Math.random().toString(36).slice(2, 12), ...rel }] } : {}),
     });
@@ -127,7 +128,7 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
     } else if (withAi) {
       // Written in the background too, and filled in as soon as it is ready.
       const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, 2).map((s) => s.id);
-      jobs.start('draft', { id: e.id, kind: 'section', section: secs.join('+'), auto: true, instruction: `Concept: ${concept.trim()}${name.trim() ? '' : '. Also invent a fitting name; put it in "name".'}` });
+      jobs.start('draft', { id: e.id, kind: 'section', section: secs.join('+'), auto: true, ...(Object.keys(preset).length ? { only: T.sections.flatMap((s) => s.fields).filter((f) => secs.includes(T.sections.find((s) => s.fields.includes(f)).id) && f.t !== 'images' && !f.manual && !(f.k in preset)).map((f) => f.k) } : {}), instruction: `Concept: ${concept.trim()}${name.trim() ? '' : '. Also invent a fitting name; put it in "name".'}` });
     }
     onClose(); nav(viewFor(type), e.id, isChar || withAi ? 'core' : undefined);
   });

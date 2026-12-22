@@ -3,8 +3,9 @@
 // and always asks for a transparent background.
 import { entityBlock, colorText } from './compile.js';
 import { likenessOf } from './seen.js';
+import { wearing, uniformPic } from './uniforms.js';
 
-const NO_PERSON = 'The outfit only: no character, no person, no face, no head, no hands, no skin, no mannequin; garments shaped as if worn by an invisible body (ghost mannequin)';
+export const NO_PERSON = 'The outfit only: no character, no person, no face, no head, no hands, no skin, no mannequin; garments shaped as if worn by an invisible body (ghost mannequin)';
 
 const bare = (t) => String(t || '').trim().replace(/[.;,\s]+$/, '');
 
@@ -39,8 +40,9 @@ export const designNotes = (notes) => {
   return t ? `Design instructions (follow these over the defaults above): ${t}.` : '';
 };
 
+// outfit: what they wear in this picture (an outfit's name or a uniform's id); otherwise what they wear by default.
 // part: { list: 'forms' | 'outfits', index, item? } for a transformation or outfit image.
-export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
+export function characterJob(e, g, series, { slot, part, brief, notes, outfit: wear } = {}) {
   const s = series?.data || {}, d = e.data || {};
   const item = part ? part.item || (d[part.list] || [])[part.index] : null;
   if (part && !item) throw new Error('Item not found');
@@ -52,6 +54,10 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
   // No approved design yet: draw from the likeness photo instead.
   const refs = front && (part || which !== 'Front') ? [front.asset] : like ? [like] : [];
   const fromLike = !!like && refs[0] === like;
+  // Bust shots included: collars and headbands belong to the uniform.
+  const clothes = part?.list === 'outfits' ? null : wearing(e, g, { outfit: wear });
+  const uniform = clothes?.kind === 'uniform' ? uniformPic(clothes.u) : null, base = refs.length;
+  if (uniform) refs.push(uniform);
 
   let task;
   const outfit = part?.list === 'outfits';
@@ -66,7 +72,7 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
   const aspect = part ? '2:3' : which === 'Sheet' ? '16:9' : which === 'Close-up' ? '1:1' : which === 'Expressions' ? '1:1' : '2:3';
   const show = [series?.name && `Series: ${series.name}${s.logline ? ` — ${String(s.logline).replace(/[.\s]+$/, '')}` : ''}`, s.genre?.length && `Genre: ${[].concat(s.genre).join(', ')}`, s.tone && `Tone: ${s.tone}`].filter(Boolean).join('. ');
   const style = [bare(s.artStyle) || 'anime character design, clean lineart, flat cel colors', s.lineWork && `line work: ${bare(s.lineWork)}`, s.coloring && `coloring: ${bare(s.coloring)}`].filter(Boolean).join('; ');
-  const canon = entityBlock(e, g, { focus: 'visual', ...(part?.list === 'forms' ? { form: item.name } : {}), ...(part?.list === 'outfits' ? { outfit: item.name } : {}) }).split('\n').slice(1).join('\n');
+  const canon = entityBlock(e, g, { focus: 'visual', ...(part?.list === 'forms' ? { form: item.name } : {}), ...(part?.list === 'outfits' ? { outfit: item.name } : wear ? { outfit: wear } : {}) }).split('\n').slice(1).join('\n');
   const focus = part ? [item.description, item.appearance, item.colors?.length && `Colors: ${item.colors.map(colorText).join(', ')}`].filter(Boolean).join('\n') : '';
 
   const fit = [d.height, d.build].map(bare).filter(Boolean).join(', ');
@@ -81,7 +87,8 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
     designNotes(notes),
     outfit && refs.length && `The attached image shows ${e.name}; use it only for art style and color harmony. ${NO_PERSON}.`,
     !outfit && fromLike && `The attached photo is the likeness reference. Draw ${e.name} in its likeness: keep the recognizable face shape, features, hairstyle, hair and eye color, skin tone and build, redrawn as an original character in the art style above${part ? '' : ' with the clothing described above, or the clothing in the photo if none is described'}.`,
-    !outfit && refs.length && !fromLike && `The attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : ''}.`,
+    !outfit && base > 0 && !fromLike && `The ${uniform ? 'first ' : ''}attached image is the approved ${front.slot} design. Keep the face, hair, body proportions and colors identical${part ? '; change only what is described above' : clothes?.kind === 'uniform' || wear ? `, but dress ${e.name} in the ${clothes?.name}` : ''}.`,
+    uniform && `The ${base ? 'last ' : ''}attached image is the ${clothes.name} uniform. ${e.name} wears exactly this: same garments, emblem and colors, and nothing else is taken from that image.`,
     `Background: ${outfit ? 'outfit only' : which === 'Sheet' ? `one character drawn ${SHEET_ORDER.length} times` : which === 'Expressions' ? 'one character, many heads' : 'single character'}, ${ISOLATE}.`,
     `Canvas: ${CANVAS[aspect]}.`,
     `Avoid: ${[...new Set([s.negative, outfit && 'people, faces, hands, mannequin', 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).map(bare).filter(Boolean))].join(', ')}.`,

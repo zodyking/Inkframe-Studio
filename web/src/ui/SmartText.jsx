@@ -5,7 +5,7 @@ import { User, Swords, Zap, Sparkles, Shirt, MapPin, Flag, Globe, ScrollText, Ch
 import { COMMANDS, mentionables, matchCommands, searchMentions } from '@shared/mentions.js';
 import { useStudio } from '../lib/store.jsx';
 
-const ICON = { character: User, item: Swords, ability: Zap, form: Sparkles, outfit: Shirt, location: MapPin, faction: Flag, world: Globe, lore: ScrollText };
+const ICON = { character: User, item: Swords, ability: Zap, form: Sparkles, outfit: Shirt, uniform: Shirt, location: MapPin, faction: Flag, world: Globe, lore: ScrollText };
 const ic = (id) => { const I = ICON[id] || User; return <I size={14} />; };
 
 // Screen position of a caret index inside a textarea (mirror element).

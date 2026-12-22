@@ -6,6 +6,7 @@ import { fieldOf, isEmpty, lenOf, normalizeData } from '../../shared/schema.js';
 import { entityBlock, sceneContext } from '../../shared/compile.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { nameTaken, placeholder } from '../../shared/profile.js';
+import { dutyUniform, rankChoices, withRank } from '../../shared/uniforms.js';
 import { chat, safeJSON } from './providers.mjs';
 import { fitDrafts, pool } from './media.mjs';
 import { writeProfile } from './profile.mjs';
@@ -28,19 +29,20 @@ async function planRoster(sid, { prompt, count, full }, signal) {
   const g = graphOf(sid), all = Object.values(g), s = Series.get(sid);
   const of = (t) => all.filter((x) => x.type === t);
   const refs = mentionContext([prompt], g, {});
+  const ranks = [...new Set(rankChoices(g).map((r) => r.name))].slice(0, 60);
   const want = count || 0, found = [];
   let affiliation = '', origin = '';
   for (let i = 0; i < 2 && (!i || found.length < want || !found.length); i++) {
     const more = want ? `exactly ${want - found.length}` : `as many as the brief asks for, or 5 if it gives no number (never more than ${MAX_CAST})`;
     const r = await chat({ task: 'records', json: true, signal, maxTokens: 8000,
-      system: `You cast an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''} Tone: ${s.data?.tone || ''}\nPlan new characters from the brief: ${more}. ${PLAIN}\nNames fit the setting and the group, and none is already used. If the brief names a clan, group or place, put it in "affiliation" or "origin", using the exact existing name when it exists. Give relations only when the brief asks for them; "is" says what this character is to target (Son, Rival...).\nReply with JSON only.\nShape: {"affiliation":"group they all belong to, or empty","origin":"existing location, or empty","characters":[{"name":"","gender":"${fieldOf('character', 'gender').opts.join('|')}","age":"number","role":"${fieldOf('character', 'role').opts.join('|')}","concept":"1 sentence: who they are and what sets them apart","relations":[{"target":"name","is":""}]}]}`,
+      system: `You cast an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''} Tone: ${s.data?.tone || ''}\nPlan new characters from the brief: ${more}. ${PLAIN}\nNames fit the setting and the group, and none is already used. If the brief names a clan, group or place, put it in "affiliation" or "origin", using the exact existing name when it exists. ${ranks.length ? 'Give a "rank" when the brief names one or their role clearly has one. ' : ''}Give relations only when the brief asks for them; "is" says what this character is to target (Son, Rival...).\nReply with JSON only.\nShape: {"affiliation":"group they all belong to, or empty","origin":"existing location, or empty","characters":[{"name":"","gender":"${fieldOf('character', 'gender').opts.join('|')}","age":"number","role":"${fieldOf('character', 'role').opts.join('|')}","concept":"1 sentence: who they are and what sets them apart",${ranks.length ? `"rank":"one of ${ranks.join('|')}, or empty",` : ''}"relations":[{"target":"name","is":""}]}]}`,
       messages: [{ role: 'user', content: `Brief: ${prompt}\n\nExisting groups: ${of('faction').map((x) => x.name).join('; ') || 'none'}\nExisting locations: ${of('location').map((x) => x.name).slice(0, 60).join('; ') || 'none'}\nNames already used: ${[...of('character'), ...found].map((x) => x.name).slice(0, 200).join('; ') || 'none'}${refs ? `\n\n${refs}` : ''}` }] });
     const out = json(r);
     affiliation ||= str(out.affiliation); origin ||= str(out.origin);
     for (const c of list(out.characters)) {
       const name = str(c?.name).slice(0, 60);
       if (!name || placeholder(name) || nameTaken(name, of('character')) || nameTaken(name, found.map((x) => ({ id: x.name, name: x.name })))) continue;
-      found.push({ name, gender: pickOf('gender', c.gender), age: str(c.age), role: pickOf('role', c.role) || (full ? 'Supporting' : 'Background'), concept: str(c.concept), relations: list(c.relations) });
+      found.push({ name, gender: pickOf('gender', c.gender), age: str(c.age), role: pickOf('role', c.role) || (full ? 'Supporting' : 'Background'), concept: str(c.concept), rank: str(c.rank), relations: list(c.relations) });
     }
   }
   if (!found.length) throw Object.assign(new Error('The AI returned no characters. Try again, or pick another model in Settings › Writing.'), { code: 'bad_reply' });
@@ -55,6 +57,8 @@ function createRoster(sid, { affiliation, origin, cast }) {
     const made = cast.map((c) => Entities.create(sid, 'character', c.name, materializeRefs(sid, 'character', normalizeData('character', {
       gender: c.gender, age: c.age, role: c.role, concept: c.concept, ...(group ? { affiliation: [group] } : {}), ...(place ? { origin: place } : {}),
     }), 'ai'), 'ai').id);
+    const g = graphOf(sid);
+    cast.forEach((c, i) => { const data = c.rank && withRank(g[made[i]], c.rank, g); if (data) Entities.update(made[i], { data }, { source: 'ai' }); });
     // Relationships need everyone to exist first. The other side writes itself.
     cast.forEach((c, i) => {
       for (const r of c.relations.slice(0, 6)) {
@@ -80,11 +84,12 @@ async function fillSimple(sid, ids, { prompt, group }, signal) {
   const g = graphOf(sid), s = Series.get(sid), people = ids.map((id) => g[id]).filter(Boolean);
   if (!people.length) return 0;
   const world = Object.values(g).find((x) => x.type === 'world');
+  const uniform = Object.fromEntries(people.map((e) => [e.id, dutyUniform(e, g)]));
   const spec = SIMPLE.map((k) => { const f = fieldOf('character', k), n = lenOf('character', k, f); return `"${k}": ${f.opts ? `one of ${f.opts.join('|')}` : f.t === 'colors' ? '[{"hex":"#rrggbb","name":""}] (3 colors)' : k === 'backstory' ? 'string (1-2 sentences)' : `${f.t === 'tags' ? '[strings]' : 'string'} (${n})`}`; }).join(', ');
   const ab = (k) => lenOf('character', k);
   const r = await chat({ task: 'records', json: true, signal, maxTokens: 9000,
     system: `You write characters for an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''}\nFill in every character listed. ${PLAIN} Respect each field's length: short fields are a word or two, never a sentence. Reply with JSON only, one entry per character, same names.\nShape: {"characters":[{"name":"", ${spec}, "outfits":[{"name":"${ab('outfits.name')}","description":"${ab('outfits.description')}"}] (exactly 1 item)}]}`,
-    messages: [{ role: 'user', content: `Brief for the group: ${prompt}\n\nCharacters:\n${people.map((e) => `- ${e.name}: ${[e.data.gender, e.data.age, e.data.role, e.data.concept].filter(Boolean).join(', ')}`).join('\n')}${group ? `\n\n${group}` : ''}${world ? `\n\n${sceneContext(g, { extra: [world.id], focus: 'story' })}` : ''}` }] });
+    messages: [{ role: 'user', content: `Brief for the group: ${prompt}\n\nCharacters:\n${people.map((e) => `- ${e.name}: ${[e.data.gender, e.data.age, e.data.role, e.data.concept, uniform[e.id] && `wears the "${uniform[e.id].name}" uniform, so leave outfits empty`].filter(Boolean).join(', ')}`).join('\n')}${group ? `\n\n${group}` : ''}${world ? `\n\n${sceneContext(g, { extra: [world.id], focus: 'story' })}` : ''}` }] });
   if (signal?.aborted) return 0;
   const got = list(json(r).characters), keys = new Set([...SIMPLE, 'outfits']);
   const rows = people.map((e, i) => {
@@ -96,6 +101,7 @@ async function fillSimple(sid, ids, { prompt, group }, signal) {
   return tx(() => rows.reduce((n, { e }, i) => {
     const cur = Entities.get(e.id); if (!cur) return n;
     const add = Object.fromEntries(Object.entries(fitted[i]).filter(([k, v]) => !isEmpty(v) && isEmpty(cur.data[k])));
+    if (uniform[e.id]) delete add.outfits;
     if (add.outfits) add.outfits = add.outfits.slice(0, 1);
     if (!Object.keys(add).length) return n;
     Entities.update(e.id, { data: { ...cur.data, ...add } }, { source: 'ai' });

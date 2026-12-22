@@ -8,6 +8,7 @@ import { api, assetUrl } from '../lib/api.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { AutoText, Picker, useMenu, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
+import { OutfitSelect } from './Uniforms.jsx';
 import { portraitOf } from './Record.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
@@ -57,8 +58,8 @@ export function CastEditor({ cast, onChange }) {
               <b className="sp">{ch.name}</b>
               <button className="btn ghost sm icon" onClick={() => onChange(cast.filter((_, j) => j !== i))}><X size={13} /></button>
             </div>
-            {(ch.data.outfits?.length > 0 || ch.data.forms?.length > 0) && <div className="row" style={{ marginTop: 8 }}>
-              {ch.data.outfits?.length > 0 && <select className="sel" value={c.outfit || ''} onChange={(ev) => setC(i, 'outfit', ev.target.value)}><option value="">Default outfit</option>{ch.data.outfits.map((o) => <option key={o.id}>{o.name}</option>)}</select>}
+            {(ch.data.outfits?.length > 0 || byType.uniform?.length > 0 || ch.data.forms?.length > 0) && <div className="row" style={{ marginTop: 8 }}>
+              <OutfitSelect ch={ch} value={c.outfit} onChange={(v) => setC(i, 'outfit', v)} />
               {ch.data.forms?.length > 0 && <select className="sel" value={c.form || ''} onChange={(ev) => setC(i, 'form', ev.target.value)}><option value="">Base form</option>{ch.data.forms.map((o) => <option key={o.id}>{o.name}</option>)}</select>}
             </div>}
             {ch.data.abilities?.length > 0 && <div className="row wrap" style={{ marginTop: 8, gap: 4 }}>{ch.data.abilities.map((a) => {

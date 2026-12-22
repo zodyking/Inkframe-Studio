@@ -11,6 +11,7 @@ import { hasArt, hasLook } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
 import { pronounce } from '@shared/pronounce.js';
+import { RankField, OutfitSelect, hasChoice } from '../views/Uniforms.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { JobBar } from './Tasks.jsx';
 import { FieldAi } from './Draft.jsx';
@@ -32,7 +33,7 @@ export function FieldInput({ f, value, onChange, entity, part }) {
     case 'select': return <select className="sel" value={value || ''} onChange={(e) => onChange(e.target.value)}><option value="">—</option>
       {value && !f.opts.includes(value) && <option>{value}</option>}
       {f.opts.map((o) => <option key={o}>{o}</option>)}</select>;
-    case 'tags': return <Tags value={value || []} onChange={onChange} />;
+    case 'tags': if (f.ranks) return <RankField value={value || []} onChange={onChange} entity={entity} />; return <Tags value={value || []} onChange={onChange} />;
     case 'ref': return <RefField type={f.ref} value={value} onChange={onChange} exclude={entity?.id} />;
     case 'refs': return <RefField type={f.ref} multi value={value || []} onChange={onChange} exclude={entity?.id} />;
     case 'colors': return <Colors value={value || []} onChange={onChange} />;
@@ -174,7 +175,7 @@ const keyed = async (src, name) => {
 export function Images({ f, value, onChange, entity, part }) {
   const jobs = useJobs();
   if (f.slots) value = value.map((v) => (OLD_SLOTS[v.slot] ? { ...v, slot: OLD_SLOTS[v.slot] } : v));
-  const { sid, toast, refresh, update } = useStudio();
+  const { sid, toast, refresh, update, ents } = useStudio();
   const canGen = useConnected('image');
   const canWrite = useConnected('text');
   const [busyHere, setBusy] = useState(null);
@@ -187,7 +188,7 @@ export function Images({ f, value, onChange, entity, part }) {
   const [ask, setAsk] = useState(null);
   const file = useRef(); const target = useRef(null);
   const isChar = entity?.type === 'character';
-  const isArt = isChar || entity?.type === 'item';
+  const isArt = isChar || ['item', 'uniform'].includes(entity?.type);
   // First art for a character with a blank Appearance: the writer describes what was drawn.
   const filling = useRef(false);
   const fillLook = (views) => {
@@ -220,8 +221,8 @@ export function Images({ f, value, onChange, entity, part }) {
     onChange(value);
     if (slot && slot !== 'Sheet') fillLook(value);
   };
-  const gen = async (slot, brief, notes) => {
-    const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part };
+  const gen = async (slot, brief, notes, outfit) => {
+    const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part, outfit: outfit || undefined };
     if (!canGen) {
       // No image provider (e.g. ChatGPT sign-in): hand the prompt over for use in ChatGPT.
       try { toast(await copyPrompt(sid, body, entity.data, value)); } catch (e) { toast(e.message, 'error'); }
@@ -257,8 +258,8 @@ export function Images({ f, value, onChange, entity, part }) {
     if (isChar && !filled && slot !== 'Expressions' && !hasArt(entity) && !hasLook(entity))
       return setAsk({ slot, concept: true, title: `Describe ${entity.name || 'the character'}`, text: entity.data?.concept || '', hint: 'Build, hair, outfit, colors, vibe' });
     const hint = part ? (part.list === 'forms' ? 'What changes: hair, eyes, aura, armor' : 'Garments, materials, accessories')
-      : slot === 'Expressions' ? 'Extra emotions, style of the chibi set, accessories' : entity?.type === 'item' ? 'Shape, materials, engravings, wear' : isChar ? 'Pose, outfit details, accessories, changes' : 'Mood, lighting, composition, details';
-    setAsk({ slot, title: name, text: '', hint, optional: true });
+      : slot === 'Expressions' ? 'Extra emotions, style of the chibi set, accessories' : entity?.type === 'item' ? 'Shape, materials, engravings, wear' : entity?.type === 'uniform' ? 'Cut, layers, emblem, headwear' : isChar ? 'Pose, outfit details, accessories, changes' : 'Mood, lighting, composition, details';
+    setAsk({ slot, title: name, text: '', hint, optional: true, wear: isChar && !part && slot !== 'Expressions' && hasChoice(entity, ents) ? '' : undefined });
   };
   const submitAsk = () => {
     const { slot, concept, text } = ask;
@@ -268,11 +269,12 @@ export function Images({ f, value, onChange, entity, part }) {
       // Saved to the record; also sent along in case the save has not landed yet.
       return gen(slot, text.trim());
     }
-    gen(slot, undefined, text.trim());
+    gen(slot, undefined, text.trim(), ask.wear);
   };
   const askBox = ask && (
     <Modal title={ask.title} icon={<Sparkles size={16} />} onClose={() => setAsk(null)}
       footer={<><button className="btn ghost" onClick={() => setAsk(null)}>Cancel</button><button className="btn pri" disabled={ask.concept && !ask.text.trim()} onClick={submitAsk}><Sparkles size={14} />{canGen ? 'Generate' : 'Copy prompt'}</button></>}>
+      {ask.wear !== undefined && <div className="fld" style={{ marginBottom: 14 }}><label className="f">Wearing</label><OutfitSelect ch={entity} value={ask.wear} others={false} onChange={(wear) => setAsk({ ...ask, wear })} /></div>}
       {ask.optional && <label className="dim small" style={{ display: 'block', marginBottom: 6 }}>Design instructions (optional)</label>}
       <textarea className="ta" autoFocus rows={4} style={{ width: '100%' }} placeholder={ask.hint} value={ask.text}
         onChange={(e) => setAsk({ ...ask, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submitAsk(); }} />

@@ -4,6 +4,7 @@ import { Entities, Series, tx, materializeRefs } from '../db.mjs';
 import { TYPES, isEmpty, normalizeData, lenOf, fieldOf } from '../../shared/schema.js';
 import { paramsFor, paramValue, hasValue } from '../../shared/params.js';
 import { ESSENTIALS, placeholder } from '../../shared/profile.js';
+import { dutyUniform, isRankParam, laddersOf } from '../../shared/uniforms.js';
 import { entityBlock } from '../../shared/compile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { draft, fitDraft } from './media.mjs';
@@ -15,23 +16,26 @@ const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['forms'], ['story', 'vo
 const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relations']);
 const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
 const writable = (id) => secs[id].fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.k);
-const blanksIn = (e, ids) => ids.flatMap(writable).filter((k) => isEmpty(e.data[k]));
+// Someone with an assigned uniform wears that, so no outfit is made up for them.
+const blanksIn = (e, ids, g) => ids.flatMap(writable).filter((k) => isEmpty(e.data[k]) && !(k === 'outfits' && dutyUniform(e, g)));
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
 const gone = () => new Error('This character was deleted');
 
 const armed = (e, g) => (e.data.gear || []).length > 0 || Object.values(g).some((x) => x.type === 'item' && x.data.owner === e.id);
+const openLadders = (e, g) => laddersOf(e, g).filter((f) => !e.data.standing?.[f.id]);
 const openParams = (e, g) => paramsFor(e, g).filter((p) => !hasValue(paramValue(p, e.data.params?.[p.id])));
 
 // Weapons and tools are records of their own, and Smart Parameters are the story's own fields.
 async function writeExtras(sid, id, about, signal) {
   const g = graphOf(sid), e = g[id];
-  const wantGear = !armed(e, g), params = openParams(e, g);
+  const wantGear = !armed(e, g), params = openParams(e, g), ladders = openLadders(e, g);
   const items = Object.values(g).filter((x) => x.type === 'item');
   const len = (k) => lenOf('item', k, fieldOf('item', k));
   const kinds = fieldOf('item', 'kind').opts;
   const shape = [
     wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}"}] (1-3 items this character carries or fights with)`,
     params.length && `"params": {${params.map((p) => `"${p.name}": ${p.data.kind === 'many' ? '[strings]' : p.data.kind === 'number' ? 'number' : 'string, 1-3 words'}${p.data.options.length ? ` from ${p.data.options.join('|')}` : ''}`).join(', ')}}`,
+    ladders.length && `"standing": {${ladders.map((f) => `"${f.name}": "one of ${f.data.ranks.map((r) => r.name).join('|')}"`).join(', ')}} (rank held in each group, fitting their age and role)`,
   ].filter(Boolean).join(',\n');
   const s = Series.get(sid);
   const r = await chat({ task: 'records', json: true, signal, maxTokens: 5000,
@@ -58,12 +62,15 @@ async function writeExtras(sid, id, about, signal) {
       if (p.data.options.length && p.data.kind === 'many') v = v.map(pick).filter(Boolean);
       if (hasValue(v)) vals[p.id] = v;
     }
+    const standing = { ...(cur.data.standing || {}) };
+    for (const f of openLadders(cur, now)) { const r = f.data.ranks.find((x) => String(x.name || '').toLowerCase() === String(out.standing?.[f.name] ?? '').trim().toLowerCase()); if (r?.name) standing[f.id] = r.id; }
+    const placed = Object.keys(standing).length > Object.keys(cur.data.standing || {}).length;
     const ids = armed(cur, now) ? cur.data.gear || [] : gear.map((it) => {
       const known = Entities.findByName(sid, 'item', it.name);
       return known || Entities.create(sid, 'item', it.name, { ...it.data, owner: id }, 'ai').id;
     });
-    const found = ids.length > (cur.data.gear || []).length || Object.keys(vals).length > Object.keys(cur.data.params || {}).length;
-    if (found) Entities.update(id, { data: { ...cur.data, ...(ids.length ? { gear: ids } : {}), ...(Object.keys(vals).length ? { params: vals } : {}) } }, { source: 'ai' });
+    const found = ids.length > (cur.data.gear || []).length || Object.keys(vals).length > Object.keys(cur.data.params || {}).length || placed;
+    if (found) Entities.update(id, { data: { ...cur.data, ...(ids.length ? { gear: ids } : {}), ...(Object.keys(vals).length ? { params: vals } : {}), ...(placed ? { standing } : {}) } }, { source: 'ai' });
     return found;
   });
 }
@@ -73,8 +80,12 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
   const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
-  const todo = BATCHES.map((ids) => ids.filter((x) => (x !== 'bonds' || !alone) && blanksIn(start, [x]).some((k) => !OPTIONAL.has(k) || ESSENTIALS[x]?.includes(k)))).filter((b) => b.length);
-  if (!armed(start, g0) || openParams(start, g0).length) todo.push('extras');
+  const todo = BATCHES.map((ids) => ids.filter((x) => (x !== 'bonds' || !alone) && blanksIn(start, [x], g0).some((k) => !OPTIONAL.has(k) || ESSENTIALS[x]?.includes(k)))).filter((b) => b.length);
+  if (!armed(start, g0) || openParams(start, g0).length || openLadders(start, g0).length) {
+    // Rank decides the uniform, so where there are uniforms it is settled right after the profile, before the look and the sheet.
+    const all = Object.values(g0), early = all.some((x) => x.type === 'uniform') && (openParams(start, g0).some(isRankParam) || all.some((x) => x.type === 'faction' && x.data.ranks?.length));
+    todo.splice(early ? +!!todo[0]?.includes('core') : todo.length, 0, 'extras');
+  }
   const about = [
     concept.trim() && `Concept: ${concept.trim()}`,
     start.data.likeness?.length && 'Based on the attached likeness photo',
@@ -116,10 +127,11 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
     try {
       if (extras) { if (!(await writeExtras(sid, id, about, signal))) throw new Error('The reply had no weapons or tools.'); }
       else {
-        const got = await write(ids, blanksIn(Entities.get(id) || { data: {} }, ids));
+        const blanks = () => { const g = graphOf(sid); return blanksIn(g[id] || { data: {} }, ids, g); };
+        const got = await write(ids, blanks());
         if (signal?.aborted) return { ok: done, failed };
         // Models skip fields: ask once more for just the ones left out.
-        const left = blanksIn(Entities.get(id) || { data: {} }, ids).filter((k) => !OPTIONAL.has(k));
+        const left = blanks().filter((k) => !OPTIONAL.has(k));
         const more = left.length ? await write(ids, left) : 0;
         if (left.length && !got && !more) throw new Error(`Nothing usable came back for ${ids.map((x) => secs[x].label).join(', ')}.`);
       }

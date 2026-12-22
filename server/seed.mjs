@@ -93,7 +93,10 @@ export function seed() {
   });
   const reach = E('location', 'The Pearl Reach', { kind: 'Nation', world: world.id, summary: 'A league of twelve shell-cities ruled by the Tide Synod.', climate: 'Warm, monsoon storms', government: 'Theocratic council', pin: { x: 0.42, y: 0.4 } });
   const harbor = E('location', 'Lanternwake', { kind: 'City', world: world.id, parent: reach.id, summary: 'A salvage port on the back of a sleeping leviathan. Lantern-lit stilt streets climb the ridges of its shell.', climate: 'Humid, foggy mornings', architecture: 'Stilt houses of bleached driftwood, coral mortar, paper lanterns strung between masts', population: '40,000', pin: { x: 0.56, y: 0.58 } });
-  const synod = E('faction', 'The Tide Synod', { kind: 'Order', summary: 'Priest-wardens who control the tideglass trade and keep the leviathans asleep.', base: reach.id, goals: 'Keep every memory of the Drowning sealed.', emblem: 'A closed eye over waves, silver on deep blue' });
+  const synod = E('faction', 'The Tide Synod', { kind: 'Order', summary: 'Priest-wardens who control the tideglass trade and keep the leviathans asleep.', base: reach.id, goals: 'Keep every memory of the Drowning sealed.', emblem: 'A closed eye over waves, silver on deep blue', palette: [{ hex: '#1c2541', name: 'synod blue' }, { hex: '#c0c5ce', name: 'silver' }],
+    ranks: [{ id: 'highwarden1', name: 'High Warden', insignia: 'Three silver wave bars on the collar', duties: 'Commands the Synod and holds the sealed memories.' }, { id: 'warden00001', name: 'Warden', insignia: 'Two silver wave bars on the collar', duties: 'Seizes unlicensed tideglass.' }, { id: 'juniorward1', name: 'Junior Warden', insignia: 'One silver wave bar on the collar', duties: 'Serves under a warden.' }] });
+  E('uniform', 'Warden coat', { occasion: 'On duty', factions: [synod.id], summary: 'Worn by every warden outside the temple.', description: 'Long deep-blue coat with silver wave embroidery along the hem, high collar, straight dark trousers, black boots', accessories: 'Bandolier of sealed glass vials', insignia: 'Silver closed eye over waves on the back', materials: 'Waxed wool, silver thread', palette: [{ hex: '#1c2541', name: 'deep blue' }, { hex: '#c0c5ce', name: 'silver' }] });
+  E('uniform', 'High Warden regalia', { occasion: 'Ceremony', factions: [synod.id], ranks: ['highwarden1'], description: 'Floor-length white robe under a deep-blue mantle clasped with silver', accessories: 'Silver circlet with a closed eye', insignia: 'Closed eye over waves across the mantle', palette: [{ hex: '#f2f4f7', name: 'white' }, { hex: '#1c2541', name: 'deep blue' }] });
   const nami = E('character', 'Nami Okora', {
     epithet: 'The Glass Diver', role: 'Protagonist', species: 'Human', gender: 'Female', age: '16', status: 'Alive', origin: harbor.id, occupation: 'Salvage diver',
     summary: 'A fearless salvage diver who hears tideglass sing. She hides that she can borrow memories without a glasswright\'s tools.',
@@ -108,11 +111,10 @@ export function seed() {
     voiceDesc: 'Bright, slightly husky teen voice, quick delivery, warm laugh', voiceSample: 'Tide\'s turning! Everybody grab a rope!',
   });
   const kai = E('character', 'Kaito Venn', {
-    epithet: 'Synod Warden', role: 'Rival', species: 'Human', gender: 'Male', age: '18', status: 'Alive', origin: reach.id, affiliation: [synod.id], occupation: 'Junior warden',
+    epithet: 'Synod Warden', role: 'Rival', species: 'Human', gender: 'Male', age: '18', status: 'Alive', origin: reach.id, affiliation: [synod.id], standing: { [synod.id]: 'juniorward1' }, occupation: 'Junior warden',
     summary: 'A disciplined warden sent to retrieve the memory Nami found. Secretly doubts the Synod.',
     height: '178 cm', build: 'Lean, upright posture', hair: 'Neat silver-black undercut', eyes: 'Grey-blue, narrow', marks: 'Synod eye tattoo on the back of his right hand',
     palette: [{ hex: '#1c2541', name: 'synod blue' }, { hex: '#c0c5ce', name: 'silver' }],
-    outfits: [{ id: uid(), name: 'Warden coat', description: 'Long deep-blue coat with silver wave embroidery, high collar, sealed glass vials on a bandolier' }],
     abilities: [{ id: uid(), name: 'Seal Script', type: 'Defensive', rank: 'A', description: 'Writes glowing glyphs in the air that freeze tideglass and the people using it.', visual: 'Silver calligraphy strokes hang in the air and lock into a circle', limits: 'Needs line of sight' }],
     traits: ['Disciplined', 'Proud', 'Secretly kind'], speech: 'Formal, clipped, never uses contractions', goals: 'Earn the rank of High Warden', fears: 'That the Synod is lying',
     voiceDesc: 'Calm low tenor, precise diction',

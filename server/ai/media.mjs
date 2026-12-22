@@ -9,7 +9,8 @@ import { formatOf } from '../../shared/schema.js';
 import { planOf } from '../../shared/budget.js';
 import { relationChoices } from '../../shared/relations.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
-import { itemJob } from '../../shared/itemprompt.js';
+import { itemJob, uniformJob } from '../../shared/itemprompt.js';
+import { wardrobeText, WARDROBE_RULE, dutyUniform, rankChoices, rankKeys, wearing } from '../../shared/uniforms.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { labelledRefs, gridPrompt } from '../../shared/shots.js';
 import { EXPAND_RULE, keepWritten, stampOf } from '../../shared/expand.js';
@@ -39,7 +40,7 @@ const pointOf = (e) => (e.type === 'chapter' ? { track: 'manga', at: e.data.numb
 const sceneAnchor = (scene, f) => scene?.shots?.find((x) => x.image && x.id !== f.id && !x.bank)?.image;
 
 // Build the image prompt + refs for any target. Used by preview (no spend) and generation.
-export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brief, notes }) {
+export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brief, notes, outfit }) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
@@ -50,10 +51,12 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
     const scene = e.type === 'episode' ? e.data.scenes.find((x) => (x.shots || []).includes(f)) : null;
     const fmt = formatOf(medium, e.data.format);
     prompt = framePrompt(g, { series, frame: { ...f, location: f.location || scene?.location, time: f.time || scene?.time, mood: f.mood || scene?.mood }, medium, color: !!fmt.color, point: pointOf(e) });
-    refs = labelledRefs(g, [{ ...f, location: f.location || scene?.location }], { before: medium === 'anime' ? sceneAnchor(scene, f) : null });
+    refs = labelledRefs(g, [{ ...f, location: f.location || scene?.location }], { before: medium === 'anime' ? sceneAnchor(scene, f) : null, point: pointOf(e) });
     aspect = frameAspect(e, f);
   } else if (e.type === 'character') {
-    ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes }));
+    ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes, outfit }));
+  } else if (e.type === 'uniform') {
+    ({ prompt, refs, aspect, transparent } = uniformJob(e, g, series, { brief, notes }));
   } else if (e.type === 'item') {
     ({ prompt, refs, aspect, transparent } = itemJob(e, g, series, { brief, notes }));
   } else {
@@ -63,11 +66,11 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
     aspect = e.type === 'location' || e.type === 'world' ? '16:9' : '1:1';
   }
   if (extra) prompt += `\n${extra}`;
-  if (notes && e.type !== 'character' && e.type !== 'item') prompt += `\n${designNotes(notes)}`;
+  if (notes && !['character', 'item', 'uniform'].includes(e.type)) prompt += `\n${designNotes(notes)}`;
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
-const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : args.part || e?.type === 'item' ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
+const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : args.part || ['item', 'uniform'].includes(e?.type) ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
 export async function generateFor(sid, args, signal, task) {
   task ||= imageTask(Entities.get(args.id), args);
   const frameId = args.frame && (args.frameId || framePath(Entities.get(args.id), args.frame)?.id);
@@ -88,7 +91,7 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   const sceneOf = (f) => (e.type === 'episode' ? e.data.scenes.find((s) => (s.shots || []).includes(f)) : null);
   const list = shots.map(({ path, frameId }) => { const f = framePath(e, path, frameId), sc = sceneOf(f); return { ...f, location: f.location || sc?.location, time: f.time || sc?.time, mood: f.mood || sc?.mood }; });
   const prompt = gridPrompt(g, { series, list, medium, color: !!formatOf(medium, e.data.format).color, point: pointOf(e) });
-  const refs = labelledRefs(g, list, { before: medium === 'anime' ? sceneAnchor(sceneOf(framePath(e, shots[0].path, shots[0].frameId)), list[0]) : null });
+  const refs = labelledRefs(g, list, { before: medium === 'anime' ? sceneAnchor(sceneOf(framePath(e, shots[0].path, shots[0].frameId)), list[0]) : null, point: pointOf(e) });
   const r = await image({ task, prompt, refs: refData(refs), aspect, resolution: '2K', signal });
   learn(imageKey(r.model, '2K'), 1, r.cost);
   let cells;
@@ -148,8 +151,12 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const L = (k, f) => { const n = lenOf(e.type, k, f); return n ? ` (${n})` : ''; };
     const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${(x.k === 'is' ? relationWords(e.data.gender) : x.opts).join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
     const spec = sec.fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((x) => x.t !== 'images' && x.t !== 'unlock' && !x.manual).map((x) => sub(f, x)).join(', ')}}]${e.data[f.k]?.length ? '' : L(f.k, f)}` : `"${f.k}": ${f.t === 'tags' ? `[strings]${L(f.k, f)}` : f.t === 'colors' ? `[{"hex":"#rrggbb","name":""}]${L(f.k, f)}` : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}, or empty` : f.opts ? `one of ${f.opts.join('|')}` : `string${L(f.k, f)}`}`).join(',\n');
+    // Uniforms are designed once in the Codex: the writer adds a character's other clothes, never another version of one.
+    const uniform = e.type === 'character' && sec.fields.some((f) => f.k === 'outfits' || f.k === 'concept') && dutyUniform(e, g);
+    const wears = uniform ? `\n${e.name} already has the "${uniform.name}" uniform, listed under Uniform. Never redesign it${sec.fields.some((f) => f.k === 'outfits') ? ' or list it as an outfit; outfits are their other clothes' : ''}.` : '';
+    const rankNames = sec.fields.some((f) => f.ranks) ? `\nExisting ranks: ${rankChoices(g, e.data.factions).map((r) => `${r.name} (${r.from})`).slice(0, 60).join('; ') || 'none'}. In "ranks", use only these names, without the part in brackets.` : '';
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
-    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters, at most one entry each unless two truly apply.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}\nShape:\n{${spec}}`;
+    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters, at most one entry each unless two truly apply.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}${wears}${rankNames}\nShape:\n{${spec}}`;
     // Links only work with records that exist, so the writer sees which ones do.
     const wants = new Set(sec.fields.flatMap((f) => (f.manual ? [] : [f.ref, ...(f.of || []).map((x) => x.ref)])).filter(Boolean));
     const roster = [...wants].map((t) => {
@@ -183,8 +190,9 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const cur = e.data.pages || [];
     const scoped = Number.isInteger(scope) && cur[scope];
     const script = e.data.script?.scenes?.length ? scriptText(e.data.script, (x) => g[x]?.name || x) : '';
-    system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' + grow : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 3-6 panels per page'}. Use character and location NAMES exactly as given. ${CAST_RULE} ${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":["name"],"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
-    user = `Chapter ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, who)}\n`}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map(strip) })}\n` : ''}\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
+    const wardrobe = wardrobeText(g, who, pointOf(e));
+    system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' + grow : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 3-6 panels per page'}. Use character and location NAMES exactly as given. ${CAST_RULE} ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":${wardrobe ? CAST_DRESSED : '["name"]'},"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
+    user = `Chapter ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, who)}\n`}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map((x) => named(g, x)) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
   } else if (kind === 'scenes') {
     task = 'shotlist';
     const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
@@ -194,8 +202,9 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const castIds = new Set([...who, ...src.flatMap((c) => (c.data.pages || []).flatMap((p) => p.panels.flatMap((f) => (f.cast || []).map((x) => x.id)))), ...(e.data.script?.scenes || []).flatMap((s) => (s.beats || []).map((b) => b.speaker)).filter((x) => g[x])]);
     const cast = [...castIds].map((id) => ({ id }));
     const fmt = formatOf('anime', e.data.format);
-    system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' + grow : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark only the shots that need real animation (action, transformation, emotional peaks) with "key": true, at most a quarter of them; the rest are held drawings, so give those a camera move.' : ''}${fmt.picture !== 'image' && planOf(e).speech ? ' Characters speak inside animated clips, and every shot with character dialogue is animated without being marked key. Clips cost money by the second, so gather dialogue into fewer shots of 4-8 seconds that hold one or two lines each, spoken by characters in that shot, and carry the rest of the scene with silent held shots. Narration has no speaker.' : ''} Cut like TV anime: mostly 2-4 second shots, about 9 shots a minute in quiet talk and up to 19 in action. When the camera returns to a set-up already used in the scene (same framing, same characters, same poses), as in back-and-forth talk, set "bank" to that earlier shot's number in the scene, counting from 1, so its drawing is reused; aim for about a quarter of shots, never the first or an action shot. Action describes one clear pose or movement. Use NAMES exactly. ${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"bank":null,"action":"","cast":["name"],"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
-    user = `Episode ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, [...castIds])}\n` + src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...strip(x), shots: (x.shots || []).map((f) => ({ ...strip(f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
+    const wardrobe = wardrobeText(g, [...castIds], pointOf(e));
+    system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' + grow : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark only the shots that need real animation (action, transformation, emotional peaks) with "key": true, at most a quarter of them; the rest are held drawings, so give those a camera move.' : ''}${fmt.picture !== 'image' && planOf(e).speech ? ' Characters speak inside animated clips, and every shot with character dialogue is animated without being marked key. Clips cost money by the second, so gather dialogue into fewer shots of 4-8 seconds that hold one or two lines each, spoken by characters in that shot, and carry the rest of the scene with silent held shots. Narration has no speaker.' : ''} Cut like TV anime: mostly 2-4 second shots, about 9 shots a minute in quiet talk and up to 19 in action. When the camera returns to a set-up already used in the scene (same framing, same characters, same poses), as in back-and-forth talk, set "bank" to that earlier shot's number in the scene, counting from 1, so its drawing is reused; aim for about a quarter of shots, never the first or an action shot. Action describes one clear pose or movement. Use NAMES exactly. ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","mood":"","summary":"","shots":[{"shot":"","angle":"","move":"Static|Pan|Push in|Tracking|...","duration":3,"key":false,"bank":null,"action":"","cast":${wardrobe ? CAST_DRESSED : '["name"]'},"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
+    user = `Episode ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, [...castIds])}\n` + src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...named(g, x), shots: (x.shots || []).map((f) => ({ ...named(g, f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
   // Records named in the direction (inserted with "/") ride along as context.
   if (sec) base = Object.fromEntries(sec.fields.map((f) => [f.k, e.data[f.k] ?? null]));
@@ -220,7 +229,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, ''));
   const key = { script: 'scenes', pages: 'pages', scenes: 'scenes' }[kind];
   if (key && !out?.[key]?.length) throw unusable(r, kind);
-  let patch = resolveNames(sid, kind, out, e.type);
+  let patch = resolveNames(sid, kind, out, e.type, e.data);
   // Models sometimes answer for other sections as well; those were not asked for.
   if (sec) patch = Object.fromEntries(Object.entries(patch).filter(([k]) => k === 'name' || sec.fields.some((f) => f.k === k)));
   if (sec) {
@@ -321,6 +330,22 @@ async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
 // Names instead of ids, no media, for compact prompts.
 const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt', 'bank'].includes(k) ? undefined : v)));
 
+// The same for storyboards and shot lists, with people, places and clothes by the names writers answer with.
+const named = (g, x) => {
+  const name = (id) => g[id]?.name || '';
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    const out = Object.fromEntries(Object.entries(v).map(([k, y]) => [k, walk(y)]));
+    if ('location' in v) out.location = name(v.location);
+    if ('speaker' in v) out.speaker = name(v.speaker);
+    if (Array.isArray(v.cast)) out.cast = v.cast.filter((c) => g[c.id]).map((c) => ({ name: name(c.id), ...(c.outfit ? { outfit: g[c.outfit]?.name || c.outfit } : {}), ...(c.form ? { form: c.form } : {}) }));
+    return out;
+  };
+  return strip(walk(x));
+};
+const CAST_DRESSED = '[{"name":"","outfit":"from WARDROBE, or empty"}]';
+
 // Writers name a reused drawing by shot number; keep it as the id of a shot that has its own drawing.
 function linkBank(shots) {
   const src = [];
@@ -334,10 +359,20 @@ function linkBank(shots) {
 }
 
 // Turn names in drafts back into ids.
-function resolveNames(sid, kind, out, type) {
+function resolveNames(sid, kind, out, type, cur = {}) {
   const all = Entities.all(sid);
   const find = (type, n) => (typeof n === 'string' && !n.trim() ? undefined : typeof n === 'string' ? all.find((e) => e.type === type && e.name.toLowerCase() === n.toLowerCase().trim())?.id || all.find((e) => e.type === type && e.name.toLowerCase().includes(n.toLowerCase().trim()))?.id : n?.id);
-  const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: (f.cast || []).map((n) => find('character', n)).filter(Boolean).map((id) => ({ id })), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
+  const g = Object.fromEntries(all.map((x) => [x.id, x]));
+  // "Aki", or { name, outfit } where the outfit is one of their own or a uniform. Clothes that don't exist are dropped.
+  const castOf = (n) => {
+    const id = n && typeof n === 'object' ? find('character', n.name) || (g[n.id]?.type === 'character' ? n.id : undefined) : find('character', n);
+    if (!id) return null;
+    const want = typeof n?.outfit === 'string' && n.outfit.trim(), own = want && (g[id].data.outfits || []).find((o) => o.name?.toLowerCase() === want.toLowerCase());
+    const w = want && wearing(g[id], g, { outfit: own?.name || want }), hit = w && w.name.toLowerCase() === want.toLowerCase();
+    const form = (g[id].data.forms || []).find((x) => x.name && x.name === n?.form)?.name;
+    return { id, ...(hit ? { outfit: w.key } : {}), ...(form ? { form } : {}) };
+  };
+  const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: [].concat(f.cast || []).map(castOf).filter(Boolean), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
   if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: find('character', b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
   if (kind === 'pages') return { pages: (out.pages || []).map((p) => { const panels = (p.panels || []).map(frame); return { id: uid(), layout: p.layout || layoutFor(panels.length), panels }; }) };
   if (kind === 'scenes') return { scenes: (out.scenes || []).map((s) => ({ id: uid(), ...s, location: find('location', s.location) || '', shots: linkBank((s.shots || []).map(frame)) })) };
@@ -348,13 +383,19 @@ function resolveNames(sid, kind, out, type) {
     else fix[k] = v;
   }
   if (fix.relations) fix.relations = [].concat(fix.relations).filter((r) => all.some((x) => x.id === r?.target && x.type === 'character'));
-  for (const k of ['origin', 'parent', 'base']) if (typeof fix[k] === 'string') fix[k] = find('location', fix[k]) || '';
+  if (type === 'faction' && typeof fix.parent === 'string') fix.parent = find('faction', fix.parent) || '';
+  for (const k of ['origin', 'base', ...(type === 'faction' ? [] : ['parent'])]) if (typeof fix[k] === 'string') fix[k] = find('location', fix[k]) || '';
   for (const k of ['leader', 'owner', 'ruler']) if (typeof fix[k] === 'string') fix[k] = find('character', fix[k]) || '';
   if (fix.world && typeof fix.world === 'string') fix.world = find('world', fix.world) || '';
   // Unknown affiliations stay as names; the editor creates them when the draft is applied.
   if (fix.affiliation != null) fix.affiliation = [].concat(fix.affiliation).map((n) => find('faction', n) || (typeof n === 'string' ? n.trim() : '')).filter(Boolean);
+  if (fix.places != null) fix.places = [].concat(fix.places).map((n) => find('location', n)).filter(Boolean);
   if (fix.territory != null) fix.territory = [].concat(fix.territory).map((n) => find('location', n)).filter(Boolean);
   if (fix.factions != null) fix.factions = [].concat(fix.factions).map((n) => find('faction', n) || (typeof n === 'string' ? n.trim() : '')).filter(Boolean);
+  if (type === 'uniform' && fix.ranks != null) {
+    const known = new Set(rankChoices(g).flatMap((r) => [r.key, r.name.toLowerCase()]));
+    fix.ranks = rankKeys([].concat(fix.ranks).filter((r) => typeof r === 'string' && (known.has(r) || known.has(r.trim().toLowerCase()))), fix.factions || cur.factions, g);
+  }
   const { name, ...rest } = fix;
   return { ...normalizeData(type, rest), ...(typeof name === 'string' && name.trim() ? { name: name.trim() } : {}) };
 }

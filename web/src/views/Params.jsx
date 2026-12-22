@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, SlidersHorizontal, Settings2, Trash2, Check, X } from 'lucide-react';
 import { PARAM_KINDS, PARAM_SCOPES, paramsFor, paramValue, withOptions, normalizeParam, paramList } from '@shared/params.js';
+import { isRankParam } from '@shared/uniforms.js';
 import { useStudio } from '../lib/store.jsx';
 import { Modal, Picker, useMenu } from '../ui/kit.jsx';
 import { Tags } from '../ui/fields.jsx';
@@ -89,6 +90,7 @@ function ParamModal({ param, ch, onClose }) {
           </div></div>
         <div><label className="f">Infobox group</label><input className="inp" value={d.group} onChange={(ev) => set('group', ev.target.value)} placeholder="e.g. Nature type" /></div>
         <label className="row small" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={d.visual} onChange={(ev) => set('visual', ev.target.checked)} />Use in art prompts</label>
+        {(d.kind === 'one' || d.kind === 'many') && <label className="row small" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={isRankParam({ type: 'param', name, data: d })} onChange={(ev) => set('rank', ev.target.checked)} />Use as ranks for uniforms</label>}
       </div>
     </Modal>
   );

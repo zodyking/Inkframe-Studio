@@ -95,6 +95,7 @@ export const TYPES = {
         { k: 'outfits', label: 'Outfits', t: 'list', visual: 1, of: [
           { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Description', t: 'long' },
           { k: 'colors', label: 'Colors', t: 'colors' }, { k: 'image', label: 'Image', t: 'images' }, unlock ] },
+        { k: 'wearStyle', label: 'Uniform worn', t: 'text', manual: 1 }, // personal touch on any uniform; data.dress holds the default clothes
       ] },
       { id: 'abilities', label: 'Abilities', fields: [
         { k: 'abilities', label: 'Abilities', t: 'list', story: 1, of: [
@@ -152,13 +153,39 @@ export const TYPES = {
       { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Nation', 'Clan', 'Guild', 'Order', 'Army', 'Crew', 'Cult', 'Company', 'School', 'Family', 'Other'] },
       { k: 'summary', label: 'Summary', t: 'long', story: 1 },
       { k: 'leader', label: 'Leader', t: 'ref', ref: 'character', story: 1 },
+      { k: 'parent', label: 'Part of', t: 'ref', ref: 'faction', story: 1 },
       { k: 'base', label: 'Base', t: 'ref', ref: 'location', story: 1 },
       { k: 'territory', label: 'Territory', t: 'refs', ref: 'location', story: 1 },
       { k: 'goals', label: 'Goals', t: 'long', story: 1 },
       { k: 'emblem', label: 'Emblem & colors', t: 'text', visual: 1 },
       { k: 'palette', label: 'Palette', t: 'colors', visual: 1 },
       { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
+    ] },
+    { id: 'ranks', label: 'Ranks', tab: 'Ranks & uniforms', fields: [
+      { k: 'ranks', label: 'Ranks', t: 'list', story: 1, of: [ // highest first
+        { k: 'name', label: 'Rank', t: 'text' }, { k: 'insignia', label: 'Insignia', t: 'text' }, { k: 'duties', label: 'Duties', t: 'long' } ] },
     ] }],
+  },
+  uniform: {
+    label: 'Uniform', plural: 'Uniforms', icon: 'shirt',
+    sections: [
+      { id: 'core', label: 'Who wears it', fields: [
+        { k: 'occasion', label: 'Worn', t: 'select', story: 1, opts: ['Always', 'On duty', 'Battle', 'Training', 'Ceremony', 'Formal', 'Travel', 'Cold weather', 'Undercover'] },
+        { k: 'factions', label: 'Affiliations', t: 'refs', ref: 'faction', story: 1, create: 1 },
+        { k: 'places', label: 'Nations & places', t: 'refs', ref: 'location', story: 1 },
+        { k: 'ranks', label: 'Ranks', t: 'tags', story: 1, ranks: 1 },
+        { k: 'wearers', label: 'Also issued to', t: 'refs', ref: 'character', story: 1, manual: 1 },
+        { k: 'summary', label: 'Meaning & rules', t: 'long', story: 1 }, unlock,
+      ] },
+      { id: 'look', label: 'Design', fields: [
+        { k: 'description', label: 'Garments', t: 'long', visual: 1 },
+        { k: 'accessories', label: 'Headwear & accessories', t: 'text', visual: 1 },
+        { k: 'insignia', label: 'Emblem & where it sits', t: 'text', visual: 1 },
+        { k: 'materials', label: 'Materials', t: 'text', visual: 1 },
+        { k: 'palette', label: 'Colors', t: 'colors', visual: 1 },
+        { k: 'images', label: 'Images', t: 'images', visual: 1 },
+      ] },
+    ],
   },
   item: {
     label: 'Item', plural: 'Items', icon: 'gem',
@@ -212,7 +239,8 @@ const LEN = {
   },
   world: { tone: '2-5 words', era: '1-4 words', genre: '2-4 items, 1-2 words each', 'laws.rule': '3-8 words', 'laws.detail': '1-2 sentences' },
   location: { climate: '2-6 words', population: 'a number or 1-3 words', government: '1-4 words', 'landmarks.name': '1-4 words', 'landmarks.detail': '1-2 sentences' },
-  faction: { emblem: '1 sentence' },
+  faction: { emblem: '1 sentence', ranks: '4-8 items, highest first', 'ranks.name': '1-3 words', 'ranks.insignia': '3-10 words, what shows it on clothing', 'ranks.duties': '1 sentence' },
+  uniform: { summary: '1-2 sentences', description: '2-3 sentences, garments from head to shoes', accessories: '2-12 words', insignia: '3-12 words', materials: '2-6 words', palette: '2-5 colors', ranks: '0-4 items, empty when every rank wears it' },
   item: { materials: '2-6 words', size: '1-4 words', 'abilities.name': '1-4 words', 'abilities.limits': '3-10 words' },
   lore: { topic: '1-3 words', body: '1-3 paragraphs' },
 };
@@ -220,7 +248,7 @@ const LEN_DEFAULT = { text: 'short phrase, under 10 words', long: '2-4 sentences
 // key: field key, or "list.sub" for a field inside a list item.
 export const lenOf = (type, key, f) => LEN[type]?.[key] || LEN_DEFAULT[f?.t] || '';
 
-export const CANON = ['world', 'location', 'character', 'faction', 'item', 'lore'];
+export const CANON = ['world', 'location', 'character', 'faction', 'uniform', 'item', 'lore'];
 export const PRODUCTION = { chapter: 'Manga chapter', episode: 'Anime episode' };
 
 export const fieldsOf = (type) => (TYPES[type]?.sections || []).flatMap((s) => s.fields);
@@ -354,6 +382,7 @@ export function normalizeData(type, data) {
     if (c === undefined) delete out[f.k]; else out[f.k] = c;
   }
   if (type === 'character' && out.relations) out.relations = normalizeRelations(out.relations, out.gender);
+  if (type === 'character' && 'standing' in out && (!out.standing || typeof out.standing !== 'object' || Array.isArray(out.standing))) out.standing = {};
   if (type === 'character' && 'params' in out && (!out.params || typeof out.params !== 'object' || Array.isArray(out.params))) out.params = {};
   return out;
 }

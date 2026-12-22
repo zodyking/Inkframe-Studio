@@ -248,7 +248,7 @@ on('POST', '/api/import', async ({ req }) => {
   const amap = {}, emap = {};
   for (const a of b.assets || []) amap[a.id] = Assets.add(s.id, { kind: a.kind, mime: a.mime, buf: Buffer.from(a.b64, 'base64'), name: a.name, meta: a.meta }).id;
   for (const e of b.entities) emap[e.id] = Entities.create(s.id, e.type, e.name, {}).id;
-  const remap = (v) => (typeof v === 'string' ? emap[v] || amap[v] || v : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x)])) : v);
+  const remap = (v) => (typeof v === 'string' ? emap[v] || amap[v] || v : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [emap[k] || k, remap(x)])) : v);
   for (const e of b.entities) Entities.update(emap[e.id], { data: remap(e.data) }, { source: 'import' });
   return s;
 });
