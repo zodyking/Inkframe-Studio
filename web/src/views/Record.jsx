@@ -108,11 +108,14 @@ function StillBlank({ e, onOpen }) {
   const missing = missingSections(e, { alone: (byType.character || []).length < 2 });
   if (live) return <div className="todo-bar"><Spinner /><span className="dim small">{live.note === 'Character sheet' ? 'Drawing the character sheet' : `Writing ${(live.note || 'profile').toLowerCase()}`}</span><JobBar job={live} /><button className="btn ghost sm" onClick={() => jobs.cancel(live.id)}>Stop</button></div>;
   const undrawn = !hasArt(e);
-  if (!missing.length && !undrawn) return null;
+  // Why the automatic sheet isn't finished, until its views are in place.
+  const note = !(e.data.views || []).some((v) => v.slot === 'Back' && v.asset) && jobs.sheetNotes[e.id];
+  if (!missing.length && !undrawn && !note) return null;
   return (
     <div className="todo-bar"><span className="dim small">Unfinished</span>
       {missing.map((id) => <button key={id} className="chip click" onClick={() => onOpen(id)}>{TYPES.character.sections.find((s) => s.id === id).label}</button>)}
       {undrawn && <button className="chip click" onClick={() => onOpen('look')}>Character sheet</button>}
+      {note && <button className="small warn-t link-t" onClick={() => onOpen('look')}>Character sheet: {note}</button>}
       {ai && missing.length > 0 && <button className="btn sm ai-btn" onClick={() => run(() => api.post(`/series/${e.seriesId}/jobs`, { kind: 'profile', args: { id: e.id, concept: e.data.concept || '' } }))}><Sparkles size={14} />Fill blanks</button>}
     </div>
   );

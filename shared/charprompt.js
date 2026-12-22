@@ -59,7 +59,7 @@ export function characterJob(e, g, series, { slot, part, brief, notes } = {}) {
   else if (part) task = `Create a transformation design of ${e.name}${item.name ? ` in "${item.name}"` : ''}: ${SHEET_FRAMING.Front}, one character only.`;
   else if (which === 'Sheet') {
     const n = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'][SHEET_ORDER.length - 1];
-    task = `Create a character turnaround model sheet of ${e.name}: exactly ${n} separate panels of the same character in ONE horizontal row, left to right:\n${SHEET_ORDER.map((k, i) => `${i + 1}. ${k}: ${SHEET_FRAMING[k]}`).join('\n')}\nAll ${SHEET_ORDER.length} panels are required; do not skip the back view or the face close-up, and do not repeat a view. Same outfit in every panel. Full-body views share one scale, eye line and foot baseline. Clear empty space between panels; nothing overlaps.`;
+    task = `Create a character turnaround model sheet of ${e.name}: exactly ${n} separate panels of the same character in ONE horizontal row, left to right:\n${SHEET_ORDER.map((k, i) => `${i + 1}. ${k}: ${SHEET_FRAMING[k]}`).join('\n')}\nAll ${SHEET_ORDER.length} panels are required; do not skip the back view or the face close-up, and do not repeat a view. Same outfit in every panel. Full-body views share one scale, eye line and foot baseline. Wide empty space between panels, nothing touches or overlaps, and no panel borders, dividing lines, numbers or labels are drawn.`;
   }
   else task = `Create a character reference of ${e.name}: ${SHEET_FRAMING[which] || which}, ${which === 'Expressions' ? '' : 'one character only, '}consistent proportions.`;
 

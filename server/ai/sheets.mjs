@@ -1,42 +1,47 @@
 // Character sheets drawn and split without anyone at the screen.
 import { PNG } from 'pngjs';
 import { Entities, Assets, tx } from '../db.mjs';
-import { SHEET_VIEWS, splitViews } from '../../shared/sheet.js';
+import { SHEET_VIEWS, splitViews, splitProblem } from '../../shared/sheet.js';
 import { hasArt } from '../../shared/charprompt.js';
-import { missingSections } from '../../shared/profile.js';
+import { isEmpty } from '../../shared/schema.js';
 import { decode } from './grid.mjs';
 import { generateFor } from './media.mjs';
 import { route } from './providers.mjs';
 
 export const canDraw = async () => !!(await route('imageChar'));
-const taken = (e, slot) => (e.data.views || []).some((v) => v.slot === slot && v.asset);
+const viewOf = (e, slot) => (e.data.views || []).find((v) => v.slot === slot && v.asset);
+// Views the user put there. Ones cut from an earlier sheet make way for a new sheet's.
+const own = (e, slot) => { const v = viewOf(e, slot); return !!v && !Assets.get(v.asset)?.meta?.cut; };
 
-// Cut a stored sheet into the character's empty view slots. False when it needs the app or a person to split it.
+// Cut a stored sheet into the character's view slots, leaving the user's own pictures. `why` says what went wrong; `unread` means the app window has to open it.
 function split(sid, id, sheet) {
   const a = Assets.get(sheet);
-  let parts;
-  try { const img = decode({ buf: Assets.bytes(sheet), mime: a.mime }); parts = splitViews({ data: img.data, width: img.width, height: img.height }); } catch { return false; }
-  if (!parts) return false;
-  const files = parts.map(({ slot, img }) => { const png = new PNG({ width: img.width, height: img.height }); png.data.set(img.data); return { slot, buf: PNG.sync.write(png) }; });
+  let cut;
+  try { const img = decode({ buf: Assets.bytes(sheet), mime: a.mime }); cut = splitViews({ data: img.data, width: img.width, height: img.height }); } catch { return { split: false, unread: true }; }
+  const files = cut.views.map(({ slot, img }) => { const png = new PNG({ width: img.width, height: img.height }); png.data.set(img.data); return { slot, buf: PNG.sync.write(png) }; });
   return tx(() => {
-    const e = Entities.get(id); if (!e) return false;
-    const add = files.filter((f) => !taken(e, f.slot)).map((f) => ({ slot: f.slot, asset: Assets.add(sid, { kind: 'image', mime: 'image/png', buf: f.buf, name: `${e.name} ${f.slot}` }).id }));
+    const e = Entities.get(id); if (!e) return { split: false };
+    const why = splitProblem(cut.found);
+    // An incomplete redo doesn't replace a complete set.
+    if (why && viewOf(e, 'Back')) return { split: false, why };
+    const add = files.filter((f) => !own(e, f.slot)).map((f) => ({ slot: f.slot, asset: Assets.add(sid, { kind: 'image', mime: 'image/png', buf: f.buf, name: `${e.name} ${f.slot}`, meta: { cut: sheet } }).id }));
     Entities.update(id, { data: { ...e.data, views: [...(e.data.views || []).filter((v) => !add.some((x) => x.slot === v.slot)), ...add] } }, { source: 'ai' });
-    return true;
+    return { split: !why, why };
   });
 }
 
-// Draw the sheet, then split it. A character that already has views keeps them, so its new sheet is left for the user to split.
+// Draw the sheet, then split it. A character with pictures of the user's own keeps them, so its new sheet is left for the user to split.
 export async function drawSheet(sid, args, signal) {
-  const e = Entities.get(args.id), fresh = !SHEET_VIEWS.some((s) => taken(e, s));
+  const e = Entities.get(args.id), fresh = !SHEET_VIEWS.some((s) => own(e, s));
   const r = await generateFor(sid, { ...args, slot: 'Sheet' }, signal);
-  return { ...r, split: fresh && split(sid, args.id, r.asset), fresh };
+  return { ...r, fresh, ...(fresh ? split(sid, args.id, r.asset) : { split: false }) };
 }
 
 // For new characters: only once the look is written, and never over existing art.
 export async function autoSheet(sid, id, signal) {
   const e = Entities.get(id);
-  if (!e || hasArt(e) || missingSections(e).some((x) => x === 'look' || x === 'outfits')) return null;
+  if (!e || hasArt(e)) return null;
+  if (['build', 'face', 'hair', 'eyes'].every((k) => isEmpty(e.data[k]))) throw new Error('Not drawn, because the appearance was not written.');
   const r = await drawSheet(sid, { id }, signal);
-  return { ...r, uncut: r.split ? [] : [{ id, asset: r.asset }] };
+  return { ...r, uncut: r.unread ? [{ id, asset: r.asset }] : [] };
 }
