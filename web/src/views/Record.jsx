@@ -191,7 +191,7 @@ export function Value({ f, v }) {
   if (f.t === 'tags') return v.join(', ');
   if (f.t === 'colors') return <Swatches list={v} />;
   if (f.t === 'select') return v;
-  return <Linked text={String(v)} />;
+  return <Linked text={f.measure ? f.measure(v) : String(v)} />;
 }
 
 const Swatches = ({ list, named }) => <span className="swatches">{list.map((c, i) => named && c.name
