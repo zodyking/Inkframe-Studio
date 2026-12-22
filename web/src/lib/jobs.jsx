@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { api, ApiError } from './api.js';
 import { useStudio } from './store.jsx';
+import { splitInto } from './sheet.js';
+import { copyPrompt } from './copyprompt.js';
 
 // Client side of the background task queue: live list, progress, and promises for callers that want the result.
 const Ctx = createContext(null);
@@ -50,12 +52,20 @@ export function JobsProvider({ children }) {
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
     if (j.kind === 'cast' && j.sid === sid) refresh();
     if (j.kind === 'direct' && j.sid === sid && j.state !== 'cancelled') refresh(j.target?.id);
+    const uncut = j.state === 'done' ? j.result?.uncut || j.result?.sheets?.uncut : null;
+    if (uncut?.length) finishSheets(j.sid, uncut);
     const w = waiters.current[j.id]; delete waiters.current[j.id];
     if (w) return answer(j, w);
     if (j.keep) return report(j);
     // A quick task can end before its caller starts waiting, so hold the result a moment before reporting it here.
     early.current[j.id] = j;
     setTimeout(() => { if (early.current[j.id]) { delete early.current[j.id]; report(j); } }, 1500);
+  };
+  // Sheets the server could not split: try here, and point to the ones that need a hand.
+  const finishSheets = async (sid, list) => {
+    const left = [];
+    for (const { id, asset } of list) { if (!(await splitInto(sid, id, asset).catch(() => false))) left.push(id); if (ctx.current.sid === sid) ctx.current.refresh(id); }
+    if (left.length) ctx.current.toast(left.length > 1 ? `${left.length} sheets need splitting by hand` : 'The sheet needs splitting by hand', 'warn', { label: 'Open', run: () => { location.hash = `/s/${sid}/characters/${left[0]}/look`; } });
   };
   const answer = (j, w) => {
     if (j.state === 'done') w.ok(j.result);
@@ -72,10 +82,14 @@ export function JobsProvider({ children }) {
     else if (j.keep && j.state === 'done' && !JSON.parse(j.key).auto) toast(`${j.label} is ready`, 'ok', j.sid === ctx.current.sid ? { label: 'Review', run: () => review(j.id) } : undefined);
     else if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
     else if (j.kind === 'cast' && j.result) {
-      const { made, failed, error, changes } = j.result, sid = j.sid;
-      toast(`${made} character${made === 1 ? '' : 's'} created${failed ? `, ${failed} unfinished. ${error}` : ''}`, failed ? 'warn' : 'ok', { label: 'Undo', run: async () => { await api.post('/undo', { changes }); if (ctx.current.sid === sid) ctx.current.refresh(); } });
+      const { made, failed, error, changes, sheets } = j.result, sid = j.sid;
+      const art = sheets ? `, ${sheets.ok} sheet${sheets.ok === 1 ? '' : 's'} drawn${sheets.failed ? `, ${sheets.failed} not drawn. ${sheets.error}` : ''}` : '';
+      toast(`${made} character${made === 1 ? '' : 's'} created${failed ? `, ${failed} unfinished. ${error}` : ''}${art}`, failed || sheets?.failed ? 'warn' : 'ok', { label: 'Undo', run: async () => { await api.post('/undo', { changes }); if (ctx.current.sid === sid) ctx.current.refresh(); } });
     }
-    else if (j.state === 'done' && j.kind === 'profile') toast(j.result?.failed ? `${j.label}: ${j.result.failed} part${j.result.failed > 1 ? 's' : ''} failed. ${j.result.error}` : `${j.label} written`, j.result?.failed ? 'warn' : 'ok');
+    else if (j.state === 'done' && j.kind === 'profile' && j.result?.copy && !j.result.failed) toast(`${j.result?.name || j.label} written`, 'ok', { label: 'Copy sheet prompt', run: async () => {
+      try { const e = await api.get(`/entities/${j.target.id}`); toast(await copyPrompt(j.sid, { id: e.id, slot: 'Sheet' }, e.data)); } catch (err) { toast(err.message, 'error'); }
+    } });
+    else if (j.state === 'done' && j.kind === 'profile') toast(j.result?.failed ? `${j.result?.name || j.label}: ${j.result.failed} part${j.result.failed > 1 ? 's' : ''} failed. ${j.result.error}` : `${j.result?.name || j.label} written`, j.result?.failed ? 'warn' : 'ok');
     else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
   };
 

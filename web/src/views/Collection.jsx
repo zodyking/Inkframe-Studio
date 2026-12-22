@@ -70,8 +70,13 @@ function NewCast({ onClose }) {
   const [prompt, setPrompt] = useState('');
   const [count, setCount] = useState('');
   const [full, setFull] = useState(false);
+  const [sheets, setSheets] = useState(false);
+  const [price, setPrice] = useState({});
+  useEffect(() => { api.get('/sheet-price').then(setPrice).catch(() => {}); }, []);
+  const n = Math.min(30, Math.max(0, +count || 0)), usd = (x) => `$${x.toFixed(2)}`;
+  const cost = price.each == null ? 'Price not listed' : !price.each ? 'Free, on this computer' : `About ${usd(price.each)} each${n ? `, ${usd(price.each * n)} for ${n}` : ''}`;
   const [busy, run] = useAsync();
-  const go = () => prompt.trim() && !busy && run(async () => { await api.post(`/series/${sid}/jobs`, { kind: 'cast', args: { prompt: prompt.trim(), count: +count || 0, full } }); onClose(); });
+  const go = () => prompt.trim() && !busy && run(async () => { await api.post(`/series/${sid}/jobs`, { kind: 'cast', args: { prompt: prompt.trim(), count: +count || 0, full, sheets } }); onClose(); });
   return (
     <Modal title="Create several characters" icon={<Users size={18} />} onClose={onClose}
       footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !prompt.trim()} onClick={go}>{busy ? <Spinner /> : <Wand2 size={15} />}Create</button></>}>
@@ -81,6 +86,7 @@ function NewCast({ onClose }) {
           <div><label className="f">How many</label><input className="inp" type="number" min="1" max="30" aria-label="How many" placeholder="From the prompt" value={count} onChange={(e) => setCount(e.target.value)} /></div>
           <div><label className="f">Detail</label><div className="seg"><button className={full ? '' : 'on'} onClick={() => setFull(false)}>Simple</button><button className={full ? 'on' : ''} onClick={() => setFull(true)}>Full profile</button></div></div>
         </div>
+        {price.model && <label className="row small" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={sheets} onChange={(e) => setSheets(e.target.checked)} />Draw character sheets<span className="dim">{cost}</span></label>}
       </div>
     </Modal>
   );
@@ -115,7 +121,7 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
     });
     if (withAi && isChar) {
       // Written in the background, section by section, while the page is open.
-      await api.post(`/series/${sid}/jobs`, { kind: 'profile', args: { id: e.id, concept: concept.trim() } });
+      await api.post(`/series/${sid}/jobs`, { kind: 'profile', args: { id: e.id, concept: concept.trim(), sheet: true } });
     } else if (withAi) {
       // Written in the background too, and filled in as soon as it is ready.
       const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, 2).map((s) => s.id);

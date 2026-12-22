@@ -18,6 +18,7 @@ import { useJobs } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
 import { WikiRelations, relationsOf } from '../ui/Relations.jsx';
 import { missingSections, nameTaken } from '@shared/profile.js';
+import { hasArt } from '@shared/charprompt.js';
 
 export function portraitOf(e) {
   const d = e?.data || {};
@@ -31,6 +32,8 @@ export default function Record({ id }) {
   const e = ents[id];
   const [mode, setMode] = useState(() => (route.sub ? 'edit' : localStorage.getItem('ink.mode') || 'wiki'));
   const [tab, setTab] = useState(route.sub || 'core');
+  // A link to a tab of the page already open.
+  useEffect(() => { if (route.sub) { setMode('edit'); setTab(route.sub); } }, [route.sub]);
   const [hist, setHist] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const more = useMenu();
@@ -103,12 +106,14 @@ function StillBlank({ e, onOpen }) {
   const [, run] = useAsync();
   const live = jobs.find('profile', e.id);
   const missing = missingSections(e, { alone: (byType.character || []).length < 2 });
-  if (live) return <div className="todo-bar"><Spinner /><span className="dim small">Writing {(live.note || 'profile').toLowerCase()}</span><JobBar job={live} /><button className="btn ghost sm" onClick={() => jobs.cancel(live.id)}>Stop</button></div>;
-  if (!missing.length) return null;
+  if (live) return <div className="todo-bar"><Spinner /><span className="dim small">{live.note === 'Character sheet' ? 'Drawing the character sheet' : `Writing ${(live.note || 'profile').toLowerCase()}`}</span><JobBar job={live} /><button className="btn ghost sm" onClick={() => jobs.cancel(live.id)}>Stop</button></div>;
+  const undrawn = !hasArt(e);
+  if (!missing.length && !undrawn) return null;
   return (
     <div className="todo-bar"><span className="dim small">Unfinished</span>
       {missing.map((id) => <button key={id} className="chip click" onClick={() => onOpen(id)}>{TYPES.character.sections.find((s) => s.id === id).label}</button>)}
-      {ai && <button className="btn sm ai-btn" onClick={() => run(() => api.post(`/series/${e.seriesId}/jobs`, { kind: 'profile', args: { id: e.id, concept: e.data.concept || '' } }))}><Sparkles size={14} />Fill blanks</button>}
+      {undrawn && <button className="chip click" onClick={() => onOpen('look')}>Character sheet</button>}
+      {ai && missing.length > 0 && <button className="btn sm ai-btn" onClick={() => run(() => api.post(`/series/${e.seriesId}/jobs`, { kind: 'profile', args: { id: e.id, concept: e.data.concept || '' } }))}><Sparkles size={14} />Fill blanks</button>}
     </div>
   );
 }

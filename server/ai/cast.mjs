@@ -9,6 +9,7 @@ import { nameTaken, placeholder } from '../../shared/profile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { fitDrafts, pool } from './media.mjs';
 import { writeProfile } from './profile.mjs';
+import { autoSheet, canDraw } from './sheets.mjs';
 
 export const MAX_CAST = 30;
 const PER = 5;
@@ -82,10 +83,10 @@ async function fillSimple(sid, ids, { prompt, group }, signal) {
   const spec = SIMPLE.map((k) => { const f = fieldOf('character', k), n = lenOf('character', k, f); return `"${k}": ${f.opts ? `one of ${f.opts.join('|')}` : f.t === 'colors' ? '[{"hex":"#rrggbb","name":""}] (3 colors)' : k === 'backstory' ? 'string (1-2 sentences)' : `${f.t === 'tags' ? '[strings]' : 'string'} (${n})`}`; }).join(', ');
   const ab = (k) => lenOf('character', k);
   const r = await chat({ task: 'records', json: true, signal, maxTokens: 9000,
-    system: `You write characters for an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''}\nFill in every character listed. ${PLAIN} Respect each field's length: short fields are a word or two, never a sentence. Reply with JSON only, one entry per character, same names.\nShape: {"characters":[{"name":"", ${spec}, "outfits":[{"name":"${ab('outfits.name')}","description":"${ab('outfits.description')}"}] (1 item), "abilities":[{"name":"${ab('abilities.name')}","type":"one of ${fieldOf('character', 'abilities').of.find((x) => x.k === 'type').opts.join('|')}","rank":"${ab('abilities.rank')}","description":"${ab('abilities.description')}","limits":"${ab('abilities.limits')}"}] (1-2 items, at the level the brief asks for)}]}`,
+    system: `You write characters for an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''}\nFill in every character listed. ${PLAIN} Respect each field's length: short fields are a word or two, never a sentence. Reply with JSON only, one entry per character, same names.\nShape: {"characters":[{"name":"", ${spec}, "outfits":[{"name":"${ab('outfits.name')}","description":"${ab('outfits.description')}"}] (exactly 1 item)}]}`,
     messages: [{ role: 'user', content: `Brief for the group: ${prompt}\n\nCharacters:\n${people.map((e) => `- ${e.name}: ${[e.data.gender, e.data.age, e.data.role, e.data.concept].filter(Boolean).join(', ')}`).join('\n')}${group ? `\n\n${group}` : ''}${world ? `\n\n${sceneContext(g, { extra: [world.id], focus: 'story' })}` : ''}` }] });
   if (signal?.aborted) return 0;
-  const got = list(json(r).characters), keys = new Set([...SIMPLE, 'outfits', 'abilities']);
+  const got = list(json(r).characters), keys = new Set([...SIMPLE, 'outfits']);
   const rows = people.map((e, i) => {
     const x = got.find((c) => str(c?.name).toLowerCase() === e.name.toLowerCase()) || (got.length === people.length && got[i]);
     return x && { e, patch: normalizeData('character', Object.fromEntries(Object.entries(x).filter(([k, v]) => keys.has(k) && !isEmpty(v)))) };
@@ -95,13 +96,14 @@ async function fillSimple(sid, ids, { prompt, group }, signal) {
   return tx(() => rows.reduce((n, { e }, i) => {
     const cur = Entities.get(e.id); if (!cur) return n;
     const add = Object.fromEntries(Object.entries(fitted[i]).filter(([k, v]) => !isEmpty(v) && isEmpty(cur.data[k])));
+    if (add.outfits) add.outfits = add.outfits.slice(0, 1);
     if (!Object.keys(add).length) return n;
     Entities.update(e.id, { data: { ...cur.data, ...add } }, { source: 'ai' });
     return n + 1;
   }, 0));
 }
 
-export async function writeCast(sid, { prompt = '', count, full }, { signal, step }) {
+export async function writeCast(sid, { prompt = '', count, full, sheets }, { signal, step }) {
   prompt = str(prompt);
   if (!prompt) throw Object.assign(new Error('Describe the characters to create'), { status: 400 });
   count = Math.min(MAX_CAST, Math.max(0, Math.round(+count) || 0));
@@ -114,7 +116,8 @@ export async function writeCast(sid, { prompt = '', count, full }, { signal, ste
   const size = full ? 1 : PER, groups = [];
   for (let i = 0; i < ids.length; i += size) groups.push(ids.slice(i, i + size));
   let done = 0, failed = 0, last;
-  step({ total: ids.length + 1, done: 1, note: `0 of ${ids.length} written` });
+  const draw = !!sheets && await canDraw();
+  step({ total: 1 + ids.length * (draw ? 2 : 1), done: 1, note: `0 of ${ids.length} written` });
   await pool(groups, 3, async (part) => {
     if (signal?.aborted) return;
     let ok = 0;
@@ -133,8 +136,21 @@ export async function writeCast(sid, { prompt = '', count, full }, { signal, ste
     done += part.length; failed += Math.max(0, part.length - ok);
     step({ done: 1 + done, failed, note: `${done} of ${ids.length} written` });
   });
+  const art = { ok: 0, failed: 0, error: '', uncut: [] };
+  if (draw && !signal?.aborted) {
+    let streak = 0;
+    step({ current: 'sheets', itemStarted: Date.now(), note: `0 of ${ids.length} sheets drawn` });
+    await pool(ids, 3, async (id) => {
+      // Three failures in a row means the service is down or out of credit.
+      if (signal?.aborted) return;
+      try { const r = streak < 3 && await autoSheet(sid, id, signal); if (r) { art.ok++; art.uncut.push(...r.uncut); streak = 0; } else art.failed++; }
+      catch (err) { if (signal?.aborted) return; art.failed++; streak++; art.error = err.message; }
+      step({ done: 1 + ids.length + art.ok + art.failed, itemStarted: Date.now(), failed: failed + art.failed, note: `${art.ok} of ${ids.length} sheets drawn` });
+    });
+    step({ current: '' });
+  }
   const mine = new Set(ids);
   // Everything this made, so one undo takes it all back.
   const changes = Entities.all(sid).filter((x) => mine.has(x.id) || (x.created >= began && ((x.type === 'item' && mine.has(x.data.owner)) || (x.type === 'faction' && !factions.has(x.id) && ids.some((id) => Entities.get(id)?.data.affiliation?.includes(x.id)))))).map((x) => ({ id: x.id, created: true }));
-  return { ok: ids.length - failed, failed, made: ids.length, names: ids.map((id) => Entities.get(id)?.name).filter(Boolean), error: failed ? last?.message || 'The AI left some of them out.' : '', changes };
+  return { ok: ids.length - failed, failed, made: ids.length, names: ids.map((id) => Entities.get(id)?.name).filter(Boolean), error: failed ? last?.message || 'The AI left some of them out.' : '', changes, ...(draw ? { sheets: art } : {}) };
 }

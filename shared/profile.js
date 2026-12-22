@@ -6,7 +6,6 @@ export const ESSENTIALS = {
   core: ['role', 'gender', 'age', 'summary'],
   look: ['build', 'hair', 'eyes'],
   outfits: ['outfits'],
-  abilities: ['abilities'],
   mind: ['traits', 'goals', 'speech'],
   bonds: ['relations'],
   story: ['backstory'],

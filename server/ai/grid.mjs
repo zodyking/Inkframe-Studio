@@ -3,7 +3,7 @@
 import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
 
-function decode({ buf, mime }) {
+export function decode({ buf, mime }) {
   if (buf[0] === 0x89) return PNG.sync.read(buf);
   if (buf[0] === 0xff && buf[1] === 0xd8) return jpeg.decode(buf, { maxMemoryUsageInMB: 1024, useTArray: true });
   throw Object.assign(new Error(`Can't cut a ${mime} picture`), { code: 'grid' });
