@@ -32,7 +32,7 @@ function Stage({ color, art, only, children }) {
   // The cast shifts slightly against the lines behind as the pointer moves.
   const move = (e) => { const r = ref.current.getBoundingClientRect(); ref.current.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); };
   return (
-    <section ref={ref} className={`stage c${color}${only ? ' only' : ''}`} onPointerMove={move} onPointerLeave={() => ref.current.style.setProperty('--px', 0)}>
+    <section ref={ref} className={`lib-stage c${color}${only ? ' only' : ''}`} onPointerMove={move} onPointerLeave={() => ref.current.style.setProperty('--px', 0)}>
       <div className="stage-in" key={art.key}><div className="rays" /><div className="stage-art">{art.node}</div><div className="stage-t">{children}</div></div>
     </section>
   );
