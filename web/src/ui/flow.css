@@ -82,9 +82,6 @@ span.ring.done { border-radius: 50%; display: grid; place-items: center; backgro
 .next:not(.has-art) { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='10 10 44 44'%3E%3Cpath d='M14 26V14h16M50 38v12H34' fill='none' stroke='%23fff' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M14.2 46.8c-1.6 2.6.4 5.6 3.6 4.4 3-1.2 5.2-3.4 7.8-6C33 37.4 41 27.5 48.6 17.2c1.1-1.5-.6-3-2-1.8C37.2 23.6 28 31.8 19.6 40.6c-2.2 2.2-4.1 4-5.4 6.2z' fill='%23171a1b'/%3E%3C/svg%3E") right 7% center / auto 74% no-repeat #ffd23f; }
 
 /* Story */
-.page.narrow { max-width: 860px; }
-.form-sec { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 24px; padding: 24px 0; border-top: 1px solid var(--line); }
-.form-sec h2 { font-size: 17px; }
 .grid2.two { grid-template-columns: 1fr 1fr; }
 .grid2 .wide { grid-column: 1 / -1; }
 .ta.big { font-size: 17px; }
@@ -93,37 +90,19 @@ span.ring.done { border-radius: 50%; display: grid; place-items: center; backgro
 input:focus-visible, textarea:focus-visible, select:focus-visible { outline: none; }
 
 @media (max-width: 1180px) { .wrow { grid-template-columns: 72px minmax(0, 1fr) 180px; } .wrow-pic { width: 72px; } .wrow .trk { grid-column: 2 / -1; grid-row: 2; } }
-@media (max-width: 900px) { .next-t { max-width: 72%; } .next .lineup { opacity: .35; } .path { grid-template-columns: 1fr 1fr; } .path li::after { display: none; } .form-sec { grid-template-columns: 1fr; gap: 12px; } .page { padding-inline: 20px; } }
+@media (max-width: 900px) { .next-t { max-width: 72%; } .next .lineup { opacity: .35; } .path { grid-template-columns: 1fr 1fr; } .path li::after { display: none; } .page { padding-inline: 20px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* Story script, arcs and plans */
-.story-ta { min-height: 260px; font-size: 15.5px; line-height: 1.65; padding: 14px 16px; }
-.story-ta.short { min-height: 120px; }
-.form-sec .row > .btn:first-child { margin-left: 0; }
-.arc, .moment { display: flex; align-items: flex-start; gap: 10px; }
-.arc { padding: 6px 0 14px; border-bottom: 1px solid var(--line); }
+.moment { display: flex; align-items: flex-start; gap: 10px; }
 .arc-n { flex: none; width: 24px; height: 24px; margin-top: 6px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--panel2); color: var(--dim); }
-.arc .arc-t { font: 700 16px/1.4 var(--display); }
-.arc .ta.bare { border: 0; background: none; box-shadow: none; }
-.arc .arc-t, .arc .ta.bare { padding-left: 0; padding-right: 0; }
-.arc .ta.bare { padding-top: 2px; padding-bottom: 4px; min-height: 0; }
-.arc-b { display: flex; }
 .moment .ta { flex: 1; min-width: 0; }
 .moment .btn { margin-top: 3px; }
-.sum { width: 100%; margin: 0 auto; padding: 0; }
-.sum .form-sec:first-child { border-top: 0; padding-top: 0; }
-.near { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.near button { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line2); border-radius: 12px; background: none; text-align: left; cursor: pointer; }
-.near button:hover { background: var(--hover); }
-.near small, .near span { font-size: 13px; color: var(--dim); }
-.near b { display: flex; align-items: center; gap: 6px; }
 .prose { margin: 0 0 12px; line-height: 1.6; max-width: 72ch; }
 .plan-m { margin: 0 0 12px; padding-left: 22px; line-height: 1.55; }
 .plan-u { padding: 12px 0 2px; border-top: 1px solid var(--line); }
 .plan-u:first-child { border-top: 0; padding-top: 0; }
 .plan-u.out b { color: var(--mute); text-decoration: line-through; }
-.script-sum { margin: 0; line-height: 1.6; color: var(--dim); }
-@media (max-width: 900px) { .near { grid-template-columns: 1fr; } }
 
 /* Cast lineup: top of the Characters page. The camera (lib/camera.js) moves .cl-world and sets --z, its zoom. */
 .cast-line { --sky: #ffd23f; --cloud: #ffe07a; --floor: #f2b21c; --shade: #cf9310; --ink: #171a1b; position: relative; height: 420px; margin-bottom: 24px; border-radius: 20px; background: var(--sky); overflow: clip; touch-action: pan-y; user-select: none; }

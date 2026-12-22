@@ -1,19 +1,16 @@
 // Production pipeline shared by manga chapters and anime episodes:
-// stage bar, script editor, AI revise bar, director (production) and screening.
+// stage bar, director (production) and screening. Writing lives on the Story page.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, AlertTriangle, Sparkles, Wand2, Plus, Trash2, ArrowUp, ArrowDown, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Play, Pause, Square, Upload, Copy, ExternalLink, Timer, Star, Pencil } from 'lucide-react';
-import { STAGES, formatOf, BEAT_KINDS, PAGE_LAYOUTS } from '@shared/schema.js';
-import { stageState, builtFrom, writtenFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
+import { Check, AlertTriangle, Sparkles, Wand2, Trash2, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Square, Upload, Copy, ExternalLink, Timer } from 'lucide-react';
+import { STAGES, formatOf, PAGE_LAYOUTS } from '@shared/schema.js';
+import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { soundInfo } from '../lib/sound.js';
 import { api, assetUrl } from '../lib/api.js';
-import { AutoText, Modal, Spinner, useAsync } from '../ui/kit.jsx';
-import { RefField } from '../ui/fields.jsx';
-import { SmartText } from '../ui/SmartText.jsx';
+import { AutoText, Spinner, useAsync } from '../ui/kit.jsx';
 import { currentStep } from '@shared/workflow.js';
 import './production.css';
 import { useJobs, progressOf, useTick } from '../lib/jobs.jsx';
-import { DraftSlot, Label } from '../ui/Draft.jsx';
 import { planOf, usd } from '@shared/budget.js';
 import { PlanBar, useEstimate, price } from './Plan.jsx';
 
@@ -22,9 +19,9 @@ const fmtT = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart
 
 // Step on screen: from the address, else the one to work on now.
 export function useStage(e) {
-  const { route, nav } = useStudio();
+  const { route } = useStudio();
   const stage = route.sub === 'summary' || STAGES.some((s) => s.id === route.sub) ? route.sub : currentStep(e).id;
-  return [stage, (s) => nav(route.view, e.id, s), stageState(e)];
+  return [stage, stageState(e)];
 }
 
 // Banner when a stage was built from an older version of the previous one.
@@ -35,90 +32,6 @@ export function StaleBanner({ e, medium, onRebuild }) {
       <AlertTriangle size={15} /><span className="sp">Script changed since this storyboard was made.</span>
       <button className="btn sm" onClick={() => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, stages: builtFrom(cur) } }))}>Keep as is</button>
       <button className="btn sm ai-btn" onClick={onRebuild}><Wand2 size={13} />Update from script</button>
-    </div>
-  );
-}
-
-// ---------- Script stage ----------
-export function ScriptStage({ e, medium }) {
-  const { ask } = useJobs();
-  const setAi = (x) => ask({ kind: 'draft', args: { id: e.id, kind: 'script', ...x } });
-  const { update, ents, toast, nav, route } = useStudio();
-  const stale = stageState(e).script.status === 'stale';
-  const [si, setSi] = useState(0);
-  const scenes = e.data.script?.scenes || [];
-  const scene = scenes[Math.min(si, scenes.length - 1)];
-  useEffect(() => { if (si && si >= scenes.length) setSi(Math.max(0, scenes.length - 1)); }, [scenes.length]);
-  const setData = (fn) => update(e.id, (cur) => ({ ...cur, data: fn(cur.data) }));
-  const setScenes = (fn) => setData((d) => ({ ...d, script: { ...(d.script || {}), scenes: fn(d.script?.scenes || []) } }));
-  const setScene = (patch) => setScenes((ss) => ss.map((s, i) => (i === si ? { ...s, ...patch } : s)));
-  const setBeat = (k, patch) => setScene({ beats: scene.beats.map((b, j) => (j === k ? { ...b, ...patch } : b)) });
-  const addScene = () => { setScenes((ss) => [...ss, { id: uid(), heading: '', summary: '', beats: [{ id: uid(), kind: 'action', text: '' }] }]); setSi(scenes.length); };
-  const moveScene = (d) => setScenes((ss) => { const n = [...ss], j = si + d; if (j < 0 || j >= n.length) return ss; [n[si], n[j]] = [n[j], n[si]]; setSi(j); return n; });
-  const chars = Object.values(ents).filter((x) => x.type === 'character');
-  const words = scenes.reduce((a, s) => a + s.beats.reduce((b, x) => b + String(x.text || '').split(/\s+/).filter(Boolean).length, 0), 0);
-  const target = medium === 'manga' ? ['targetPages', 'pages', 18] : ['targetMinutes', 'min', 22];
-
-  return (
-    <div className="split two">
-      <div className="side">
-        <div className="row" style={{ marginBottom: 8 }}><b className="sp small">Scenes</b><button className="btn sm icon" onClick={addScene} title="Add scene"><Plus size={14} /></button></div>
-        <div className="tree">{scenes.map((s, i) => <div key={s.id} className={'node' + (i === si ? ' on' : '')} onClick={() => setSi(i)}><span className="mute small">{i + 1}</span><span className="sp ell">{s.heading || ents[s.location]?.name || s.summary || 'Scene'}</span><span className="mute small">{s.beats.length}</span></div>)}</div>
-        {scenes.length > 0 && <div className="small mute" style={{ marginTop: 12 }}>{scenes.length} scene{scenes.length === 1 ? '' : 's'} · {words} words</div>}
-      </div>
-
-      <div className="stage" style={{ alignItems: 'stretch' }}>
-        <div className="doc">
-          {stale && <div className="banner warn" style={{ marginBottom: 14 }}>
-            <AlertTriangle size={15} /><span className="sp">Summary changed since this script was written.</span>
-            <button className="btn sm" onClick={() => setData((d) => ({ ...d, stages: writtenFrom({ ...e, data: d }) }))}>Keep as is</button>
-            <button className="btn sm ai-btn" onClick={() => setAi({ revise: true, instruction: 'Update the script to match the current summary.' })}><Wand2 size={13} />Update from summary</button>
-          </div>}
-          <div className="row"><label className="f sp">Summary</label><button className="btn sm ghost" onClick={() => nav(route.view, e.id, 'summary')}><Pencil size={13} />{e.data.synopsis ? 'Edit' : 'Add'}</button></div>
-          {e.data.synopsis && <p className="script-sum">{e.data.synopsis}</p>}
-          <div className="row wrap" style={{ marginTop: 10 }}>
-            <label className="small mute row" style={{ gap: 6 }}>Length <input className="inp" type="number" min="1" style={{ width: 70 }} value={e.data[target[0]] ?? target[2]} onChange={(ev) => setData((d) => ({ ...d, [target[0]]: +ev.target.value }))} /> {target[1]}</label>
-            <span className="sp" />
-            {scenes.length > 0 && <DraftSlot sm slot={`doc:${e.id}:script`}><button className="btn sm" onClick={() => setAi({ revise: true })}><Wand2 size={14} />Revise with AI</button><button className="btn sm" onClick={() => setAi({})}><Sparkles size={14} />Rewrite</button></DraftSlot>}
-            {scenes.length > 0 && <button className="btn sm" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={14} /></button>}
-          </div>
-        </div>
-
-        {!scene ? <div className="empty"><h3>No script yet</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={addScene}><Plus size={15} />Add scene</button><DraftSlot slot={`doc:${e.id}:script`}><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />Write with AI</button></DraftSlot></div></div> : (
-          <div className="doc screenplay">
-            <div className="row">
-              <input className="inp bare slug" value={scene.heading || ''} onChange={(ev) => setScene({ heading: ev.target.value })} placeholder={`Scene ${si + 1}`} />
-              <button className="btn sm ghost icon" onClick={() => moveScene(-1)} title="Move up"><ArrowUp size={14} /></button>
-              <button className="btn sm ghost icon" onClick={() => moveScene(1)} title="Move down"><ArrowDown size={14} /></button>
-              <DraftSlot sm slot={`doc:${e.id}:script:${scene.id}`}><button className="btn sm ai-btn" onClick={() => setAi({ part: scene.id })}><Wand2 size={13} />Redo scene</button></DraftSlot>
-              <button className="btn sm ghost icon danger" onClick={() => { setScenes((ss) => ss.filter((_, i) => i !== si)); setSi(Math.max(0, si - 1)); }} title="Delete scene"><Trash2 size={14} /></button>
-            </div>
-            <div className="fluid" style={{ margin: '8px 0 14px' }}>
-              <div><label className="f">Location</label><RefField type="location" value={scene.location} onChange={(v) => setScene({ location: v })} /></div>
-              <div><label className="f">Time</label><input className="inp" value={scene.time || ''} onChange={(ev) => setScene({ time: ev.target.value })} placeholder="Night" /></div>
-              <div style={{ gridColumn: '1/-1' }}><Label text={{ at: 'scene', id: e.id, scene: scene.id, k: 'summary' }}>Summary</Label><SmartText value={scene.summary || ''} onChange={(v) => setScene({ summary: v })} /></div>
-            </div>
-            {scene.beats.map((b, k) => (
-              <div key={b.id} className={'beat ' + b.kind}>
-                <select className="sel kind" value={b.kind} onChange={(ev) => setBeat(k, { kind: ev.target.value })}>{BEAT_KINDS.map((x) => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}</select>
-                <div className="sp col" style={{ gap: 4 }}>
-                  {(b.kind === 'line' || b.kind === 'thought') && <div className="row">
-                    <select className="sel spk" value={b.speaker || ''} onChange={(ev) => setBeat(k, { speaker: ev.target.value })}><option value="">Speaker</option>{chars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-                    <input className="inp dir" value={b.direction || ''} onChange={(ev) => setBeat(k, { direction: ev.target.value })} placeholder="Delivery" />
-                  </div>}
-                  <SmartText className="ta bare" value={b.text} onChange={(v) => setBeat(k, { text: v })} placeholder={b.kind === 'line' ? 'Line' : 'Description'}
-                    onKeyDown={(ev) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); const nb = { id: uid(), kind: b.kind === 'line' ? 'action' : 'line', text: '' }; setScene({ beats: [...scene.beats.slice(0, k + 1), nb, ...scene.beats.slice(k + 1)] }); } }} />
-                </div>
-                <button className="btn ghost sm icon" onClick={() => setScene({ beats: scene.beats.filter((_, j) => j !== k) })}><Trash2 size={13} /></button>
-              </div>
-            ))}
-            <div className="row" style={{ marginTop: 8 }}>
-              <button className="btn sm" onClick={() => setScene({ beats: [...scene.beats, { id: uid(), kind: 'action', text: '' }] })}><Plus size={14} />Action</button>
-              <button className="btn sm" onClick={() => setScene({ beats: [...scene.beats, { id: uid(), kind: 'line', speaker: '', text: '' }] })}><Plus size={14} />Line</button>
-            </div>
-          </div>
-        )}
-      </div>
     </div>
   );
 }

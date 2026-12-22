@@ -1,6 +1,7 @@
 // Pure production logic shared by the server director and the UI:
 // stage state, job planning per delivery format, and timeline placement.
 import { STAGES, formatOf, PAGE_LAYOUTS } from './schema.js';
+import { plain, plainLine } from './rich.js';
 
 export const mediumOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 
@@ -172,10 +173,10 @@ export const frameAspect = (e, f) => {
 export function scriptText(script, name = (id) => id) {
   return (script?.scenes || []).map((s, i) => [
     `${i + 1}. ${(s.heading || name(s.location) || 'SCENE').toUpperCase()}${s.time ? ' — ' + s.time.toUpperCase() : ''}`,
-    s.summary ? `(${s.summary})` : '',
+    s.summary ? `(${plain(s.summary)})` : '',
     ...(s.beats || []).map((b) => b.kind === 'line' || b.kind === 'thought'
-      ? `  ${String(name(b.speaker) || '?').toUpperCase()}${b.kind === 'thought' ? ' (thinking)' : ''}${b.direction ? ` (${b.direction})` : ''}: ${b.text}`
-      : `  [${b.kind}] ${b.text}`),
+      ? `  ${String(name(b.speaker) || '?').toUpperCase()}${b.kind === 'thought' ? ' (thinking)' : ''}${b.direction ? ` (${b.direction})` : ''}: ${plainLine(b.text)}`
+      : `  [${b.kind}] ${plainLine(b.text)}`),
   ].filter(Boolean).join('\n')).join('\n\n');
 }
 

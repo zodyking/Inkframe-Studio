@@ -100,7 +100,7 @@ export async function createMissingRefs(type, data, ents, create) {
   }
   return out;
 }
-export const viewFor = (type) => ({ character: 'characters', location: 'world', world: 'world', faction: 'codex', item: 'codex', lore: 'codex', chapter: 'manga', episode: 'anime' }[type] || 'codex');
+export const viewFor = (type) => ({ character: 'characters', location: 'world', world: 'world', faction: 'codex', item: 'codex', lore: 'codex', chapter: 'manga', episode: 'anime', note: 'story' }[type] || 'codex');
 
 function Colors({ value, onChange }) {
   return (

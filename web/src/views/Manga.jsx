@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, LayoutGrid, Wand2, Check } from 'lucide-react';
 import { PAGE_LAYOUTS } from '@shared/schema.js';
+import { WRITING } from '@shared/workflow.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { StepBar, WorkRow } from '../ui/Flow.jsx';
-import { SummaryStage, PlanButton, unitMeta } from './Story.jsx';
-import { useStage, ScriptStage, ProductionStage, DeliveryStage, StaleBanner } from './Pipeline.jsx';
+import { ToStory, PlanButton, unitMeta, useNewUnit } from './Story.jsx';
+import { useStage, ProductionStage, DeliveryStage, StaleBanner } from './Pipeline.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { DraftSlot } from '../ui/Draft.jsx';
 
@@ -17,10 +18,10 @@ const blankPanel = () => ({ id: uid(), cast: [], dialogue: [] });
 const rects = (p) => PAGE_LAYOUTS[p.layout] || PAGE_LAYOUTS['4'];
 
 export default function Manga({ id }) {
-  const { byType, create, nav, series } = useStudio();
+  const { byType, series } = useStudio(), newUnit = useNewUnit();
   if (id) return <ChapterEditor id={id} />;
   const chs = byType.chapter || [];
-  const add = async () => { const n = (chs.at(-1)?.data.number || 0) + 1; const e = await create('chapter', `Chapter ${n}`, { number: n, status: 'Idea', pages: [] }); nav('manga', e.id); };
+  const add = () => newUnit('chapter');
   return (
     <div className="page">
       <div className="page-h"><h1>Manga</h1><span className="sp" /><PlanButton type="chapter" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
@@ -49,13 +50,12 @@ function ChapterEditor({ id }) {
 }
 
 function ChapterStages({ e }) {
-  const [stage, setStage, state] = useStage(e);
+  const [stage, state] = useStage(e), { nav } = useStudio();
+  if (WRITING.includes(stage)) return <ToStory id={e.id} sub={stage} />;
   return (
     <div className="prod">
-      <StepBar e={e} stage={stage} go={(s) => setStage(s.id)} />
-      {stage === 'summary' ? <SummaryStage e={e} />
-        : stage === 'script' ? <ScriptStage e={e} medium="manga" />
-        : stage === 'production' ? <ProductionStage e={e} medium="manga" />
+      <StepBar e={e} stage={stage} go={(s) => nav(s.view, e.id, s.sub)} />
+      {stage === 'production' ? <ProductionStage e={e} medium="manga" />
         : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={() => printChapter(e)} />
         : <Storyboard id={e.id} state={state} />}
     </div>

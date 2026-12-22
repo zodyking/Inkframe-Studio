@@ -8,17 +8,19 @@ import { stageState, planJobs, boardOf } from './director.js';
 const LABELS = { episode: { board: 'Shots', production: 'Produce', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
 // Where a step lives, when it isn't a page of its own.
 const ROUTES = { episode: { delivery: 'edit' } };
+// Writing happens on the Story page, for manga and anime alike.
+export const WRITING = ['summary', 'script'];
 
 export const unitWord = (e) => (e.type === 'chapter' ? 'Chapter' : 'Episode');
 export const viewOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 export const isFinished = (e) => e.data.status === 'Done';
 const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
-// Steps of one chapter or episode: [{ id, label, sub, status, open }].
+// Steps of one chapter or episode: [{ id, label, view, sub, status, open }].
 export function unitSteps(e) {
   const st = stageState(e), anime = e.type === 'episode';
   // The summary comes first. It is never signed off: having one is enough.
-  const summary = { id: 'summary', label: 'Summary', sub: 'summary', status: hasSummary(e) || isFinished(e) ? 'approved' : 'todo', open: true };
+  const summary = { id: 'summary', label: 'Summary', sub: 'summary', view: 'story', status: hasSummary(e) || isFinished(e) ? 'approved' : 'todo', open: true };
   return [summary, ...STAGES.map(({ id, label }) => {
     let { status, open } = st[id];
     if (anime) {
@@ -28,7 +30,7 @@ export function unitSteps(e) {
       if (id === 'board' && ['draft', 'edited'].includes(status)) status = 'approved';
     }
     if (id === 'delivery' && isFinished(e)) status = 'approved';
-    return { id, label: LABELS[e.type]?.[id] || label, sub: ROUTES[e.type]?.[id] || id, status, open };
+    return { id, label: LABELS[e.type]?.[id] || label, sub: ROUTES[e.type]?.[id] || id, view: WRITING.includes(id) ? 'story' : viewOf(e), status, open };
   })];
 }
 
@@ -43,7 +45,7 @@ export function currentStep(e) {
 // The next action on a chapter or episode, worded as something to do.
 export function nextFor(e) {
   const s = currentStep(e), manga = e.type === 'chapter';
-  const at = (label) => ({ label, view: viewOf(e), id: e.id, sub: s.sub, step: s.id });
+  const at = (label) => ({ label, view: s.view, id: e.id, sub: s.sub, step: s.id });
   if (isFinished(e)) return at('Open');
   if (s.id === 'summary') return at('Write the summary');
   if (s.id === 'script') return at(s.status === 'stale' ? 'Update the script' : s.status === 'todo' ? 'Write the script' : 'Approve the script');
@@ -104,10 +106,10 @@ export function nextUp(series, byType) {
   const begun = (e) => boardOf(e).length > 0 || (e.data.script?.scenes || []).length > 0;
   const fresh = (t) => open(t).filter((e) => !begun(e)).sort((a, b) => (a.data.number ?? 0) - (b.data.number ?? 0)).slice(0, 1);
   const units = [...[...open('chapter'), ...open('episode')].filter(begun).sort((a, b) => b.updated - a.updated), ...fresh('chapter'), ...fresh('episode')];
-  if (!d.logline) out.push({ label: 'Write the premise', view: 'story' });
-  if (!d.artStyle) out.push({ label: 'Choose the art style', view: 'story' });
+  if (!d.logline) out.push({ label: 'Write the premise', view: 'story', id: 'premise' });
+  if (!d.artStyle) out.push({ label: 'Choose the art style', view: 'story', id: 'look' });
   if (!cast.length) out.push({ label: 'Create your first character', view: 'characters' });
-  if (!hasStory(series)) out.push({ label: 'Write the story script', view: 'story' });
+  if (!hasStory(series)) out.push({ label: 'Write the story script', view: 'story', id: 'script' });
   // Cast without reference art look different in every picture, so they come before the pictures.
   const asked = new Set();
   for (const e of units) {

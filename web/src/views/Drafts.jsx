@@ -14,6 +14,8 @@ import { placeholder as noName } from '@shared/profile.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
+import { Rich } from '../ui/RichText.jsx';
+import { plain, plainLine } from '@shared/rich.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { createMissingRefs } from '../ui/fields.jsx';
 import { GenerateWorld } from './World.jsx';
@@ -174,9 +176,8 @@ function useAutoApply() {
 }
 
 // ---------- Review ----------
-const Prose = ({ text }) => String(text || '').split(/\n\s*\n/).map((p, i) => <p key={i} className="prose">{p}</p>);
 const PlanView = ({ d }) => <>
-  <p className="prose">{d.synopsis}</p>
+  <Rich text={d.synopsis} />
   {d.moments?.length > 0 && <ol className="plan-m">{d.moments.map((m, i) => <li key={i}>{m}</li>)}</ol>}
   {d.hook && <p className="prose dim"><b>Ends on</b> {d.hook}</p>}
 </>;
@@ -205,7 +206,7 @@ function Review({ job, onClose }) {
         <button className="btn pri" disabled={busy || !some} onClick={go}>{busy ? <Spinner /> : <Check size={15} />}{section && !args.only ? `Apply ${pick.size} change${pick.size === 1 ? '' : 's'}` : 'Apply'}</button></>}>
       {!section && kind !== 'plan' && editedSince(job, st) && <div className="banner warn" style={{ marginBottom: 12 }}><AlertTriangle size={15} /><span className="sp">You edited this while it was being written. Applying replaces your edits.</span></div>}
       {kind === 'text' ? <Compare label={textSpec(args.where).label} before={[].concat(readText(args.where, series, ents)).join('\n')} after={[].concat(r.value).join('\n')} />
-        : kind === 'story' ? <><Prose text={r.patch.story} />{r.patch.arcs?.map((a, i) => <p key={a.id} className="prose"><b>{i + 1}. {a.name}</b> {a.summary}</p>)}</>
+        : kind === 'story' ? <><Rich text={r.patch.story} />{r.patch.arcs?.map((a, i) => <p key={a.id} className="prose"><b>{i + 1}. {a.name}</b> {a.summary}</p>)}</>
         : kind === 'summary' ? <>{r.name && <h3>{r.name}</h3>}<PlanView d={r.patch} /></>
         : kind === 'plan' ? <PlanList units={r.units} pick={pick} flip={flip} arcs={arcsOf(series)} />
         : section ? <SectionDiff e={e} patch={r.patch} keys={keys} mine={mine} pick={pick} flip={flip} />
@@ -220,7 +221,7 @@ function PlanList({ units, pick, flip, arcs }) {
     {!out && <PlanView d={u.data} />}</div>; })}</div>;
 }
 
-const Compare = ({ label, before, after }) => <div className="diff"><div className="k">{label}</div><div>{before && <div className="v was">{before}</div>}<div className="v">{after}</div></div></div>;
+const Compare = ({ label, before, after }) => <div className="diff"><div className="k">{label}</div><div>{before && <div className="v was"><Rich text={before} /></div>}<div className="v"><Rich text={after} /></div></div></div>;
 
 function SectionDiff({ e, patch, keys, mine, pick, flip }) {
   const { ents } = useStudio();
@@ -240,8 +241,8 @@ function DocView({ kind, list, first }) {
   const { ents } = useStudio(), name = (id) => ents[id]?.name;
   const lines = (f) => (f.dialogue || []).map((d) => <span key={d.id} className="dim"> {name(d.speaker) || d.kind || ''}: “{d.text}”</span>);
   return <div className="col">{list.map((x, i) => <div key={x.id} className="item" style={{ padding: 12 }}>
-    {kind === 'script' ? <><b>{first + i + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{x.summary}</div>
-      {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{name(b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {b.text}</> : <><span className="mute">[{b.kind}]</span> {b.text}</>}</div>)}</>
+    {kind === 'script' ? <><b>{first + i + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{plain(x.summary)}</div>
+      {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{name(b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {plainLine(b.text)}</> : <><span className="mute">[{b.kind}]</span> {plainLine(b.text)}</>}</div>)}</>
       : kind === 'pages' ? <><b>Page {first + i + 1}</b> <span className="chip">{x.layout}</span>{x.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action}{lines(f)}</div>)}</>
       : <><b>{first + i + 1}. {x.summary}</b> <span className="mute small">{name(x.location)} {x.time}</span>{x.shots.map((f) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{f.shot} · {f.move} · {f.duration}s{f.key ? ' · key' : ''}</span> {f.action}{lines(f)}</div>)}</>}
   </div>)}</div>;

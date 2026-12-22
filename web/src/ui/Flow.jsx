@@ -2,7 +2,8 @@
 import './flow.css';
 import { Check, ArrowRight, AlertTriangle, Pencil, Lock, RotateCcw } from 'lucide-react';
 import { FORMATS, formatOf } from '@shared/schema.js';
-import { unitSteps, currentStep, nextFor, isFinished, unitWord, viewOf, cutout } from '@shared/workflow.js';
+import { unitSteps, currentStep, nextFor, isFinished, unitWord, cutout } from '@shared/workflow.js';
+import { plain as unmark } from '@shared/rich.js';
 import { approve } from '@shared/director.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
@@ -27,11 +28,11 @@ export function Track({ e }) {
 export function WorkRow({ e, cover, meta }) {
   const { nav } = useStudio();
   const n = nextFor(e), done = isFinished(e);
-  const open = () => nav(viewOf(e), e.id, n.sub);
+  const open = () => nav(n.view, e.id, n.sub);
   return (
     <div className="wrow" onClick={open}>
       <div className={'wrow-pic ' + e.type}>{cover}</div>
-      <div className="wrow-t"><span>{unitWord(e)} {e.data.number}{meta ? ` · ${meta}` : ''}</span><b>{e.name}</b>{e.data.synopsis && <p>{e.data.synopsis}</p>}</div>
+      <div className="wrow-t"><span>{unitWord(e)} {e.data.number}{meta ? ` · ${meta}` : ''}</span><b>{e.name}</b>{e.data.synopsis && <p>{unmark(e.data.synopsis)}</p>}</div>
       <Track e={e} />
       <button className="btn wrow-go" onClick={(ev) => { ev.stopPropagation(); open(); }}>{done ? <><Check size={15} className="okc" />Finished</> : <>{n.label}<ArrowRight size={15} /></>}</button>
     </div>
@@ -39,7 +40,8 @@ export function WorkRow({ e, cover, meta }) {
 }
 
 // Step bar on top of a chapter or episode. `stage` is the step on screen; the button on the right always moves the work forward.
-export function StepBar({ e, stage, go, children, next }) {
+// plain: without the format picker, for the writing steps.
+export function StepBar({ e, stage, go, children, next, plain }) {
   const { update, toast } = useStudio();
   const medium = e.type === 'chapter' ? 'manga' : 'anime';
   const steps = unitSteps(e), i = steps.findIndex((s) => s.id === stage), cur = steps[i], after = steps[i + 1];
@@ -60,9 +62,9 @@ export function StepBar({ e, stage, go, children, next }) {
       </ol>
       <span className="sp" />
       {children}
-      <select className="sel fmt" value={fmt.id} onChange={(ev) => setData(() => ({ format: ev.target.value }))} title={fmt.note} aria-label="Format">
+      {!plain && <select className="sel fmt" value={fmt.id} onChange={(ev) => setData(() => ({ format: ev.target.value }))} title={fmt.note} aria-label="Format">
         {FORMATS[medium].map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-      </select>
+      </select>}
       {after ? !empty && <button className={'btn' + (cur?.status === 'approved' || signOff ? ' pri' : '')} onClick={forward}>{signOff && <Check size={15} />}{signOff ? `Approve, go to ${after.label.toLowerCase()}` : `Next: ${after.label}`}{!signOff && <ArrowRight size={15} />}</button>
         : <>{<button className="btn" onClick={finish}>{done ? <RotateCcw size={14} /> : <Check size={15} />}{done ? 'Reopen' : 'Mark finished'}</button>}{next}</>}
     </div>

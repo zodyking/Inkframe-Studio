@@ -52,7 +52,7 @@ export default function Library() {
   useEffect(() => { if (list) Promise.allSettled([...document.querySelectorAll('.lib img')].map((i) => i.decode())).then(() => dispatchEvent(new Event('ink:library'))); }, [list]);
   const open = (s, view = 'home') => (location.hash = `/s/${s.id}/${view}`);
   const run = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
-  const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series' }), 'story'));
+  const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series' }), 'story/premise'));
   const sample = () => run(async () => open(await api.post('/series', { sample: true })));
   const imp = (f) => run(async () => open(await api.post('/import', JSON.parse(await f.text()))));
   // Passing over a volume on the way elsewhere should not change the stage.
