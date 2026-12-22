@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
 import { writeCast } from './ai/cast.mjs';
+import { finishDressed } from './ai/dress.mjs';
 import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
@@ -161,6 +162,7 @@ const WORK = {
   text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
+  dress: { lane: 'text', run: (sid, b, x) => finishDressed(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
   direct: { lane: 'image', run: async (sid, b, x) => {
@@ -174,7 +176,7 @@ const WORK = {
     return r;
   } },
 };
-const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -249,7 +251,7 @@ on('POST', '/api/import', async ({ req }) => {
   const amap = {}, emap = {};
   for (const a of b.assets || []) amap[a.id] = Assets.add(s.id, { kind: a.kind, mime: a.mime, buf: Buffer.from(a.b64, 'base64'), name: a.name, meta: a.meta }).id;
   for (const e of b.entities) emap[e.id] = Entities.create(s.id, e.type, e.name, {}).id;
-  const remap = (v) => (typeof v === 'string' ? emap[v] || amap[v] || v : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remap(x)])) : v);
+  const remap = (v) => (typeof v === 'string' ? emap[v] || amap[v] || v : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [emap[k] || k, remap(x)])) : v);
   for (const e of b.entities) Entities.update(emap[e.id], { data: remap(e.data) }, { source: 'import' });
   return s;
 });

@@ -5,6 +5,8 @@ import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
 import { colorFacts, isMono } from './palette.js';
 import { paramFacts, paramText } from './params.js';
 import { relationText, partnerOf } from './relations.js';
+import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uniforms.js';
+import { traitFacts } from './kin.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -27,7 +29,7 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
     if (!want(f) || isEmpty(d[f.k]) || f.t === 'images' || f.k === 'unlock') continue;
     if (f.t === 'list') {
       let items = (d[f.k] || []).filter((x) => revealed(x.unlock, point));
-      if (f.k === 'outfits') { items = outfit ? items.filter((x) => x.name === outfit) : items.slice(0, 1); }
+      if (f.k === 'outfits') { const w = wearing(e, g, { outfit, point }); if (focus === 'all') items = items.slice(0, 1); else items = w?.kind === 'own' ? [w.item] : []; }
       if (f.k === 'forms') { if (!form) continue; items = items.filter((x) => x.name === form); }
       if (f.k === 'abilities' && abilities?.length) items = items.filter((x) => abilities.includes(x.name));
       if (f.k === 'relations') { // a scene lists only the relationships between the characters in it
@@ -43,8 +45,14 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
       continue;
     }
     if (f.parts) { out.push(...colorFacts(d, { mono, form })); continue; }
-    const v = flat(d[f.k], g);
+    const v = f.ranks ? d[f.k].map((r) => rankName(r, g)).join(', ') : flat(d[f.k], g);
     if (v) out.push([f.label, v]);
+  }
+  if (g && e.type === 'character') {
+    if (focus === 'all' || focus === 'visual') out.push(...traitFacts(e, g, { mono }));
+    if (focus === 'visual') { const w = wearing(e, g, { outfit, point }); if (w?.kind === 'uniform') out.push(['Uniform', uniformText(w.u, e, g, { mono })]); }
+    if (focus === 'all') for (const u of givenTo(e, g, point)) out.push(['Uniform', uniformText(u, e, g)]);
+    if (focus === 'all' || focus === 'story') for (const r of ranksOf(e, g)) if (r.group) out.push(['Rank', `${r.name} of ${r.group.name}`]);
   }
   if (g && (focus === 'all' || focus === 'story' || focus === 'visual')) {
     for (const { p, value } of paramFacts(e, g)) if (focus !== 'visual' || p.data.visual) out.push([p.name, paramText(value)]);
@@ -192,7 +200,7 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color }
     'One single panel illustration, one continuous shot filling the frame, no panel borders, no gutters, no comic page layout',
     [frame.shot && (/shot|view|pov|insert|over/i.test(frame.shot) ? frame.shot : frame.shot + ' shot'), frame.angle, medium === 'anime' && frame.move && frame.move !== 'Static' ? `${frame.move} camera` : ''].filter(Boolean).join(', '),
     frame.action,
-    ...castVisual(g, frame.cast || [], point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
+    ...castVisual(g, dressed(g, frame, point), point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
     loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
     frame.mood ? `Mood: ${frame.mood}` : '',
     named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',

@@ -4,11 +4,13 @@ import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KI
 import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
 import { PARTS, assignParts, changeColors } from '../../shared/palette.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
+import { withRank, laddersOf, rankChoices, rankKeys, uniformsFor, offersFor, dressAs, isRankParam } from '../../shared/uniforms.js';
 import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
 import { drawSheet } from './sheets.mjs';
 import { keepPictured, keepRelations } from '../../shared/seen.js';
 import { writeCast } from './cast.mjs';
+import { finishDressed } from './dress.mjs';
 import { overlong } from '../../shared/fit.js';
 import * as director from './director.mjs';
 import { estimateFor } from './costs.mjs';
@@ -26,17 +28,21 @@ const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fiel
   + `\nchapter & episode plan: synopsis (the summary: what happens), moments[] (key moments, one sentence each), hook (what it ends on), arc (arc id), cast[character ids].`
   + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, kind(speech|thought|caption|sfx), text}]}]}]`
   + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
-  + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts). Character values are set with set_param.`
+  + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts), rank(bool, its options are ranks uniforms can be assigned to; one named "Rank" counts by itself). Character values are set with set_param.`
+  + `\nuniform (clothing shared by many characters): assigned by factions[], places[] (a character's origin or anything around it), ranks[] (rank names) and wearers[]; everyone who matches may wear it, but nobody does until the user says so (dress_characters). Never copy it into a character's outfits. occasion says what it is for. A faction's ranks[] is its internal ladder, highest first; faction parent is the group it belongs to, whose uniforms and traits its members share. A faction's or location's sharedTraits[{name(Hair, Eyes, Skin, Marks or any feature), colors[allowed ones], detail}] are fixed for every member: write members' looks to match.`
+  + `\ncharacter extras: dress ('own' own clothes | uniform id worn by default) and uniforms[] (uniform ids they have), both set with dress_characters; traitsOff[] (ids of shared traits this member is an exception to); wearStyle (how they personally wear a uniform). In cast, outfit is an outfit's name or a uniform's id.`
   + `\nseries bible (update_series): story (the story script of the whole series), arcs[{id, name, summary}], logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative`;
 
 const TOOLS = [
   { name: 'search', description: 'Find records by name, alias or content across the series. Use before acting on anything named by the user.', parameters: { type: 'object', properties: { query: { type: 'string' }, type: { type: 'string', enum: ALL_TYPES } }, required: ['query'] } },
   { name: 'get', description: 'Read a record in full.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'create', description: 'Create a record. data uses schema field keys. Ref fields accept ids or exact names.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ALL_TYPES }, name: { type: 'string' }, data: { type: 'object' } }, required: ['type', 'name'] } },
-  { name: 'create_characters', description: 'Create several new characters at once from one brief ("six weak guards of the Ash clan"). Plans distinct people, creates the clan if missing, and writes their profiles. Use this instead of repeated create when the user wants more than two characters. detail: simple (default; filler and side characters) or full (complete profiles, slower).', parameters: { type: 'object', properties: { brief: { type: 'string', description: 'what the user asked for, in their words' }, count: { type: 'integer', description: 'omit if the user gave none' }, detail: { type: 'string', enum: ['simple', 'full'] }, sheets: { type: 'boolean', description: 'also draw a character sheet for each (paid images); only when the user asks for art' } }, required: ['brief'] } },
+  { name: 'create_characters', description: 'Create several new characters at once from one brief ("six weak guards of the Ash clan"). Plans distinct people, creates the clan if missing, and writes their profiles. Use this instead of repeated create when the user wants more than two characters. detail: simple (default; filler and side characters) or full (complete profiles, slower).', parameters: { type: 'object', properties: { brief: { type: 'string', description: 'what the user asked for, in their words' }, count: { type: 'integer', description: 'omit if the user gave none' }, detail: { type: 'string', enum: ['simple', 'full'] }, sheets: { type: 'boolean', description: 'also draw a character sheet for each (paid images); only when the user asks for art' }, uniforms: { type: 'array', items: { type: 'string' }, description: 'uniform names or ids the user chose for them, or [] if they chose own clothes. Omit if the user has not said' } }, required: ['brief'] } },
   { name: 'update', description: 'Change a record. set replaces fields; append adds items to list fields (abilities, outfits, forms, relations, arcs, laws, landmarks, trivia, pages, scenes).', parameters: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, set: { type: 'object' }, append: { type: 'object' } }, required: ['id'] } },
   { name: 'write_sections', description: 'Write or fill whole sections of a character/location/world/faction/item record with the studio writers (e.g. "write the wiki"). The writers look at the record\'s art and describe what is drawn instead of inventing looks, and never overwrite outfits/forms that already have images. Saves directly (undoable). sections: section ids (' + Object.entries(TYPES).filter(([, d]) => d.sections).map(([t, d]) => `${t}: ${d.sections.map((x) => x.id).join('|')}`).join('; ') + '); omit for all.', parameters: { type: 'object', properties: { id: { type: 'string' }, sections: { type: 'array', items: { type: 'string' } }, instruction: { type: 'string' } }, required: ['id'] } },
   { name: 'set_param', description: 'Set a Smart Parameter value on a character. Creates the parameter (and any new options) when missing. Use for story-specific traits the schema lacks (chakra nature, blood type, rank, element, quirk, house...). value: string, number or array of strings for kind "many".', parameters: { type: 'object', properties: { character: { type: 'string', description: 'character id' }, param: { type: 'string', description: 'parameter id or name' }, value: {}, kind: { type: 'string', enum: PARAM_KINDS.map((k) => k[0]) }, scope: { type: 'string', enum: ['series', 'faction', 'character'] }, target: { type: 'string', description: 'faction id for scope faction' }, options: { type: 'array', items: { type: 'string' } }, group: { type: 'string' } }, required: ['character', 'param', 'value'] } },
+  { name: 'set_rank', description: 'Give a character a rank by name: a universal rank, or one from the internal ladder of a faction they belong to. It decides which uniforms they may wear.', parameters: { type: 'object', properties: { character: { type: 'string', description: 'character id' }, rank: { type: 'string', description: 'empty to remove' }, faction: { type: 'string', description: 'faction id, for its internal ranks' } }, required: ['character', 'rank'] } },
+  { name: 'dress_characters', description: 'Give characters a clan, nation or rank uniform to wear, or their own clothes. Only after the user has chosen: if they have not said which, ask them, naming the uniforms available. Also finishes characters that were waiting for this answer.', parameters: { type: 'object', properties: { characters: { type: 'array', items: { type: 'string' }, description: 'character ids' }, uniforms: { type: 'array', items: { type: 'string' }, description: 'uniform ids or names, the one worn by default first; empty for their own clothes. With several people each takes the ones that fit their rank' } }, required: ['characters', 'uniforms'] } },
   { name: 'delete', description: 'Delete a record (restorable from history). Only when the user clearly asks.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
   { name: 'update_series', description: 'Update the series bible / style guide.', parameters: { type: 'object', properties: { name: { type: 'string' }, set: { type: 'object' } } } },
   { name: 'open', description: 'Show something in the app: a record id, or a view (home, story, characters, world, manga, anime, voice, library, settings). For a chapter, stage opens summary|script|board|production|delivery; for an episode, summary|script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
@@ -86,6 +92,11 @@ const lengthNote = (type, data, cur) => {
   const over = TYPES[type] ? overlong(type, data, cur) : [];
   return over.length ? { tooLong: over.slice(0, 12).map((x) => `${x.path.join('.')}: ${x.limit.text}`), note: 'Shorten these with another update, unless the user dictated the exact text.' } : {};
 };
+
+// Rank names the assistant gave a uniform, tied to the ladders of its own factions.
+const uniformRanks = (sid, type, d) => (type === 'uniform' && d.ranks ? { ...d, ranks: rankKeys(d.ranks, d.factions, Object.fromEntries((d.factions || []).map((id) => [id, Entities.get(id)]))) } : d);
+
+const uniformNames = (sid, ids) => { const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x])); return [...new Set(ids.flatMap((id) => offersFor(g[id], g).map((u) => u.name)))]; };
 
 const withIds = (arr) => (arr || []).map((x) => (x && typeof x === 'object' && !x.id ? { id: uid(), ...x } : x));
 function fixProduction(type, d, sid) {
@@ -145,7 +156,8 @@ Rules:
 - Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, dislikes, fears, goals, speech style, species, occupation are one or two words, catchphrases two to five; only summaries, descriptions and backstory get sentences. In relations, "is" says what the record's own character is to target: on Lily, the daughter of Mark, {target: Mark, is: "Daughter"}. The other character's side is written automatically, so set only one. Respect "Hard rules" of the world and the power system.
 - Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
-- A new character gets one outfit and no abilities, unless the user asks for them.
+- Clothes a group shares are a uniform record assigned to that faction, place or rank, not outfits typed on each character. Check for an existing uniform before describing what someone wears. Never dress a character in one unless the user chose it.
+- A new character with no uniform gets one outfit and no abilities, unless the user asks for them.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
 - The story goes from the top down: story script and arcs, then a summary for each chapter and episode, then scripts. Write a missing summary before its script, and keep both true to the story script.
 - Chapters follow script → storyboard → production → delivery; episodes follow script → editor (the cut is scenes/shots, edited in the video editor, exported from there). Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
@@ -190,16 +202,17 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       const data = {};
       for (const [k, v] of Object.entries(a.data || {})) data[k] = TYPES[a.type] ? normalize(sid, a.type, k, v) : v;
       if (a.type === 'character' && data.relations) data.relations = realRelations(null, data.relations);
-      const clean = a.type === 'param' ? normalizeParam(data) : materializeRefs(sid, a.type, fixProduction(a.type, data, sid), 'ai');
+      const clean = a.type === 'param' ? normalizeParam(data) : uniformRanks(sid, a.type, materializeRefs(sid, a.type, fixProduction(a.type, data, sid), 'ai'));
       const e = Entities.create(sid, a.type, a.name, clean, 'ai');
       changes.push({ id: e.id, created: true });
       emit({ type: 'changed', id: e.id });
-      return { id: e.id, name: e.name, ...lengthNote(e.type, data) };
+      const could = uniformNames(sid, [e.id]);
+      return { id: e.id, name: e.name, ...lengthNote(e.type, data), ...(could.length ? { uniforms_available: could, note: 'Ask the user whether they should wear one of these.' } : {}) };
     }
     case 'create_characters': {
-      const r = await writeCast(sid, { prompt: a.brief, count: a.count, full: a.detail === 'full', sheets: a.sheets }, { signal, step() {} });
+      const r = await writeCast(sid, { prompt: a.brief, count: a.count, full: a.detail === 'full', sheets: a.sheets, ...(Array.isArray(a.uniforms) ? { outfits: a.uniforms.map((x) => resolveRef(sid, 'uniform', x)) } : {}) }, { signal, step() {} });
       changes.push(...r.changes); emit({ type: 'changed', id: r.changes[0]?.id });
-      return { ok: r.ok, failed: r.failed, names: r.names, ...(r.error ? { error_detail: r.error } : {}), ...(r.sheets ? { sheets_drawn: r.sheets.ok, sheets_failed: r.sheets.failed, sheet_error: r.sheets.error } : {}) };
+      return { ok: r.ok, failed: r.failed, names: r.names, ...(r.waiting.length ? { waiting_for_outfit: r.waiting, uniforms: uniformNames(sid, r.waiting), note: 'Ask the user which of these uniforms they should wear, or their own clothes, then call dress_characters.' } : {}), ...(r.error ? { error_detail: r.error } : {}), ...(r.sheets ? { sheets_drawn: r.sheets.ok, sheets_failed: r.sheets.failed, sheet_error: r.sheets.error } : {}) };
     }
     case 'update': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
@@ -213,7 +226,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       const colors = e.type === 'character' && (a.set?.palette || a.append?.palette);
       if (colors) data.palette = changeColors(e.data.palette, assignParts(normalize(sid, e.type, 'palette', colors), data));
       if (e.type === 'character' && (a.set?.relations || a.append?.relations)) data.relations = realRelations(e, data.relations);
-      const clean = e.type === 'param' ? normalizeParam(data) : materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid), 'ai');
+      const clean = e.type === 'param' ? normalizeParam(data) : uniformRanks(sid, e.type, materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid), 'ai'));
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });
       emit({ type: 'changed', id: e.id });
@@ -250,6 +263,29 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       changes.push({ id: ch.id, hist: lastHist(ch.id) }); emit({ type: 'changed', id: ch.id });
       const applies = paramsFor(Entities.get(ch.id), { ...g, [p.id]: Entities.get(p.id) }).some((x) => x.id === p.id);
       return { ok: true, param: p.id, value, ...(applies ? {} : { note: 'parameter scope does not include this character; value saved but hidden' }) };
+    }
+    case 'set_rank': {
+      const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x])), ch = g[a.character];
+      if (ch?.type !== 'character') return { error: 'character not found' };
+      const f = a.faction && resolveRef(sid, 'faction', a.faction);
+      let data = null;
+      if (String(a.rank || '').trim()) data = withRank(ch, a.rank, g, f);
+      else if (f) { const { [f]: _, ...standing } = ch.data.standing || {}; data = { ...ch.data, standing }; }
+      else data = { ...ch.data, params: Object.fromEntries(Object.entries(ch.data.params || {}).filter(([k]) => !isRankParam(g[k]))) };
+      if (!data) return { error: `No such rank for ${ch.name}. Ranks: ${rankChoices(g).map((r) => `${r.name} (${r.from})`).join('; ') || 'none yet'}. Internal ladders they are on: ${laddersOf(ch, g).map((x) => x.name).join('; ') || 'none'}.` };
+      Entities.update(ch.id, { data }, { source: 'ai' });
+      changes.push({ id: ch.id, hist: lastHist(ch.id) }); emit({ type: 'changed', id: ch.id });
+      return { ok: true, uniforms_available: uniformsFor({ ...ch, data }, g).map((u) => u.name) };
+    }
+    case 'dress_characters': {
+      const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x])), who = (a.characters || []).map((x) => g[resolveRef(sid, 'character', x)]).filter((x) => x?.type === 'character');
+      const picks = (a.uniforms || []).map((x) => resolveRef(sid, 'uniform', x)), bad = picks.filter((x) => g[x]?.type !== 'uniform');
+      if (!who.length) return { error: 'character not found' };
+      if (bad.length) return { error: `No such uniform: ${bad.join(', ')}` };
+      for (const ch of who) { Entities.update(ch.id, { data: dressAs(ch, picks, g) }, { source: 'ai' }); changes.push({ id: ch.id, hist: lastHist(ch.id) }); }
+      const r = await finishDressed(sid, { ids: who.map((x) => x.id) }, { signal, step() {} });
+      emit({ type: 'changed', id: who[0].id });
+      return { ok: true, dressed: who.map((x) => x.name), ...(r.failed ? { failed: r.failed, error_detail: r.error } : {}) };
     }
     case 'delete': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };

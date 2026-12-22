@@ -19,7 +19,7 @@ export default function Palette({ onClose }) {
     const views = VIEWS.filter(([, l]) => !s || l.toLowerCase().includes(s)).map(([v, l]) => ({ k: v, icon: <TypeIcon type={v === 'characters' ? 'character' : v} />, label: l, hint: 'Go to', run: () => nav(v) }));
     const acts = s ? [
       { k: 'ask', icon: <Sparkles size={16} className="ai" />, label: `Ask assistant: “${q}”`, hint: 'AI', run: () => { setAssistant(true); setTimeout(() => { const t = document.querySelector('.compose textarea'); if (t) { const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, q); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); } }, 60); } },
-      ...['character', 'location', 'faction', 'item', 'lore'].map((t) => ({ k: 'new' + t, icon: <Plus size={16} />, label: `New ${TYPES[t].label.toLowerCase()} “${q}”`, hint: 'Create', run: async () => { const e = await create(t, q); nav(viewFor(t), e.id); } })),
+      ...['character', 'location', 'faction', 'uniform', 'item', 'lore'].map((t) => ({ k: 'new' + t, icon: <Plus size={16} />, label: `New ${TYPES[t].label.toLowerCase()} “${q}”`, hint: 'Create', run: async () => { const e = await create(t, q); nav(viewFor(t), e.id); } })),
     ] : [];
     return [...recs, ...views, ...acts];
   }, [q, ents]);

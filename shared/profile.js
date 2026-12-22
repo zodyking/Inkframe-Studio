@@ -12,8 +12,9 @@ export const ESSENTIALS = {
   voice: ['voiceDesc'],
 };
 // Section ids still missing something essential. A lone character has nobody to relate to.
-export const missingSections = (e, { alone } = {}) => Object.entries(ESSENTIALS)
-  .filter(([id, keys]) => !(id === 'bonds' && alone) && keys.some((k) => isEmpty(e.data[k]))).map(([id]) => id);
+// dressed: an assigned uniform is what they wear, so no outfit of their own is needed.
+export const missingSections = (e, { alone, dressed } = {}) => Object.entries(ESSENTIALS)
+  .filter(([id, keys]) => !(id === 'bonds' && alone) && !(id === 'outfits' && dressed) && keys.some((k) => isEmpty(e.data[k]))).map(([id]) => id);
 
 const plain = (n) => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const placeholder = (n) => !plain(n) || /^(new character|untitled)$/.test(plain(n));

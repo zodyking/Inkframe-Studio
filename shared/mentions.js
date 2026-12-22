@@ -10,6 +10,7 @@ export const COMMANDS = [
   { id: 'ability', label: 'Ability', sub: 'abilities', alias: ['power', 'skill', 'move'] },
   { id: 'form', label: 'Transformation', sub: 'forms', alias: ['form', 'transform'] },
   { id: 'outfit', label: 'Outfit', sub: 'outfits', alias: ['costume', 'clothes'] },
+  { id: 'uniform', label: 'Uniform', type: 'uniform', alias: ['dress', 'costume', 'clothes'] },
   { id: 'location', label: 'Location', type: 'location', alias: ['place', 'where', 'region'] },
   { id: 'faction', label: 'Affiliation', type: 'faction', alias: ['faction', 'clan', 'group', 'team'] },
   { id: 'world', label: 'World', type: 'world' },
@@ -82,7 +83,7 @@ export function mentionContext(texts, g, { skip = [], point, max = 12 } = {}) {
   const blocks = [];
   for (const m of findMentions(text, g).slice(0, max)) {
     if (m.it) { const b = subBlock(m, g, point); if (b) blocks.push(b); }
-    else if (!skipped.has(m.e.id)) { skipped.add(m.e.id); blocks.push(entityBlock(m.e, g, { focus: 'story', point })); }
+    else if (!skipped.has(m.e.id)) { skipped.add(m.e.id); blocks.push(entityBlock(m.e, g, { focus: m.e.type === 'uniform' ? 'all' : 'story', point })); }
   }
   return blocks.length ? `REFERENCED IN THE DIRECTION:\n${blocks.join('\n\n')}` : '';
 }

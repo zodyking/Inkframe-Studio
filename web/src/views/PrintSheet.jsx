@@ -6,6 +6,7 @@ import { Say } from '../ui/names.jsx';
 import { gearOf, picOf } from './Gear.jsx';
 import { lookRows, LookColor, portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
 import { Wielders } from './Gear.jsx';
+import { UniformsWiki, Wearers } from './Uniforms.jsx';
 import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
 const SHORT = ['text', 'select', 'ref', 'refs', 'num'];
@@ -67,6 +68,8 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
         {d.summary && <p className="ps-lead"><Linked text={d.summary} /></p>}
         {blocks}
         {e.type === 'location' && <div className="ps-extra"><Children id={e.id} /></div>}
+        {(isChar || e.type === 'faction' || e.type === 'location') && <div className="ps-extra"><UniformsWiki e={e} /></div>}
+        {e.type === 'uniform' && <div className="ps-extra"><Wearers e={e} wiki /></div>}
         {e.type === 'faction' && <div className="ps-extra"><Members id={e.id} /></div>}
         {e.type === 'item' && <div className="ps-extra"><Wielders id={e.id} /></div>}
         {e.type === 'lore' && d.param && <div className="ps-extra"><Holders e={e} /></div>}

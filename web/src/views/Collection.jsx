@@ -1,5 +1,5 @@
 import { signatureHex } from '@shared/palette.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Users, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
 import { TYPES, fieldOf } from '@shared/schema.js';
 import { genderIn } from '@shared/relations.js';
@@ -13,12 +13,15 @@ import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
 import { NameGen } from '../ui/names.jsx';
 import { RelationPick, CharacterPick } from '../ui/Relations.jsx';
+import { wornBy } from './Uniforms.jsx';
+import { OutfitPick, WaitingBars } from './Dress.jsx';
+import { belongsTo, dressAs, outfitGroups } from '@shared/uniforms.js';
 import { useJobs, LIVE } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
 import { CastLineup } from '../ui/CastLineup.jsx';
 
 export default function Collection({ types, title }) {
-  const { byType, nav, sid } = useStudio();
+  const { byType, nav, sid, ents } = useStudio();
   const [type, setType] = useState(types[0]);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('');
@@ -27,7 +30,7 @@ export default function Collection({ types, title }) {
   const jobs = useJobs();
   const ai = useConnected('text');
   const T = TYPES[type];
-  const facet = type === 'character' ? 'role' : 'kind';
+  const facet = type === 'character' ? 'role' : type === 'uniform' ? 'occasion' : 'kind';
   const all = byType[type] || [];
   const facets = [...new Set(all.map((e) => e.data[facet]).filter(Boolean))];
   const list = all.filter((e) => (!filter || e.data[facet] === filter) && (e.name + ' ' + (e.data.aliases || []).join(' ') + ' ' + (e.data.epithet || '')).toLowerCase().includes(q.toLowerCase()));
@@ -45,6 +48,7 @@ export default function Collection({ types, title }) {
       </div>
       {!wide && all.length > 0 && <CastLineup chars={all} onOpen={(id) => nav(viewFor(type), id)} />}
       {casting.map((j) => <div key={j.id} className="todo-bar"><Spinner /><span className="dim small">Creating characters{j.note ? ` · ${j.note}` : ''}</span><JobBar job={j} /><button className="btn ghost sm" onClick={() => jobs.cancel(j.id)}>Stop</button></div>)}
+      {!wide && <WaitingBars chars={all} />}
       {facets.length > 1 && <div className="row wrap" style={{ marginBottom: 16 }}>
         <span className={'chip click' + (!filter ? ' acc' : '')} onClick={() => setFilter('')}>All {all.length}</span>
         {facets.map((f) => <span key={f} className={'chip click' + (filter === f ? ' acc' : '')} onClick={() => setFilter(f)}>{f} {all.filter((e) => e.data[facet] === f).length}</span>)}
@@ -56,7 +60,7 @@ export default function Collection({ types, title }) {
           {list.map((e) => { const p = portraitOf(e); return (
             <div key={e.id} className="ecard" onClick={() => nav(viewFor(type), e.id)}>
               <div className={'art' + (wide ? ' wide' : '')} style={!p && signatureHex(e.data) ? { background: `color-mix(in srgb, ${signatureHex(e.data)} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
-              <div className="meta"><b>{e.name}</b><span>{[e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
+              <div className="meta"><b>{e.name}</b><span>{type === 'uniform' ? wornBy(e, ents) : [e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
             </div>); })}
           <div className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>
         </div>
@@ -67,9 +71,13 @@ export default function Collection({ types, title }) {
   );
 }
 
+// Picks from the outfit list that are still on it after the text changed. null: no answer.
+const stillThere = (picks, groups) => { const left = picks?.filter((id) => groups.some((x) => x.items.some((u) => u.id === id))); return picks?.length && !left.length ? null : left ?? null; };
+
 // One prompt, several characters, written in the background.
 function NewCast({ onClose }) {
-  const { sid } = useStudio();
+  const { sid, ents } = useStudio();
+  const [picks, setPicks] = useState(null); // unanswered until something is picked
   const [prompt, setPrompt] = useState('');
   const [count, setCount] = useState('');
   const [full, setFull] = useState(false);
@@ -78,8 +86,10 @@ function NewCast({ onClose }) {
   useEffect(() => { api.get('/sheet-price').then(setPrice).catch(() => {}); }, []);
   const n = Math.min(30, Math.max(0, +count || 0)), usd = (x) => `$${x.toFixed(2)}`;
   const cost = price.each == null ? 'Price not listed' : !price.each ? 'Free, on this computer' : `About ${usd(price.each)} each${n ? `, ${usd(price.each * n)} for ${n}` : ''}`;
+  const groups = useMemo(() => outfitGroups([belongsTo(prompt, ents)], ents), [prompt, ents]);
+  const outfits = stillThere(picks, groups);
   const [busy, run] = useAsync();
-  const go = () => prompt.trim() && !busy && run(async () => { await api.post(`/series/${sid}/jobs`, { kind: 'cast', args: { prompt: prompt.trim(), count: +count || 0, full, sheets } }); onClose(); });
+  const go = () => prompt.trim() && !busy && run(async () => { await api.post(`/series/${sid}/jobs`, { kind: 'cast', args: { prompt: prompt.trim(), count: +count || 0, full, sheets, ...(groups.length && outfits ? { outfits } : {}) } }); onClose(); });
   return (
     <Modal title="Create several characters" icon={<Users size={18} />} onClose={onClose}
       footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !prompt.trim()} onClick={go}>{busy ? <Spinner /> : <Wand2 size={15} />}Create</button></>}>
@@ -89,6 +99,7 @@ function NewCast({ onClose }) {
           <div><label className="f">How many</label><input className="inp" type="number" min="1" max="30" aria-label="How many" placeholder="From the prompt" value={count} onChange={(e) => setCount(e.target.value)} /></div>
           <div><label className="f">Detail</label><div className="seg"><button className={full ? '' : 'on'} onClick={() => setFull(false)}>Simple</button><button className={full ? 'on' : ''} onClick={() => setFull(true)}>Full profile</button></div></div>
         </div>
+        {groups.length > 0 && <div><label className="f">Outfit for everyone</label><OutfitPick groups={groups} value={outfits} onChange={setPicks} /></div>}
         {price.model && <label className="row small" style={{ gap: 8, cursor: 'pointer' }}><input type="checkbox" checked={sheets} onChange={(e) => setSheets(e.target.checked)} />Draw character sheets<span className="dim">{cost}</span></label>}
       </div>
     </Modal>
@@ -103,22 +114,28 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
   const [concept, setConcept] = useState('');
   const [photo, setPhoto] = useState(null);
   const [facts, setFacts] = useState({});
+  const [home, setHome] = useState({ affiliation: '', origin: '' });
+  const [picks, setPicks] = useState(null); // unanswered until something is picked
   const [rel, setRel] = useState({ target: '', is: '' });
-  const data = { ...preset, ...Object.fromEntries(Object.entries(facts).filter(([, v]) => v)) };
+  const data = { ...preset, ...(home.affiliation ? { affiliation: [home.affiliation] } : {}), ...(home.origin ? { origin: home.origin } : {}), ...Object.fromEntries(Object.entries(facts).filter(([, v]) => v)) };
   const [drag, setDrag] = useState(false);
   const pick = useRef();
   const [busy, run] = useAsync();
   const T = TYPES[type];
   const isChar = type === 'character';
+  const self = useMemo(() => (isChar ? belongsTo(concept, ents, { affiliation: home.affiliation ? [home.affiliation] : [], origin: home.origin }) : null), [isChar, concept, home, ents]);
+  const groups = useMemo(() => (self ? outfitGroups([self], ents) : []), [self, ents]);
+  const outfits = stillThere(picks, groups);
   useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo]);
   const takePhoto = (fl) => fl?.type.startsWith('image/') && setPhoto({ file: fl, url: URL.createObjectURL(fl) });
   const withAi = !!(ai && (concept.trim() || photo));
   const clash = isChar && nameTaken(name, byType.character || []);
+  const dressed = () => { const { uniforms, dress, passed } = dressAs({ ...self, data: { ...self.data } }, outfits, ents, groups.flatMap((x) => x.items.map((u) => u.id))); return { uniforms, dress, passed }; };
   const go = () => run(async () => {
     // A likeness photo becomes the reference for the character's first art.
     const like = photo ? [{ asset: (await api.upload(sid, photo.file)).id }] : null;
     const e = await create(type, name.trim() || (withAi ? 'Untitled' : `New ${T.label.toLowerCase()}`), {
-      ...data, ...(like ? { likeness: like } : {}),
+      ...data, ...(type === 'uniform' && !withAi ? { occasion: 'Everyday' } : {}), ...(groups.length && outfits ? dressed() : {}), ...(like ? { likeness: like } : {}),
       ...(isChar && concept.trim() ? { concept: concept.trim() } : {}),
       ...(rel.target && rel.is ? { relations: [{ id: Math.random().toString(36).slice(2, 12), ...rel }] } : {}),
     });
@@ -128,7 +145,7 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
     } else if (withAi) {
       // Written in the background too, and filled in as soon as it is ready.
       const secs = T.sections.filter((s) => s.fields.some((f) => f.t !== 'images')).slice(0, 2).map((s) => s.id);
-      jobs.start('draft', { id: e.id, kind: 'section', section: secs.join('+'), auto: true, instruction: `Concept: ${concept.trim()}${name.trim() ? '' : '. Also invent a fitting name; put it in "name".'}` });
+      jobs.start('draft', { id: e.id, kind: 'section', section: secs.join('+'), auto: true, ...(Object.keys(preset).length ? { only: T.sections.flatMap((s) => s.fields).filter((f) => secs.includes(T.sections.find((s) => s.fields.includes(f)).id) && f.t !== 'images' && !f.manual && !(f.k in preset)).map((f) => f.k) } : {}), instruction: `Concept: ${concept.trim()}${name.trim() ? '' : '. Also invent a fitting name; put it in "name".'}` });
     }
     onClose(); nav(viewFor(type), e.id, isChar || withAi ? 'core' : undefined);
   });
@@ -142,11 +159,14 @@ export function NewRecord({ type, onClose, data: preset = {} }) {
           <div key={k}><label className="f">{f.label}</label>{f.opts
             ? <select className="sel" aria-label={f.label} value={facts[k] || ''} onChange={(e) => setFacts({ ...facts, [k]: e.target.value })}><option value="">{withAi ? 'Let AI decide' : '—'}</option>{f.opts.map((o) => <option key={o}>{o}</option>)}</select>
             : <input className="inp" aria-label={f.label} placeholder={withAi ? 'Let AI decide' : '—'} value={facts[k] || ''} onChange={(e) => setFacts({ ...facts, [k]: e.target.value })} />}</div>); })}</div>}
+        {isChar && (byType.faction?.length > 0 || byType.location?.length > 0) && <div className="nc-row two">{[['affiliation', 'faction'], ['origin', 'location']].filter(([, t]) => byType[t]?.length).map(([k, t]) => (
+          <div key={k}><label className="f">{fieldOf('character', k).label}</label><select className="sel" aria-label={fieldOf('character', k).label} value={home[k]} onChange={(e) => setHome({ ...home, [k]: e.target.value })}><option value="">{withAi ? 'Let AI decide' : '—'}</option>{byType[t].map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>))}</div>}
         {isChar && byType.character?.length > 0 && <div><label className="f">Relationship</label><div className="nc-rel">
           <RelationPick value={rel.is} gender={facts.gender} otherGender={ents[rel.target]?.data.gender} onChange={(is) => { setRel({ ...rel, is }); if (!facts.gender && genderIn(is)) setFacts({ ...facts, gender: genderIn(is) }); }} />
           <span>of</span><CharacterPick value={rel.target} onChange={(target) => setRel({ ...rel, target })} />
           {(rel.is || rel.target) && <button type="button" className="btn ghost sm icon" aria-label="Clear relationship" onClick={() => setRel({ target: '', is: '' })}><X size={14} /></button>}</div></div>}
         {ai && <div><label className="f row"><Sparkles size={13} className="ai" />Concept</label><SmartText className="ta lg" value={concept} onChange={setConcept} placeholder={type === 'character' ? 'A cheerful fire-breathing courier who is secretly a dragon prince' : `Describe the ${T.label.toLowerCase()} in a sentence`} /></div>}
+        {groups.length > 0 && <div><label className="f">Outfit</label><OutfitPick groups={groups} value={outfits} onChange={setPicks} /></div>}
         {isChar && <div>
           <label className="f">Likeness photo</label>
           <div className={'like-drop' + (drag ? ' drag' : '') + (photo ? ' has' : '')} onClick={() => !photo && pick.current.click()}

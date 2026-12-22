@@ -82,7 +82,7 @@ function Shell() {
   const rec = id && ents[id];
   let body;
   if (view === 'characters') body = id ? <Record key={id} id={id} /> : <Collection types={['character']} />;
-  else if (view === 'codex') body = id ? <Record key={id} id={id} /> : <Collection types={['faction', 'item', 'lore']} title="Codex" />;
+  else if (view === 'codex') body = id ? <Record key={id} id={id} /> : <Collection types={['faction', 'uniform', 'item', 'lore']} title="Codex" />;
   else if (view === 'world') body = id && rec ? <Record key={id} id={id} /> : <World />;
   else if (view === 'manga') body = <Manga id={id} />;
   else if (view === 'anime') body = <Anime id={id} />;
