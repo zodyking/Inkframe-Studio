@@ -26,7 +26,15 @@ Inkframe Studio keeps the whole series in one place. Your characters, your world
 
 <br>
 
-<!-- story -->
+<img src="docs/promo/story.webp" alt="Your whole story in one place. Every arc, chapter, episode and script. Type / to add anything." width="100%">
+
+- **File it like a writer.** Arcs, chapters, episodes, summaries, scripts and notes sit in one tree of folders.
+- **Write scripts that look like scripts.** Scenes, dialogue, captions and sound each get their own style.
+- **Type / to add** a scene, a line, a character or a weapon without leaving the page.
+- **Start drawing from the same file.** The script you write here is the one your manga and anime use.
+
+<br>
+
 <img src="docs/promo/wiki.webp" alt="Every hero gets a wiki. Looks, outfits, powers, bonds and history, built as you write." width="100%">
 
 - **Start from anything.** A name, a sentence, or a photo.
