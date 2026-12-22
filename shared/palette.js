@@ -35,6 +35,8 @@ const NAMED = [
 const words = (s) => String(s || '').toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
 const families = (s) => { const w = words(s); return FAMILIES.flatMap((f, i) => (f.some((x) => w.includes(x)) ? [i] : [])); };
 const known = (w) => SHADE.test(w) || FAMILIES.some((f) => f.includes(w));
+// "Violet", "Pale Amber": a color, even when somebody is called Violet or Amber.
+export const plainColor = (s) => { const w = words(s); return w.length > 0 && w.every((x) => known(x) || HEX[x]); };
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const far = (a, b) => { const x = rgb(a), y = rgb(b), m = (x[0] + y[0]) / 2, [r, g, l] = x.map((v, i) => v - y[i]); return Math.sqrt((2 + m / 256) * r * r + 4 * g * g + (3 - m / 256) * l * l); };
 export function hex6(h) {

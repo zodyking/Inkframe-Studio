@@ -39,7 +39,7 @@ export function JobsProvider({ children }) {
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
         if (['profile', 'cast'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
-        if (LIVE(d) || d.closed) return;
+        if (LIVE(d) || d.closed || d.renamed) return;
         settle(d);
       };
       es.onerror = () => { es.close(); retry = setTimeout(open, 2000); };

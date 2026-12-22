@@ -6,6 +6,7 @@ import { framePrompt } from '../shared/compile.js';
 import { characterJob } from '../shared/charprompt.js';
 import { gridPrompt } from '../shared/shots.js';
 import { canWrite, keepWritten } from '../shared/expand.js';
+import { renameIn, renamer } from '../shared/rename.js';
 import { guardDraft } from '../shared/seen.js';
 
 const parts = (d) => d.palette.map((c) => [c.part, c.hex, c.name]);
@@ -70,4 +71,14 @@ test('small helpers', () => {
   assert.equal(rename('Yamanaka Blond', '#1d1b1f', 'Hair'), 'Black');
   assert.equal(signatureHex({ palette: [LOCKS[2], LOCKS[1]] }), '#a9bcd0');
   assert.deepEqual(colorFacts({}), []);
+});
+
+test('renaming a character never recolors anyone', () => {
+  const data = { eyes: 'Violet', summary: 'He trained with Violet.', palette: [{ part: 'Eyes', hex: '#7f4cc0', name: 'Violet' }, { part: 'Aura', hex: '#7f4cc0', name: 'Pale Violet' }] };
+  const out = renameIn(data, renamer('Violet', 'Nova'));
+  assert.equal(out.summary, 'He trained with Nova.');
+  assert.equal(out.eyes, 'Violet'); assert.equal(out.palette, data.palette);
+  assert.equal(renameIn(data, renamer('Aura', 'Mira')).palette, data.palette);
+  const own = renameIn({ palette: [{ part: 'Hair', hex: '#e6d9a8', name: 'Yamanaka Blond' }] }, renamer('Akira Yamanaka', 'Akira Sato'));
+  assert.deepEqual(own.palette, [{ part: 'Hair', hex: '#e6d9a8', name: 'Sato Blond' }]);
 });

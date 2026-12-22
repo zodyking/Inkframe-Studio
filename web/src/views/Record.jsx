@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Eye, FileDown } from 'lucide-react';
 import { CORE_PARTS, lockedOf, missingParts, partLabel } from '@shared/palette.js';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
@@ -29,7 +29,7 @@ export function portraitOf(e) {
 }
 
 export default function Record({ id }) {
-  const { ents, update, setField, remove, nav, route } = useStudio();
+  const { ents, update, rename, setField, remove, nav, route } = useStudio();
   const e = ents[id];
   const [mode, setMode] = useState(() => (route.sub ? 'edit' : localStorage.getItem('ink.mode') || 'wiki'));
   const [tab, setTab] = useState(route.sub || 'core');
@@ -37,6 +37,7 @@ export default function Record({ id }) {
   useEffect(() => { if (route.sub) { setMode('edit'); setTab(route.sub); } }, [route.sub]);
   const [hist, setHist] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [draft, setDraft] = useState(null); // character name being typed
   const more = useMenu();
   if (!e) return <div className="empty"><h3>Not found</h3><p>This record was deleted.</p></div>;
   const T = TYPES[e.type];
@@ -54,10 +55,10 @@ export default function Record({ id }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="epi">{[e.data.epithet, e.data.topic || e.data.kind || e.data.role || T.label].filter(Boolean).join(' · ')}</div>
           <div className="name-wrap">
-            <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />
-            {e.type === 'character' && <NameGen id={id} onPick={(n) => update(id, { name: n })} />}
+            {e.type === 'character' ? <CharacterName key={id} e={e} onDraft={setDraft} /> : <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />}
+            {e.type === 'character' && <NameGen id={id} onPick={(n) => rename(id, n)} />}
           </div>
-          {e.type === 'character' && nameTaken(e.name, Object.values(ents).filter((x) => x.type === 'character'), id) && <div className="small warn-t">Another character has this name</div>}
+          {e.type === 'character' && nameTaken(draft ?? e.name, Object.values(ents).filter((x) => x.type === 'character'), id) && <div className="small warn-t">Another character has this name</div>}
           {e.type === 'character' && mode === 'wiki' && <Say e={e} />}
         </div>
         <div className="seg">
@@ -92,6 +93,23 @@ export default function Record({ id }) {
       {confirm && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(id); nav(viewFor(e.type)); }} onClose={() => setConfirm(false)} />}
     </div>
   );
+}
+
+// The name is applied once it is finished, not letter by letter, so every mention changes in one go.
+function CharacterName({ e, onDraft }) {
+  const { rename } = useStudio();
+  const [v, setV] = useState(null);
+  const now = useRef(); now.current = { v, name: e.name };
+  const set = (x) => { now.current.v = x; setV(x); onDraft(x); };
+  const commit = () => { const { v, name } = now.current; if (v == null) return; set(null); if (v.trim() && v.trim() !== name) rename(e.id, v.trim()); };
+  const leave = useRef(); leave.current = commit;
+  useEffect(() => {
+    const f = () => leave.current();
+    addEventListener('pagehide', f);
+    return () => { removeEventListener('pagehide', f); f(); };
+  }, []);
+  return <input className="name" value={v ?? e.name} onChange={(ev) => set(ev.target.value)} onBlur={commit} aria-label="Name"
+    onKeyDown={(ev) => { if (ev.nativeEvent.isComposing) return; if (ev.key === 'Enter') ev.currentTarget.blur(); if (ev.key === 'Escape') { set(null); ev.currentTarget.blur(); } }} />;
 }
 
 const countOf = (e, s, ents) => {
@@ -135,7 +153,7 @@ export function HistoryModal({ e, onClose }) {
   const [list, setList] = useState(null);
   const [busy, run] = useAsync();
   useEffect(() => { api.get(`/entities/${e.id}/history`).then(setList); }, [e.id]);
-  const label = { user: 'Your edit', ai: 'Assistant edit', restore: 'Restored', import: 'Imported', delete: 'Deleted' };
+  const label = { user: 'Your edit', ai: 'Assistant edit', restore: 'Restored', rename: 'Character renamed', link: 'Relationship linked', import: 'Imported', delete: 'Deleted' };
   return (
     <Modal title="Version history" icon={<History size={18} />} onClose={onClose}>
       {!list ? <Spinner /> : !list.length ? <p className="dim">No earlier versions yet.</p> : list.map((h) => (
