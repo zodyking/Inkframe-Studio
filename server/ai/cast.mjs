@@ -136,15 +136,15 @@ export async function writeCast(sid, { prompt = '', count, full, sheets }, { sig
     done += part.length; failed += Math.max(0, part.length - ok);
     step({ done: 1 + done, failed, note: `${done} of ${ids.length} written` });
   });
-  const art = { ok: 0, failed: 0, error: '', uncut: [] };
+  const art = { ok: 0, failed: 0, error: '', uncut: [], problems: {} };
   if (draw && !signal?.aborted) {
     let streak = 0;
     step({ current: 'sheets', itemStarted: Date.now(), note: `0 of ${ids.length} sheets drawn` });
     await pool(ids, 3, async (id) => {
       // Three failures in a row means the service is down or out of credit.
       if (signal?.aborted) return;
-      try { const r = streak < 3 && await autoSheet(sid, id, signal); if (r) { art.ok++; art.uncut.push(...r.uncut); streak = 0; } else art.failed++; }
-      catch (err) { if (signal?.aborted) return; art.failed++; streak++; art.error = err.message; }
+      try { const r = streak < 3 && await autoSheet(sid, id, signal); if (r) { art.ok++; art.uncut.push(...r.uncut); if (r.why) art.problems[id] = r.why; streak = 0; } else if (streak >= 3) { art.failed++; art.problems[id] = art.error; } }
+      catch (err) { if (signal?.aborted) return; art.failed++; if (err.status || !/^Not drawn/.test(err.message)) streak++; art.error = art.problems[id] = err.message; }
       step({ done: 1 + ids.length + art.ok + art.failed, itemStarted: Date.now(), failed: failed + art.failed, note: `${art.ok} of ${ids.length} sheets drawn` });
     });
     step({ current: '' });
@@ -152,5 +152,5 @@ export async function writeCast(sid, { prompt = '', count, full, sheets }, { sig
   const mine = new Set(ids);
   // Everything this made, so one undo takes it all back.
   const changes = Entities.all(sid).filter((x) => mine.has(x.id) || (x.created >= began && ((x.type === 'item' && mine.has(x.data.owner)) || (x.type === 'faction' && !factions.has(x.id) && ids.some((id) => Entities.get(id)?.data.affiliation?.includes(x.id)))))).map((x) => ({ id: x.id, created: true }));
-  return { ok: ids.length - failed, failed, made: ids.length, names: ids.map((id) => Entities.get(id)?.name).filter(Boolean), error: failed ? last?.message || 'The AI left some of them out.' : '', changes, ...(draw ? { sheets: art } : {}) };
+  return { ok: ids.length - failed, failed, made: ids.length, names: ids.map((id) => Entities.get(id)?.name).filter(Boolean), error: failed ? last?.message || 'The AI left some of them out.' : '', changes, ...(draw ? { sheets: art } : {}), copy: !!sheets && !draw };
 }

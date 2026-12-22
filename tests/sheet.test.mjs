@@ -59,10 +59,28 @@ test('splits six views when panels nearly touch, touch, and carry faint specks',
   six.forEach(([a, b], i) => assert.ok(cuts[i] * w <= a + 2 && cuts[i + 1] * w >= b - 2, `segment ${i}: ${cuts.map((c) => Math.round(c * w))}`));
 });
 
-test('an unattended split needs six real views', () => {
-  const six = [[10, 40], [60, 90], [110, 140], [160, 190], [210, 240], [262, 320, 30]];
-  assert.deepEqual(splitViews(sheet(330, 120, six)).map((v) => v.slot), ['Front', 'Left', 'Right', 'Three-quarter', 'Back', 'Close-up']);
-  assert.equal(splitViews(sheet(330, 120, six.slice(0, 4))), null, 'four figures are not cut into six');
-  assert.equal(splitViews(sheet(330, 120, [[2, 5, 80], ...six.slice(1)])), null, 'a stray piece is not a view');
-  assert.equal(splitViews(sheet(330, 120, [])), null);
+const six = [[10, 40], [60, 90], [110, 140], [160, 190], [210, 240], [262, 320, 30]];
+const NAMES = ['Front', 'Left', 'Right', 'Three-quarter', 'Back', 'Close-up'];
+const box = (img, x0, y0, x1, y1, t = 2) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (x < x0 + t || x > x1 - t || y < y0 + t || y > y1 - t) img.data.set([60, 60, 60, 255], (y * img.width + x) * 4); return img; };
+const slots = (img) => { const r = splitViews(img); return [r.found, r.views.map((v) => v.slot)]; };
+
+test('an unattended split finds six views, also with divider lines or panel frames', () => {
+  assert.deepEqual(slots(sheet(330, 120, six)), [6, NAMES]);
+  const lined = sheet(330, 120, six); for (const x of [50, 100, 150, 200, 250]) box(lined, x, 0, x + 1, 119);
+  assert.deepEqual(slots(lined), [6, NAMES]);
+  const framed = sheet(330, 120, six); [0, 50, 100, 150, 200, 250].forEach((x, i, a) => box(framed, x + 2, 2, (a[i + 1] || 328) - 2, 117));
+  const r = splitViews(framed); assert.equal(r.found, 6); assert.ok(r.views[0].img.width < 42, 'the frame is not part of the view');
+});
+
+test('views that share a column, or stand in two rows, still come apart', () => {
+  // Back's arm reaches over the close-up's shoulder without touching it.
+  const over = sheet(330, 120, six); for (let y = 12; y < 18; y++) for (let x = 240; x < 275; x++) over.data.set([40, 50, 90, 255], (y * 330 + x) * 4);
+  assert.deepEqual(slots(over), [6, NAMES]);
+  const rows = sheet(160, 250, []); for (const top of [10, 135]) for (const l of [10, 60, 110]) for (let y = top; y < top + 100; y++) for (let x = l; x < l + 30 + (top > 100 ? 5 : 0); x++) rows.data.set([40, 50, 90, 255], (y * 160 + x) * 4);
+  const r = splitViews(rows); assert.equal(r.found, 6); assert.ok(r.views[3].img.width > r.views[2].img.width, 'top row first');
+});
+
+test('a drawing with another number of views gives only its Front', () => {
+  assert.deepEqual(slots(sheet(330, 120, six.slice(0, 4))), [4, ['Front']]);
+  assert.deepEqual(slots(sheet(330, 120, [])), [0, []]);
 });
