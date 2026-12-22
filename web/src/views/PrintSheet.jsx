@@ -4,7 +4,7 @@ import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Say } from '../ui/names.jsx';
 import { gearOf, picOf } from './Gear.jsx';
-import { portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
+import { lookRows, LookColor, portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
 import { Wielders } from './Gear.jsx';
 import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
@@ -45,6 +45,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
           <div className="ps-card-h">Profile</div>
           <div className="ps-facts">
             {infoFields.filter((f) => f.t !== 'colors').map((f) => <div key={f.k} className={'ps-fact' + (wide(f, d[f.k]) ? ' w' : '')}><small>{f.label}</small><b><Value f={f} v={d[f.k]} /></b></div>)}
+            {isChar && lookRows(d).filter((r) => !r.loose).map((r) => <div key={r.label} className={'ps-fact' + (r.text?.length > 24 ? ' w' : '')}><small>{r.label}</small><b><LookColor r={r} /></b></div>)}
           </div>
           {groups.map((g) => (
             <div key={g || '_'}>

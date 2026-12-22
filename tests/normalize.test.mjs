@@ -15,7 +15,7 @@ test('AI-shaped character data is coerced to schema shapes', () => {
   assert.deepEqual(d.affiliation, ['f1']);
   assert.equal(d.origin, 'l1');
   assert.equal(d.hair, 'red; spiky');
-  assert.deepEqual(d.palette.map((c) => c.hex), ['#ff0000', '#888888', '#00ff00']);
+  assert.deepEqual(d.palette.map((c) => c.hex), ['#b3262c', '#ff0000', '#00ff00']);
   assert.equal(d.outfits[0].name, 'School uniform');
   assert.ok(d.outfits[0].id);
   assert.deepEqual(d.traits, ['bold', '3']);
@@ -25,7 +25,7 @@ test('AI-shaped character data is coerced to schema shapes', () => {
 });
 
 test('valid data passes through unchanged', () => {
-  const data = { aliases: ['Kai'], palette: [{ hex: '#112233', name: 'ink' }], outfits: [{ id: 'o1', name: 'Coat', colors: [], image: [] }], views: [{ slot: 'Front', asset: 'a1' }] };
+  const data = { aliases: ['Kai'], palette: [{ part: 'Hair', hex: '#112233', name: 'ink' }], outfits: [{ id: 'o1', name: 'Coat', colors: [], image: [] }], views: [{ slot: 'Front', asset: 'a1' }] };
   assert.deepEqual(normalizeData('character', data), data);
   assert.deepEqual(normalizeData('chapter', { pages: [1] }), { pages: [1] });
 });

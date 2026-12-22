@@ -1,5 +1,6 @@
 // What "write with AI" means where the user already typed something: their text is the idea to build on.
 import { isEmpty } from './schema.js';
+import { changeColors, fillColors, missingParts } from './palette.js';
 
 export const EXPAND_RULE = "Text that is already there is the author's own idea. Build on it: keep every fact, name and intent in it, fix the wording, add the specifics it is missing and make it fit the story. Never drop, replace or contradict it, and never return less than the author wrote, except where a short field has a length limit.";
 
@@ -41,6 +42,7 @@ export function keepWritten(e, sec, patch, { asked } = {}) {
     const cur = d[f.k], next = out[f.k];
     if (!(f.k in out) || isEmpty(cur)) continue;
     if (isEmpty(next)) { delete out[f.k]; continue; }
+    if (f.parts) { out[f.k] = (asked ? changeColors : fillColors)(cur, next); continue; }
     if (f.t === 'list') { if (f.k !== 'relations' && !f.of.some((s) => s.t === 'images')) out[f.k] = mergeItems(cur, next, { drop: asked }); }
     else if (asked) continue;
     else if (['select', 'ref', 'num'].includes(f.t)) delete out[f.k]; // a choice has nothing to expand
@@ -51,7 +53,7 @@ export function keepWritten(e, sec, patch, { asked } = {}) {
 }
 
 // Fields a single "expand" makes sense on.
-export const canWrite = (f, value) => !f.manual && !['images', 'unlock'].includes(f.t) && (isEmpty(value) || !['select', 'ref', 'refs', 'num', 'colors'].includes(f.t));
+export const canWrite = (f, value) => (f.parts && !isEmpty(value) ? missingParts({ palette: value }).length > 0 :  !f.manual && !['images', 'unlock'].includes(f.t) && (isEmpty(value) || !['select', 'ref', 'refs', 'num', 'colors'].includes(f.t)));
 export const sectionOf = (sections, k) => sections.find((s) => s.fields.some((f) => f.k === k));
 
 // ---------- Text outside the record sections ----------

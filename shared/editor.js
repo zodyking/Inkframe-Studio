@@ -1,5 +1,6 @@
 // Pure video-editor logic shared by the editor UI, the renderer and the director agent:
 // output presets, captions (on-screen transcript), titles, transitions and cut operations.
+import { signatureHex } from './palette.js';
 import { timeline, lineLength, fitDurations, MIN_SHOT } from './director.js';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -56,7 +57,7 @@ function hashHue(s) { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.ch
 const hsl = (h, s, l) => { s /= 100; l /= 100; const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return toHex([0, 8, 4].map((n) => 255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))))); };
 // Smart color: the character's signature color made legible, else a stable hue from their id.
 export function smartColor(ch) {
-  const sig = (ch?.data?.palette || []).map((p) => (typeof p === 'string' ? p : p?.hex)).find((x) => hex(x));
+  const sig = signatureHex(ch?.data);
   return (sig && legible(sig)) || (ch ? hsl(hashHue(ch.id), 75, 74) : '#ffffff');
 }
 export function speakerColor(cfg, speakerId, ents, override) {

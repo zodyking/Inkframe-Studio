@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Eye, FileDown } from 'lucide-react';
+import { CORE_PARTS, lockedOf, missingParts, partLabel } from '@shared/palette.js';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
 import { paramFacts } from '@shared/params.js';
 import { relationText } from '@shared/relations.js';
@@ -180,7 +181,7 @@ function useAppearances(id) {
 }
 
 // Short fields that sit in the side panel instead of the article.
-const CHAR_INFO = ['aliases', 'role', 'species', 'gender', 'age', 'birthday', 'status', 'origin', 'affiliation', 'occupation', 'height', 'palette'];
+const CHAR_INFO = ['aliases', 'role', 'species', 'gender', 'age', 'birthday', 'status', 'origin', 'affiliation', 'occupation', 'height'];
 const SHORT = ['text', 'select', 'ref', 'refs', 'tags', 'num'];
 const infoKeys = (type) => new Set(fieldsOf(type).filter((f) => (type === 'character' ? CHAR_INFO.includes(f.k) : [...SHORT, 'colors'].includes(f.t) && !f.quote)).map((f) => f.k));
 
@@ -197,6 +198,17 @@ export function Value({ f, v }) {
 const Swatches = ({ list, named }) => <span className="swatches">{list.map((c, i) => named && c.name
   ? <span key={i} className="chip sw-chip"><span className="swatch" style={{ background: c.hex }} />{c.name}</span>
   : <span key={i} title={c.name} className="sw" style={{ background: c.hex, width: 18, height: 18, borderRadius: 5 }} />)}</span>;
+
+// Side panel rows for hair, eyes, skin and any other body color. A part with no locked color shows what is written.
+export function lookRows(d) {
+  const locked = lockedOf(d), loose = (d.palette || []).filter((c) => !c.part), open = missingParts(d);
+  return [
+    ...CORE_PARTS.map((p) => { const c = locked.find((x) => x.part === p); return c ? { label: partLabel(p), c } : open.includes(p) && d[p.toLowerCase()] ? { label: partLabel(p), text: d[p.toLowerCase()] } : null; }),
+    ...locked.filter((c) => !CORE_PARTS.includes(c.part)).map((c) => ({ label: partLabel(c.part), c })),
+    loose.length && { label: partLabel(''), loose },
+  ].filter(Boolean);
+}
+export const LookColor = ({ r }) => (r.loose ? <Swatches list={r.loose} /> : r.c ? <span className="look-c"><i style={{ background: r.c.hex }} title={r.c.hex} />{r.c.name || r.c.hex}</span> : <Linked text={r.text} />);
 
 const Quotes = ({ list }) => [].concat(list).filter(Boolean).map((c, i) => <div key={i} className="quote">“{c}”</div>);
 
@@ -271,7 +283,7 @@ function Wiki({ e, onEdit }) {
   const isChar = e.type === 'character';
   const info = infoKeys(e.type);
   const infoFields = fieldsOf(e.type).filter((f) => info.has(f.k) && !isEmpty(d[f.k]));
-  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear']);
+  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear', ...(isChar ? ['palette'] : [])]);
   const params = paramFacts(e, ents);
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const debutM = app.ch[0], debutA = app.ep[0];
@@ -290,6 +302,7 @@ function Wiki({ e, onEdit }) {
           {gallery.length > 1 && <div className="thumbs">{gallery.map((g, i) => <img key={g + i} src={assetUrl(g)} className={i === pic ? 'on' : ''} onClick={() => setPic(i)} alt="" />)}</div>}</>}
         <table><tbody>
           {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td><Value f={f} v={d[f.k]} /></td></tr>)}
+          {isChar && lookRows(d).map((r) => <tr key={r.label}><th>{r.label}</th><td><LookColor r={r} /></td></tr>)}
           {groups.map((gname) => [
             gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
             ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td><ParamValue p={p} value={value} /></td></tr>),

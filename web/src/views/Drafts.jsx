@@ -227,7 +227,7 @@ function SectionDiff({ e, patch, keys, mine, pick, flip }) {
   const name = (x) => ents[x]?.name || x;
   const item = (it, i, k) => (k === 'relations' ? <div key={i}>{relationText(it, e.name, name(it.target))}</div>
     : <div key={i}><b>{it.name || it.rule || it.fact || name(it.target)}</b>{(it.description || it.detail || it.appearance) ? `: ${it.description || it.detail || it.appearance}` : ''}</div>);
-  const show = (f, v) => (f.t === 'list' ? (v || []).map((it, i) => item(it, i, f.k)) : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? x.name || x.hex : name(x))).join(' · ') : String(name(v) ?? ''));
+  const show = (f, v) => (f.t === 'list' ? (v || []).map((it, i) => item(it, i, f.k)) : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? (f.parts ? [x.part, x.name || x.hex].filter(Boolean).join(': ') : x.name || x.hex) : name(x))).join(' · ') : String(name(v) ?? ''));
   if (!keys.length) return <p className="dim">No changes suggested.</p>;
   return <div className="diff">{keys.map((k) => { const f = fields.find((x) => x.k === k); return [
     <label key={k + 'k'} className="k row"><input type="checkbox" checked={pick.has(k)} onChange={() => flip(k)} />{f.label}</label>,
