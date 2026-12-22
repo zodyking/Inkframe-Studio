@@ -71,19 +71,31 @@ test('a new character is drawn from its written look and split into six trimmed 
 test('filling blanks never draws, and a missing look is never drawn', async () => {
   drawn.length = 0;
   await writeProfile(sid, { id: make() }, ctx);
-  noLook = true; await writeProfile(sid, { id: make(), sheet: true }, ctx); noLook = false;
+  noLook = true; const none = await writeProfile(sid, { id: make(), sheet: true }, ctx); noLook = false;
+  assert.match(Object.values(none.problems)[0], /appearance was not written/);
   const art = make({ views: [{ slot: 'Front', asset: 'mine' }] }); await writeProfile(sid, { id: art, sheet: true }, ctx);
   assert.equal(drawn.length, 0); assert.deepEqual(views(art).map((v) => v.asset), ['mine']);
 });
 
-test('a failed drawing keeps the text, and a sheet that cannot be split is kept whole', async () => {
+test('a failed drawing keeps the text, and a sheet that cannot be split is kept whole with the reason', async () => {
   reply = null;
   const a = make(), r = await writeProfile(sid, { id: a, sheet: true }, ctx);
   assert.equal(r.failed, 1); assert.match(r.error, /Character sheet: .*out of credit/); assert.equal(Entities.get(a).data.backstory, 'Born at sea.');
   reply = picture(0);
   const b = make(), s = await writeProfile(sid, { id: b, sheet: true }, ctx);
-  assert.deepEqual(views(b).map((v) => v.slot), ['Sheet']); assert.equal(s.uncut[0].id, b);
+  assert.deepEqual(views(b).map((v) => v.slot), ['Sheet']); assert.match(s.problems[b], /no clear views/);
+  reply = Buffer.from('RIFFxxxxWEBP'); const c = make(), u = await writeProfile(sid, { id: c, sheet: true }, ctx); assert.equal(u.uncut[0].id, c);
+  reply = picture(5); const d = make(), f = await writeProfile(sid, { id: d, sheet: true }, ctx);
+  assert.deepEqual(views(d).map((v) => v.slot), ['Sheet', 'Front']); assert.match(f.problems[d], /5 clear views instead of 6/);
   reply = picture();
+});
+
+test('redoing a sheet replaces the views cut from the old one, unless the new one is incomplete', async () => {
+  reply = picture(5); const id = make(); await drawSheet(sid, { id }); const first = views(id).find((v) => v.slot === 'Front').asset;
+  reply = picture(); assert.equal((await drawSheet(sid, { id })).split, true);
+  const full = views(id).filter((v) => v.slot !== 'Sheet'); assert.equal(full.length, 6); assert.notEqual(full.find((v) => v.slot === 'Front').asset, first);
+  reply = picture(5); assert.match((await drawSheet(sid, { id })).why, /5 clear views/); reply = picture();
+  assert.deepEqual(views(id).filter((v) => v.slot !== 'Sheet'), full);
 });
 
 test('a new sheet does not replace views already there', async () => {

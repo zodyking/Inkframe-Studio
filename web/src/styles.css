@@ -626,6 +626,7 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .wrel .chip { margin-left: 6px; }
 /* New character */
 .warn-t { color: var(--acc); }
+button.link-t { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 .nc-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .nc-row.two { grid-template-columns: 1fr 1fr; }
 .nc-rel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

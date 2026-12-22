@@ -100,11 +100,11 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
   let done = 0, failed = 0, last;
   // Drawn while the other sections are written, since a picture takes as long as several of them.
   const draw = !!sheet && await canDraw();
-  let art, drawn, artFrom, finished = false;
+  let art, drawn, sheetError = '', artFrom, finished = false;
   const startArt = () => {
     if (!draw || art) return;
     artFrom = Date.now();
-    art = autoSheet(sid, id, signal).then((r) => { drawn = r; }, (err) => { if (!signal?.aborted) { failed++; last = new Error(`Character sheet: ${err.message}`); } })
+    art = autoSheet(sid, id, signal).then((r) => { drawn = r; sheetError = r?.why || ''; }, (err) => { if (!signal?.aborted) { failed++; sheetError = err.message; last = new Error(`Character sheet: ${err.message}`); } })
       .then(() => { finished = true; step({ done: ++done, failed }); });
   };
 
@@ -136,5 +136,5 @@ export async function writeProfile(sid, { id, concept = '', sheet }, { signal, s
   startArt();
   if (art && !finished) { step({ current: 'sheet', itemStarted: artFrom, note: 'Character sheet' }); await art; step({ current: '' }); }
   if (failed && failed === total) throw last;
-  return { ok: done - failed, failed, name: Entities.get(id)?.name, error: last?.message, uncut: drawn?.uncut || [], copy: !!sheet && !draw };
+  return { ok: done - failed, failed, name: Entities.get(id)?.name, error: last?.message, uncut: drawn?.uncut || [], problems: sheetError ? { [id]: sheetError } : {}, copy: !!sheet && !draw };
 }

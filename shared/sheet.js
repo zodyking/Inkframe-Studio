@@ -16,30 +16,77 @@ function borderPixels(img) {
   return out;
 }
 
-// Background mask (1 = background). Transparent sheets use alpha; opaque sheets flood-fill from the
-// edges over pixels close to the border colour, so white inside a figure is kept.
-export function backgroundMask(img, tol = 28) {
-  const { width: w, height: h } = img, n = w * h, bg = new Uint8Array(n);
-  const border = borderPixels(img);
-  const clear = border.filter((i) => img.data[i * 4 + 3] < 16).length;
-  if (clear > border.length * 0.6) {
-    for (let i = 0; i < n; i++) bg[i] = img.data[i * 4 + 3] < 24 ? 1 : 0;
-    return { bg, transparent: true };
-  }
-  const px = border.map((i) => at(img, i));
-  const med = [0, 1, 2].map((c) => px.map((p) => p[c]).sort((a, b) => a - b)[px.length >> 1]);
-  const stack = new Uint32Array(n); let sp = 0;
-  const push = (i) => { if (!bg[i] && (img.data[i * 4 + 3] < 16 || dist(at(img, i), med) <= tol)) { bg[i] = 1; stack[sp++] = i; } };
-  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
-  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+const spread = (bg, w, h, stack, sp, ok) => {
+  const push = (i) => { if (!bg[i] && ok(i)) { bg[i] = 1; stack[sp++] = i; } };
   while (sp) {
     const i = stack[--sp], x = i % w;
     if (x > 0) push(i - 1);
     if (x < w - 1) push(i + 1);
     if (i >= w) push(i - w);
-    if (i < n - w) push(i + w);
+    if (i < w * (h - 1)) push(i + w);
   }
-  return { bg, transparent: false, color: med };
+};
+
+// Connected shapes: a label per pixel (0 = background) and each shape's box and pixel count.
+function shapes(bg, w, h) {
+  const label = new Uint16Array(w * h), stack = new Uint32Array(w * h), parts = [];
+  for (let s = 0; s < w * h; s++) {
+    if (bg[s] || label[s] || parts.length > 65000) continue;
+    const p = { id: parts.length + 1, l: w, r: 0, t: h, b: 0, mass: 0 }; let sp = 0;
+    const push = (i) => { if (!bg[i] && !label[i]) { label[i] = p.id; stack[sp++] = i; } };
+    push(s);
+    while (sp) {
+      const i = stack[--sp], x = i % w, y = (i - x) / w;
+      p.mass++; if (x < p.l) p.l = x; if (x > p.r) p.r = x; if (y < p.t) p.t = y; if (y > p.b) p.b = y;
+      if (x > 0) push(i - 1);
+      if (x < w - 1) push(i + 1);
+      if (y > 0) push(i - w);
+      if (y < h - 1) push(i + w);
+    }
+    parts.push(p);
+  }
+  return { label, parts };
+}
+
+// Panel frames and divider lines: long, and almost all empty inside their box.
+const isRule = (p, w, h) => {
+  const pw = p.r - p.l + 1, ph = p.b - p.t + 1;
+  return (ph > h * 0.6 && pw < w * 0.012) || (pw > w * 0.6 && ph < h * 0.02) || (ph > h * 0.4 && pw > w * 0.1 && p.mass < pw * ph * 0.15);
+};
+
+// Background mask (1 = background). Transparent sheets use alpha; opaque sheets flood-fill from the
+// edges over pixels close to the border colour, so white inside a figure is kept. Drawn frames count as background.
+export function backgroundMask(img, tol = 28) {
+  const { width: w, height: h } = img, n = w * h, bg = new Uint8Array(n), stack = new Uint32Array(n);
+  const border = borderPixels(img);
+  const clear = border.filter((i) => img.data[i * 4 + 3] < 16).length, transparent = clear > border.length * 0.6;
+  let med, sp = 0;
+  const back = (i) => img.data[i * 4 + 3] < 24 || (!transparent && dist(at(img, i), med) <= tol);
+  if (transparent) for (let i = 0; i < n; i++) bg[i] = back(i) ? 1 : 0;
+  else {
+    const px = border.map((i) => at(img, i));
+    med = [0, 1, 2].map((c) => px.map((p) => p[c]).sort((a, b) => a - b)[px.length >> 1]);
+    const start = (i) => { if (!bg[i] && back(i)) { bg[i] = 1; stack[sp++] = i; } };
+    for (let x = 0; x < w; x++) { start(x); start((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { start(y * w); start(y * w + w - 1); }
+    spread(bg, w, h, stack, sp, back);
+  }
+  // A closed panel frame hides the background inside it: a solid rectangle is opened from within, then its frame dropped.
+  for (let pass = 0; pass < 4; pass++) {
+    const { label, parts } = shapes(bg, w, h), rules = new Set(parts.filter((p) => isRule(p, w, h)).map((p) => p.id));
+    sp = 0;
+    if (!transparent) for (const p of parts) {
+      const pw = p.r - p.l + 1, ph = p.b - p.t + 1, in_ = Math.ceil(Math.min(pw, ph) * 0.05);
+      if (ph < h * 0.35 || pw < w * 0.08 || p.mass < pw * ph * 0.97) continue;
+      const seed = (x, y) => { const i = y * w + x; if (!bg[i] && back(i)) { bg[i] = 1; stack[sp++] = i; } };
+      for (let x = p.l + in_; x <= p.r - in_; x++) { seed(x, p.t + in_); seed(x, p.b - in_); }
+      for (let y = p.t + in_; y <= p.b - in_; y++) { seed(p.l + in_, y); seed(p.r - in_, y); }
+    }
+    if (!rules.size && !sp) break;
+    for (let i = 0; i < n; i++) if (rules.has(label[i])) { bg[i] = 1; stack[sp++] = i; }
+    if (!transparent) spread(bg, w, h, stack, sp, back);
+  }
+  return transparent ? { bg, transparent } : { bg, transparent, color: med };
 }
 
 // Split points (normalized 0..1, including 0 and 1) between figures laid out left to right.
@@ -121,17 +168,52 @@ export function cutViews(img, a, cuts) {
   return cuts.slice(1).map((x, i) => crop(keyed, contentBox(a.bg, img.width, img.height, Math.round(cuts[i] * img.width), Math.round(x * img.width))));
 }
 
-// Split with nobody checking: [{ slot, img }], or null when the sheet doesn't clearly hold every view.
-// Reaching the count by cutting through a body, or by calling a loose arm a view, is worse than not splitting.
-export function splitViews(img) {
-  const a = backgroundMask(img), { width: w, height: h } = img, cuts = findCuts(a.bg, w, h);
-  if (cuts.length !== SHEET_VIEWS.length + 1) return null;
-  const col = new Uint32Array(w);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!a.bg[y * w + x]) col[x]++;
-  const at = cuts.map((x) => Math.round(x * w));
-  if (at.slice(1, -1).some((x) => col[x] > h * 0.08)) return null;
-  const mass = at.slice(1).map((x, i) => col.subarray(at[i], x).reduce((n, v) => n + v, 0));
-  const usual = [...mass].sort((x, y) => x - y)[mass.length >> 1];
-  if (!usual || mass.some((m) => m < usual * 0.3)) return null;
-  return cutViews(img, a, cuts).map((v, i) => ({ slot: SHEET_VIEWS[i], img: v }));
+// Figures by shape, so ones that share a column but don't touch still come apart. Returns the label of
+// every pixel's figure (0 = none) and the figures in reading order; loose bits join the figure they sit on.
+export function findFigures(bg, w, h) {
+  const { label, parts } = shapes(bg, w, h);
+  const top = parts.map((p) => p.mass).sort((a, b) => b - a).slice(0, SHEET_VIEWS.length);
+  const usual = top[top.length >> 1] || 0, main = parts.filter((p) => p.mass >= usual * 0.3 && p.mass > w * h * 0.002);
+  const near = w * 0.01, owner = new Uint16Array(parts.length + 1);
+  const away = (a, b) => Math.max(a.l - b.r, b.l - a.r, a.t - b.b, b.t - a.b);
+  main.forEach((p) => { p.box = { ...p }; });
+  // Rows first (a figure starting below another row's feet), then left to right.
+  const rows = [];
+  for (const p of [...main].sort((a, b) => a.t - b.t)) { const r = rows.at(-1); if (r && p.t < r.end) { r.list.push(p); r.end = Math.min(r.end, p.b); } else rows.push({ list: [p], end: p.b }); }
+  const figures = rows.flatMap((r) => r.list.sort((a, b) => a.l + a.r - b.l - b.r));
+  figures.forEach((p, i) => { owner[p.id] = i + 1; });
+  for (const p of parts) {
+    if (owner[p.id]) continue;
+    let k = -1; figures.forEach((f, i) => { if (away(p, f) <= near && (k < 0 || away(p, f) < away(p, figures[k]))) k = i; });
+    if (k < 0) continue;
+    owner[p.id] = k + 1; const b = figures[k].box;
+    b.l = Math.min(b.l, p.l); b.r = Math.max(b.r, p.r); b.t = Math.min(b.t, p.t); b.b = Math.max(b.b, p.b);
+  }
+  return { label: label.map((x) => owner[x]), figures: figures.map((f) => f.box) };
 }
+
+// Split with nobody checking: { views: [{ slot, img }], found }. All six views, or only the Front when the
+// drawing holds a different number: cutting through a body to reach six is worse than leaving it.
+export function splitViews(img) {
+  const a = backgroundMask(img), { width: w, height: h } = img, n = SHEET_VIEWS.length;
+  const { label, figures } = findFigures(a.bg, w, h);
+  const cut = (i) => {
+    const own = label.map((x) => (x === i + 1 ? 0 : 1)), f = figures[i];
+    const keyed = keyOut({ data: new Uint8ClampedArray(img.data), width: w, height: h }, own, a.color);
+    return { slot: SHEET_VIEWS[i], img: crop(keyed, contentBox(own, w, h, f.l, f.r + 1)) };
+  };
+  if (figures.length === n) return { views: figures.map((_, i) => cut(i)), found: n };
+  // Fewer shapes than views: some may just touch, so try straight cuts where hardly anything is in the way.
+  if (figures.length && figures.length < n) {
+    const cuts = findCuts(a.bg, w, h), at = cuts.map((x) => Math.round(x * w)), col = new Uint32Array(w);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!a.bg[y * w + x]) col[x]++;
+    const mass = at.slice(1).map((x, i) => col.subarray(at[i], x).reduce((s, v) => s + v, 0)), usual = [...mass].sort((x, y) => x - y)[mass.length >> 1];
+    if (cuts.length === n + 1 && at.slice(1, -1).every((x) => col[x] <= h * 0.08) && mass.every((m) => m >= usual * 0.3)) return { views: cutViews(img, a, cuts).map((v, i) => ({ slot: SHEET_VIEWS[i], img: v })), found: n };
+    // A front view stands alone: no wider than it is tall, or it is several people joined up.
+    const f = figures[0];
+    if (figures.length > 1 && f.r - f.l < f.b - f.t) return { views: [cut(0)], found: figures.length };
+  }
+  return { views: [], found: figures.length };
+}
+
+export const splitProblem = (found) => (found === SHEET_VIEWS.length ? '' : `The image has ${found || 'no'} clear view${found === 1 ? '' : 's'} instead of ${SHEET_VIEWS.length}. Redo it or split it by hand.`);

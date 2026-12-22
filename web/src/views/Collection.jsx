@@ -72,7 +72,7 @@ function NewCast({ onClose }) {
   const [prompt, setPrompt] = useState('');
   const [count, setCount] = useState('');
   const [full, setFull] = useState(false);
-  const [sheets, setSheets] = useState(false);
+  const [sheets, setSheets] = useState(true);
   const [price, setPrice] = useState({});
   useEffect(() => { api.get('/sheet-price').then(setPrice).catch(() => {}); }, []);
   const n = Math.min(30, Math.max(0, +count || 0)), usd = (x) => `$${x.toFixed(2)}`;

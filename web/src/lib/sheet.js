@@ -1,5 +1,5 @@
 // Browser side of character sheet splitting: load, cut, and hand back PNG files.
-import { backgroundMask, findCuts, contentBox, keyOut, crop, cutViews, splitViews, SHEET_VIEWS } from '../../../shared/sheet.js';
+import { backgroundMask, findCuts, contentBox, keyOut, crop, cutViews, splitViews, splitProblem, SHEET_VIEWS } from '../../../shared/sheet.js';
 import { api, assetUrl } from './api.js';
 
 export { SHEET_VIEWS };
@@ -25,15 +25,14 @@ const toBlob = ({ data, width, height }, type = 'image/png') => {
 // Cut a sheet into transparent PNG blobs, one per segment.
 export const cutSheet = (img, a, cuts) => Promise.all(cutViews(img, a, cuts).map(toBlob));
 
-// Split a sheet the server could not read (WebP) and fill the character's views. False when it can't be split.
+// Split a sheet the server could not read (WebP) and fill the character's views. Returns what is wrong with it, if anything.
 export async function splitInto(sid, id, asset) {
-  const parts = splitViews(await loadImage(assetUrl(asset)));
-  if (!parts) return false;
-  for (const { slot, img } of parts) {
+  const { views, found } = splitViews(await loadImage(assetUrl(asset)));
+  for (const { slot, img } of views) {
     const a = await api.upload(sid, new File([await toBlob(img)], `${slot}.png`, { type: 'image/png' }));
     await api.post(`/series/${sid}/attach`, { id, slot, asset: a.id });
   }
-  return true;
+  return splitProblem(found);
 }
 
 // One figure: key out and trim.

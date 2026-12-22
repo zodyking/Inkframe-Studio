@@ -238,8 +238,9 @@ export function Images({ f, value, onChange, entity, part }) {
       }
       if (f.sheet && slot === 'Sheet') {
         // Split on arrival; the split dialog opens only when that fails or there are views to replace.
-        if (r.split || (r.fresh && await splitInto(sid, entity.id, r.asset).catch(() => false))) fillLook((await api.get(`/entities/${entity.id}`)).data.views);
-        else setSplit(r.asset);
+        const why = r.unread ? await splitInto(sid, entity.id, r.asset).catch((e) => e.message) : r.why;
+        if (r.fresh && !why) fillLook((await api.get(`/entities/${entity.id}`)).data.views);
+        else { if (why) toast(why, 'warn'); setSplit(r.asset); }
       }
       else if (f.sheet && r.asset) {
         // Single views come back keyed and trimmed, same as split views.
