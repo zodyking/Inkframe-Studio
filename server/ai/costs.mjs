@@ -3,7 +3,7 @@ import { Entities, Settings } from '../db.mjs';
 import { planJobs, frames, mediumOf, lineSeconds, frameAspect, clipLines, speechSeconds } from '../../shared/director.js';
 import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds } from '../../shared/budget.js';
 import { gridGroups, wordless } from '../../shared/shots.js';
-import { route, listModels } from './providers.mjs';
+import { route, listModels, PROVIDERS } from './providers.mjs';
 
 // ---------- Rates ----------
 const rateKey = (...x) => x.join('|');
@@ -19,6 +19,14 @@ const learned = (key) => { const r = Settings.get('rates', {})[key]; return r?.u
 export const imageKey = (model, res) => rateKey('image', model, res || '1K');
 export const clipKey = (model, res, sound) => rateKey('video', model, res || '', sound ? 'sound' : 'silent');
 export const imageRate = (model, res = '1K') => learned(imageKey(model, res)) ?? imagePrice(model, res);
+
+// One character sheet: { each } in dollars, null when the price is not known. Nothing when no image service is connected.
+export async function sheetRate() {
+  const rt = await route('imageChar');
+  if (!rt) return {};
+  const maker = { gemini: 'google' }[rt.provider] || rt.provider;
+  return { model: rt.model, each: PROVIDERS[rt.provider].local ? 0 : imageRate(rt.model) ?? imagePrice(`${maker}/${rt.model}`) };
+}
 
 // ---------- Money spent on a chapter or episode ----------
 export const spentOn = (id) => Settings.get(`spend:${id}`, 0);

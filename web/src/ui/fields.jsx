@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Plus, X, Trash2, Copy, ChevronDown, ChevronRight, Upload, Sparkles, ImagePlus, ArrowUp, Scissors } from 'lucide-react';
 import SheetSplit from './SheetSplit.jsx';
+import { copyPrompt } from '../lib/copyprompt.js';
 import { cutout } from '../lib/sheet.js';
 import { TYPES, kindFromName, isId, isEmpty } from '@shared/schema.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
@@ -164,17 +165,6 @@ function ListField({ f, value, onChange, entity }) {
 const OLD_SLOTS = { Face: 'Close-up', Side: 'Left' };
 
 // Clipboard gets the prompt and the reference image together, ready to paste into ChatGPT.
-async function copyWithImage(text, url) {
-  let png = await (await fetch(url)).blob();
-  if (png.type !== 'image/png') {
-    const bmp = await createImageBitmap(png), c = document.createElement('canvas');
-    c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
-    png = await new Promise((ok) => c.toBlob(ok, 'image/png'));
-  }
-  await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'image/png': png })]);
-}
-
-// Force a transparent, trimmed PNG for character art (generated or imported).
 const keyed = async (src, name) => {
   const blob = await cutout(src).catch(() => null);
   return blob && new File([blob], `${name}.png`, { type: 'image/png' });
@@ -234,14 +224,7 @@ export function Images({ f, value, onChange, entity, part }) {
     const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part };
     if (!canGen) {
       // No image provider (e.g. ChatGPT sign-in): hand the prompt over for use in ChatGPT.
-      try {
-        const job = await api.post(`/series/${sid}/image/preview`, body);
-        const ref = job.refs?.[0];
-        const withImage = ref && (await copyWithImage(job.prompt, assetUrl(ref)).then(() => true, () => false));
-        if (!withImage) await navigator.clipboard.writeText(job.prompt);
-        const refSlot = entity.data?.likeness?.some((x) => x?.asset === ref) ? 'likeness' : value.find((v) => v.asset === ref)?.slot || 'reference';
-        toast(withImage ? `Prompt and ${refSlot} ${refSlot === 'likeness' ? 'photo' : 'image'} copied` : ref ? `Prompt copied. Attach the ${refSlot} ${refSlot === 'likeness' ? 'photo' : 'view'}.` : 'Prompt copied to clipboard');
-      } catch (e) { toast(e.message, 'error'); }
+      try { toast(await copyPrompt(sid, body, entity.data, value)); } catch (e) { toast(e.message, 'error'); }
       return;
     }
     setBusy(slot || '__g');
@@ -253,7 +236,11 @@ export function Images({ f, value, onChange, entity, part }) {
         onChange([...value, { asset: a.id }]);
         return;
       }
-      if (f.sheet && slot === 'Sheet') setSplit(r.asset);
+      if (f.sheet && slot === 'Sheet') {
+        // Split on arrival; the split dialog opens only when that fails or there are views to replace.
+        if (r.split || (r.fresh && await splitInto(sid, entity.id, r.asset).catch(() => false))) fillLook((await api.get(`/entities/${entity.id}`)).data.views);
+        else setSplit(r.asset);
+      }
       else if (f.sheet && r.asset) {
         // Single views come back keyed and trimmed, same as split views.
         const fl = await keyed(assetUrl(r.asset), `${entity.name} ${slot}`);

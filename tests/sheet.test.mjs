@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backgroundMask, findCuts, contentBox, keyOut } from '../web/src/lib/sheet.js';
+import { backgroundMask, findCuts, contentBox, keyOut, splitViews } from '../shared/sheet.js';
 
 // White sheet with dark figures at the given column ranges; each figure has a white "eye" inside.
 function sheet(w, h, figs, alpha = false) {
@@ -57,4 +57,12 @@ test('splits six views when panels nearly touch, touch, and carry faint specks',
   const cuts = findCuts(m.bg, w, h, 6);
   assert.equal(cuts.length, 7);
   six.forEach(([a, b], i) => assert.ok(cuts[i] * w <= a + 2 && cuts[i + 1] * w >= b - 2, `segment ${i}: ${cuts.map((c) => Math.round(c * w))}`));
+});
+
+test('an unattended split needs six real views', () => {
+  const six = [[10, 40], [60, 90], [110, 140], [160, 190], [210, 240], [262, 320, 30]];
+  assert.deepEqual(splitViews(sheet(330, 120, six)).map((v) => v.slot), ['Front', 'Left', 'Right', 'Three-quarter', 'Back', 'Close-up']);
+  assert.equal(splitViews(sheet(330, 120, six.slice(0, 4))), null, 'four figures are not cut into six');
+  assert.equal(splitViews(sheet(330, 120, [[2, 5, 80], ...six.slice(1)])), null, 'a stray piece is not a view');
+  assert.equal(splitViews(sheet(330, 120, [])), null);
 });

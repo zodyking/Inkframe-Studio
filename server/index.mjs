@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
 import { writeCast } from './ai/cast.mjs';
+import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
@@ -18,7 +19,7 @@ import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
-import { estimateFor, spend } from './ai/costs.mjs';
+import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
 import { cutout } from '../shared/workflow.js';
 
@@ -55,6 +56,7 @@ on('DELETE', '/api/series/:id', ({ p }) => (Series.remove(p.id), { ok: true }));
 
 // --- Records
 on('POST', '/api/series/:id/entities', ({ p, b }) => Entities.create(p.id, b.type, b.name, b.data));
+on('GET', '/api/entities/:id', ({ p, res }) => Entities.get(p.id) || (send(res, 404, { error: 'missing' }), undefined));
 on('PUT', '/api/entities/:id', ({ p, b, res }) => { const r = Entities.update(p.id, b, { expect: b.expect }); if (r.error === 'conflict') { send(res, 409, r); return; } return r; });
 on('DELETE', '/api/entities/:id', ({ p }) => (Entities.remove(p.id), { ok: true }));
 on('GET', '/api/entities/:id/history', ({ p }) => Entities.history(p.id));
@@ -95,6 +97,7 @@ on('PUT', '/api/providers/:id', ({ p, b }) => {
 });
 on('GET', '/api/providers/:id/models', ({ p, q }) => listModels(p.id, q.get('refresh'), TASKS[q.get('task')]?.cap || q.get('cap') || 'text'));
 on('POST', '/api/providers/:id/test', async ({ p }) => { const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
+on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/route/:task', ({ p }) => route(p.task));
 on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
 on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
@@ -128,7 +131,7 @@ on('POST', '/api/series/:id/attach', ({ b }) => (attach(b, b.asset), { ok: true 
 on('POST', '/api/series/:id/world/plan', ({ p, b }) => planWorld(p.id, b));
 // --- Background AI tasks. Every slow AI call runs through the queue so pages never wait on it.
 const WORK = {
-  image: { lane: 'image', run: async (sid, b, x) => { const r = await generateFor(sid, b, x.signal); if (b.frame) spend(b.id, r.cost); return r; } },
+  image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); const r = await generateFor(sid, b, x.signal); if (b.frame) spend(b.id, r.cost); return r; } },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
     const r = await image({ task: 'imageWorld', prompt: b.prompt, aspect: b.aspect || '16:9', signal: x.signal });

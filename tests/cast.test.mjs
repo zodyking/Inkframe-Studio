@@ -22,7 +22,7 @@ const srv = createServer((req, res) => {
       out = { affiliation: group, characters: [...(from ? [] : [{ name: 'Kaito' }]), ...Array.from({ length: n }, (_, i) => ({ name: `Ren ${from + i + 1}`, gender: 'male', age: 20 + i, role: 'nobody', concept: 'A gate guard.', relations: i === 1 ? [{ target: `Ren ${from + 1}`, is: 'Brother' }] : [] }))].slice(0, n) };
     } else if (/^You write characters/.test(sys)) {
       const names = [...usr.matchAll(/^- (.+?):/gm)].map((m) => m[1]).filter((n) => { if (n !== skip) return true; skip = ''; return false; });
-      out = { characters: names.map((name) => ({ name, role: 'Protagonist', summary: 'Stands at a gate.', hair: 'Black', eyes: 'Dark', build: 'Average', traits: ['Dull and always slightly tired'], goals: 'Nap', speech: 'Flat', backstory: 'Grew up nearby.', voiceDesc: 'Quiet', outfits: [{ name: 'Uniform' }], abilities: [{ name: 'Basic spear' }] })) };
+      out = { characters: names.map((name) => ({ name, role: 'Protagonist', summary: 'Stands at a gate.', hair: 'Black', eyes: 'Dark', build: 'Average', traits: ['Dull and always slightly tired'], goals: 'Nap', speech: 'Flat', backstory: 'Grew up nearby.', voiceDesc: 'Quiet', outfits: [{ name: 'Uniform' }, { name: 'Festival robe' }], abilities: [{ name: 'Basic spear' }] })) };
     } else if (/^Shorten/.test(sys)) out = Object.fromEntries([...usr.matchAll(/^(\d+)\./gm)].map((m) => [m[1], 'Tired']));
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(out) }, finish_reason: 'stop' }], usage: {} }));
@@ -44,7 +44,7 @@ test('one brief makes the asked number of distinct, plain characters in the exis
   const list = cast();
   assert.deepEqual([r.made, r.ok, r.failed, list.length], [7, 7, 0, 7]); // Kaito was taken, Ren 3 was left out once
   assert.equal(new Set(list.map((c) => c.name)).size, 7);
-  for (const c of list) { assert.equal(c.data.role, 'Background'); assert.equal(c.data.gender, 'Male'); assert.deepEqual(c.data.affiliation, [ash.id]); assert.deepEqual(c.data.traits, ['Tired']); assert.ok(c.data.outfits.length && c.data.abilities.length); }
+  for (const c of list) { assert.equal(c.data.role, 'Background'); assert.equal(c.data.gender, 'Male'); assert.deepEqual(c.data.affiliation, [ash.id]); assert.deepEqual(c.data.traits, ['Tired']); assert.equal(c.data.outfits.length, 1); assert.ok(!c.data.abilities?.length); }
   assert.equal(Entities.byType(sid, 'faction').length, 1);
   assert.equal(asked.filter((x) => /^Shorten/.test(x.sys)).length <= 3, true); // shortened together, not one by one
   assert.ok(asked.some((x) => x.usr.includes('Fire keepers.') && x.usr.includes('White ash')));

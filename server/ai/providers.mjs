@@ -361,6 +361,7 @@ export async function image({ task = 'image', prompt, refs = [], aspect = '1:1',
     const ar = pickAspect(aspect, prm.aspect_ratio?.values); if (ar) body.aspect_ratio = ar;
     if (refs.length && maxRefs) body.input_references = refs.slice(0, maxRefs).map((x) => ({ type: 'image_url', image_url: { url: `data:${x.mime};base64,${x.b64}` } }));
     if (transparent && alpha) Object.assign(body, { background: 'transparent', output_format: 'png' });
+    else if (transparent && prm.output_format?.values?.includes?.('png')) body.output_format = 'png';
     const r = await jfetch(`${p.base}/images`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' }, body: JSON.stringify(body) });
     cost = +r.usage?.cost || 0;
     for (const d of r.data || []) out.push(d.b64_json ? { mime: d.media_type || 'image/png', buf: Buffer.from(d.b64_json, 'base64') } : await fetchMedia(d.url));

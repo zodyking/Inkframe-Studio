@@ -7,8 +7,10 @@ import { ESSENTIALS, placeholder } from '../../shared/profile.js';
 import { entityBlock } from '../../shared/compile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { draft, fitDraft } from './media.mjs';
+import { autoSheet, canDraw } from './sheets.mjs';
 
-const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['abilities', 'forms'], ['story', 'voice'], ['bonds']];
+// Abilities are left to the user: the Abilities tab writes them on request.
+const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['forms'], ['story', 'voice'], ['bonds']];
 // Rightly empty for some characters, so not worth asking for twice.
 const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relations']);
 const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
@@ -28,7 +30,7 @@ async function writeExtras(sid, id, about, signal) {
   const len = (k) => lenOf('item', k, fieldOf('item', k));
   const kinds = fieldOf('item', 'kind').opts;
   const shape = [
-    wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}","abilities":[{"name":"1-4 words","description":"1 sentence","limits":"${lenOf('item', 'abilities.limits')}"}]}] (1-3 items this character carries or fights with)`,
+    wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}"}] (1-3 items this character carries or fights with)`,
     params.length && `"params": {${params.map((p) => `"${p.name}": ${p.data.kind === 'many' ? '[strings]' : p.data.kind === 'number' ? 'number' : 'string, 1-3 words'}${p.data.options.length ? ` from ${p.data.options.join('|')}` : ''}`).join(', ')}}`,
   ].filter(Boolean).join(',\n');
   const s = Series.get(sid);
@@ -40,7 +42,7 @@ async function writeExtras(sid, id, about, signal) {
   for (const it of wantGear && Array.isArray(out.gear) ? out.gear.slice(0, 3) : []) {
     const name = typeof it?.name === 'string' ? it.name.trim() : '';
     if (!name) continue;
-    const { name: _, id: _id, owner, images, gear: _g, ...rest } = it;
+    const { name: _, id: _id, owner, images, abilities, gear: _g, ...rest } = it;
     const data = normalizeData('item', rest);
     if (!kinds.includes(data.kind)) data.kind = 'Other';
     gear.push({ name: name.split(/\s+/).slice(0, 6).join(' '), data: await fitDraft({ type: 'item', data: {} }, data, { signal }) });
@@ -66,7 +68,8 @@ async function writeExtras(sid, id, about, signal) {
   });
 }
 
-export async function writeProfile(sid, { id, concept = '' }, { signal, step }) {
+// sheet: also draw the character sheet and split it into views, once the look and outfit are written.
+export async function writeProfile(sid, { id, concept = '', sheet }, { signal, step }) {
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
   const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
@@ -88,13 +91,25 @@ export async function writeProfile(sid, { id, concept = '' }, { signal, step }) 
     return tx(() => {
       const cur = Entities.get(id); if (!cur) throw gone();
       const add = Object.fromEntries(Object.entries(rest).filter(([k, v]) => only.includes(k) && !isEmpty(v) && isEmpty(cur.data[k])));
+      if (add.outfits) add.outfits = add.outfits.slice(0, 1);
       Entities.update(id, { name: name && placeholder(cur.name) ? name : cur.name, data: materializeRefs(sid, 'character', { ...cur.data, ...add }, 'ai') }, { source: 'ai' });
       return Object.keys(add).length;
     });
   };
 
   let done = 0, failed = 0, last;
-  step({ total: todo.length, done: 0 });
+  // Drawn while the other sections are written, since a picture takes as long as several of them.
+  const draw = !!sheet && await canDraw();
+  let art, drawn, artFrom, finished = false;
+  const startArt = () => {
+    if (!draw || art) return;
+    artFrom = Date.now();
+    art = autoSheet(sid, id, signal).then((r) => { drawn = r; }, (err) => { if (!signal?.aborted) { failed++; last = new Error(`Character sheet: ${err.message}`); } })
+      .then(() => { finished = true; step({ done: ++done, failed }); });
+  };
+
+  const total = todo.length + (draw ? 1 : 0);
+  step({ total, done: 0 });
   for (const ids of todo) {
     const extras = ids === 'extras';
     step({ current: extras ? 'extras' : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : ids.map((x) => secs[x].label).join(', ') });
@@ -116,7 +131,10 @@ export async function writeProfile(sid, { id, concept = '' }, { signal, step }) 
       failed++; last = err;
     }
     step({ current: '', done: ++done, failed });
+    if (ids !== 'extras' && ids.includes('look')) startArt();
   }
-  if (failed && failed === todo.length) throw last;
-  return { ok: done - failed, failed, error: last?.message };
+  startArt();
+  if (art && !finished) { step({ current: 'sheet', itemStarted: artFrom, note: 'Character sheet' }); await art; step({ current: '' }); }
+  if (failed && failed === total) throw last;
+  return { ok: done - failed, failed, name: Entities.get(id)?.name, error: last?.message, uncut: drawn?.uncut || [], copy: !!sheet && !draw };
 }
