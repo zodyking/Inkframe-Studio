@@ -59,8 +59,8 @@ export function useSlash({ token, clear, where, insert, focus, blocks }) {
   const left = () => setTimeout(() => { if (!document.activeElement?.closest?.('.slash-menu')) clear(); });
 
   const pos = open ? where() : null, W = 300;
-  const below = pos && pos.y + pos.h + 330 < innerHeight;
-  const at = pos && { left: Math.max(8, Math.min(pos.x, innerWidth - W - 8)), ...(below ? { top: pos.y + pos.h + 4 } : { bottom: innerHeight - pos.y + 4 }), width: W };
+  const under = pos ? innerHeight - pos.y - pos.h - 12 : 0, below = under > 330 || under > (pos?.y || 0) - 12;
+  const at = pos && { left: Math.max(8, Math.min(pos.x, innerWidth - W - 8)), ...(below ? { top: pos.y + pos.h + 4 } : { bottom: innerHeight - pos.y + 4 }), width: W, maxHeight: Math.min(400, below ? under : pos.y - 12) };
   const group = (it) => (cmd ? '' : it.kind === 'block' ? 'Write' : it.kind === 'ref' || blocks ? 'Insert' : '');
   const menu = at && createPortal(
     <div ref={box} className="menu slash-menu" style={{ ...at, position: 'fixed' }} onMouseDown={(e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); }}>
