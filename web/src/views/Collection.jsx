@@ -14,6 +14,7 @@ import { NameGen } from '../ui/names.jsx';
 import { RelationPick, CharacterPick } from '../ui/Relations.jsx';
 import { useJobs, LIVE } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
+import { CastLineup } from '../ui/CastLineup.jsx';
 
 export default function Collection({ types, title }) {
   const { byType, nav, sid } = useStudio();
@@ -41,6 +42,7 @@ export default function Collection({ types, title }) {
         {!wide && ai && <button className="btn" onClick={() => setSeveral(true)}><Users size={16} />Create several</button>}
         <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button>
       </div>
+      {!wide && all.length > 0 && <CastLineup chars={all} onOpen={(id) => nav(viewFor(type), id)} />}
       {casting.map((j) => <div key={j.id} className="todo-bar"><Spinner /><span className="dim small">Creating characters{j.note ? ` · ${j.note}` : ''}</span><JobBar job={j} /><button className="btn ghost sm" onClick={() => jobs.cancel(j.id)}>Stop</button></div>)}
       {facets.length > 1 && <div className="row wrap" style={{ marginBottom: 16 }}>
         <span className={'chip click' + (!filter ? ' acc' : '')} onClick={() => setFilter('')}>All {all.length}</span>
