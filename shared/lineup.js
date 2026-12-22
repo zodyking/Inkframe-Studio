@@ -1,27 +1,7 @@
 // Group lineup: every character at true relative height, clans and groups together, in a loose two-row crowd.
 import { groupOf } from './relations.js';
 import { isId } from './schema.js';
-
-const num = (s) => parseFloat(s);
-const N = '(\\d+(?:\\.\\d+)?)';
-const CM = new RegExp(`${N}(?:\\s*(?:-|–|—|to)\\s*${N})?\\s*(?:cms?|centimet(?:er|re)s?)\\b`);
-const FEET = new RegExp(`${N}[\\s-]*(?:'|feet|foot|ft\\b)[.,]?[\\s-]*(?:and\\s*)?(?:(\\d+(?:\\.\\d+)?)(?!\\s*(?:lb|kg|pound|m\\b|\\d)))?`);
-const INCHES = new RegExp(`${N}[\\s-]*(?:"|inch(?:es)?\\b|in\\b)`);
-const METERS = new RegExp(`${N}(?:\\s*(?:-|–|—|to)\\s*${N})?\\s*(?:m|met(?:er|re)s?)(?![a-z])\\s*(\\d{2})?\\b`);
-const mid = (a, b) => (b ? (num(a) + num(b)) / 2 : num(a));
-
-// Centimeters from a typed height ("178 cm", "1.78 m", 5'10", "6 ft"), or null when it holds no usable number.
-export function heightCm(text) {
-  const s = String(text ?? '').toLowerCase().replace(/[’‘′`]/g, "'").replace(/[“”″]|''/g, '"').replace(/(\d),(\d{3})(?!\d)/g, '$1$2').replace(/(\d),(\d)/g, '$1.$2');
-  if (/\b(taller|shorter|than)\b/.test(s)) return null; // relative to someone else
-  let m, cm = null;
-  if ((m = s.match(CM))) cm = mid(m[1], m[2]);
-  else if ((m = s.match(FEET))) cm = num(m[1]) * 30.48 + (m[2] && num(m[2]) < 12 ? num(m[2]) * 2.54 : 0);
-  else if ((m = s.match(METERS))) cm = mid(m[1], m[2]) * 100 + (m[3] && !m[1].includes('.') ? num(m[3]) : 0);
-  else if ((m = s.match(INCHES))) cm = num(m[1]) * 2.54;
-  else if ((m = s.match(new RegExp(`^\\D*${N}\\D*$`)))) { const n = num(m[1]); cm = n < 3 ? n * 100 : n < 9 ? n * 30.48 : n >= 40 ? n : null; }
-  return cm > 0 ? cm : null;
-}
+import { heightCm } from './height.js';
 
 const GROWTH = [[0, 50], [2, 86], [5, 110], [8, 128], [10, 138], [12, 150], [14, 160], [16, 167], [18, 170]];
 function ageOf(text) {
@@ -92,7 +72,7 @@ const GAP = 0.1; // extra room between groups
 // Where everyone stands. Lengths are in units of the tallest figure drawn (1 = full height).
 // aspectOf(character) is the width / height of their picture.
 export function lineup(chars, ents, aspectOf = () => 0.4) {
-  if (!chars.length) return { width: 0, people: [], groups: [] };
+  if (!chars.length) return { width: 0, frame: 1, people: [], groups: [] };
   const cm = Object.fromEntries(chars.map((c) => [c.id, heightCm(c.data.height) ?? guessCm(c.data)]));
   // One colossus or fairy must not shrink everyone else to dots, or vanish.
   const usual = median(Object.values(cm)), top = Math.min(Math.max(...Object.values(cm)), usual * 2.2);
@@ -119,5 +99,18 @@ export function lineup(chars, ents, aspectOf = () => 0.4) {
     if (g.name) groups.push({ name: g.name, x: (start + right) / 2, width: right - start });
     edge = right + GAP;
   }
-  return { width: edge - GAP, people, groups };
+  // The usual framing: the tallest of everyone who isn't a giant next to the rest.
+  const frame = Math.max(...chars.filter((c) => cm[c.id] <= usual * GIANT).map(h));
+  return { width: edge - GAP, frame, people, groups };
+}
+
+const GIANT = 1.35; // times the usual height
+
+// How much height the shot needs with the stretch from `lo` to `hi` in view. A giant counts once a good part of it has
+// come in and until it has almost left; `now` is the height framed so far, so the shot never hovers between the two.
+export function frameFor(plan, lo, hi, now = 0) {
+  return Math.max(plan.frame, ...plan.people.filter((p) => {
+    const inside = Math.min(p.x + p.width / 2, hi) - Math.max(p.x - p.width / 2, lo);
+    return p.height > plan.frame && inside > p.width * (p.height <= now ? 0.15 : 0.35);
+  }).map((p) => p.height));
 }

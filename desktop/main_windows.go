@@ -236,6 +236,8 @@ func run() error {
 			os.RemoveAll(l)
 		}
 	}
+	// Paint the launch screen's color from the first frame instead of a white flash (AARRGGBB).
+	os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF171A1B")
 	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(data, "WebView"), WindowOptions: web.WindowOptions{Title: "Inkframe Studio", Width: 1480, Height: 940, Center: true, IconId: 2}})
 	if w == nil {
 		return fmt.Errorf("Inkframe Studio needs the Microsoft Edge WebView2 Runtime. Install it from microsoft.com/edge/webview2 and open Inkframe Studio again.")

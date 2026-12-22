@@ -39,7 +39,7 @@ export function FieldInput({ f, value, onChange, entity, part }) {
     case 'list': return f.k === 'relations' && entity ? <RelationsField value={value || []} onChange={onChange} entity={entity} /> : <ListField f={f} value={value || []} onChange={onChange} entity={entity} />;
     case 'images': return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
     case 'unlock': return <Unlock value={value || {}} onChange={onChange} />;
-    default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder={f.auto === 'say' && entity ? autoSay(entity) : '—'} />;
+    default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} onBlur={f.measure && ((e) => { const v = f.measure(e.target.value); if (v !== e.target.value) onChange(v); })} placeholder={f.auto === 'say' && entity ? autoSay(entity) : '—'} />;
   }
 }
 

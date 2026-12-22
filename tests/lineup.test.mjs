@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { heightCm, guessCm, lineupGroups, lineup } from '../shared/lineup.js';
+import { heightCm, heightText } from '../shared/height.js';
+import { normalizeData } from '../shared/schema.js';
+import { guessCm, lineupGroups, lineup, frameFor } from '../shared/lineup.js';
 
 const near = (text, cm) => assert.ok(Math.abs(heightCm(text) - cm) < 1, `${text} -> ${heightCm(text)}, expected ${cm}`);
 
@@ -46,4 +48,27 @@ test('a colossus does not shrink the rest of the cast', () => {
   assert.ok(people.find((x) => x.id === 'a').height > 0.4);
   assert.equal(people.find((x) => x.id === 'dragon').height, 1);
   assert.deepEqual(lineup([], {}).people, []);
+});
+
+test('the shot opens up only while a giant is in it', () => {
+  const plan = lineup([...Array(12)].map((_, i) => C(`p${i}`, { height: `${165 + i} cm`, affiliation: [F(1)] })).concat(C('ape', { height: '9 m', affiliation: [F(2)] }), C('ox', { height: '8 m', affiliation: [F(2)] })), ents);
+  const ape = plan.people.find((p) => p.id === 'ape'), l = Math.min(...plan.people.slice(-2).map((p) => p.x - p.width / 2));
+  assert.ok(plan.frame < 0.5, 'framed for the ordinary cast');
+  assert.equal(frameFor(plan, 0, l - 0.01), plan.frame);
+  assert.equal(frameFor(plan, ape.x - 2, ape.x + 2), 1);
+  const peek = [ape.x + ape.width * 0.25, ape.x + 9]; // a quarter of it in view
+  const alone = { ...plan, people: [ape] };
+  assert.equal(frameFor(alone, ...peek), plan.frame, 'not yet when only an arm shows');
+  assert.equal(frameFor(alone, ...peek, 1), 1, 'still framed while it leaves');
+  const plain = lineup([C('a', { height: '198 cm' }), C('b', { height: '170 cm' }), C('c', { height: '150 cm' })], {});
+  assert.equal(plain.frame, 1, 'ordinary differences never move the camera');
+});
+
+test('heights are written in both units', () => {
+  for (const [a, b] of [['171 cm', `171 cm (5'7")`], [`165 cm (5'5")`, `165 cm (5'5")`], [`5'5"`, `165 cm (5'5")`], [`5’5” (165 cm)`, `165 cm (5'5")`], ['1.78 m', `178 cm (5'10")`], ['178', `178 cm (5'10")`], ['6 ft 1 in', `185 cm (6'1")`], ['6 feet tall', `183 cm (6'0")`], ['182.8cm', `183 cm (6'0")`], ['9 m', `900 cm (29'6")`], ['About 152 cm', `About 152 cm (5'0")`], ['170-180 cm', `170-180 cm (5'7"-5'11")`],
+    ['178 cm, 190 cm in armor', `178 cm (5'10"), 190 cm in armor`], ['12 m (dragon form)', `1200 cm (39'4") (dragon form)`], ['Tall', 'Tall'], ['3 cm taller than Goro', '3 cm taller than Goro'], ['', '']]) {
+    assert.equal(heightText(a), b, a);
+    assert.equal(heightText(b), b, `again: ${b}`);
+  }
+  assert.equal(normalizeData('character', { height: '171 cm' }).height, `171 cm (5'7")`);
 });

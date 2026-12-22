@@ -1,3 +1,4 @@
+import { heightText } from './height.js';
 import { normalizeParam } from './params.js';
 import { RELATION_KINDS, normalizeRelations } from './relations.js';
 
@@ -80,7 +81,7 @@ export const TYPES = {
       { id: 'look', label: 'Appearance', fields: [
         { k: 'concept', label: 'Concept', t: 'long', visual: 1 },
         { k: 'likeness', label: 'Likeness photo', t: 'images', source: 1 },
-        { k: 'height', label: 'Height', t: 'text', visual: 1 },
+        { k: 'height', label: 'Height', t: 'text', visual: 1, measure: heightText },
         { k: 'build', label: 'Build', t: 'text', visual: 1 },
         { k: 'face', label: 'Face', t: 'text', visual: 1 },
         { k: 'hair', label: 'Hair', t: 'text', visual: 1 },
@@ -200,7 +201,7 @@ export const TYPES = {
 const LEN = {
   character: {
     epithet: '2-4 words', aliases: '0-3 items, 1-3 words each', species: '1-2 words', age: '1-2 words, a number', birthday: '1-3 words, month and day', occupation: '1-3 words', summary: '2-3 sentences',
-    concept: '1 sentence', height: '1-3 words, e.g. 178 cm', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words', palette: '3-6 colors',
+    concept: '1 sentence', height: '1-3 words, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words', palette: '3-6 colors',
     traits: '4-6 items, 1-2 words each', goals: '1-2 words, e.g. Avenge Father', fears: '1-2 words, e.g. Deep water', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '1-2 words, e.g. Blunt', catchphrases: '1-2 lines, 2-5 words each',
     backstory: '4-8 sentences in 1-2 short paragraphs', voiceDesc: '4-10 words', voiceSample: '4-10 words, a spoken line',
     outfits: '1 item', abilities: '3-4 items', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
@@ -308,7 +309,7 @@ function colorOf(c) {
 
 function coerce(f, v) {
   switch (f.t) {
-    case 'text': case 'long': case 'select': return str(v);
+    case 'text': case 'long': case 'select': return f.measure ? f.measure(str(v)) : str(v);
     case 'num': { const n = Number(v); return v === '' || v == null || Number.isNaN(n) ? '' : n; }
     case 'tags': return (typeof v === 'string' ? v.split(/[,;\n]/) : arr(v)).map((x) => str(x).trim()).filter(Boolean);
     case 'ref': return idOf(v);
