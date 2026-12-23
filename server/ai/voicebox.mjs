@@ -73,7 +73,17 @@ export async function stop() {
   const s = await was?.catch(() => null); if (!s?.child) return;
   const gone = new Promise((r) => { s.child.once('exit', r); });
   await fetch(`${s.base}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => s.child.kill());
-  await Promise.race([gone, pause(8000)]);
+  if (await Promise.race([gone, pause(8000).then(() => true)]) !== true) return;
+  // It hangs on to its files while it closes slowly. It runs as two programs, one inside the other.
+  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(s.child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {}); else s.child.kill('SIGKILL');
+  await Promise.race([gone, pause(5000)]);
+}
+// Windows lets go of a closed program's files a little later, virus scanners later still.
+async function clear(dir) {
+  for (const end = Date.now() + 40e3; ;) {
+    try { return rmSync(dir, { recursive: true, force: true }); } catch (e) { if (Date.now() > end) throw fail(`Some voice files are still in use. Try again in a minute. (${e.code})`); }
+    await pause(1000);
+  }
 }
 const rest = () => { clearTimeout(idle); idle = setTimeout(stop, 10 * 60e3); idle.unref(); };
 
@@ -169,7 +179,7 @@ async function install({ step = () => {}, signal }) {
   step({ total: all, done: all, note: 'Ready' });
   return status();
 }
-export async function remove() { if (busy) throw fail('Voices are being set up.'); await stop(); rmSync(DIR, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); return status(); }
+export async function remove() { if (busy) throw fail('Voices are being set up.'); await stop(); await clear(DIR); return status(); }
 
 // ---------- Engines ----------
 const sized = (m) => folder(join(DIR, 'models', `models--${ENGINES[m]?.repo.replace('/', '--') || (m === 'whisper-base' ? 'openai--whisper-base' : 'openai--whisper-large-v3-turbo')}`));
@@ -212,7 +222,7 @@ export async function useCard({ kind, signal, step = () => {} }) {
   } finally { rest(); }
   return engines();
 }
-export async function dropCard() { await stop(); for (const k in CARDS) rmSync(cardDir(k), { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); return engines(); }
+export async function dropCard() { await stop(); for (const k in CARDS) await clear(cardDir(k)); return engines(); }
 
 // ---------- Speaking ----------
 const EXT = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/webm': 'webm' };
