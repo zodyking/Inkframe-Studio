@@ -111,11 +111,11 @@ export function StudioProvider({ children }) {
     setEnts((s) => ({ ...s, ...Object.fromEntries((e.linked || []).filter((x) => !pending.current[x.id]).map((x) => [x.id, x])), [e.id]: e }));
     return e;
   }, [route.sid]);
-  const remove = useCallback(async (id) => {
+  const remove = useCallback(async (id, quiet) => {
     const e = live.current[id];
     await api.del(`/entities/${id}`);
     setEnts((s) => { const n = { ...s }; delete n[id]; return n; });
-    toast(`Deleted ${e?.name || 'record'}`, 'info', { label: 'Undo', run: async () => { const h = await api.get(`/entities/${id}/history`); await api.post('/undo', { changes: [{ id, deleted: true, hist: h[0]?.id }] }); load(route.sid); } });
+    if (!quiet) toast(`Deleted ${e?.name || 'record'}`, 'info', { label: 'Undo', run: async () => { const h = await api.get(`/entities/${id}/history`); await api.post('/undo', { changes: [{ id, deleted: true, hist: h[0]?.id }] }); load(route.sid); } });
   }, [route.sid, toast, load]);
   const refresh = useCallback(async () => {
     if (isOpen(route.sid)) await load(route.sid);
@@ -176,3 +176,5 @@ export function useConnected(cap) {
   if (!settings) return false;
   return Object.values(settings.providers).some((p) => p.connected && p.caps.includes(cap));
 }
+// Only OpenRouter's models can look at pictures; ChatGPT sign-in reads text.
+export const useSight = () => !!useStudio().settings?.providers.openrouter?.connected;

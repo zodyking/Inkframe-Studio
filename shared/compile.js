@@ -8,6 +8,7 @@ import { relationText } from './relations.js';
 import { autoLines, bondLines } from './bonds.js';
 import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uniforms.js';
 import { traitFacts } from './kin.js';
+import { placeArt } from './world.js';
 import { extraLines, extraLabel } from './filler.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
@@ -55,6 +56,12 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
     if (focus === 'visual') { const w = wearing(e, g, { outfit, point }); if (w?.kind === 'uniform') out.push(['Uniform', uniformText(w.u, e, g, { mono })]); }
     if (focus === 'all') for (const x of autoLines(e, g, point)) out.push(['Automatic relationship', x]);
     if (focus === 'all') for (const u of givenTo(e, g, point)) out.push(['Uniform', uniformText(u, e, g)]);
+    if (focus !== 'visual') for (const p of Object.values(g)) {
+      if (p?.type !== 'power' || !revealed(p.data?.unlock, point)) continue;
+      const from = (p.data.factions || []).filter((id) => (d.affiliation || []).includes(id)).map((id) => g[id]?.name).filter(Boolean), uses = (p.data.users || []).includes(e.id);
+      if (uses) out.push(['Power', [p.name, p.data.summary].filter(Boolean).join(': ')]);
+      else if (from.length) out.push(['Known in their group', `${p.name} (${from.join(', ')})`]);
+    }
     if (focus === 'all' || focus === 'story') for (const r of ranksOf(e, g)) if (r.group) out.push(['Rank', `${r.name} of ${r.group.name}`]);
   }
   if (g && (focus === 'all' || focus === 'story' || focus === 'visual')) {
@@ -218,7 +225,6 @@ export function refImages(g, frame) {
     const pick = (fm?.image?.[0]) || (o?.image?.[0]) || views.find((v) => v.slot === 'Front') || views.find((v) => v.slot !== 'Sheet');
     if (pick) out.push(pick.asset || pick);
   }
-  const loc = g[frame.location];
-  if (loc?.data?.images?.[0]) out.push(loc.data.images[0].asset || loc.data.images[0]);
+  out.push(placeArt(g[frame.location], { time: frame.time, text: [frame.action, frame.summary].filter(Boolean).join(' ') }));
   return out.filter(Boolean).slice(0, 6);
 }

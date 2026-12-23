@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, ChevronsUpDown, Search, PanelLeftClose, PanelLeftOpen, ChevronRight, Check, LayoutGrid, Plus } from 'lucide-react';
 import { StudioProvider, useStudio } from './lib/store.jsx';
 import { api } from './lib/api.js';
 import { Toasts, ThemeToggle, Menu, useMenu, Boundary } from './ui/kit.jsx';
 import { TypeIcon } from './ui/icons.jsx';
-import { TYPES } from '@shared/schema.js';
+import { TYPES, CODEX } from '@shared/schema.js';
 import Assistant from './ui/Assistant.jsx';
 import Tasks from './ui/Tasks.jsx';
 import { Ring } from './ui/Flow.jsx';
@@ -12,6 +12,7 @@ import { seriesSteps } from '@shared/workflow.js';
 import { JobsProvider } from './lib/jobs.jsx';
 import DraftHost from './views/Drafts.jsx';
 import Palette from './ui/Palette.jsx';
+import Footer from './ui/Footer.jsx';
 import Home, { Assets } from './views/Home.jsx';
 import Library from './views/Library.jsx';
 import Launch from './ui/Launch.jsx';
@@ -60,6 +61,18 @@ function Crumbs({ full }) {
   </div>;
 }
 
+// Each page keeps its own place: a new one starts at the top, going back returns to where it was.
+function usePlace(key) {
+  const ref = useRef(), at = useRef(new Map());
+  useLayoutEffect(() => {
+    const b = ref.current; if (!b) return;
+    b.scrollTop = at.current.get(key) || 0;
+    const f = () => at.current.set(key, b.scrollTop);
+    b.addEventListener('scroll', f, { passive: true }); return () => b.removeEventListener('scroll', f);
+  }, [key]);
+  return ref;
+}
+
 function Shell() {
   const { route, nav, series, byType, assistant, setAssistant, ents } = useStudio();
   const [palette, setPalette] = useState(false);
@@ -76,13 +89,14 @@ function Shell() {
     };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, [setAssistant]);
+  const place = usePlace(series && `${route.sid}/${route.view}/${route.id || ''}`);
   if (!route.sid) return <><Library /><Toasts /></>;
   if (!series) return <div className="lib" />;
   const { view, id } = route;
   const rec = id && ents[id];
   let body;
   if (view === 'characters') body = id ? <Record key={id} id={id} /> : <Collection types={['character']} />;
-  else if (view === 'codex') body = id ? <Record key={id} id={id} /> : <Collection types={['faction', 'uniform', 'item', 'lore']} title="Codex" />;
+  else if (view === 'codex') body = id ? <Record key={id} id={id} /> : <Collection types={CODEX} title="Codex" />;
   else if (view === 'world') body = id && rec ? <Record key={id} id={id} /> : <World />;
   else if (view === 'manga') body = <Manga id={id} />;
   else if (view === 'anime') body = <Anime id={id} />;
@@ -92,6 +106,7 @@ function Shell() {
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
   const full = (view === 'manga' || view === 'anime') && id;
+  const fixed = full || view === 'story' || view === 'voice' || (view === 'world' && !rec); // fills the window and scrolls inside
   const editing = view === 'anime' && rec && hasDirector(animeMode(rec, route.sub));
   const compact = mini || full || narrow;
   const steps = Object.fromEntries(seriesSteps(series, byType).map((s) => [s.id, s]));
@@ -122,7 +137,8 @@ function Shell() {
           <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
-        <div className={'body' + (full || view === 'story' || view === 'voice' ? ' fixed' : '')}><Boundary key={view === 'story' || view === 'voice' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
+        <div ref={place} className={'body' + (fixed ? ' fixed' : '')}><Boundary key={view === 'story' || view === 'voice' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary>{!fixed && <Footer />}</div>
+        {fixed && !full && <Footer slim />}
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       <Boundary><DraftHost key={route.sid} /></Boundary>

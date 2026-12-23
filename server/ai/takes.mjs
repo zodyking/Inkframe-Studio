@@ -11,9 +11,9 @@ import { framePath } from './media.mjs';
 
 const TOO_BIG = 14e6; // base64 characters in one request
 // The model picked in Settings if it can take this kind of file, else the automatic one. ChatGPT sign-in only reads text.
-async function eyes(kind) {
+export async function eyes(kind, task = 'check') {
   for (const over of [{ provider: 'openrouter' }, { provider: 'openrouter', model: '' }]) {
-    const rt = await route('check', over).catch(() => null), takes = rt && (await modelInfo('openrouter', 'text', rt.model))?.takes;
+    const rt = await route(task, over).catch(() => null), takes = rt && (await modelInfo('openrouter', 'text', rt.model))?.takes;
     if (takes?.includes(kind)) return { provider: rt.provider, model: rt.model, hears: takes.includes('audio') };
   }
   return null;

@@ -1,5 +1,6 @@
 // The PDF edition of a wiki page: a designed profile, printed instead of the screen wiki.
 import { TYPES, isEmpty } from '@shared/schema.js';
+import { crestOf } from '@shared/emblem.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Say } from '../ui/names.jsx';
@@ -15,7 +16,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
   const { series, ents } = useStudio();
   const T = TYPES[e.type], isChar = e.type === 'character';
   const d = isChar ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
-  const art = views.find((v) => v.slot === 'Front')?.asset || views[0]?.asset || d.images?.find((x) => x.asset)?.asset || sheet?.asset;
+  const art = views.find((v) => v.slot === 'Front')?.asset || views[0]?.asset || crestOf(e) || d.images?.find((x) => x.asset)?.asset || sheet?.asset;
   const tags = [d.role, d.gender, d.status, d.species, d.kind, d.category, d.topic].filter((x) => x && typeof x === 'string');
   const palette = (d.palette || []).filter((c) => c?.hex);
   const H = ({ children }) => <h2 className="ps-h">{children}</h2>;

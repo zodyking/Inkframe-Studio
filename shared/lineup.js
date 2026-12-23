@@ -4,7 +4,7 @@ import { isId } from './schema.js';
 import { heightCm } from './height.js';
 
 const GROWTH = [[0, 50], [2, 86], [5, 110], [8, 128], [10, 138], [12, 150], [14, 160], [16, 167], [18, 170]];
-function ageOf(text) {
+export function ageOf(text) {
   const s = String(text ?? '').toLowerCase();
   const m = s.match(/(?:looks?|appears?|physically)\D*(\d+)/) || s.match(/(\d+)/);
   if (m) return +m[1];

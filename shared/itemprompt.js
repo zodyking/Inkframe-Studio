@@ -1,6 +1,7 @@
 // Prop art for weapons, tools and other items: the object alone, never a person holding or wearing it.
 import { colorText } from './compile.js';
 import { ISOLATE, NO_PERSON, designNotes } from './charprompt.js';
+import { crestOf } from './emblem.js';
 import { rankName } from './uniforms.js';
 
 const bare = (t) => String(t || '').trim().replace(/[.;,\s]+$/, '');
@@ -22,7 +23,9 @@ export function uniformJob(e, g, series, { brief, notes } = {}) {
     !d.palette?.length && groups[0]?.data.palette?.length && `Colors of ${groups[0].name}: ${groups[0].data.palette.map(colorText).join(', ')}`,
     d.occasion && `Worn: ${d.occasion.toLowerCase()}`,
   ].filter(Boolean).join('\n');
-  const refs = (d.images || []).map((x) => x.asset).filter(Boolean).slice(0, 1);
+  const own = (d.images || []).map((x) => x.asset).filter(Boolean).slice(0, 1);
+  // The real emblems go along, so the mark on the clothes is the group's own.
+  const refs = [...own, ...groups.filter(crestOf).slice(0, 2).map((f) => ({ asset: crestOf(f), note: `the emblem of ${f.name}. Copy it exactly wherever the emblem appears` }))];
   const whose = [ranks.join(' and '), [...groups, ...places].map((x) => x.name).join(' and ')].filter(Boolean);
   const prompt = [
     `Create a uniform design of "${e.name}"${whose.length ? `, worn by ${ranks.length ? `the ${whose[0]} rank${whose[1] ? ` of ${whose[1]}` : ''}` : whose[0]}` : ''}: the complete uniform from headwear to shoes, shown twice side by side at the same scale, front view on the left and back view on the right.`,
@@ -31,7 +34,7 @@ export function uniformJob(e, g, series, { brief, notes } = {}) {
     design && `Design:\n${design}`,
     brief && `This image: ${brief}`,
     designNotes(notes),
-    refs.length && 'The attached image is the current design of this uniform. Keep its cut, details and colors unless told otherwise.',
+    own.length && 'The attached image is the current design of this uniform. Keep its cut, details and colors unless told otherwise.',
     `${NO_PERSON}.`,
     `Background: uniform only, ${ISOLATE}.`,
     'Canvas: square 1:1.',

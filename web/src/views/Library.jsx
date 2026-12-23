@@ -5,6 +5,7 @@ import { Plus, Upload, ArrowRight } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Spinner, ThemeToggle } from '../ui/kit.jsx';
+import Footer from '../ui/Footer.jsx';
 
 // Each series keeps one cover color.
 const hue = (id) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
@@ -84,6 +85,7 @@ export default function Library() {
           </div>
         </div>
       )}
+      {list && <Footer />}
     </div>
   );
 }

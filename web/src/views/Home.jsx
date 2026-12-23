@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, Trash2, MoreHorizontal, ArrowRight, Image as ImageIcon, Music, Film } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Spinner, Confirm, Menu, useMenu, Lightbox } from '../ui/kit.jsx';
 import { WorkRow, Ring, LineUp, castArt } from '../ui/Flow.jsx';
+import { LightTable } from '../ui/Showpiece.jsx';
+import { useFilters, FilterBar, Grouped } from '../ui/Filters.jsx';
 import { ChapterCover } from './Manga.jsx';
 import { EpisodeCover } from './Anime.jsx';
 import { nextUp, seriesSteps } from '@shared/workflow.js';
@@ -53,20 +55,26 @@ export function Assets() {
   const [kind, setKind] = useState('image');
   const [list, setList] = useState(null);
   const [lb, setLb] = useState(null);
-  useEffect(() => { setList(null); api.get(`/series/${sid}/assets?kind=${kind}`).then(setList); }, [sid, kind]);
+  useEffect(() => { let on = true; setList(null); api.get(`/series/${sid}/assets?kind=${kind}`).then((l) => on && setList(l.map((a) => ({ ...a, type: 'asset', data: a.meta || {} })))); return () => { on = false; }; }, [sid, kind]);
+  const F = useFilters('asset', list || NOTHING), show = (a) => setLb({ url: assetUrl(a.id), type: a.mime });
+  const unused = useMemo(() => { const f = F.spec.facets.find((x) => x.k === 'used'); return (list || []).filter((a) => f.of(a).includes('Not used')).length; }, [list, F.spec]);
   return (
     <div className="page">
-      <div className="page-h"><h1>Media</h1><div className="seg">{[['image', ImageIcon, 'Images'], ['audio', Music, 'Audio'], ['video', Film, 'Video']].map(([k, I, l]) => <button key={k} className={k === kind ? 'on' : ''} onClick={() => setKind(k)}><I size={14} />{l}</button>)}</div></div>
-      {!list ? <Spinner /> : !list.length ? <div className="empty"><div className="ico"><ImageIcon size={28} /></div><h3>No {kind === 'image' ? 'images' : kind} yet</h3></div> : kind === 'audio' ? (
-        <div className="card">{list.map((a) => <div key={a.id} className="row" style={{ padding: '10px 16px', borderTop: '1px solid var(--line)' }}><span className="sp">{a.name}</span><span className="small mute">{a.meta?.model}</span><audio src={assetUrl(a.id)} controls style={{ height: 32 }} /></div>)}</div>
-      ) : (
-        <div className="cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
-          {list.map((a) => <div key={a.id} className="ecard" onClick={() => setLb({ url: assetUrl(a.id), type: a.mime })} title={a.meta?.prompt || a.name}>
-            <div className="art" style={{ aspectRatio: '1' }}>{kind === 'video' ? <video src={assetUrl(a.id)} muted /> : <img src={assetUrl(a.id)} alt="" loading="lazy" />}</div>
-            <div className="meta"><b className="small">{a.name}</b><span>{a.meta?.model || 'Uploaded'}</span></div></div>)}
-        </div>
-      )}
+      <div className="page-h"><h1>Media</h1><div className="seg">{[['image', ImageIcon, 'Images'], ['audio', Music, 'Audio'], ['video', Film, 'Video']].map(([k, I, l]) => <button key={k} className={k === kind ? 'on' : ''} onClick={() => { setKind(k); setList(null); }}><I size={14} />{l}</button>)}</div></div>
+      {!list ? <Spinner /> : !list.length ? <div className="empty"><div className="ico"><ImageIcon size={28} /></div><h3>No {kind === 'image' ? 'images' : kind} yet</h3></div> : <>
+        <LightTable key={kind} kind={kind} list={list} onOpen={show} unused={unused} onUnused={() => F.set({ picks: { used: ['Not used'] } })} />
+        <FilterBar F={F} noun="media" />
+        <Grouped F={F}>{(l) => (kind === 'audio' ? (
+          <div className="card">{l.map((a) => <div key={a.id} className="row" style={{ padding: '10px 16px', borderTop: '1px solid var(--line)' }}><span className="sp">{a.name}</span><span className="small mute">{a.meta?.model}</span><audio src={assetUrl(a.id)} controls style={{ height: 32 }} /></div>)}</div>
+        ) : (
+          <div className="cards" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' }}>
+            {l.map((a) => <div key={a.id} className="ecard" onClick={() => show(a)} title={a.meta?.prompt || a.name}>
+              <div className="art" style={{ aspectRatio: '1' }}>{kind === 'video' ? <video src={assetUrl(a.id)} muted /> : <img src={assetUrl(a.id)} alt="" loading="lazy" />}</div>
+              <div className="meta"><b className="small">{a.name}</b><span>{a.meta?.model || 'Uploaded'}</span></div></div>)}
+          </div>
+        ))}</Grouped></>}
       <Lightbox src={lb} onClose={() => setLb(null)} />
     </div>
   );
 }
+const NOTHING = [];
