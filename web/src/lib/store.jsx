@@ -11,6 +11,9 @@ const parseHash = () => {
   return s === 's' ? { sid, view: view || 'home', id: id || null, sub: sub || null } : { sid: null, view: 'library' };
 };
 
+// The series in the address bar, read live: work that outlasts a switch must not touch the next series.
+const isOpen = (sid) => parseHash().sid === sid;
+
 export function StudioProvider({ children }) {
   const [route, setRoute] = useState(parseHash);
   const [series, setSeries] = useState(null);
@@ -40,15 +43,17 @@ export function StudioProvider({ children }) {
   const adopt = (n) => setSeries((s) => (s?.id === n.id && (dirty.current || sending.current) ? s : n));
   const load = useCallback(async (sid) => {
     const r = await api.get(`/series/${sid}`);
+    if (!isOpen(sid)) return;
     if (!r.series) { location.hash = ''; return; }
     adopt(r.series);
     take(r.entities);
   }, []);
-  useEffect(() => { if (route.sid && route.sid !== series?.id) load(route.sid).catch((e) => toast(e.message, 'error')); if (!route.sid) setSeries(null); }, [route.sid]);
+  useEffect(() => { if (route.sid && route.sid !== series?.id) load(route.sid).catch((e) => { if (isOpen(route.sid)) { toast(e.message, 'error'); location.hash = ''; } }); if (!route.sid) setSeries(null); }, [route.sid]);
 
   // swap: take the place of this address instead of adding a step to go back to.
   const nav = useCallback((view, id, sub, swap) => {
     const sid = route.sid;
+    if (!isOpen(sid)) return;
     if (view === 'library') { location.hash = ''; return; }
     const to = `/s/${sid}/${view}${id ? '/' + id : ''}${sub ? '/' + sub : ''}`;
     if (swap) location.replace(`#${to}`); else location.hash = to;
@@ -100,6 +105,7 @@ export function StudioProvider({ children }) {
 
   const create = useCallback(async (type, name, data = {}) => {
     const e = await api.post(`/series/${route.sid}/entities`, { type, name, data });
+    if (!isOpen(route.sid)) return e;
     synced.current[e.id] = e.data;
     for (const x of e.linked || []) if (!pending.current[x.id]) synced.current[x.id] = x.data;
     setEnts((s) => ({ ...s, ...Object.fromEntries((e.linked || []).filter((x) => !pending.current[x.id]).map((x) => [x.id, x])), [e.id]: e }));
@@ -111,10 +117,8 @@ export function StudioProvider({ children }) {
     setEnts((s) => { const n = { ...s }; delete n[id]; return n; });
     toast(`Deleted ${e?.name || 'record'}`, 'info', { label: 'Undo', run: async () => { const h = await api.get(`/entities/${id}/history`); await api.post('/undo', { changes: [{ id, deleted: true, hist: h[0]?.id }] }); load(route.sid); } });
   }, [route.sid, toast, load]);
-  const refresh = useCallback(async (id) => {
-    if (!id) return load(route.sid);
-    const r = await api.get(`/series/${route.sid}`);
-    adopt(r.series); take(r.entities);
+  const refresh = useCallback(async () => {
+    if (isOpen(route.sid)) await load(route.sid);
   }, [route.sid, load]);
   const again = useRef(); again.current = () => refresh().catch(() => {});
   const flushSeries = useCallback(async () => {
@@ -123,8 +127,8 @@ export function StudioProvider({ children }) {
     try { await api.put(`/series/${n.id}`, { name: n.name, data: n.data }); } catch (e) { toast(e.message, 'error'); } finally { sending.current = false; }
   }, [toast]);
   const saveSeries = useCallback((patch) => {
-    setSeries((s) => { const n = { ...s, ...patch, data: { ...s.data, ...(patch.data || {}) } }; dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
-  }, [flushSeries]);
+    setSeries((s) => { if (s?.id !== route.sid) return s; const n = { ...s, ...patch, data: { ...s.data, ...(patch.data || {}) } }; dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
+  }, [flushSeries, route.sid]);
   // Resolves once everything typed is on the server, so AI work starts from what is on screen.
   const settle = useCallback(async (id) => {
     clearTimeout(timers.current.__s); await flushSeries();
@@ -163,7 +167,7 @@ export function StudioProvider({ children }) {
     return m;
   }, [ents]);
 
-  const value = { route, nav, series, ents, byType, update, rename, setField, create, remove, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
+  const value = { route, nav, series: series?.id === route.sid ? series : null, ents, byType, update, rename, setField, create, remove, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

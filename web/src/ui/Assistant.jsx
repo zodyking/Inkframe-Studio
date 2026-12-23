@@ -1,6 +1,6 @@
 import { SmartText } from './SmartText.jsx';
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard } from 'lucide-react';
+import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen } from 'lucide-react';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { fileToDataUrl, Spinner } from './kit.jsx';
@@ -21,7 +21,7 @@ function suggestions(e, view) {
 }
 
 export default function Assistant({ director }) {
-  const { sid, route, ents, setAssistant, refresh, nav, toast } = useStudio();
+  const { sid, route, series, ents, setAssistant, refresh, saved, nav, toast } = useStudio();
   const on = useConnected('text');
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
@@ -42,6 +42,7 @@ export default function Assistant({ director }) {
     let changed = false, reply = null;
     const ac = new AbortController(); stop.current = ac;
     try {
+      await saved(route.id);
       await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: director ? { view: route.view, id: route.id, stage: 'edit', playhead: director.playhead(), selection: director.selection() } : { view: route.view, id: route.id, stage: route.sub } }, (ev) => {
         if (ev.type === 'editor') director?.onEditor(ev);
         if (ev.type === 'tool') setSteps((s) => [...s, ev]);
@@ -62,7 +63,7 @@ export default function Assistant({ director }) {
       <div className="asst-h">{director ? <Clapperboard size={17} className="ai" /> : <Sparkles size={17} className="ai" />}<b>{director ? 'Director' : 'Assistant'}</b>
         {msgs.length > 0 && <button className="btn ghost sm icon" title="Clear chat" onClick={() => { api.del(`/series/${sid}/chat`); setMsgs([]); }}><Eraser size={14} /></button>}
         <button className="btn ghost sm icon" onClick={() => setAssistant(false)} aria-label="Close"><X size={15} /></button></div>
-      {open && !director && <div className="asst-ctx"><span className="chip vi"><TypeIcon type={open.type} size={12} />{open.name}</span></div>}
+      {!director && <div className="asst-ctx"><span className="chip" title="Open series"><BookOpen size={12} />{series.name}</span>{open && <span className="chip vi"><TypeIcon type={open.type} size={12} />{open.name}</span>}</div>}
       <div className="msgs">
         {!msgs.length && <div className="dim" style={{ padding: '30px 6px', textAlign: 'center' }}><Sparkles size={26} className="ai" /><p>{director ? 'Tell me what the cut needs.' : 'Ask for anything in your series. I can read, write, organize and illustrate it.'}</p></div>}
         {msgs.map((m, i) => (
