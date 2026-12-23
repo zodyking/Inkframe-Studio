@@ -1,0 +1,46 @@
+/* Art style: the sample on the left, starting points and words on the right */
+.sty { container: sty / inline-size; }
+.sty-in { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); gap: 36px; align-items: start; }
+.sty-stage { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sty-pic { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.sty-frame { position: relative; overflow: hidden; border-radius: var(--r2); background: var(--art); }
+.sty-base { position: absolute; inset: 0; }
+.sty-cut { position: absolute; inset: 0 auto 0; width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 0 1px #0003; pointer-events: none; }
+.sty-cut::after { content: ''; position: absolute; top: 50%; left: 50%; width: 30px; height: 30px; margin: -15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px #0006; }
+.sty-frame input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.sty-frame:has(input:focus-visible) .sty-cut::after { outline: 3px solid var(--acc2); }
+.sty-slot { position: absolute; top: 12px; left: 12px; box-shadow: 0 2px 10px #0003; }
+.sty-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; }
+.sty-tag { position: absolute; left: 12px; bottom: 12px; padding: 4px 10px; border-radius: 8px; background: var(--panel); color: var(--text2); font-size: 13px; font-weight: 600; }
+.sty-busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--busy); backdrop-filter: blur(6px); }
+.sty-busy b { font: 700 18px var(--display); }
+.sty-stage .banner { margin: 0; }
+.sty-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.sty-acts small { font-weight: 500; font-size: 12.5px; opacity: .75; }
+.sty-takes { display: flex; gap: 8px; overflow-x: auto; padding: 3px; margin: -3px; }
+.sty-takes span { position: relative; flex: none; width: 60px; height: 60px; border-radius: 9px; }
+.sty-takes span.on { box-shadow: 0 0 0 3px var(--acc); }
+.sty-takes button { padding: 0; border: 0; background: none; cursor: pointer; }
+.sty-takes img { display: block; width: 60px; height: 60px; border-radius: 9px; object-fit: cover; }
+.sty-takes .sty-x { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); color: var(--text); opacity: 0; }
+.sty-takes span:hover .sty-x, .sty-x:focus-visible { opacity: 1; }
+.sty-use { display: flex; align-items: center; gap: 8px; width: fit-content; font-weight: 550; cursor: pointer; }
+.sty-use svg { color: var(--mute); }
+.sty-words { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.sty-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+.sty-presets button { position: relative; padding: 0; overflow: hidden; border: 0; border-radius: 10px; background: var(--bg2); color: var(--text); text-align: left; cursor: pointer; }
+.sty-presets button:hover { background: var(--hover); }
+.sty-presets button.on { box-shadow: 0 0 0 3px var(--acc); }
+.sty-presets i { display: flex; height: 38px; } .sty-presets b { flex: 1; } .sty-presets b:first-child { flex: 2; }
+.sty-presets span { display: block; padding: 7px 10px 8px; font-size: 13px; font-weight: 600; }
+.sty-presets svg { position: absolute; right: 9px; bottom: 11px; color: var(--acc); }
+.sty.compact .sty-in { grid-template-columns: 400px minmax(0, 1fr); gap: 32px; }
+.sty.compact .sty-words { gap: 14px; }
+.sty.compact .sty-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; } .sty.compact .sty-presets i { height: 28px; }
+.st-look { max-width: 1240px; margin: 0 auto; padding: 32px 36px 64px; }
+.st-look .st-title { margin-bottom: 22px; }
+@container sty (max-width: 760px) {
+  .sty-in, .sty.compact .sty-in { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .sty-stage { position: static; } .sty-frame { max-width: 520px; }
+  .sty.compact .sty-presets { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+}
