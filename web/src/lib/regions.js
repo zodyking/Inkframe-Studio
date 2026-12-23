@@ -1,4 +1,5 @@
 // Region borders: polygons in normalized map space [0..1]², stored on location.data.area as [[x,y],…].
+import { ringsOf } from '../../../shared/world.js';
 import { makeNoise } from './mapgen.js';
 
 export const ASPECT = 1.6;
@@ -63,6 +64,8 @@ export function contains(poly, { x, y }) {
   return inside;
 }
 
+export const covers = (d, pt) => ringsOf(d).some((r) => contains(r, pt));
+
 export function area(poly) {
   let a = 0;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += (poly[j][0] + poly[i][0]) * (poly[j][1] - poly[i][1]);
@@ -95,7 +98,7 @@ export function divide(regions, parentArea, seed = 1) {
 
 // The innermost region (by area) that contains a point; ancestors must contain it too.
 export function regionAt(regions, pt, ents) {
-  const inside = (r) => { let c = r, n = 0; while (c && n++ < 12) { if (c.data.area?.length && !contains(c.data.area, pt)) return false; c = ents[c.data.parent]; } return true; };
+  const inside = (r) => { let c = r, n = 0; while (c && n++ < 12) { if (c.data.area?.length && !covers(c.data, pt)) return false; c = ents[c.data.parent]; } return true; };
   return regions.filter((r) => r.data.area?.length && inside(r)).sort((a, b) => area(a.data.area) - area(b.data.area))[0] || null;
 }
 

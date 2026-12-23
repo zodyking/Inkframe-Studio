@@ -7,6 +7,7 @@ import { readText, placeText, textSpec, sameValue, stampOf } from '@shared/expan
 import { arcsOf, hasStory, hasSummary, isBlank, unitName } from '@shared/story.js';
 import { builtFrom, writtenFrom, fitDurations, layoutFor } from '@shared/director.js';
 import { keepAnchors } from '@shared/editor.js';
+import { keepBoard } from '@shared/board.js';
 import { unitWord } from '@shared/workflow.js';
 import { rankName } from '@shared/uniforms.js';
 import { relationText } from '@shared/relations.js';
@@ -19,7 +20,8 @@ import { Rich } from '../ui/RichText.jsx';
 import { plain, plainLine } from '@shared/rich.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { createMissingRefs } from '../ui/fields.jsx';
-import { GenerateWorld } from './World.jsx';
+import { GenerateWorld } from './WorldGenerate.jsx';
+import { MapReview } from './WorldImport.jsx';
 
 const isScoped = (a) => !!a.part || Number.isInteger(a.scope);
 const listOf = (e, kind) => (kind === 'script' ? e.data.script?.scenes : e.data[kind]) || [];
@@ -37,6 +39,7 @@ export default function DraftHost() {
   }
   if (job) {
     if (job.kind === 'worldplan') return ents[job.args.world] ? <GenerateWorld key={job.id} world={ents[job.args.world]} args={job.args} job={job} onClose={() => review(null)} /> : null;
+    if (job.kind === 'mapread') return ents[job.args.world] ? <MapReview key={job.id} world={ents[job.args.world]} args={job.args} plan={job.result} job={job} onClose={() => review(null)} /> : null;
     return <Review key={job.id} job={job} onClose={() => review(null)} />;
   }
   return null;
@@ -127,7 +130,7 @@ function useApply() {
       const k = args.kind, whole = !isScoped(args);
       let made = k === 'script' ? r.patch.script.scenes : r.patch[k];
       if (k === 'pages' && formatOf('manga', ents[args.id].data.format).autoLayout) made = made.map((p) => ({ ...p, layout: layoutFor(p.panels.length) }));
-      const merge = (list) => { const i = whole ? -1 : at(list, job); return whole ? made : list.map((x, j) => (j === i ? made[0] || x : x)); };
+      const merge = (list) => { const i = whole ? -1 : at(list, job); const keep = (was, now) => (k === 'scenes' ? keepBoard(was, now) : now); return whole ? keep(list, made) : list.map((x, j) => (j === i ? keep([x], made.slice(0, 1))[0] || x : x)); };
       undo = change(args.id, (cur) => {
         const d = cur.data;
         if (k === 'script') { const next = { ...d, script: { ...(d.script || {}), scenes: merge(d.script?.scenes || []) } }; return { ...cur, data: whole ? { ...next, stages: writtenFrom({ ...cur, data: next }) } : next }; }

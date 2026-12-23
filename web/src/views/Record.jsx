@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ResearchButton } from '../ui/Research.jsx';
+import { crestOf } from '@shared/emblem.js';
 import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Eye, FileDown } from 'lucide-react';
 import { CORE_PARTS, lockedOf, missingParts, partLabel } from '@shared/palette.js';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
@@ -30,6 +32,7 @@ import { hasArt } from '@shared/charprompt.js';
 export function portraitOf(e) {
   const d = e?.data || {};
   const views = (d.views || []).filter((x) => x.slot !== 'Sheet');
+  if (crestOf(e)) return crestOf(e);
   const v = views.find((x) => x.slot === 'Close-up' || x.slot === 'Face') || views.find((x) => x.slot === 'Front') || views[0] || d.images?.[0];
   return v?.asset;
 }
@@ -59,7 +62,7 @@ export default function Record({ id }) {
   return (
     <div className="page">
       <div className="rec-h">
-        {mode !== 'wiki' && <div className="portrait" onClick={() => { setMode2('edit'); setTab(T.sections.find((s) => s.fields.some((f) => f.t === 'images'))?.id || 'core'); }}>
+        {mode !== 'wiki' && <div className={'portrait' + (crestOf(e) ? ' crested' : '')} onClick={() => { setMode2('edit'); setTab(T.sections.find((s) => s.fields.some((f) => f.t === 'images'))?.id || 'core'); }}>
           {pic ? <img src={assetUrl(pic)} alt="" /> : <TypeIcon type={e.type} size={36} className="mute" />}
         </div>}
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -71,6 +74,7 @@ export default function Record({ id }) {
           {e.type === 'character' && nameTaken(draft ?? e.name, Object.values(ents).filter((x) => x.type === 'character'), id) && <div className="small warn-t">Another character has this name</div>}
           {e.type === 'character' && mode === 'wiki' && <Say e={e} />}
         </div>
+        <ResearchButton list={[e]} one />
         <div className="seg">
           <button className={mode === 'wiki' ? 'on' : ''} onClick={() => setMode2('wiki')}><BookOpenText size={15} />Wiki</button>
           <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode2('edit')}><PencilLine size={15} />Edit</button>
@@ -323,7 +327,7 @@ function Wiki({ e, onEdit }) {
   const shown = (list) => (list || []).filter((x) => revealed(x.unlock, pt));
   const order = fieldsOf(e.type).find((f) => f.k === 'views')?.slots || [];
   const views = (d.views || []).filter((v) => v.slot !== 'Sheet').sort((a, b) => (order.indexOf(a.slot) + 1 || 99) - (order.indexOf(b.slot) + 1 || 99));
-  const gallery = [...views, ...(d.images || [])].map((v) => v.asset).filter(Boolean);
+  const gallery = [...views, ...(d.crest || []), ...(d.images || [])].map((v) => v.asset).filter(Boolean);
   const [pic, setPic] = useState(0);
   const isChar = e.type === 'character';
   const info = infoKeys(e.type);
@@ -346,7 +350,7 @@ function Wiki({ e, onEdit }) {
       <PrintSheet e={e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} journey={journey} auto={auto} />
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
-        {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
+        {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : crestOf(e) && gallery[pic] === crestOf(e) ? ' crested' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
           {gallery.length > 1 && <div className="thumbs">{gallery.map((g, i) => <img key={g + i} src={assetUrl(g)} className={i === pic ? 'on' : ''} onClick={() => setPic(i)} alt="" />)}</div>}</>}
         <table><tbody>
           {infoFields.map((f) => <tr key={f.k}><th>{f.label}</th><td><Value f={f} v={d[f.k]} /></td></tr>)}
@@ -388,11 +392,14 @@ function Wiki({ e, onEdit }) {
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="wsec"><h2>Appearances</h2>
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
           {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</section>}
+        {d.sources?.length > 0 && <section className="wsec"><h2>Sources</h2><ul className="bul">{d.sources.map((x) => <li key={x.url}><a className="wl" href={x.url} target="_blank" rel="noreferrer">{x.title || x.url}</a> <span className="mute small">{hostOf(x.url)}</span></li>)}</ul></section>}
       </article>
       {zoom && <Lightbox src={zoom} onClose={() => setZoom(null)} />}
     </div>
   );
 }
+
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
 // Every drawn view side by side, then the expressions sheet full width.
 function ModelSheet({ views, sheet, H, onPic }) {

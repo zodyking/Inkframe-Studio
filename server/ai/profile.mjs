@@ -15,7 +15,7 @@ import { autoSheet, canDraw } from './sheets.mjs';
 // Abilities are left to the user: the Abilities tab writes them on request.
 const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['forms'], ['story', 'voice'], ['bonds']];
 // Rightly empty for some characters, so not worth asking for twice.
-const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relations']);
+const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relations', 'voiceAccent']);
 const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
 const writable = (id) => secs[id].fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.k);
 // Someone dressed in a uniform wears that, and someone who could be waits for the user's answer: no outfit is made up for them.

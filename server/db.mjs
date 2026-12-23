@@ -313,6 +313,7 @@ export const Assets = {
     return Buffer.concat(parts);
   },
   b64: (id) => Assets.bytes(id)?.toString('base64'),
+  remove(id) { tx(() => { db.prepare('DELETE FROM asset_chunks WHERE asset_id=?').run(id); db.prepare('DELETE FROM assets WHERE id=?').run(id); }); },
   // Inclusive byte range, decrypted lazily so large videos stream without loading whole.
   stream(id, start, end) {
     const self = this;

@@ -127,6 +127,7 @@ export function pictureSig(e, scene, f) {
 export const clipSig = (e, scene, f) => sig([f.image || '', f.move || '', f.speed || '', f.fx || [], f.action || '', (f.dialogue || []).map((d) => [d.speaker, d.text]), linkedNext(scene, f)?.image || '']);
 
 // ---------- Continuity check ----------
+const ON_PURPOSE = new Set(['line', 'jump', 'open', 'react', 'maker', 'prompt', 'small']), AS_DRAWN = new Set(['stale', 'maker', 'prompt']);
 // [{ id, scene, kind, text, fix }] fix: what the app can do about it (ops for the cut, or 'redraw' | 'reshoot').
 export function checkCut(e, g) {
   const out = [], bare = new Set();
@@ -134,7 +135,11 @@ export function checkCut(e, g) {
   for (const s of e.data.scenes || []) for (const f of s.shots || []) if (f.by) makers[f.by] = (makers[f.by] || 0) + 1;
   const main = Object.entries(makers).sort((a, b) => b[1] - a[1])[0]?.[0];
   (e.data.scenes || []).forEach((scene, si) => {
-    const add = (f, kind, text, fix) => out.push({ id: f?.id, scene: si, kind, text, fix });
+    // A rule broken on purpose is waved through once; an approved picture is not questioned again.
+    const add = (f, kind, text, fix) => {
+      if (f?.fine?.includes(kind) || (f?.final && AS_DRAWN.has(kind))) return;
+      out.push({ id: f?.id, scene: si, kind, text, fix, ...(f && ON_PURPOSE.has(kind) ? { ok: [{ op: 'set_shot', shot: f.id, set: { fine: [...(f.fine || []), kind] } }] } : {}) });
+    };
     for (const x of reviewScene(e, scene, si, (id) => g[id]?.name)) add(x.shot, x.kind, x.text, x.fix);
     if (!scene.location && (scene.shots || []).length > 1) add(scene.shots[0], 'place', `Scene ${si + 1} has no location`);
     (scene.shots || []).forEach((raw, i) => {
@@ -142,7 +147,7 @@ export function checkCut(e, g) {
       for (const c of raw.cast || []) if (g[c.id] && !hasArt(g[c.id]) && !bare.has(c.id)) { bare.add(c.id); add(raw, 'art', `${g[c.id].name} has no reference art`, { design: c.id }); }
       if (raw.image && raw.drawn && raw.drawn !== pictureSig(e, scene, raw)) add(raw, 'stale', 'Set-up changed since it was drawn', 'redraw');
       else if (raw.video && raw.filmed && raw.filmed !== clipSig(e, scene, raw)) add(raw, 'reshoot', 'Changed since it was animated', 'reshoot');
-      for (const [k, fix] of [['image', 'redraw'], ['video', 'reshoot']]) { const c = !(k === 'image' && raw.video) && flagged(raw, k); if (c) out.push({ id: raw.id, scene: si, kind: k === 'image' ? 'picture' : 'clip', text: c.bad.map((x) => x.text).join('. '), fix, ok: [{ op: 'set_shot', shot: raw.id, set: { check: allow(raw, k) } }] }); }
+      for (const [k, fix] of [['image', 'redraw'], ['video', 'reshoot']]) { const c = !raw.final && !(k === 'image' && raw.video) && flagged(raw, k); if (c) out.push({ id: raw.id, scene: si, kind: k === 'image' ? 'picture' : 'clip', text: c.bad.map((x) => x.text).join('. '), fix, ok: [{ op: 'set_shot', shot: raw.id, set: { check: allow(raw, k) } }] }); }
       if (raw.image && raw.by && main && raw.by !== main) add(raw, 'maker', 'Drawn by a different model', 'redraw');
       if (raw.prompt) add(raw, 'prompt', 'Uses a hand-written prompt', { ops: [{ op: 'set_shot', shot: raw.id, set: { prompt: undefined } }] });
       if (!prevRaw) return;

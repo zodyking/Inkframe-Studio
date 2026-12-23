@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeVoicebox } from './fake-voicebox.mjs';
+import { writeWav } from '../shared/wave.js';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -112,13 +114,13 @@ const calls = { image: [], video: [], speech: [], shots: 0 }; let fail = [];
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 const chat = (x) => json({ choices: [{ message: { content: JSON.stringify(x) } }] });
 // Voicebox, standing in.
-const wavOf = () => new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/wav' } });
-const voicebox = (path, body) => { if (path === '/v1/audio/speech') { calls.speech.push(body); return wavOf(); } return json({}); };
+const wavOf = () => new Response(writeWav({ rate: 24000, data: new Float32Array(2400) }), { headers: { 'content-type': 'audio/wav' } });
+const voicebox = fakeVoicebox(calls.speech, wavOf);
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), body = opt.body ? JSON.parse(opt.body) : null;
   if (u.endsWith('/images/models')) return json({ data: ['new', 'old'].map((x, i) => ({ id: i ? 'google/gemini-3.1-flash-image' : 'google/gemini-9-flash-image', name: x, supported_parameters: { aspect_ratio: { values: ['16:9'] }, input_references: { max: 14 } } })) });
   if (u.endsWith('/videos/models')) return json({ data: [{ id: 'bytedance/seedance-2.0-mini', name: 'Mini', supported_durations: [4, 5, 6, 8, 10], supported_resolutions: ['720p'], supported_frame_images: ['first_frame', 'last_frame'], generate_audio: true, supported_aspect_ratios: ['16:9'] }] });
-  if (u.startsWith('http://vb/')) return voicebox(u.slice(9), body);
+  if (u.startsWith('http://vb/')) return voicebox(u.slice(9), body, opt.method);
   if (u.includes('output_modalities=audio')) return json({ data: [] });
   if (u.endsWith('/images')) { calls.image.push(body); if (fail.includes(calls.image.length)) return json({ error: { message: 'busy' } }, 400); return json({ data: [{ b64_json: PNG.sync.write(new PNG({ width: 32, height: 18 })).toString('base64'), media_type: 'image/png' }], usage: { cost: 0.05 } }); }
   if (u.endsWith('/videos')) { calls.video.push(body); return json({ id: 'v', polling_url: 'https://x/poll' }); }
@@ -152,10 +154,10 @@ test('one task takes a script to a finished episode, retries a failed drawing an
   fail = [];
   assert.equal(r.failed, 0, r.error);
   const d = Entities.get(e.id).data, shots = d.scenes[0].shots;
-  assert.deepEqual([...new Set(notes)], ['Shots', 'Sound cues', 'Key frames', 'Clips', 'Narrator and sound']);
+  assert.deepEqual([...new Set(notes)], ['Storyboard', 'Sound cues', 'Pictures', 'Clips', 'Narrator and sound']);
   assert.ok(shots.every((f) => f.image)); assert.ok(d.scenes[0].plate, 'the set is drawn'); assert.ok(shots[0].key, 'key shots from the sound pass');
   assert.equal(shots.at(-1).move === 'Made up move', false); assert.deepEqual(shots.at(-1).fx, ['Dust']);
-  assert.deepEqual(calls.speech.map((b) => [b.input, b.voice]), [['Nobody slept.', 'kokoro:bm_george']], 'only the narrator is recorded');
+  assert.deepEqual(calls.speech.map((b) => [b.text, b.voice]), [['Nobody slept.', 'kokoro:bm_george']], 'only the narrator is recorded');
   assert.ok(shots.filter((f) => f.dialogue?.some((d) => d.speaker)).every((f) => f.video && f.spoken === f.video));
   // The shot before the one that runs on ends on its opening picture.
   assert.equal(calls.video.filter((b) => (b.frame_images || []).some((x) => x.frame_type === 'last_frame')).length, 1);

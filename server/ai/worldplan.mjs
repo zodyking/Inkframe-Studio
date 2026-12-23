@@ -25,3 +25,24 @@ export function normalizePlan(raw, { nations = 6 } = {}) {
   const w = raw.world || {};
   return { world: { summary: str(w.summary, 1200), tone: str(w.tone, 160), era: str(w.era, 160), genre: Array.isArray(w.genre) ? w.genre.map(String).slice(0, 5) : undefined }, map, regions };
 }
+
+// What the model read off an imported map. box: the part of the map the picture showed, so positions land on the whole map.
+export function normalizeRead(raw, box) {
+  const b = box && box.w > 0 && box.h > 0 ? box : { x: 0, y: 0, w: 1, h: 1 };
+  // Positions come as fractions; some models answer in percent or thousandths instead.
+  const all = [...(Array.isArray(raw?.regions) ? raw.regions : []), ...(Array.isArray(raw?.places) ? raw.places : [])].filter((r) => str(r?.name));
+  const nums = [...all.flatMap((r) => [r.x, r.y, ...(Array.isArray(r.more) ? r.more.flatMap((p) => [p?.x, p?.y]) : [])]), ...(Array.isArray(raw?.water) ? raw.water.flatMap((p) => [p?.x, p?.y]) : [])].map(Number).filter(Number.isFinite);
+  const top = Math.max(0, ...nums), unit = top <= 1.5 ? 1 : top <= 100 ? 100 : 1000;
+  const spot = (p) => (Number.isFinite(+p?.x) && Number.isFinite(+p?.y) && p.x !== null && p.y !== null ? { x: +(b.x + clamp(p.x / unit, 0.002, 0.998, 0.5) * b.w).toFixed(4), y: +(b.y + clamp(p.y / unit, 0.002, 0.998, 0.5) * b.h).toFixed(4) } : null);
+  const seen = new Set();
+  const row = (kinds, d) => (r) => {
+    const name = str(r?.name, 80), pin = spot(r), key = name?.toLowerCase();
+    if (!name || !pin || seen.has(key)) return null; seen.add(key);
+    return { name, kind: one(r.kind, kinds, d), pin, more: (Array.isArray(r.more) ? r.more : []).map(spot).filter(Boolean).slice(0, 12), parent: str(r.parent, 80) || '', color: hex(r.color), summary: str(r.summary) || '' };
+  };
+  const regions = (Array.isArray(raw?.regions) ? raw.regions : []).map(row([...REGION, 'Ocean'], 'Nation')).filter(Boolean).slice(0, 80);
+  const places = (Array.isArray(raw?.places) ? raw.places : []).map(row(PLACE, 'City')).filter(Boolean).slice(0, 200);
+  const names = new Map(regions.map((r) => [r.name.toLowerCase(), r.name]));
+  for (const r of [...regions, ...places]) r.parent = r.parent.toLowerCase() === r.name.toLowerCase() ? '' : names.get(r.parent.toLowerCase()) || r.parent;
+  return { regions, places, water: (Array.isArray(raw?.water) ? raw.water : []).map(spot).filter(Boolean).slice(0, 12) };
+}

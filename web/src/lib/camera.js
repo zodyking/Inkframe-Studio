@@ -7,8 +7,10 @@ export const UNIT = 600; // world px of the tallest figure
 const GROUND = 40; // px from the bottom of the stage to the front row's feet
 const HEAD = 64; // px kept free above the tallest head
 const SIDE = 48; // px kept free at both ends
-const SPEED = 260; // px per second with the cursor at the very edge
-const REST = 0.12; // half-width of the still zone in the middle
+const SPEED = 130; // px per second with the cursor at the very edge
+const REST = 0.5; // half-width of the still zone in the middle
+const SETTLE = 350; // ms the cursor has to be on the stage before the shot starts to move
+const QUIET = 700; // ms the shot stays put after the page was scrolled
 const IDLE = 4000, AWAY = 1500; // ms before the user's zoom lets go: cursor resting on the stage, or gone
 
 const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
@@ -26,6 +28,7 @@ export function useCamera(refs, plan) {
     let aim = 0, lift = 0, v = 0, vy = 0; // drift from the cursor, px per second
     let user = 0, hold = null, until = 0, still = null; // the user's own zoom, the point it keeps in place, when it lets go
     let glide = null, raf = 0, last = 0, moved = 0;
+    let came = 0, quiet = 0, at = null, swipe = 0; // when the cursor arrived, until when it is ignored, where it was, end of a sideways swipe
     const touches = new Map();
 
     const wide = () => live.current.width * UNIT;
@@ -75,12 +78,16 @@ export function useCamera(refs, plan) {
       aim = lift = v = vy = 0; glide = null; still = [cx, cy]; until = now + IDLE;
       wake();
     };
+    const settle = () => { quiet = performance.now() + QUIET; if (aim || lift) { aim = lift = 0; wake(); } };
     const wheel = (e) => {
       if (e.ctrlKey) { e.preventDefault(); zoom(Math.exp(-clamp(e.deltaY * (e.deltaMode ? 16 : 1), -25, 25) * 0.012), e.clientX, e.clientY); return; }
       const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
-      if (!dx || Math.abs(dx) < Math.abs(e.shiftKey ? 0 : e.deltaY)) return;
-      e.preventDefault(); if (user) until = performance.now() + IDLE;
-      hold = null; glide = null; focus = clamp(x + dx / z, ...range(Math.max(z, close()))); wake();
+      const now = performance.now();
+      // Only a clear sideways swipe walks along the cast. Anything else scrolls the page and leaves the shot alone.
+      if (!dx || (!e.shiftKey && Math.abs(dx) < Math.abs(e.deltaY) * (now < swipe ? 1 : 2.5))) { settle(); return; }
+      e.preventDefault(); swipe = now + 200; if (user) until = now + IDLE;
+      hold = null; glide = null; aim = 0; quiet = now + QUIET;
+      focus = clamp(focus + clamp(dx * (e.deltaMode ? 16 : 1), -60, 60) * 0.6 / z, ...range(Math.max(z, close()))); wake();
     };
     const down = (e) => { moved = 0; if (e.pointerType !== 'touch') return; touches.set(e.pointerId, [e.clientX, e.clientY]); aim = lift = v = 0; glide = null; };
     const move = (e) => {
@@ -100,21 +107,25 @@ export function useCamera(refs, plan) {
       }
       if (user) until = performance.now() + IDLE;
       if (still) { if (Math.hypot(e.clientX - still[0], e.clientY - still[1]) < 8) return; still = null; } // stay on what was just zoomed into
-      if (calm) return;
-      const r = el.getBoundingClientRect(), pull = (p) => (Math.sign(p) * Math.max(0, Math.abs(p) - REST)) / (1 - REST);
+      // The page scrolling under a resting cursor also reports a move.
+      const same = at && at[0] === e.clientX && at[1] === e.clientY, now = performance.now();
+      at = [e.clientX, e.clientY]; came ||= now;
+      if (calm || same || now < quiet || now - came < SETTLE) return;
+      const r = el.getBoundingClientRect(), pull = (p) => Math.sign(p) * (Math.max(0, Math.abs(p) - REST) / (1 - REST)) ** 1.5;
       aim = pull(((e.clientX - r.left) / r.width) * 2 - 1) * SPEED;
       lift = pull(1 - ((e.clientY - r.top) / r.height) * 2) * SPEED;
       if (aim || user) { glide = null; hold = null; wake(); }
     };
     const up = (e) => { touches.delete(e.pointerId); };
-    const leave = (e) => { if (e.pointerType === 'touch') return; aim = lift = 0; still = null; if (user) until = Math.min(until, performance.now() + AWAY); };
+    const leave = (e) => { if (e.pointerType === 'touch') return; aim = lift = 0; still = null; at = null; came = 0; if (user) until = Math.min(until, performance.now() + AWAY); };
     const size = new ResizeObserver(() => { W = el.clientWidth; H = el.clientHeight; wake(); });
     size.observe(el);
     focus = range(close())[0]; focus = clamp(focus, ...range(close())); z = own(); x = clamp(focus, ...range(z)); paint();
     api.current = { wake, show: (at) => { glide = clamp(at * UNIT, ...range(close())); aim = v = 0; user = 0; hold = null; wake(); }, dragged: () => moved > 8 };
     const on = [['wheel', wheel, { passive: false }], ['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', up], ['pointerleave', leave]];
     for (const [n, f, o] of on) el.addEventListener(n, f, o);
-    return () => { cancelAnimationFrame(raf); size.disconnect(); for (const [n, f, o] of on) el.removeEventListener(n, f, o); };
+    addEventListener('scroll', settle, true);
+    return () => { removeEventListener('scroll', settle, true); cancelAnimationFrame(raf); size.disconnect(); for (const [n, f, o] of on) el.removeEventListener(n, f, o); };
   }, []);
   return api;
 }

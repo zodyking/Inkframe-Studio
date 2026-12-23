@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { fakeVoicebox } from './fake-voicebox.mjs';
+import { writeWav } from '../shared/wave.js';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -98,8 +100,8 @@ const calls = { image: [], video: [], speech: [], music: [], text: [], sfx: [] }
 let gridOk = true, tooBig = false;
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 // Voicebox, standing in.
-const wavOf = () => new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/wav' } });
-const voicebox = (path, body) => { if (path === '/v1/audio/speech') { calls.speech.push(body); return wavOf(); } return json({}); };
+const wavOf = () => new Response(writeWav({ rate: 24000, data: new Float32Array(2400) }), { headers: { 'content-type': 'audio/wav' } });
+const voicebox = fakeVoicebox(calls.speech, wavOf);
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), body = opt.body ? JSON.parse(opt.body) : null;
   if (u.endsWith('/images/models')) return json({ data: [{ id: 'google/gemini-3.1-flash-image', name: 'Flash Image', supported_parameters: { aspect_ratio: { values: ['16:9', '2:3'] }, resolution: { values: ['1K', '2K'] }, input_references: { max: 14 } } }] });
@@ -117,9 +119,9 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.endsWith('/videos')) { calls.video.push(body); return json({ id: 'v', polling_url: 'https://x/poll' }); }
   if (u === 'https://x/poll') return json({ status: 'completed', urls: ['https://x/clip.mp4'], usage: { cost: 0.3 } });
   if (u.endsWith('.mp4')) return new Response(Buffer.from('mp4'), { headers: { 'content-type': 'video/mp4' } });
-  if (u.startsWith('http://vb/')) return voicebox(u.slice(9), body);
+  if (u.startsWith('http://vb/')) return voicebox(u.slice(9), body, opt.method);
   if (u.endsWith('/audio/speech')) { if (/seed-audio/.test(body.model)) { calls.sfx.push(body); return new Response('ID3thud', { headers: { 'content-type': 'audio/mpeg' } }); } return json({}, 404); }
-  if (u.endsWith('/chat/completions') && !body.modalities) { calls.text.push(body); return json({ choices: [{ message: { content: '{"Nami":"Low, dry alto"}' } }] }); }
+  if (u.endsWith('/chat/completions') && !body.modalities) { calls.text.push(body); return json({ choices: [{ message: { content: '{"voices":[{"name":"Nami","voicePitch":"Low","voiceAccent":"Kansai","voiceDesc":"Low, dry alto"}]}' } }] }); }
   if (u.endsWith('/chat/completions')) { calls.music.push(body); return new Response(`data: {"choices":[{"delta":{"audio":{"data":"${Buffer.from('ID3music').toString('base64')}"}}}]}\n\ndata: {"choices":[],"usage":{"cost":0.1}}\n\ndata: [DONE]\n`); }
   return json({}, 404);
 };
@@ -214,8 +216,8 @@ test('characters speak in their clips with one voice description; only the narra
   assert.equal(calls.text.length, 1, 'the missing voice description is written once');
   const talk = calls.video.filter((b) => /Hold the line/.test(b.prompt));
   assert.equal(talk.length, 2); assert.equal(calls.video.length, 3);
-  for (const b of talk) { assert.match(b.prompt, /Nami's voice, the same in every clip: Low, dry alto/); assert.match(b.prompt, /Nami says: \{Hold the line\}/); assert.equal(b.generate_audio, true); }
-  assert.deepEqual(calls.speech.map((b) => [b.input, b.voice, b.speed]), [['Long ago', 'kokoro:bf_emma', 0.9]]);
+  for (const b of talk) { assert.match(b.prompt, /Nami's voice, the same in every clip: The voice of .*low pitch.*Kansai accent.*Low, dry alto/); assert.match(b.prompt, /Nami says: \{Hold the line\}/); assert.equal(b.generate_audio, true); }
+  assert.deepEqual(calls.speech.map((b) => [b.text, b.voice]), [['Long ago', 'kokoro:bf_emma']]);
   const now = Entities.get(e.id), shots = now.data.scenes[0].shots;
   assert.ok(shots[1].spoken === shots[1].video && shots[1].duration >= 4);
   assert.ok(planJobs(now).every((j) => j.done));

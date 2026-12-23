@@ -7,7 +7,7 @@ import { hasSummary, hasStory } from '../../shared/story.js';
 import { draft } from './media.mjs';
 import * as director from './director.mjs';
 
-export const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Narrator and sound'];
+export const PHASES = ['Script', 'Storyboard', 'Sound cues', 'Pictures', 'Clips', 'Narrator and sound'];
 const patch = (id, fn) => { const e = Entities.get(id); if (!e) throw new Error('That episode was deleted'); Entities.update(id, { data: fn(structuredClone(e.data), e) }, { source: 'ai' }); };
 
 // until: 'shots' | 'frames' | undefined. step(patch): progress for the task tray.
@@ -31,7 +31,7 @@ export async function makeEpisode(sid, { id, until, signal, step = () => {} }) {
       const p = await write('script', 'Script');
       patch(id, (d, x) => { d.script = p.script; d.stages = writtenFrom({ ...x, data: d }); return d; });
     }
-    const p = await write('scenes', 'Shots');
+    const p = await write('scenes', 'Storyboard');
     // Shots added by hand while this was being written win.
     if (!get().data.scenes?.some((s) => s.shots?.length)) patch(id, (d, x) => { d.scenes = fitDurations(p.scenes); const now = { ...x, data: d }; d.stages = { ...approve(now, 'script'), board: builtFrom(now).board }; return d; });
     sum.made.shots = frames(get()).length;
@@ -63,9 +63,9 @@ export async function makeEpisode(sid, { id, until, signal, step = () => {} }) {
     return r;
   };
   // Drawings that fail get one more try before clips are made from them.
-  await produce('Key frames', jobs(...pics));
+  await produce('Pictures', jobs(...pics));
   const again = jobs(...pics);
-  if (again.length && !sum.stopped) { total += again.length; step({ total }); await produce('Key frames', again); }
+  if (again.length && !sum.stopped) { total += again.length; step({ total }); await produce('Pictures', again); }
   if (until !== 'frames' && !sum.stopped) {
     const drawn = new Set(frames(get()).filter((x) => x.f.image).map((x) => x.f.id));
     await produce('Clips', jobs('video').filter((j) => drawn.has(j.frameId)));

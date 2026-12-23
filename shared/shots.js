@@ -5,6 +5,7 @@ import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
 import { dressed, wearing, uniformPic } from './uniforms.js';
 import { SIZES, seen, moveOf, SPEEDS, effectsOf } from './stage.js';
+import { describe, traitsOf } from './voices.js';
 import { peopleIn, stagingLines, carriedWords, OPENING } from './continuity.js';
 
 const SPOT = ['top left', 'top right', 'bottom left', 'bottom right'];
@@ -38,7 +39,7 @@ export function labelledRefs(g, list, { plate, follows, before, look, point } = 
   // A second view only when the shot is small enough to leave the model room for it.
   if (list.length === 1 && (list[0].cast || []).length < 4) for (const c of list[0].cast || []) { const x = extraView(g, list[0], c); if (x) add(x.asset, `${x.note}, the same character`); }
   if (plate) add(plate, 'the set where this happens. Same place, landmarks, light and colors, seen from this shot\'s own camera position');
-  for (const f of list) { const loc = g[f.location]; if (loc) add(refImages(g, { location: f.location })[0], `the setting, ${loc.name}. Keep its architecture and palette`); }
+  for (const f of list) { const loc = g[f.location]; if (loc) add(refImages(g, { location: f.location, time: f.time, action: f.action })[0], `the setting, ${loc.name}. Keep its architecture and palette`); }
   if (follows) add(follows, 'the moment just before this one, with no cut between them. Same people in the same places, same clothes, light and weather; only what the text describes has changed');
   if (before) add(before, 'an earlier shot of this scene. Match its light, color and line quality, not its composition');
   else if (look) add(look, 'another scene of this episode. Match only how it is drawn: line weight, shading, color treatment and proportions, never its place, light or composition');
@@ -95,7 +96,7 @@ export function gridPrompt(g, { series, list, medium, color, point, opens = () =
 }
 
 // How a character sounds, in words that never change between clips.
-export const voiceOf = (c) => c.data.voiceDesc?.trim().replace(/\s+/g, ' ').replace(/\.$/, '') || [c.data.age && `age ${c.data.age}`, c.data.gender, 'natural anime voice'].filter(Boolean).join(', ');
+export const voiceOf = (c) => describe(traitsOf(c));
 
 const ACTS_OUT = /\b(laugh|giggl|shout|scream|yell|sing|whisper|talk|speak|call|cheer|cry|cries|sob|chant|roar|eat|drink|kiss|yawn|gasp|pant)\w*/i;
 // Clip prompt: the still already carries the look, so this only says what moves.

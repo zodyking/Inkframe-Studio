@@ -21,9 +21,9 @@ export const imageKey = (model, res) => rateKey('image', model, res || '1K');
 export const clipKey = (model, res, sound) => rateKey('video', model, res || '', sound ? 'sound' : 'silent');
 export const imageRate = (model, res = '1K') => learned(imageKey(model, res)) ?? imagePrice(model, res);
 
-// One character sheet: { each } in dollars, null when the price is not known. Nothing when no image service is connected.
-export async function sheetRate() {
-  const rt = await route('imageChar');
+// One character sheet, or one picture of another kind of task: { each } in dollars, null when the price is not known. Nothing when no image service is connected.
+export async function sheetRate(task = 'imageChar') {
+  const rt = await route(task);
   if (!rt) return {};
   return { model: rt.model, each: imageRate(rt.model) };
 }

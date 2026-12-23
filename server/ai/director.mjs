@@ -6,11 +6,12 @@ import { planOf, pickSeconds, usd } from '../../shared/budget.js';
 import { gridGroups, motionPrompt } from '../../shared/shots.js';
 import { chat, safeJSON, video, sound } from './providers.mjs';
 import { speak } from './voicebox.mjs';
+import { narratorVoice, request } from '../../shared/voices.js';
+import { writeVoices } from './voices.mjs';
 import { extraLabel } from '../../shared/filler.js';
-import { narratorOf } from '../../shared/narrator.js';
 import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
 import { mentionContext } from '../../shared/mentions.js';
-import { generateFor, generateGrid, drawPlate, attach, framePath, quick } from './media.mjs';
+import { generateFor, generateGrid, drawPlate, attach, framePath } from './media.mjs';
 import { look, settleTake, peopled } from './takes.mjs';
 import { flagged, remedy, addReel } from '../../shared/takes.js';
 import { settle, linkedNext, clipSig, pictureSig, pointOf } from '../../shared/continuity.js';
@@ -173,12 +174,9 @@ function reuseClip(id, j) {
 // Clips can only match a voice they can read about, so characters without a voice description get one first.
 async function describeVoices(sid, e, shots, signal) {
   const ids = [...new Set(shots.flatMap((f) => clipLines(e, f, { retake: true }).map((d) => d.speaker)))];
-  const list = ids.map((id) => Entities.get(id)).filter((c) => c && !c.data.voiceDesc?.trim());
-  if (!list.length) return;
-  try {
-    const r = await quick(`Describe the speaking voice of each anime character so a voice actor could match it every time: pitch, age, texture, pace, accent. One sentence each, clearly different from one another.\n${list.map((c) => `${c.name}: ${[c.data.gender, c.data.age, ...(c.data.traits || []), c.data.personality].filter(Boolean).join(', ')}`).join('\n')}\nReply with JSON only: {"name":"voice"}`, signal);
-    const out = safeJSON(r.replace(/^```(json)?|```\s*$/g, ''));
-    for (const c of list) if (typeof out?.[c.name] === 'string' && out[c.name].trim()) patchEntity(c.id, (d) => { d.voiceDesc ||= out[c.name].trim(); });
+  const blank = ids.filter((id) => { const c = Entities.get(id); return c && !c.data.voiceDesc?.trim(); });
+  if (!blank.length) return;
+  try { await writeVoices(sid, { ids: blank }, { signal });
   } catch (err) { if (signal?.aborted) throw err; } // age and gender still describe the voice
 }
 
@@ -209,7 +207,7 @@ async function runSound(sid, e, j, signal) {
   if (j.kind === 'voice') {
     const f = framePath(e, j.path, j.frameId); const l = lineOf(f, j);
     if (!l?.text) return;
-    const r = await speak({ text: l.text, direction: l.direction, narrator: narratorOf(Series.get(sid)), signal });
+    const r = await speak({ text: l.text, direction: l.direction, voice: request(narratorVoice(Series.get(sid))), signal });
     const a = Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `Narrator: ${l.text.slice(0, 40)}`, meta: { text: l.text, provider: r.provider, model: r.model } });
     return patchEntity(e.id, (d, cur) => { const x = lineOf(framePath({ ...cur, data: d }, j.path, j.frameId), j); if (x) x.audio = a.id; });
   }

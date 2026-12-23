@@ -17,7 +17,7 @@ import { autoSheet, canDraw } from './sheets.mjs';
 
 export const MAX_CAST = 30;
 const PER = 5;
-const SIMPLE = ['species', 'status', 'occupation', 'summary', 'height', 'build', 'face', 'hair', 'eyes', 'skin', 'palette', 'traits', 'goals', 'fears', 'speech', 'backstory', 'voiceDesc'];
+const SIMPLE = ['species', 'status', 'occupation', 'summary', 'height', 'build', 'face', 'hair', 'eyes', 'skin', 'palette', 'traits', 'goals', 'fears', 'speech', 'backstory', 'voiceGender', 'voiceAge', 'voicePitch', 'voicePace', 'voiceAccent', 'voiceTone', 'voiceDesc'];
 const PLAIN = 'Follow the brief literally, including how strong and how important these characters are. If it asks for filler, weak, ordinary or background characters, keep them that way: no hidden power, no secret past, no special destiny, no signature technique. Make them easy to tell apart by age, build, hair and manner instead. Never use characters from other works.';
 
 const list = (v) => (Array.isArray(v) ? v : []);

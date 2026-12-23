@@ -14,7 +14,7 @@ export const likenessOf = (e) => ids(e?.data?.likeness);
 // Images that show the record itself: split character views (sheet only if nothing else), or the gallery.
 export function lookArt(e) {
   const d = e?.data || {};
-  if (e?.type !== 'character') return ids(d.images);
+  if (e?.type !== 'character') return [...ids(d.crest), ...ids(d.images)];
   const v = (d.views || []).filter((x) => x?.asset).sort((a, b) => LOOK_ORDER.indexOf(a.slot) - LOOK_ORDER.indexOf(b.slot));
   const split = v.filter((x) => x.slot !== 'Sheet');
   return (split.length ? split : v).map((x) => x.asset);
