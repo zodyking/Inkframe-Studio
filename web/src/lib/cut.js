@@ -1,4 +1,4 @@
-// Editing an episode's cut: undo history and the one way to change it, shared by Direct, Shoot and Edit.
+// Editing an episode's cut: undo history and the one way to change it, shared by Storyboard, Shoot and Edit.
 import { useCallback, useEffect, useRef } from 'react';
 import { applyOps, carryMedia, onlyMedia } from '@shared/editor.js';
 import { useStudio } from './store.jsx';
@@ -42,5 +42,5 @@ export function useCut(e) {
   return { run, hist };
 }
 export const typing = (el) => el && (el.isContentEditable || (/^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !/^(range|checkbox|color|button|file)$/.test(el.type))));
-// The shot being worked on is remembered between Direct, Shoot and Edit.
+// The shot being worked on is remembered between Storyboard, Shoot and Edit.
 export const lastShot = { get: (id) => sessionStorage.getItem(`ink.shot.${id}`), set: (id, shot) => { try { sessionStorage.setItem(`ink.shot.${id}`, shot || ''); } catch { /* storage full */ } } };

@@ -3,6 +3,7 @@ import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDow
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
+import { SignalBoard } from '../ui/Showpiece.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
 const CAN = { text: 'Connect ChatGPT or OpenRouter' };
@@ -10,12 +11,13 @@ const CAP = { text: 'Text', image: 'Images', video: 'Video', music: 'Music', sfx
 
 export default function Settings() {
   const { settings, loadSettings } = useStudio();
-  const [tab, setTab] = useState(null);
+  const [tab, setTab] = useState(null), [pick, setPick] = useState('');
   if (!settings) return <div className="page"><Spinner /></div>;
   return (
     <div className="page" style={{ maxWidth: 1100 }}>
       <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['conn', 'Connections'], ['usage', 'Usage']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
-      {tab === 'ai' && <Defaults settings={settings} reload={loadSettings} />}
+      <SignalBoard settings={settings} onSource={() => setTab('conn')} onJob={(g) => { localStorage.setItem('ink.aiGroups', JSON.stringify([g])); setPick(g); setTab('ai'); }} />
+      {tab === 'ai' && <Defaults key={pick} settings={settings} reload={loadSettings} />}
       {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div></div>}
       {tab === 'usage' && <Usage rows={settings.usage} />}
     </div>

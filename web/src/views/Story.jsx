@@ -11,6 +11,7 @@ import { SmartText } from '../ui/SmartText.jsx';
 import { RichText, ScriptText, SCENE_ICONS } from '../ui/RichText.jsx';
 import { Tags, RefField } from '../ui/fields.jsx';
 import { StepBar } from '../ui/Flow.jsx';
+import { StoryMap } from '../ui/Showpiece.jsx';
 import { arcsOf, arcOf, hasStory, hasSummary, siblings, unitName, gist, castFor } from '@shared/story.js';
 import { unitWord, unitSteps, viewOf } from '@shared/workflow.js';
 import { stageState, writtenFrom, scriptText } from '@shared/director.js';
@@ -231,9 +232,9 @@ function PlanWaiting() {
 
 // ---------- Pages ----------
 // title: heading text, or { value, set, ph } when it can be renamed. side: details column.
-function Page({ over, title, side, children }) {
+function Page({ over, title, side, map, children }) {
   return (
-    <div className="st-scroll"><div className="st-page">
+    <div className="st-scroll">{map !== undefined && <div className="st-map"><StoryMap here={map} blank={<><PlanButton type="chapter" pri /><PlanButton type="episode" /></>} /></div>}<div className="st-page">
       <div className="st-doc">
         {over && <div className="st-over">{over}</div>}
         {typeof title === 'string' ? <h1 className="st-title">{title}</h1> : <input className="st-title" value={title.value} onChange={(e) => title.set(e.target.value)} placeholder={title.ph} aria-label="Title" autoFocus={title.focus} onFocus={(e) => title.focus && e.target.select()} />}
@@ -255,7 +256,7 @@ const Count = ({ text }) => <p className="st-count">{plural(wordsIn(plain(text))
 function SeriesScript() {
   const { series, saveSeries, nav } = useStudio(), { ask } = useJobs(), api = useRef();
   const d = series.data, told = hasStory(series), arcs = arcsOf(series);
-  return <Page title="Story script" side={<>
+  return <Page title="Story script" map="" side={<>
     <Outline text={d.story} api={api} />
     {arcs.length > 0 && <Part title="Arcs"><ol className="st-toc num">{arcs.map((a, i) => <li key={a.id}><button onClick={() => nav('story', a.id)}><span className="ell">{arcName(a, i)}</span></button></li>)}</ol></Part>}
     {told && <Part title="Next"><PlanButton sm type="chapter" /><PlanButton sm type="episode" /></Part>}
@@ -273,7 +274,7 @@ function useSeriesField() {
 }
 function PremiseDoc() {
   const { d, set, line, at } = useSeriesField();
-  return <Page title="Premise"><div className="grid2 two st-form">
+  return <Page title="Premise" map=""><div className="grid2 two st-form">
     <div className="wide"><Label text={at('logline')}>Logline</Label><AutoText className="ta big" value={d.logline} onChange={(v) => set('logline', v)} placeholder="A salvager girl finds a memory of the end of the world" aria-label="Logline" /></div>
     <div className="wide"><Label text={at('genre')}>Genre</Label><Tags value={d.genre || []} onChange={(v) => set('genre', v)} /></div>
     {line('audience', 'Audience', 'Shonen')}{line('tone', 'Tone', 'Wistful, bright, with sudden dread')}
@@ -281,7 +282,7 @@ function PremiseDoc() {
 }
 function LookDoc() {
   const { line } = useSeriesField();
-  return <Page title="Art style"><div className="grid2 two st-form">
+  return <Page title="Art style" map=""><div className="grid2 two st-form">
     {line('artStyle', 'Style', 'Line weight, shading, proportions')}{line('coloring', 'Color script', 'Teal, coral and pearl')}{line('negative', 'Never draw', 'text, watermark')}
     {line('mangaStyle', 'Manga finish', 'Black and white, screentones')}{line('animeStyle', 'Anime finish', 'Cel shading, cinematic lighting')}
   </div></Page>;
@@ -291,7 +292,7 @@ function ArcDoc({ a }) {
   const { series, saveSeries, byType, nav } = useStudio(), newUnit = useNewUnit(), arcs = arcsOf(series), i = arcs.indexOf(a);
   const set = (p) => saveSeries({ data: { arcs: arcs.map((x) => (x.id === a.id ? { ...x, ...p } : x)) } });
   const list = (type) => (byType[type] || []).filter((e) => arcOf(series, e) === a);
-  return <Page over={`Arc ${i + 1} of ${arcs.length}`} title={{ value: a.name || '', set: (name) => set({ name }), ph: 'Arc name', focus: !a.name && !a.summary }} side={<>
+  return <Page map={a.id} over={`Arc ${i + 1} of ${arcs.length}`} title={{ value: a.name || '', set: (name) => set({ name }), ph: 'Arc name', focus: !a.name && !a.summary }} side={<>
     <Part title="Characters"><RefField type="character" multi value={a.cast || []} onChange={(cast) => set({ cast })} /></Part>
     {['chapter', 'episode'].map((t) => <Part key={t} title={t === 'chapter' ? 'Chapters' : 'Episodes'}>{list(t).map((e) => <Link key={e.id} onClick={() => nav('story', e.id, 'summary')} sub={gist(e, 90)}>{unitLabel(e)}</Link>)}<button className="btn sm" onClick={() => newUnit(t, { arc: a.id })}><Plus size={14} />New {t}</button></Part>)}
     <Count text={a.summary} /></>}>

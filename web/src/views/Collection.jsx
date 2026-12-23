@@ -1,6 +1,6 @@
 import { signatureHex } from '@shared/palette.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Users, Search, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
+import { Plus, Users, Sparkles, Wand2, ImagePlus, X } from 'lucide-react';
 import { TYPES, fieldOf } from '@shared/schema.js';
 import { genderIn } from '@shared/relations.js';
 import { nameTaken } from '@shared/profile.js';
@@ -21,59 +21,55 @@ import { belongsTo, dressAs, outfitGroups } from '@shared/uniforms.js';
 import { useJobs, LIVE } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
 import { CastLineup } from '../ui/CastLineup.jsx';
+import { CodexHall, Garment } from '../ui/Showpiece.jsx';
+import { useFilters, FilterBar, Grouped } from '../ui/Filters.jsx';
 
 export default function Collection({ types, title }) {
   const { byType, nav, sid, ents } = useStudio();
   const [type, setType] = useState(types[0]);
-  const [q, setQ] = useState('');
-  const [filter, setFilter] = useState('');
   const [adding, setAdding] = useState(false);
   const [several, setSeveral] = useState(false);
   const jobs = useJobs();
   const ai = useConnected('text');
   const T = TYPES[type];
-  const facet = type === 'character' ? 'role' : type === 'uniform' ? 'occasion' : 'kind';
-  const all = byType[type] || [];
-  const facets = [...new Set(all.map((e) => e.data[facet]).filter(Boolean))];
-  const list = all.filter((e) => (!filter || e.data[facet] === filter) && (e.name + ' ' + (e.data.aliases || []).join(' ') + ' ' + (e.data.epithet || '')).toLowerCase().includes(q.toLowerCase()));
-  const wide = type !== 'character';
+  const all = byType[type] || NOTHING, F = useFilters(type, all);
+  const wide = type !== 'character', open = (id) => nav(viewFor(type), id);
   const casting = wide ? [] : Object.values(jobs.jobs).filter((j) => j.kind === 'cast' && j.sid === sid && LIVE(j));
+  const add = <div key="new" className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>;
   return (
     <div className="page">
       <div className="page-h">
         <h1>{title || T.plural}</h1>
-        {types.length > 1 && <div className="seg">{types.map((t) => <button key={t} className={t === type ? 'on' : ''} onClick={() => { setType(t); setFilter(''); }}>{TYPES[t].plural}</button>)}</div>}
+        {types.length > 1 && <div className="seg">{types.map((t) => <button key={t} className={t === type ? 'on' : ''} onClick={() => setType(t)}><TypeIcon type={t} size={14} />{TYPES[t].plural}</button>)}</div>}
         <span className="sp" />
-        <div className="row" style={{ position: 'relative' }}><Search size={15} style={{ position: 'absolute', left: 10 }} className="mute" /><input className="inp" style={{ paddingLeft: 32, width: types.length > 1 ? 180 : 220 }} placeholder={`Search ${T.plural.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {!wide && ai && <button className="btn" onClick={() => setSeveral(true)}><Users size={16} />Create several</button>}
         {wide && <ResearchButton key={type} list={all} />}
         <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button>
       </div>
-      {!wide && all.length > 0 && <CastLineup chars={all} onOpen={(id) => nav(viewFor(type), id)} />}
+      {all.length > 0 && (wide ? <CodexHall key={type} type={type} list={F.list.length ? F.list : all} onOpen={open} /> : <CastLineup chars={all} onOpen={open} />)}
       {casting.map((j) => <div key={j.id} className="todo-bar"><Spinner /><span className="dim small">Creating characters{j.note ? ` · ${j.note}` : ''}</span><JobBar job={j} /><button className="btn ghost sm" onClick={() => jobs.cancel(j.id)}>Stop</button></div>)}
       {wide && <ResearchBars />}
       {!wide && <WaitingBars chars={all} />}
-      {facets.length > 1 && <div className="row wrap" style={{ marginBottom: 16 }}>
-        <span className={'chip click' + (!filter ? ' acc' : '')} onClick={() => setFilter('')}>All {all.length}</span>
-        {facets.map((f) => <span key={f} className={'chip click' + (filter === f ? ' acc' : '')} onClick={() => setFilter(f)}>{f} {all.filter((e) => e.data[facet] === f).length}</span>)}
-      </div>}
       {!all.length ? (
         <div className="empty"><div className="ico"><TypeIcon type={type} size={28} /></div><h3>No {T.plural.toLowerCase()} yet</h3><button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button></div>
-      ) : (
-        <div className="cards" style={wide ? { gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' } : null}>
-          {list.map((e) => { const p = portraitOf(e); return (
-            <div key={e.id} className="ecard" onClick={() => nav(viewFor(type), e.id)}>
-              <div className={'art' + (wide ? ' wide' : '') + (crestOf(e) ? ' crested' : '')} style={(!p || crestOf(e)) && signatureHex(e.data) ? { background: `color-mix(in srgb, ${signatureHex(e.data)} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
-              <div className="meta"><b>{e.name}</b><span>{type === 'uniform' ? wornBy(e, ents) : [e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
-            </div>); })}
-          <div className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>
-        </div>
-      )}
+      ) : <>
+        <FilterBar key={type} F={F} noun={T.plural.toLowerCase()} />
+        <Grouped F={F}>{(list, key) => (
+          <div className="cards" style={wide ? { gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' } : null}>
+            {list.map((e) => { const p = portraitOf(e); return (
+              <div key={e.id} className="ecard" onClick={() => open(e.id)}>
+                <div className={'art' + (wide ? ' wide' : '') + (crestOf(e) ? ' crested' : '')} style={(!p || crestOf(e)) && signatureHex(e.data) ? { background: `color-mix(in srgb, ${signatureHex(e.data)} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : type === 'uniform' ? <Garment e={e} /> : <span className="initial">{e.name[0]}</span>}</div>
+                <div className="meta"><b>{e.name}</b><span>{type === 'uniform' ? wornBy(e, ents) : [e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
+              </div>); })}
+            {!key && !F.active && add}
+          </div>)}</Grouped>
+      </>}
       {adding && <NewRecord type={type} onClose={() => setAdding(false)} />}
       {several && <NewCast onClose={() => setSeveral(false)} />}
     </div>
   );
 }
+const NOTHING = [];
 
 // Picks from the outfit list that are still on it after the text changed. null: no answer.
 const stillThere = (picks, groups) => { const left = picks?.filter((id) => groups.some((x) => x.items.some((u) => u.id === id))); return picks?.length && !left.length ? null : left ?? null; };

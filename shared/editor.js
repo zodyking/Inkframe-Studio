@@ -4,6 +4,7 @@ import { signatureHex } from './palette.js';
 import { timeline, lineLength, fitDurations, MIN_SHOT } from './director.js';
 import { splitTurns } from './grammar.js';
 import { speakerName } from './filler.js';
+import { unapproves } from './board.js';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 
@@ -132,7 +133,7 @@ export function applyOp(data, op) {
   const list = (k) => [...(d[k] || [])];
   const r2 = (x) => Math.round(x * 100) / 100;
   switch (op.op) {
-    case 'set_shot': d.scenes = mapShot(d.scenes, op.shot, (f) => ({ ...f, ...op.set })); break;
+    case 'set_shot': d.scenes = mapShot(d.scenes, op.shot, (f) => ({ ...f, ...op.set, ...(unapproves(f, op.set || {}) ? { final: undefined } : {}) })); break;
     case 'add_shot': {
       const at = op.after && locate(d.scenes, op.after);
       const shot = blank({ ...(op.set || op.shot || {}), id: uid(), dialogue: ((op.set || op.shot || {}).dialogue || []).map((l) => ({ id: uid(), ...l })) });
@@ -147,7 +148,7 @@ export function applyOp(data, op) {
     case 'duplicate_shot': {
       const at = locate(d.scenes, op.shot); if (!at) break;
       const src = d.scenes[at[0]].shots[at[1]];
-      const copy = { ...structuredClone(src), id: uid(), link: undefined, dialogue: (src.dialogue || []).map((l) => ({ ...l, id: uid() })) };
+      const copy = { ...structuredClone(src), id: uid(), link: undefined, final: undefined, dialogue: (src.dialogue || []).map((l) => ({ ...l, id: uid() })) };
       d.scenes[at[0]].shots.splice(at[1] + 1, 0, copy); d._last = copy.id; break;
     }
     case 'delete_shot': {
@@ -203,6 +204,7 @@ export function applyOp(data, op) {
     case 'set_scene': if (d.scenes[op.scene]) d.scenes[op.scene] = { ...d.scenes[op.scene], ...op.set }; break;
     case 'add_scene': { const s = { id: uid(), summary: '', ...(op.set || {}), shots: [blank()] }; d.scenes.splice(Number.isInteger(op.at) ? op.at : d.scenes.length, 0, s); d._last = s.shots[0].id; break; }
     case 'delete_scene': d.scenes.splice(op.scene, 1); break;
+    case 'move_scene': { const to = Math.max(0, Math.min(d.scenes.length - 1, +op.to)); if (!d.scenes[op.scene] || !Number.isInteger(to)) break; const [s] = d.scenes.splice(op.scene, 1); d.scenes.splice(to, 0, s); break; }
     case 'add_cue': { const c = { id: uid(), kind: 'sfx', offset: 0, duration: 2, volume: 0.9, label: '', prompt: '', ...op.set }; d.cues = [...list('cues'), c]; d._last = c.id; break; }
     case 'set_cue': d.cues = list('cues').map((c) => (c.id === op.id ? { ...c, ...op.set } : c)); break;
     case 'split_cue': {
@@ -273,7 +275,7 @@ export function cutDigest(e, ents, limit = 9000) {
   for (const s of c.shots) {
     if (s.scene !== lastScene) { const sc = e.data.scenes[s.scene]; out.push(`SCENE ${s.scene} — ${sc.summary || ''} @${name(sc.location)} ${sc.time || ''} ${sc.light || ''}`); lastScene = s.scene; }
     const f = s.f;
-    out.push(`  shot ${f.id} ${fmt(s.start)}+${s.dur}s [${[f.shot, f.angle, f.lens && `${f.lens}mm`, f.move, f.speed, ...(f.fx || []), f.link && 'runs on from the shot before', f.transition && f.transition !== 'cut' ? `in:${f.transition}` : ''].filter(Boolean).join(', ')}]${f.image ? ' art' : ''}${f.video ? ' clip' : ''} ${f.action || ''}`);
+    out.push(`  shot ${f.id} ${fmt(s.start)}+${s.dur}s [${[f.shot, f.angle, f.lens && `${f.lens}mm`, f.move, f.speed, ...(f.fx || []), f.link && 'runs on from the shot before', f.transition && f.transition !== 'cut' ? `in:${f.transition}` : ''].filter(Boolean).join(', ')}]${f.image ? ' art' : ''}${f.video ? ' clip' : ''}${f.final ? ' APPROVED' : ''} ${f.action || ''}`);
     (f.dialogue || []).forEach((l, i) => out.push(`    line ${i} ${speakerName(ents, l.speaker) || name(l.speaker)}${l.direction ? ` (${l.direction})` : ''}: ${l.text}${l.audio ? ' [voiced]' : ''}`));
   }
   for (const x of c.cues) out.push(`cue ${x.id} ${x.kind} ${fmt(x.start)}+${x.dur}s "${x.label || x.prompt}"${x.audio ? ' [audio]' : ''}`);

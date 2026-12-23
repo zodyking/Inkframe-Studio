@@ -197,7 +197,7 @@ function ListField({ f, value, onChange, entity }) {
             </div>
             {isOpen && (
               <div className="item-b grid2" style={{ paddingTop: 12 }}>
-                {f.of.map((s) => <div key={s.k} style={s.t === 'long' || s.t === 'images' ? { gridColumn: '1/-1' } : null}><label className="f">{s.label}</label><FieldInput f={s} value={it[s.k]} onChange={(v) => set(i, s.k, v)} entity={entity} part={s.t === 'images' && (f.k === 'forms' || f.k === 'outfits') ? { list: f.k, index: i, item: it } : undefined} /></div>)}
+                {f.of.map((s) => <div key={s.k} style={s.t === 'long' || s.t === 'images' ? { gridColumn: '1/-1' } : null}><label className="f">{s.label}</label><FieldInput f={s} value={it[s.k]} onChange={(v) => set(i, s.k, v)} entity={entity} part={s.t === 'images' && ['forms', 'outfits', 'scenes'].includes(f.k) ? { list: f.k, index: i, item: it } : undefined} /></div>)}
               </div>
             )}
           </div>
@@ -267,7 +267,8 @@ export function Images({ f, value, onChange, entity, part }) {
     if (slot && slot !== 'Sheet') fillLook(value);
   };
   const gen = async (slot, brief, notes, outfit) => {
-    const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part, outfit: outfit || undefined };
+    const place = part?.list === 'scenes' ? part.item?.id : undefined; // a scene keeps its own takes, background and all
+    const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part: place ? undefined : part, place, outfit: outfit || undefined };
     if (!canGen) {
       // ChatGPT sign-in can't draw: hand the prompt over for use in ChatGPT.
       try { toast(await copyPrompt(sid, body, entity.data, value)); } catch (e) { toast(e.message, 'error'); }
@@ -276,7 +277,7 @@ export function Images({ f, value, onChange, entity, part }) {
     setBusy(slot || '__g');
     try {
       const r = await jobs.run('image', body);
-      if (part) {
+      if (part && !place) {
         const fl = await keyed(assetUrl(r.asset), `${entity.name} ${part.item?.name || ''}`.trim());
         const a = fl ? await api.upload(sid, fl) : { id: r.asset };
         onChange([...value, { asset: a.id }]);
@@ -299,10 +300,10 @@ export function Images({ f, value, onChange, entity, part }) {
   // Every Generate opens a popup for optional design instructions. First art for a character with
   // no Appearance yet asks for a concept instead (required, saved to the record).
   const start = (slot, filled) => {
-    const name = part ? part.item?.name || (part.list === 'forms' ? 'Transformation' : 'Outfit') : slot === 'Sheet' ? 'Model sheet' : slot ? (slot === 'Expressions' ? 'Expressions' : `${slot} view`) : entity?.name || 'Image';
+    const name = part ? part.item?.name || ({ forms: 'Transformation', scenes: 'Scene' }[part.list] || 'Outfit') : slot === 'Sheet' ? 'Model sheet' : slot ? (slot === 'Expressions' ? 'Expressions' : `${slot} view`) : entity?.name || 'Image';
     if (isChar && !filled && slot !== 'Expressions' && !hasArt(entity) && !hasLook(entity))
       return setAsk({ slot, concept: true, title: `Describe ${entity.name || 'the character'}`, text: entity.data?.concept || '', hint: 'Build, hair, outfit, colors, vibe' });
-    const hint = part ? (part.list === 'forms' ? 'What changes: hair, eyes, aura, armor' : 'Garments, materials, accessories')
+    const hint = part ? ({ forms: 'What changes: hair, eyes, aura, armor', scenes: 'Mood, lighting, weather, details' }[part.list] || 'Garments, materials, accessories')
       : slot === 'Expressions' ? 'Extra emotions, style of the chibi set, accessories' : entity?.type === 'item' ? 'Shape, materials, engravings, wear' : entity?.type === 'uniform' ? 'Cut, layers, emblem, headwear' : isChar ? 'Pose, outfit details, accessories, changes' : 'Mood, lighting, composition, details';
     setAsk({ slot, title: name, text: '', hint, optional: true, wear: isChar && !part && slot !== 'Expressions' && hasChoice(entity, ents) ? '' : undefined });
   };
@@ -340,7 +341,7 @@ export function Images({ f, value, onChange, entity, part }) {
     onDrop: (e) => { e.preventDefault(); setDrag(null); upload([...e.dataTransfer.files], slot); },
   });
   const pickFile = (slot) => { target.current = slot; file.current.click(); };
-  const canGenHere = entity && !f.source && (isArt ? f.k !== 'image' || !!part : canGen && f.k !== 'image');
+  const canGenHere = entity && !f.source && (isArt || part ? f.k !== 'image' || !!part : canGen && f.k !== 'image');
   const input = <input ref={file} type="file" accept="image/*" multiple={!target.current} hidden onChange={(e) => { upload([...e.target.files], target.current); e.target.value = ''; }} />;
   if (f.slots) return (
     <div className="col" style={{ gap: 12 }}>

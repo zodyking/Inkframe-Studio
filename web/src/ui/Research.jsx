@@ -95,7 +95,7 @@ export function Crest({ value, onChange, entity }) {
   };
   const find = async () => { try { await saved(entity.id); await api.post(`/series/${sid}/jobs`, { kind: 'research', args: { ids: [entity.id], what: ['emblem'], replace: true, where: localStorage.getItem(`ink.where.${sid}`) || '' } }); } catch (e) { toast(e.message, 'error'); } };
   return (
-    <div className={'crest' + (drag ? ' drag' : '')} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); take(e.dataTransfer.files[0]); }}>
+    <div className={'crest-ed' + (drag ? ' drag' : '')} onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); take(e.dataTransfer.files[0]); }}>
       <div className="crest-pic checker">{pic ? <img src={assetUrl(pic)} alt={`${entity.name} emblem`} onClick={() => setZoom(assetUrl(pic))} /> : <span className="mute small">No emblem</span>}{(live || busy) && <div className="busy col"><Spinner />{live && <JobBar job={live} style={{ width: '70%' }} />}</div>}</div>
       <div className="col">
         <button type="button" className="btn sm" onClick={() => file.current.click()}><Upload size={14} />Upload</button>

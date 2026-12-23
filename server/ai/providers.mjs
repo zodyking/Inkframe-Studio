@@ -26,6 +26,7 @@ export const TASKS = {
   records: { label: 'Character and wiki fill', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
   research: { label: 'Web research', cap: 'text', like: 'records', group: 'Writing', sub: 'Records' },
   worldplan: { label: 'World builder', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
+  mapread: { label: 'Reading imported maps', cap: 'text', like: 'check', group: 'Writing', sub: 'Records' },
   names: { label: 'Name ideas', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
   say: { label: 'Pronunciation', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
   image: { label: 'All images', cap: 'image', group: 'Images', sub: 'Defaults' },

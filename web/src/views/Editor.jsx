@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import {
   Play, Pause, SkipBack, SkipForward, Scissors, Trash2, Copy, Plus, Type, Music, AudioLines, Wind, ZoomIn, ZoomOut, Maximize2,
   Undo2, Redo2, Download, Clapperboard, Captions, Film, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
-  FileText, Subtitles, Star, Video, MousePointerClick, MessageSquareText, SlidersHorizontal, Mic, Square,
+  FileText, Subtitles, Star, LayoutGrid, MousePointerClick, MessageSquareText, SlidersHorizontal, Mic, Square,
 } from 'lucide-react';
 import { MIN_SHOT, planJobs, clipLines } from '@shared/director.js';
 import {
@@ -13,11 +13,10 @@ import {
 } from '@shared/editor.js';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { Media, drawFrame, audioItems, syncClips, exportVideo, exportStill } from '../lib/render.js';
-import { Mixer, soundInfo, useSound } from '../lib/sound.js';
+import { exportVideo, exportStill } from '../lib/render.js';
+import { usePlayer, useClockValue, Screen } from '../lib/player.jsx';
+import { soundInfo, useSound } from '../lib/sound.js';
 import { speakerName } from '@shared/filler.js';
-import { settle, peopleIn, plateOf } from '@shared/continuity.js';
-import { onArt } from '../lib/stage.js';
 import { probe, usePoster } from '../lib/media.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { ExtraOption, Modal, Spinner, useAsync } from '../ui/kit.jsx';
@@ -37,18 +36,6 @@ const download = (blob, name) => { const a = document.createElement('a'); a.href
 const safeName = (s) => String(s || 'Episode').replace(/[<>:"/\\|?*]/g, '').trim();
 
 // ---------- Playback clock: 60fps subscribers without re-rendering the editor ----------
-function useClock(total) {
-  const c = useRef(null);
-  if (!c.current) c.current = { t: 0, playing: false, subs: new Set(), total, set(t) { this.t = clamp(t, 0, this.total); this.subs.forEach((f) => f(this.t)); }, sub(f) { this.subs.add(f); return () => this.subs.delete(f); } };
-  c.current.total = total;
-  return c.current;
-}
-function useClockValue(clock, hz = 8) {
-  const [t, setT] = useState(clock.t);
-  useEffect(() => { let last = 0; return clock.sub((x) => { const now = performance.now(); if (!clock.playing || now - last > 1000 / hz) { last = now; setT(x); } }); }, [clock, hz]);
-  return t;
-}
-
 // ---------- Editor ----------
 export default function Editor({ e }) {
   const { ents, assistant, setAssistant, nav } = useStudio();
@@ -57,42 +44,14 @@ export default function Editor({ e }) {
   const cfg = useMemo(() => captionsOf(data), [data.captions]);
   const capCues = useMemo(() => captionCues(tl, cfg, ents), [tl, cfg, ents]);
   const out = outputOf(data), preset = presetOf(out.preset), mix = useMemo(() => mixOf(data), [data.mix]);
-  const clock = useClock(tl.total);
+  const player = usePlayer({ data, ents, tl, mix }), { clock, playing, setPlaying, tlRef } = player;
   const t = useClockValue(clock);
-  const [playing, setPlaying] = useState(false);
   const [sel, setSel] = useState(null); // { kind: shot|line|cue|title|scene, id, line, scene }
   const [left, setLeft] = useState('script');
   const [dlg, setDlg] = useState(null); // export
   const { run, hist } = useCut(e);
-  const tlRef = useRef(tl); tlRef.current = tl;
-  const media = useRef(null);
-  if (!media.current) media.current = new Media(() => { media.current.dirty = true; });
-  media.current.sets = (s) => { const scene = data.scenes[s.scene], f = settle(e, scene, s.f); return { f, people: peopleIn(ents, f), ents, plate: plateOf(e, scene) }; };
-  useEffect(() => { const off = onArt(() => { media.current.dirty = true; }); return () => { off(); media.current.dispose(); }; }, []);
-
   const seek = useCallback((x) => clock.set(x), [clock]);
 
-  // Playback: the clock drives the picture (Monitor) and the sound mix.
-  const mixer = useRef(null); mixer.current ||= new Mixer();
-  const items = useMemo(() => audioItems(tl, mix), [tl, mix]);
-  const itemsRef = useRef(items); itemsRef.current = items;
-  useEffect(() => {
-    clock.playing = playing;
-    if (!playing) return;
-    if (clock.t >= tlRef.current.total - 0.05) clock.set(0);
-    let raf, last = performance.now();
-    const tick = (now) => {
-      const nt = clock.t + Math.max(0, now - last) / 1000; last = now;
-      if (nt >= tlRef.current.total) { clock.set(tlRef.current.total); setPlaying(false); return; }
-      clock.set(nt);
-      mixer.current.sync(itemsRef.current, nt);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); mixer.current.silence(); };
-  }, [playing, clock]);
-  useEffect(() => () => mixer.current.close(), []);
-  useEffect(() => { if (clock.t > tl.total) clock.set(tl.total); }, [tl.total, clock]);
   // Recorded lines take their real length, so captions and the lines after them stay in step.
   const untimed = tl.lines.filter((l) => l.d.audio && l.d.timed !== l.d.audio).map((l) => l.d.audio).join();
   useEffect(() => {
@@ -191,7 +150,7 @@ export default function Editor({ e }) {
               <div className="ico"><Film size={28} /></div><h3>No shots yet</h3>
               <div className="row" style={{ justifyContent: 'center' }}><button className="btn pri" onClick={() => nav('anime', e.id, 'production')}><Clapperboard size={15} />Make episode</button></div>
             </div>
-          ) : <Monitor clock={clock} tl={tl} cues={capCues} cfg={cfg} preset={preset} out={out} media={media.current} playing={playing} setPlaying={setPlaying} run={run} />}
+          ) : <Monitor tl={tl} cues={capCues} cfg={cfg} preset={preset} out={out} player={player} run={run} />}
         </section>
 
         <aside className="ed-right">
@@ -216,11 +175,9 @@ export default function Editor({ e }) {
 }
 
 // ---------- Monitor ----------
-function Monitor({ clock, tl, cues, cfg, preset, out, media, playing, setPlaying, run }) {
-  const box = useRef(), cv = useRef(), tcRef = useRef();
+function Monitor({ tl, cues, cfg, preset, out, player, run }) {
+  const { clock, playing, setPlaying } = player, box = useRef(), tcRef = useRef();
   const [size, setSize] = useState({ w: 640, h: 360 });
-  const model = useRef({}); model.current = { tl, cues, cfg, preset, guides: out.guides };
-  media.dirty = true;
   useLayoutEffect(() => {
     const ro = new ResizeObserver(([en]) => {
       const { width, height } = en.contentRect, r = preset.w / preset.h;
@@ -229,33 +186,12 @@ function Monitor({ clock, tl, cues, cfg, preset, out, media, playing, setPlaying
     });
     ro.observe(box.current); return () => ro.disconnect();
   }, [preset.w, preset.h]);
-  useEffect(() => {
-    let raf, lastT = -1;
-    const off = clock.sub(() => {});
-    const loop = () => {
-      const c = cv.current; if (!c) return;
-      const t = clock.t, m = model.current;
-      // keep clips in step with the clock
-      const vid = syncClips(m.tl, t, media, clock.playing);
-      if (media.dirty || t !== lastT || (vid && !vid.paused)) {
-        media.dirty = false; lastT = t;
-        const dpr = Math.min(2, devicePixelRatio || 1);
-        const W = Math.min(preset.w, Math.round(c.clientWidth * dpr)), H = Math.round(W * preset.h / preset.w);
-        if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
-        drawFrame(c.getContext('2d'), W, H, t, m, media);
-        if (tcRef.current) tcRef.current.textContent = `${tc(t, out.fps)} / ${tc(m.tl.total, out.fps)}`;
-      }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => { cancelAnimationFrame(raf); off(); };
-  }, [clock, media, preset.w, preset.h, out.fps]);
   const T = tl.shots.map((s) => s.start).concat(tl.total);
   const full = () => { const el = box.current?.parentElement; if (document.fullscreenElement) document.exitFullscreen(); else el?.requestFullscreen?.(); };
   return (
     <div className="mon">
       <div className="mon-stage" ref={box} onDoubleClick={full}>
-        <canvas ref={cv} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} />
+        <Screen player={player} model={{ tl, cues, cfg, preset, guides: out.guides }} onFrame={(t) => { if (tcRef.current) tcRef.current.textContent = `${tc(t, out.fps)} / ${tc(tl.total, out.fps)}`; }} style={{ width: size.w, height: size.h }} onClick={() => setPlaying(!playing)} />
       </div>
       <div className="mon-bar">
         <select className="sel sm mon-preset" value={preset.id} onChange={(ev) => run([{ op: 'set_output', set: { preset: ev.target.value } }])} title="Canvas">
@@ -645,7 +581,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg }) {
       <div className="col" style={{ gap: 12 }}>
         <div className="row"><b className="sp">Scene {sel.scene + 1}</b><button className="btn ghost sm icon danger" title="Delete scene" onClick={() => { run([{ op: 'delete_scene', scene: sel.scene }]); setSel(null); }}><Trash2 size={13} /></button></div>
         <div><label className="f">Summary</label><SmartText value={s.summary || ''} onChange={(v) => set({ summary: v })} /></div>
-        {s.shots?.[0] && <button className="btn" onClick={() => direct(s.shots[0].id)}><Video size={15} />Direct this scene</button>}
+        {s.shots?.[0] && <button className="btn" onClick={() => direct(s.shots[0].id)}><LayoutGrid size={15} />Open in storyboard</button>}
       </div>
     );
   }
@@ -658,7 +594,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg }) {
         <div className="row"><b className="sp">Shot {shot.scene + 1}.{+shot.path.split('.f')[1] + 1}</b><span className="small mute">{tc(shot.start)}</span>
           <button className="btn ghost sm icon" title="Duplicate" onClick={() => { const id = run([{ op: 'duplicate_shot', shot: f.id }]); setSel({ kind: 'shot', id }); }}><Copy size={13} /></button>
           <button className="btn ghost sm icon danger" title="Delete" onClick={() => { run([{ op: 'delete_shot', shot: f.id }]); setSel(null); }}><Trash2 size={13} /></button></div>
-        <button className="btn" onClick={() => direct(f.id)}><Video size={15} />Direct this shot</button>
+        <button className="btn" onClick={() => direct(f.id)}><LayoutGrid size={15} />Open in storyboard</button>
         {line && <LineCard e={e} f={f} k={sel.line} line={line} cfg={cfg} run={run} />}
         <div className="grid2" style={{ gridTemplateColumns: '1fr 90px', gap: 10 }}>
           <div><label className="f">Transition in</label><select className="sel" value={f.transition || 'cut'} onChange={(ev) => set({ transition: ev.target.value })}>{TRANSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>

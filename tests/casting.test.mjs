@@ -130,3 +130,19 @@ test('made-up names never get in', () => {
   assert.equal(readExtra('Narrator'), ''); assert.equal(readExtra(undefined), '');
   assert.equal(speakerName({}, 'extra:shopkeeper'), 'Shopkeeper');
 });
+
+test('writers get the people and the world together, and nothing of the world before it is known', async () => {
+  const w = mk('world', 'Known Lands', {}), sun = mk('location', 'Sunscar', { world: w.id, kind: 'Nation', summary: 'Sand.' });
+  const reach = mk('location', 'Cinder Reach', { world: w.id, kind: 'Nation', government: 'Regency', ruler: ren.id, tensions: 'The pass is shut.', ties: [{ id: 't', target: sun.id, is: 'At war', detail: 'river tolls' }], scenes: [{ id: '1', name: 'Toll gate', hook: 'A false coin.' }, { id: '2', name: 'Hidden vault', unlock: { manga: 9 } }] });
+  const c = mk('chapter', 'Three', { number: 3, synopsis: 'Mio at the gate.' }), at = seen.length;
+  reply = (sys) => (/plan the scenes only/.test(sys) ? { scenes: [{ heading: 'A', summary: 's', cast: ['Mio Sato'], pages: 2 }] } : { list: [{ title: 'X', summary: 'Y.', cast: ['Mio'] }], summary: 'Z.', scenes: [{ heading: 'A', beats: [{ kind: 'line', speaker: 'Mio', text: 'No.' }] }] });
+  await planUnits(s.id, { type: 'chapter', count: 1 }); await writeSummary(s.id, { id: c.id }); await draft(s.id, { id: c.id, kind: 'script' });
+  const [plan, summary, outline, scene] = seen.slice(at).map((x) => x.user);
+  for (const [what, user] of Object.entries({ plan, summary, outline, scene })) {
+    assert.ok(user.includes('Avenge Father'), `${what}: character`);
+    for (const t of ['Ren Kuro', 'The pass is shut.', 'At war with Sunscar (river tolls)', 'Toll gate (A false coin.)']) assert.ok(user.includes(t), `${what}: ${t}`);
+    assert.ok(user.includes('Rule: Regency, Ren Kuro.'), `${what}: ruler`);
+    assert.ok(!user.includes('Hidden vault'), `${what}: secret`);
+  }
+  for (const e of [c, reach, sun, w]) Entities.remove(e.id);
+});

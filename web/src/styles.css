@@ -346,11 +346,7 @@ kbd { font: 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 5px; 
 html.theming, html.theming * { transition: background-color .25s, border-color .25s, color .2s !important; }
 
 /* ---- World builder ---- */
-.wb { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 18px; align-items: start; }
-.wb-side { position: sticky; top: 10px; padding: 14px; max-height: calc(100vh - 120px); overflow: auto; }
-.wb-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .btn.on { border-color: var(--acc2); color: var(--acc2-ink); background: color-mix(in srgb, var(--acc2) 9%, var(--panel)); }
-.mapwrap.tool-draw, .mapwrap.tool-pin { cursor: crosshair; }
 .mapwrap .regions { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .rlabel { position: absolute; transform: translate(-50%, -50%); font-family: var(--map); font-weight: 700; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: color-mix(in srgb, var(--c) 55%, #000); text-shadow: 0 0 3px #fff, 0 0 8px #fffc; white-space: nowrap; cursor: pointer; pointer-events: auto; }
 .rlabel.sub { font-size: 11px; letter-spacing: .1em; font-weight: 600; opacity: .9; }
@@ -362,10 +358,6 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .swatch { display: inline-block; width: 11px; height: 11px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px #0002; }
 .swatch.big { width: 22px; height: 22px; border-radius: 7px; position: relative; cursor: pointer; overflow: hidden; }
 .swatch.big input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
-.wb-side .insp { margin: 14px 0 0; padding: 14px 0 0; background: none; border-left: 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
-.insp .name { font-weight: 650; font-size: 15px; flex: 1; min-width: 0; }
-.insp .links .chip img { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; }
-.insp .links .row + label { margin-top: 8px; }
 .terrain { padding: 12px 14px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 10px; }
 .tgrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .tslider { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--dim); font-weight: 550; }
@@ -379,7 +371,7 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 9px; overflow: hidden; }
 .stepper button { border: 0; background: var(--panel2); width: 28px; height: 28px; cursor: pointer; font-size: 15px; color: var(--dim); }
 .stepper b { min-width: 30px; text-align: center; }
-@media (max-width: 1100px) { .wb { grid-template-columns: 1fr; } .wb-side { position: static; max-height: none; } .tgrid { grid-template-columns: repeat(3, 1fr); } .genview { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .tgrid { grid-template-columns: repeat(3, 1fr); } .genview { grid-template-columns: 1fr; } }
 .list { padding: 6px; display: flex; flex-direction: column; }
 .li { display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; background: none; border-radius: 10px; cursor: pointer; text-align: left; width: 100%; }
 .li:hover { background: var(--hover); }
@@ -729,12 +721,12 @@ button.link-t { background: none; border: 0; padding: 0; text-align: left; curso
 .rec-h .portrait.crested img { object-fit: contain; padding: 8px; box-sizing: border-box; }
 .infobox .pic.crested { aspect-ratio: 4/3; display: grid; place-items: center; }
 .infobox .pic.crested img { object-fit: contain; padding: 22px; box-sizing: border-box; min-height: 0; }
-.crest { display: flex; gap: 14px; align-items: center; }
+.crest-ed { display: flex; gap: 14px; align-items: center; }
 .crest-pic { position: relative; width: 148px; height: 148px; flex: none; border: 1px solid var(--line); border-radius: var(--r); display: grid; place-items: center; overflow: hidden; }
 .crest-pic img { width: 100%; height: 100%; object-fit: contain; padding: 10px; box-sizing: border-box; cursor: zoom-in; }
 .crest-pic .busy { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; background: color-mix(in srgb, var(--panel) 80%, transparent); }
-.crest.drag .crest-pic { border-color: var(--acc2); }
-.crest .col { align-items: flex-start; gap: 6px; }
+.crest-ed.drag .crest-pic { border-color: var(--acc2); }
+.crest-ed .col { align-items: flex-start; gap: 6px; }
 .rs-list { max-height: 220px; overflow: auto; gap: 6px; }
 html[data-theme=dark] :is(.ecard .art.crested, .infobox .pic.crested, .rec-h .portrait.crested) { background: #dfe3e2 !important; }
 html[data-theme=dark] .crest-pic.checker { background-color: #e8ebea; background-image: conic-gradient(#d3d8d6 25%, transparent 0 50%, #d3d8d6 0 75%, transparent 0); }

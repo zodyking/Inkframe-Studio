@@ -14,7 +14,7 @@ export function slotOf(kind, a) {
   if (kind === 'text') return `text:${JSON.stringify(a.where)}`;
   if (kind === 'plan') return `plan:${a.type}`;
   if (kind === 'summary') return `sum:${a.id}`;
-  if (kind === 'worldplan') return `world:${a.world}`;
+  if (kind === 'worldplan' || kind === 'mapread') return `world:${a.world}`;
   if (kind === 'draft') return a.kind === 'section' ? (a.only ? `field:${a.id}:${a.only[0]}` : `sec:${a.id}:${a.section}`) : `doc:${a.id}:${a.kind}${a.part ? `:${a.part}` : ''}`;
   return kind;
 }
@@ -38,7 +38,7 @@ export function JobsProvider({ children }) {
         if (d.type === 'snapshot') return setJobs(Object.fromEntries(d.jobs.map((j) => [j.id, j])));
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
-        if (['profile', 'cast', 'dress', 'research'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
+        if (['profile', 'cast', 'dress', 'research', 'places', 'mockups'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
         // Productions fill in shot by shot; a few seconds apart is live enough.
         if (['direct', 'episode'].includes(d.kind) && LIVE(d) && d.sid === ctx.current.sid && (d.done > (seen.current[d.id]?.done ?? 0) || (d.phase ?? 0) !== (seen.current[d.id]?.phase ?? 0)) && Date.now() - (seen.current[d.id]?.at || 0) > 3000) { seen.current[d.id] = { done: d.done, phase: d.phase ?? 0, at: Date.now() }; ctx.current.refresh(); }
         if (LIVE(d) || d.closed || d.renamed) return;
@@ -53,7 +53,7 @@ export function JobsProvider({ children }) {
   const settle = (j) => {
     const { sid, refresh } = ctx.current;
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
-    if (['cast', 'dress', 'research'].includes(j.kind) && j.sid === sid) refresh();
+    if (['cast', 'dress', 'research', 'places', 'mockups'].includes(j.kind) && j.sid === sid) refresh();
     if (['direct', 'episode'].includes(j.kind) && j.sid === sid) refresh(j.target?.id);
     const art = j.state === 'done' && (j.result?.sheets || j.result);
     if (art?.uncut?.length || Object.keys(art?.problems || {}).length) finishSheets(j, art);
@@ -87,6 +87,10 @@ export function JobsProvider({ children }) {
     }
     else if (j.keep && j.state === 'done' && !JSON.parse(j.key).auto) toast(`${j.label} is ready`, 'ok', j.sid === ctx.current.sid ? { label: 'Review', run: () => review(j.id) } : undefined);
     else if (j.state === 'error') toast(`${j.label}: ${j.error}`, 'error');
+    else if (['places', 'mockups'].includes(j.kind) && j.result) {
+      const { ok, failed, error, changes } = j.result, sid = j.sid, what = j.kind === 'places' ? `place${ok === 1 ? '' : 's'} written` : `picture${ok === 1 ? '' : 's'} drawn`;
+      toast(`${ok} ${what}${failed ? `, ${failed} left. ${error}` : ''}`, failed ? 'warn' : 'ok', changes?.length ? { label: 'Undo', run: async () => { await api.post('/undo', { changes }); if (ctx.current.sid === sid) ctx.current.refresh(); } } : undefined);
+    }
     else if (j.kind === 'cast' && j.result) {
       const { made, failed, error, changes, sheets, copy, waiting } = j.result, sid = j.sid;
       const art = sheets ? `, ${sheets.ok} sheet${sheets.ok === 1 ? '' : 's'} drawn${sheets.failed ? `, ${sheets.failed} not drawn. ${sheets.error}` : ''}` : copy ? '. Connect an image service in Settings to draw their sheets' : '';

@@ -24,7 +24,11 @@ test('a chapter walks script, storyboard, art, publish, finished', () => {
 test('episode steps are never locked and route to the editor', () => {
   const ep = { id: 'e', type: 'episode', name: 'Ep', updated: 1, data: { number: 1, scenes: [{ id: 's', shots: [{ id: 'f', duration: 3 }] }] } };
   assert.ok(unitSteps(ep).every((s) => s.open && s.status !== 'locked'));
-  assert.equal(currentStep(ep).id, 'production', 'shots without a script do not go back for one');
+  assert.equal(currentStep(ep).id, 'board', 'shots without a script do not go back for one');
+  assert.equal(nextFor(ep).label, 'Draw 1 panel');
+  assert.deepEqual(unitSteps(ep).map((s) => s.label), ['Summary', 'Script', 'Storyboard', 'Shoot', 'Edit']);
+  const drawn = structuredClone(ep); drawn.data.scenes[0].shots[0].image = 'i';
+  assert.equal(unitSteps(drawn)[2].status, 'approved', 'a drawn board is done'); assert.equal(currentStep(drawn).id, 'production');
   assert.equal(unitSteps(ep).at(-1).sub, 'edit');
 });
 

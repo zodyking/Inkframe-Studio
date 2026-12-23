@@ -1,10 +1,10 @@
-/* Direct: viewfinder, floor plan, tiles and strip. Shoot: the episode run and its scenes. */
+/* Shot: viewfinder, floor plan, tiles and strip. Shoot: the episode run and its scenes. */
 .dr-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 372px; grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: 'm d' 's s'; }
 .dr-main { grid-area: m; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .dr-dock { grid-area: d; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
 .dr-dock .ed-tabs { padding: 6px 8px 0; }
 .dr-dock .ed-tabs button { flex: 1; justify-content: center; padding: 9px 4px; white-space: nowrap; }
-.dr-dock .ed-tabs button:last-child { flex: 0 0 40px; }
+.dr-dock .ed-tabs button.ico { flex: 0 0 38px; }
 .dr-dock .asst { width: auto; border-left: 0; flex: 1; min-height: 0; background: none; }
 .dr-dock .asst-h { height: 34px; border: 0; margin: 0; justify-content: flex-end; }
 .dr-dock .asst-h > b, .dr-dock .asst-h > svg { display: none; }
@@ -13,7 +13,7 @@
 .stg { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; align-items: start; }
 .st-view { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 /* As large as fits both ways, always 16:9. */
-.st-box { position: relative; aspect-ratio: 16 / 9; width: min(100%, calc((100vh - 378px) * 16 / 9)); min-width: min(100%, 400px); margin: 0 auto; border-radius: 12px; overflow: hidden; background: var(--media); }
+.st-box { position: relative; aspect-ratio: 16 / 9; width: min(100%, calc((100vh - var(--used, 378px)) * 16 / 9)); min-width: min(100%, 400px); margin: 0 auto; border-radius: 12px; overflow: hidden; background: var(--media); }
 .st-box > canvas, .st-box > img, .st-box > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .st-cv { cursor: grab; touch-action: none; } .st-cv:active { cursor: grabbing; }
 .st-none { position: absolute; inset: 0; display: grid; place-items: center; color: #ffffff99; }
@@ -98,5 +98,5 @@
 .ed-none { height: 100%; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--mute); text-align: center; }
 
 @media (max-width: 1280px) {
-  .dr-dock .ed-tabs button:not(:last-child) svg { display: none; }
+  .dr-dock .ed-tabs button:not(.ico) svg { display: none; }
 }

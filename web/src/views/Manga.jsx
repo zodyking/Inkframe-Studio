@@ -7,6 +7,8 @@ import { assetUrl } from '../lib/api.js';
 import { Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
 import { StepBar, WorkRow } from '../ui/Flow.jsx';
+import { MangaBook, BlankBook } from '../ui/Showpiece.jsx';
+import { UnitList } from '../ui/Filters.jsx';
 import { ToStory, PlanButton, unitMeta, useNewUnit } from './Story.jsx';
 import { useStage, ProductionStage, DeliveryStage, StaleBanner } from './Pipeline.jsx';
 import { useJobs } from '../lib/jobs.jsx';
@@ -24,10 +26,10 @@ export default function Manga({ id }) {
   const add = () => newUnit('chapter');
   return (
     <div className="page">
-      <div className="page-h"><h1>Manga</h1><span className="sp" /><PlanButton type="chapter" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></div>
-      {!chs.length ? <div className="empty"><div className="ico"><BookOpen size={28} /></div><h3>Start your first chapter</h3><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={add}><Plus size={16} />New chapter</button><PlanButton type="chapter" pri /></div></div> : (
-        <div className="wlist">{chs.map((c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={unitMeta(series, c, c.data.pages?.length ? `${c.data.pages.length} pages` : '')} />)}</div>
-      )}
+      <div className="page-h"><h1>Manga</h1><span className="sp" />{chs.length > 0 && <><PlanButton type="chapter" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></>}</div>
+      {!chs.length ? <BlankBook title="Start your first chapter"><button className="btn lg hi" onClick={add}><Plus size={17} />New chapter</button><PlanButton type="chapter" /></BlankBook> : <>
+        <MangaBook list={chs} />
+        <UnitList type="chapter" list={chs} noun="chapters">{(c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={unitMeta(series, c, c.data.pages?.length ? `${c.data.pages.length} pages` : '')} />}</UnitList></>}
     </div>
   );
 }
