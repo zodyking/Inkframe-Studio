@@ -140,7 +140,7 @@ async function ownVoice({ asset, text }, signal) {
   const a = Assets.get(asset); if (!a) throw fail('The narrator recording is missing. Add it again on the Voices page.');
   const name = `Inkframe ${createHash('sha256').update(asset + text).digest('hex').slice(0, 16)}`;
   const have = (await call('/profiles', { signal })).find((p) => p.name === name); if (have?.sample_count) return have.id;
-  const p = have || await call('/profiles', { json: { name, language: 'en', voice_type: 'cloned', default_engine: 'luxtts' }, signal });
+  const p = have || await call('/profiles', { json: { name, language: 'en', voice_type: 'cloned', default_engine: 'qwen' }, signal });
   const form = new FormData(); form.set('reference_text', text.trim().slice(0, 1000));
   form.set('file', new Blob([Assets.bytes(asset)], { type: a.mime }), `sample.${{ 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/webm': 'webm' }[a.mime] || 'wav'}`);
   await call(`/profiles/${p.id}/samples`, { form, signal });

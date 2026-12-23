@@ -13,7 +13,7 @@ const server = createServer(async (q, r) => {
   const chunks = []; for await (const c of q) chunks.push(c);
   const raw = Buffer.concat(chunks), body = /json/.test(q.headers['content-type'] || '') ? JSON.parse(raw) : raw, send = (x, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(x)); };
   if (q.url === '/health') return send({ status: 'healthy' });
-  if (q.url === '/models/status') return send({ models: ['kokoro', 'luxtts', 'qwen-custom-voice-1.7B'].map((m) => ({ model_name: m, downloaded: have.has(m), downloading: false })) });
+  if (q.url === '/models/status') return send({ models: ['kokoro', 'qwen-tts-0.6B', 'qwen-custom-voice-1.7B'].map((m) => ({ model_name: m, downloaded: have.has(m), downloading: false })) });
   if (q.url === '/models/download') { seen.downloads.push(body.model_name); if (!broken) have.add(body.model_name); return send({}); }
   if (q.url === '/models/download/cancel') return send({});
   if (q.url === '/tasks/active') return send({ downloads: broken ? [{ model_name: seen.downloads.at(-1), status: 'error', error: broken }] : [] });
@@ -21,7 +21,7 @@ const server = createServer(async (q, r) => {
   if (q.url === '/profiles') { const p = { id: `p${seen.profiles.length}`, sample_count: 0, ...body }; seen.profiles.push(p); return send(p); }
   if (/samples$/.test(q.url)) { seen.samples++; seen.profiles.at(-1).sample_count = 1; assert.match(raw.toString('latin1'), /name="reference_text"\r\n\r\nHello from me/); return send({}); }
   if (q.url === '/v1/audio/speech') {
-    const model = body.voice.startsWith('qwen') ? 'qwen-custom-voice-1.7B' : body.voice.startsWith('p') ? 'luxtts' : 'kokoro';
+    const model = body.voice.startsWith('qwen') ? 'qwen-custom-voice-1.7B' : body.voice.startsWith('p') ? body.model : 'kokoro';
     if (!have.has(model)) return send({ error: { message: 'not downloaded', code: 'model_not_downloaded' } }, 400);
     seen.speech.push(body); most = Math.max(most, ++active); await new Promise((f) => setTimeout(f, 20)); active--;
     r.writeHead(200, { 'content-type': 'audio/wav' }); return r.end('RIFFwave');
@@ -52,7 +52,7 @@ test('a recording becomes one saved voice, and a failed download says why withou
   const s = Series.create('S', {}), a = Assets.add(s.id, { kind: 'audio', mime: 'audio/wav', buf: Buffer.from('RIFFme'), name: 'me' }).id, mine = of({ voiceId: 'own', own: { asset: a, text: 'Hello from me' } });
   broken = 'no disk space'; await assert.rejects(V.speak({ text: 'x', narrator: mine }), /no disk space/); broken = '';
   await V.speak({ text: 'x', narrator: mine }); await V.speak({ text: 'y', narrator: mine });
-  assert.equal(seen.profiles.length, 1); assert.equal(seen.samples, 1); assert.equal(seen.profiles[0].default_engine, 'luxtts'); assert.equal(seen.speech.at(-1).voice, 'p0');
+  assert.equal(seen.profiles.length, 1); assert.equal(seen.samples, 1); assert.equal(seen.speech.at(-1).model, 'qwen-tts-0.6B'); assert.equal(seen.speech.at(-1).voice, 'p0');
 });
 test('voices saved before Voicebox, or without words for a recording, fall back to the first voice', () => {
   assert.equal(of({ voiceId: 'Puck' }).voiceId, VOICES[0].id); assert.equal(of({ voiceId: 'own', own: { asset: 'a', text: ' ' } }).own, null); assert.equal(of({ pace: 9 }).pace, 1.3);

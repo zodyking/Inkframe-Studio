@@ -19,8 +19,8 @@ const text = 'Long ago, before the towers rose, the sea sang to us. Nobody remem
 const words = (t) => t.toLowerCase().replace(/[^a-z ]/g, ' ').split(/\s+/).filter(Boolean);
 await V.fetchModel('whisper-base');
 // Spoken, heard back by Whisper: nearly every word has to be there, at a speed people talk at.
-async function record(name, narrator, line = text, model) {
-  const a = Date.now(), r = await V.speak({ text: line, narrator: { ...narratorOf({ data: { narrator } }), ...(model && { model }) } }), took = (Date.now() - a) / 1000, long = seconds(r.buf);
+async function record(name, narrator, line = text) {
+  const a = Date.now(), r = await V.speak({ text: line, narrator: narratorOf({ data: { narrator } }) }), took = (Date.now() - a) / 1000, long = seconds(r.buf);
   if (out) writeFileSync(join(out, `${name}.wav`), r.buf);
   const form = new FormData(); form.set('file', new Blob([r.buf], { type: 'audio/wav' }), 'a.wav'); form.set('model', 'base'); form.set('language', 'en');
   const heard = (await V.call('/transcribe', { form })).text, said = words(line), have = new Set(words(heard)), share = said.filter((w) => have.has(w)).length / said.length;
@@ -35,7 +35,7 @@ if (part === 'presets') {
 else {
   // A recording, cloned: here the first voice stands in for the user's.
   const buf = await add('recording', {}), sid = Series.create('Live', {}).id, asset = Assets.add(sid, { kind: 'audio', mime: 'audio/wav', buf, name: 'me' }).id;
-  for (const model of (process.env.ENGINES || '').split(' ').filter(Boolean)) { await V.fetchModel(model); log('has', model); for (const n of [1, 2]) await add(`own-${model}-${n}`, { voiceId: 'own', own: { asset, text } }, n === 1 ? other : text, model).catch((e) => log(model, e.message)); }
+  await add('own', { voiceId: 'own', own: { asset, text } }, other); await add('own-again', { voiceId: 'own', own: { asset, text } });
 }
 await V.stop(); log('stopped'); await V.remove(); assert.equal(V.status().ready, false); log('removed');
 assert.deepEqual(all.filter((x) => !x.ok).map((x) => x.name), [], 'not spoken well');

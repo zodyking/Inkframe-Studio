@@ -12,20 +12,13 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { part: presets }
-          - { part: expressive }
-          - { part: own, engines: luxtts }
-          - { part: own, engines: chatterbox-turbo }
-          - { part: own, engines: qwen-tts-0.6B }
+      matrix: { part: [presets, own, expressive] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm ci --omit=dev
       - run: node tests/live/narrator.mjs ${{ matrix.part }} voices
-        env: { ENGINES: "${{ matrix.engines }}" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "narrator-${{ matrix.part }}-${{ matrix.engines }}", path: voices, if-no-files-found: ignore, retention-days: 14 }
+        with: { name: "narrator-${{ matrix.part }}", path: voices, if-no-files-found: ignore, retention-days: 14 }

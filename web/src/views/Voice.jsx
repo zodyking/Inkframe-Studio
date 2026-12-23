@@ -6,7 +6,7 @@ import { AutoText, Confirm, Spinner, useAsync } from '../ui/kit.jsx';
 import { portraitOf } from './Record.jsx';
 import { useJobs, progressOf, useTick, LIVE } from '../lib/jobs.jsx';
 import { useNarrator, loadNarrator } from '../lib/narrator.js';
-import { VOICES, MODELS, narratorOf } from '@shared/narrator.js';
+import { VOICES, MODELS, OWN_MODEL, narratorOf } from '@shared/narrator.js';
 import { clipLines, spokenIn } from '@shared/director.js';
 
 const gb = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
@@ -45,7 +45,7 @@ function Narrator() {
   const listen = () => run(async () => { const a = await jobs.run('voice', { text: line.trim() || SAMPLE }); play(a.id); loadNarrator(); });
   const add = (file) => run(async () => { const a = await api.upload(sid, file); set({ voiceId: 'own', own: { asset: a.id, text: '' } }); });
   const groups = useMemo(() => Object.entries(VOICES.reduce((m, v) => { (m[v.lang] ||= []).push(v); return m; }, {})), []);
-  const own = saved.voiceId === 'own', size = state && !state.models.includes(own ? 'luxtts' : n.model) ? MODELS[own ? 'luxtts' : n.model] : 0;
+  const own = saved.voiceId === 'own', size = state && !state.models.includes(own ? OWN_MODEL : n.model) ? MODELS[own ? OWN_MODEL : n.model] : 0;
   const waiting = own && !n.own;
   if (!state) return <section className="card pad"><Spinner /></section>;
   return (

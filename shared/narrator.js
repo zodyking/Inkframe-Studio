@@ -12,15 +12,17 @@ export const VOICES = [
   K('jm_kumo', 'Kumo', 'Man', 'Japanese'), K('jf_alpha', 'Alpha', 'Woman', 'Japanese'), K('jf_gongitsune', 'Gongitsune', 'Woman', 'Japanese'), K('jf_nezumi', 'Nezumi', 'Woman', 'Japanese'), K('jf_tebukuro', 'Tebukuro', 'Woman', 'Japanese'),
   K('em_alex', 'Alex', 'Man', 'Spanish'), K('ef_dora', 'Dora', 'Woman', 'Spanish'), K('ff_siwis', 'Siwis', 'Woman', 'French'), K('im_nicola', 'Nicola', 'Man', 'Italian'), K('if_sara', 'Sara', 'Woman', 'Italian'), K('pm_alex', 'Alex', 'Man', 'Portuguese'), K('pf_dora', 'Dora', 'Woman', 'Portuguese'),
   K('hm_omega', 'Omega', 'Man', 'Hindi'), K('hf_alpha', 'Alpha', 'Woman', 'Hindi'), K('zm_yunjian', 'Yunjian', 'Man', 'Chinese'), K('zf_xiaoxiao', 'Xiaoxiao', 'Woman', 'Chinese'),
-  Q('Ryan', 'Ryan', 'Dynamic man', 'Expressive English'), Q('Aiden', 'Aiden', 'Sunny American man', 'Expressive English'), Q('Ono_Anna', 'Ono Anna', 'Playful woman', 'Expressive Japanese'),
+  Q('Ryan', 'Ryan', 'Dynamic man', 'Expressive English, slower'), Q('Aiden', 'Aiden', 'Sunny American man', 'Expressive English, slower'), Q('Ono_Anna', 'Ono Anna', 'Playful woman', 'Expressive Japanese, slower'),
 ];
 export const FIRST_VOICE = VOICES[0].id;
+// Copies a recording. Kept its words and its pace best of the three tried (tests/live/narrator.mjs).
+export const OWN_MODEL = 'qwen-tts-0.6B';
 // What each kind of voice downloads the first time it is used, in MB.
-export const MODELS = { kokoro: 350, 'qwen-custom-voice-1.7B': 3500, luxtts: 300 };
+export const MODELS = { kokoro: 350, 'qwen-custom-voice-1.7B': 3500, [OWN_MODEL]: 1200 };
 
 // The voice a series narrates with. Anything saved for a voice the app no longer has becomes the first one.
 export function narratorOf(series) {
   const n = series?.data?.narrator || {}, own = n.voiceId === 'own' && !!n.own?.asset && !!n.own.text?.trim();
   const voice = own ? null : VOICES.find((v) => v.id === n.voiceId) || VOICES[0];
-  return { voiceId: own ? 'own' : voice.id, model: own ? 'luxtts' : voice.model, name: own ? 'Your recording' : voice.name, pace: Math.min(1.3, Math.max(0.7, +n.pace || 1)), own: own ? n.own : null };
+  return { voiceId: own ? 'own' : voice.id, model: own ? OWN_MODEL : voice.model, name: own ? 'Your recording' : voice.name, pace: Math.min(1.3, Math.max(0.7, +n.pace || 1)), own: own ? n.own : null };
 }
