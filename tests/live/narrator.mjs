@@ -1,5 +1,5 @@
 // Sets up the real narrator from nothing and records a line with it. Downloads about 1 GB, so it is run by hand or
-// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|languages|own|expressive|design|laughs|pitches> [output folder]
+// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|languages|own|expressive|design|laughs|guide|pitches> [output folder]
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,6 +52,9 @@ else if (part === 'design') {
   for (const [n, t] of Object.entries({ oni, girl })) await add(n, S.request(S.cleanVoice({ id: n, src: 'design', traits: t, seed: 7 })));
   assert.ok(all.at(-1).hz > all.at(-2).hz * 1.4, 'designed voices differ');
   await add('oni-room', S.request(S.cleanVoice({ id: 'x', src: 'preset', preset: 'kokoro:bm_george', fx: S.FX_PRESETS.find(([k]) => k === 'Inner thought')[1] })));
+} else if (part === 'guide') {
+  // The new series wizard's lines, shipped with the app in web/public/guide.
+  for (const [id, line] of Object.entries((await import('../../shared/wizard.js')).LINES)) await add(id, {}, line);
 } else if (part === 'pitches') {
   // How high every ready-made Kokoro voice speaks by nature: the table in shared/narrator.js.
   const table = {}; for (const v of VOICES.filter((x) => x.model === 'kokoro')) { const r = await V.speak({ text: SAMPLES[v.lang], voice: S.request(S.cleanVoice({ id: 'x', src: 'preset', preset: v.id })) }); table[v.id.slice(7)] = Math.round(pitchOf(readWav(r.buf)).mid); }

@@ -17,7 +17,7 @@ export const LINES = {
   title: 'Now give it a name.',
   'title-ai': 'I like where this is going. Here are a few names for it. Pick one, or write your own.',
   look: 'What should it look like? The style you choose here guides every picture we draw.',
-  world: 'Now, where does it happen? Shape the land first. Then we fill it with nations.',
+  world: 'Now, where does it happen? Give the place a name, and shape the land.',
   'world-made': 'There it is. Your world.',
   cast: "Who is this story about? Start with the people it can't happen without.",
   story: 'Time to tell it. How does it begin, what changes everything, and how does it end?',

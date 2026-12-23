@@ -145,7 +145,7 @@ export function World({ st, series, w, note, notes, jobs, ai, run, busy, setAct,
   };
   useAct(setAct, { go: save, save, empty: !any, wait: 'Saving your world' }, [any]);
   const pickOne = (k, label, all, names, cur) => <div className="wz-row"><label className="f">{label}</label><div className="wz-chips">{all.map((s) => <button key={s} className={'wz-chip' + (cur === s ? ' on' : '')} aria-pressed={cur === s} onClick={() => set({ [k]: s })}>{names[s].label || names[s]}</button>)}</div></div>;
-  return <div className="wz-two map">
+  return <div className="wz-two land">
     <div className="wz-q">
       <input className="wz-title sm" value={v.name || ''} onChange={(e) => set({ name: e.target.value })} placeholder="World name" aria-label="World name" />
       <AutoText className="ta" value={v.about} onChange={(about) => set({ about })} placeholder="A flooded country where the old towers still hum at night" aria-label="What it is like" />
@@ -212,7 +212,7 @@ export function Story({ st, series, w, note, jobs, ai, run, busy, setAct, tell }
   const save = () => { if (has && (!text(d.story) || d.story === w.own)) { const own = beatsText(b); st.saveSeries({ data: { story: own } }); note({ own }); } };
   const write = () => run('Writing your story', async () => { await st.saved(); const r = await jobs.run('story', { instruction: beatsText(b, true) }); st.saveSeries({ data: r.patch }); note({ own: undefined }); tell('story-made', arcs.length ? '' : r.patch.story.split(/(?<=[.!?])\s/).slice(0, 2).join(' ')); });
   useAct(setAct, { go: save, save, empty: !has && !told }, [has, told]);
-  return <div className="wz-story">
+  return <div className={'wz-story' + (told ? ' told' : '') + (busy === 'Writing your story' ? ' busy' : '')}>
     <div className="wz-beats">{BEATS.map(([k, l], i) => <section key={k} style={{ '--i': i }}><label htmlFor={`wz-${k}`}>{l}</label><textarea id={`wz-${k}`} value={b[k] || ''} onChange={(e) => set(k, e.target.value)} placeholder={['An ordinary morning, and the one thing that is wrong with it', 'The secret that turns every ally into a question', 'What it cost, and who is still standing'][i]} /></section>)}</div>
     {ai && <div className="wz-write"><button className={'btn lg' + (told ? '' : ' dark')} disabled={!!busy} onClick={write}>{busy === 'Writing your story' ? <Spinner /> : <Wand2 size={17} />}{told ? 'Write it again' : 'Write the whole story'}</button></div>}
     {told && <><ol className="wz-arcs">{arcs.map((a, i) => <li key={a.id} style={{ '--i': i }}><i>{i + 1}</i><b>{a.name}</b><p>{a.summary}</p></li>)}</ol>
