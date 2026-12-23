@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LINES } from '@shared/wizard.js';
 import { useStudio } from './store.jsx';
+import { loadNarrator } from './narrator.js';
 import { useAloud, level as liveLevel } from './aloud.js';
 import { decodeSound, now, playTake, stopTake } from './voiceplay.js';
 
@@ -23,15 +24,15 @@ export function useGuide() {
     setKey(id);
     const take = own ? null : await recorded(id);
     if (turn.current !== mine) return;
-    if (take) { await playTake(`guide:${id}`, take); await new Promise((ok) => { const t = setInterval(() => { if (now.key !== `guide:${id}`) { clearInterval(t); ok(); } }, 80); }); }
+    if (take) await new Promise((ok) => { playTake(`guide:${id}`, take, 0, ok).then(() => { if (turn.current !== mine) { if (now.key === `guide:${id}`) stopTake(); ok(); } }, ok); });
     else await a.speak(LINES[id], { key: `guide:${id}`, bar: false });
     // Made up lines wait for the real narrator: a second voice taking over mid-sentence is worse than silence.
-    if (extra && turn.current === mine && !live.current.a.setup) await live.current.a.speak(extra, { key: 'guide:extra', bar: false });
+    if (extra && turn.current === mine && (await loadNarrator())?.ready && turn.current === mine) await live.current.a.speak(extra, { key: 'guide:extra', bar: false });
     if (turn.current === mine) setKey('');
   }, [stop]);
   useEffect(() => stop, [stop]);
   return useMemo(() => ({
-    say, stop, key, auto: a.auto, setAuto: a.setAuto, setup: a.setup, warm: a.warm, ready: recorded,
+    say, stop, key, auto: a.auto, setAuto: a.setAuto, warm: a.warm, ready: recorded,
     at: () => (now.key?.startsWith?.('guide:') && now.dur ? now.at / now.dur : 1), level: () => (now.key?.startsWith?.('guide:') ? now.level : liveLevel()),
-  }), [say, stop, key, a.auto, a.setAuto, a.setup]);
+  }), [say, stop, key, a.auto, a.setAuto]);
 }

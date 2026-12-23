@@ -32,12 +32,12 @@ const Stage = ({ series, children, busy }) => <aside className={`wz-stage c${hue
 const Chips = ({ label, all, value, set, one }) => <div className="wz-row"><label className="f">{label}</label><div className="wz-chips">{[...all, ...value.filter((v) => !all.includes(v))].map((g) => { const on = value.includes(g); return <button key={g} type="button" className={'wz-chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => set(on ? value.filter((x) => x !== g) : one ? [g] : [...value, g])}>{g}</button>; })}</div></div>;
 
 // ---------- Welcome ----------
-export function Hello({ st, series, settings, ai, guide, forward, say }) {
+export function Hello({ st, series, settings, ai, forward, say }) {
   const state = useNarrator(), [busy, run] = useAsync(), [key, setKey] = useState(''), [open, setOpen] = useState(false);
   const chat = settings?.providers.chatgpt, router = settings?.providers.openrouter, gpt = settings?.chatgpt?.status !== 'unavailable';
   const signIn = () => run(async () => { await api.post('/chatgpt/signin'); await st.loadSettings(); }, 'Signed in to ChatGPT');
   const save = () => run(async () => { await api.put('/providers/openrouter', { key }); await api.post('/providers/openrouter/test').catch(async (e) => { await api.put('/providers/openrouter', { key: '' }); throw e; }); setKey(''); await st.loadSettings(); }, 'OpenRouter connected');
-  const voice = guide.setup && state?.supported && !state.ready;
+  const voice = state?.supported && !state.ready;
   return <div className={`wz-hello c${hue(series.id)}`}>
     <div className="rays" /><Mark />
     <div className="wz-hello-t">{say}
