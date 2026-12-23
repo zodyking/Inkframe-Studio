@@ -75,8 +75,8 @@ function Stage({ slot, setSlot, art }) {
       {stale && !busy && <div className="banner warn"><AlertTriangle size={15} /><span className="sp">Style changed since this was drawn</span><button className="btn sm" onClick={() => setArt(chooseTake(d, slot, take.asset))}>Keep</button></div>}
       <div className="sty-acts">
         {can && <button className={'btn' + (current ? '' : ' pri')} disabled={!!busy} onClick={draw}><Wand2 size={15} />{take ? 'Redraw' : 'Draw sample'}{price ? <small>${price.toFixed(price < 0.1 ? 3 : 2)}</small> : null}</button>}
-        <button className={'btn' + (can || current ? '' : ' pri')} onClick={copy}><Copy size={15} />Copy prompt</button>
-        <button className="btn" onClick={() => file.current.click()}><Upload size={15} />Add picture</button>
+        <button className={'btn' + (can || current ? '' : ' pri')} onClick={copy}>{!can && <Copy size={15} />}Copy prompt</button>
+        <button className="btn" onClick={() => file.current.click()}>{!can && <Upload size={15} />}Add picture</button>
         <input ref={file} type="file" hidden accept={READS.join()} onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) add(f); }} />
       </div>
       {takes.length > 1 && <div className="sty-takes" role="group" aria-label="Samples">{takes.map((t, i) => <span key={t.asset} className={t.asset === take.asset ? 'on' : ''}>
