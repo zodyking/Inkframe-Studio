@@ -152,6 +152,8 @@ export function StudioProvider({ children }) {
     }
   }, [flush, flushSeries]);
   const saved = useCallback(async (id) => { await renaming.current; await settle(id); }, [settle]);
+  // The same for every record, whatever page it was typed on.
+  const saveAll = useCallback(async () => { await renaming.current; for (const k of Object.keys({ ...pending.current, ...saving.current })) await settle(k); await settle(); }, [settle]);
   // Takes `value` out of a page with `change`, and wipes the files it showed that nothing else uses.
   // Something without files is only an edit, so nobody is asked.
   const discard = useCallback(async (value, name, change) => {
@@ -161,13 +163,12 @@ export function StudioProvider({ children }) {
       const { pass } = await guarded('remove', name, (way) => api.post(`/series/${sid}/assets/pass`, { ids, name }, way));
       change();
       await new Promise((ok) => setTimeout(ok, 60)); // the edit reaches the store with the next render
-      for (const k of Object.keys(pending.current)) await settle(k);
-      await settle();
+      await saveAll();
       await api.post(`/series/${sid}/assets/wipe`, { pass });
       toast(`Deleted ${name}`);
       return true;
     } catch (e) { if (!e.cancelled) toast(e.message, 'error'); return false; }
-  }, [route.sid, settle, toast]);
+  }, [route.sid, saveAll, toast]);
   // A character's new name shows at once; the server then changes every mention of the old one.
   const rename = useCallback((id, name) => {
     const was = live.current[id]?.name;
@@ -197,7 +198,7 @@ export function StudioProvider({ children }) {
     return m;
   }, [ents]);
 
-  const value = { route, nav, series: series?.id === route.sid ? series : null, ents, byType, update, rename, setField, create, remove, discard, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
+  const value = { route, nav, series: series?.id === route.sid ? series : null, ents, byType, update, rename, setField, create, remove, discard, refresh, saveSeries, saved, saveAll, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

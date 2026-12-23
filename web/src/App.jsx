@@ -17,6 +17,7 @@ import Home, { Assets } from './views/Home.jsx';
 import Library from './views/Library.jsx';
 import Launch from './ui/Launch.jsx';
 import { GuardHost } from './lib/guard.jsx';
+import { UpdateProvider, UpdateButton } from './ui/Update.jsx';
 import { Story, StoryCrumbs } from './views/Story.jsx';
 import Collection from './views/Collection.jsx';
 import Record, { RecoverRecord } from './views/Record.jsx';
@@ -135,6 +136,7 @@ function Shell() {
         <header className="topbar">
           {view === 'story' ? <StoryCrumbs /> : <Crumbs full={full} />}
           <span className="sp" />
+          <UpdateButton />
           <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
@@ -149,4 +151,4 @@ function Shell() {
   );
 }
 
-export default function App() { return <><StudioProvider><JobsProvider><Shell /></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }
+export default function App() { return <><StudioProvider><JobsProvider><UpdateProvider><Shell /></UpdateProvider></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }

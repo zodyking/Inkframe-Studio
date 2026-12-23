@@ -1,0 +1,99 @@
+// New versions of the app: one click downloads, swaps the exe and restarts. Work in progress is waited for, never cut off.
+import './update.css';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowUpCircle, RefreshCw } from 'lucide-react';
+import { api } from '../lib/api.js';
+import { useStudio } from '../lib/store.jsx';
+import { Confirm, Spinner } from './kit.jsx';
+
+const Ctx = createContext(null);
+const count = (n, one) => (n ? [`${n} ${one}${n === 1 ? '' : 's'}`] : []);
+const and = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
+const working = (h) => [...count(h.tasks, 'task'), ...count(h.exports, 'export')];
+const isHeld = (h) => h.tasks || h.exports || h.drafts;
+
+export function UpdateProvider({ children }) {
+  const { toast, saveAll } = useStudio();
+  const [u, setU] = useState(null), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false);
+  // going: the click that started this is still being carried out, so the restart needs no second one.
+  const going = useRef(false), at = useRef(false);
+  const load = useCallback(() => api.get('/update').then(setU).catch(() => {}), []);
+
+  const active = u && ['downloading', 'ready', 'restarting'].includes(u.state);
+  useEffect(() => { load(); const soon = setTimeout(load, 8000); return () => clearTimeout(soon); }, [load]);
+  useEffect(() => { const t = setInterval(load, active ? 1000 : 300e3); return () => clearInterval(t); }, [active, load]);
+
+  const restart = useCallback(async (force) => {
+    if (at.current) return; at.current = true;
+    try {
+      document.activeElement?.blur?.(); // fields that save when left
+      await new Promise((ok) => setTimeout(ok, 60));
+      await saveAll();
+      const r = await api.post('/update/restart', { force });
+      if (r.restarting) { going.current = false; setU((x) => ({ ...x, state: 'restarting' })); } else setU((x) => ({ ...x, holding: r.holding }));
+    } catch (e) { going.current = false; toast(e.message, 'error'); load(); } finally { at.current = false; }
+  }, [load, saveAll, toast]);
+
+  const go = async () => {
+    if (u.state === 'ready') return isHeld(u.holding) ? setAsk(true) : restart(false);
+    if (u.state !== 'idle') return;
+    going.current = true; setBusy(true);
+    try { setU(await api.post('/update/install')); } catch (e) { going.current = false; toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const check = async () => { setBusy(true); try { setU(await api.post('/update/check')); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
+
+  useEffect(() => {
+    if (!u || !going.current) return;
+    if (u.state === 'idle') { going.current = false; if (u.error) toast(u.error, 'error'); }
+    // Once it had to wait, restarting is a second click: nobody is thrown out of what they went on with.
+    if (u.state === 'ready') { if (isHeld(u.holding)) going.current = false; else restart(false); }
+  }, [u, restart, toast]);
+
+  // Said once, after the launch screen is out of the way.
+  useEffect(() => {
+    if (!u?.updated && !u?.failed) return;
+    const t = setInterval(() => {
+      if (document.documentElement.dataset.launch) return;
+      clearInterval(t); api.post('/update/seen').catch(() => {});
+      if (u.failed) toast(`Version ${u.failed} did not start, so ${u.version} is back`, 'error'); else toast(`Updated to ${u.updated}`, 'ok');
+    }, 400);
+    return () => clearInterval(t);
+  }, [u?.updated, u?.failed]);
+
+  return <Ctx.Provider value={{ u, go, check, busy }}>
+    {children}
+    {ask && <Confirm title="Restart now?" ok="Restart" onClose={() => setAsk(false)} onOk={() => restart(true)}
+      body={[working(u.holding).length && `${and(working(u.holding))} will stop.`, u.holding.drafts && `${count(u.holding.drafts, 'unread draft')[0]} will be lost.`].filter(Boolean).join(' ')} />}
+    {u?.state === 'restarting' && createPortal(<div className="up-over" role="status"><img src="/logo.svg" width="72" alt="" /><h2>Updating Inkframe Studio</h2><Spinner /></div>, document.body)}
+  </Ctx.Provider>;
+}
+
+const pct = (u) => Math.floor((100 * u.done) / (u.latest?.size || 1));
+function words(u) {
+  if (u.state === 'downloading') return `Updating ${pct(u)}%`;
+  if (u.state === 'restarting') return 'Restarting';
+  if (u.state === 'ready') return working(u.holding).length ? `Update waits for ${and(working(u.holding))}` : 'Restart to update';
+  return 'Update';
+}
+
+// In the top bar, only while there is something to install.
+export function UpdateButton() {
+  const { u, go, busy } = useContext(Ctx);
+  if (!u?.can || !u.latest || (u.state === 'idle' && u.latest.version === u.bad)) return null;
+  return <button className="btn sm hi up-tg" onClick={go} disabled={busy || u.state === 'downloading'} title={`Version ${u.latest.version}`}>
+    <ArrowUpCircle size={15} />{words(u)}{u.state === 'downloading' && <i style={{ width: `${pct(u)}%` }} />}
+  </button>;
+}
+
+export function UpdateCard() {
+  const { u, go, check, busy } = useContext(Ctx);
+  if (!u) return <Spinner />;
+  const line = !u.can ? 'Available in the Windows app' : u.latest ? `Version ${u.latest.version} is available` : u.checked ? 'Up to date' : 'Not checked yet';
+  return <div className="sec"><div className="card row up-card">
+    <img src="/logo.svg" width="44" alt="" />
+    <div className="sp"><b>Inkframe Studio {u.version}</b><div className="small dim">{line}</div></div>
+    {u.can && <button className="btn ghost" onClick={check} disabled={busy || u.state !== 'idle'}><RefreshCw size={15} />Check now</button>}
+    {u.can && u.latest && <button className="btn pri" onClick={go} disabled={busy || u.state === 'downloading'}>{words(u)}</button>}
+  </div></div>;
+}

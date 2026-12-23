@@ -166,7 +166,8 @@ func unpack(root string) (string, error) {
 	return dir, os.Rename(tmp, dir)
 }
 
-func run() error {
+// opened: a file to make once the window is open, when an update started this copy. failed: a version that did not open.
+func run(u *update, opened, failed string) error {
 	data := stateDir()
 	projects := projectsDir()
 	legacy := legacyRoots()
@@ -194,7 +195,7 @@ func run() error {
 	cmd := exec.Command(filepath.Join(app, "runtime", "node.exe"), "--disable-warning=ExperimentalWarning", filepath.Join(app, "server", "index.mjs"))
 	cmd.Dir = app
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_GUARD=1", "INKFRAME_HOME="+projects, "INKFRAME_STATE="+data, "INKFRAME_KEY="+key, "INKFRAME_LEGACY="+strings.Join(studios, string(os.PathListSeparator)), "NODE_OPTIONS=", "NODE_PATH=")
+	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_GUARD=1", "INKFRAME_UPDATER=1", "INKFRAME_UPDATED="+opened, "INKFRAME_UPDATE_FAILED="+failed, "INKFRAME_HOME="+projects, "INKFRAME_STATE="+data, "INKFRAME_KEY="+key, "INKFRAME_LEGACY="+strings.Join(studios, string(os.PathListSeparator)), "NODE_OPTIONS=", "NODE_PATH=")
 	cmd.Stderr = log
 	stdin, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
@@ -213,12 +214,24 @@ func run() error {
 	}()
 	ready := make(chan string, 1)
 	var window atomic.Uintptr
+	restart := make(chan struct{}, 1)
 	go func() {
 		s := bufio.NewScanner(out)
 		for s.Scan() {
 			line := s.Text()
 			if strings.HasPrefix(line, "INKFRAME_GUARD ") {
 				go answerGuard(line, window.Load(), stdin)
+				continue
+			}
+			if strings.HasPrefix(line, "INKFRAME_UPDATE ") {
+				go u.answer(line, stdin)
+				continue
+			}
+			if line == "INKFRAME_RESTART" && u.swapped() {
+				select {
+				case restart <- struct{}{}:
+				default:
+				}
 				continue
 			}
 			fmt.Fprintln(log, line)
@@ -259,15 +272,52 @@ func run() error {
 	w.SetSize(1100, 700, web.HintMin)
 	syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(uintptr(w.Window()), 3)
 	w.Navigate(url)
+	if opened != "" {
+		os.WriteFile(opened, nil, 0600)
+	}
+	go func() {
+		// The copy this one replaced is still closing.
+		for i := 0; i < 30 && !u.swapped(); i++ {
+			u.tidy()
+			if notThere(oldName(u.exe, 0)) {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+	}()
+	go func() {
+		<-restart
+		u.restart = true
+		w.Dispatch(w.Terminate)
+	}()
 	w.Run()
 	return nil
 }
 
 func main() {
-	if e := run(); e != nil {
-		t, _ := syscall.UTF16PtrFromString("Inkframe Studio")
-		m, _ := syscall.UTF16PtrFromString(e.Error())
-		syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), 0x10)
+	exe, _ := os.Executable()
+	ready, failed := "", ""
+	switch a := os.Args[1:]; {
+	case len(a) == 5 && a[0] == "--watch-update":
+		watchUpdate(exe, a[1], a[2], a[3], a[4])
+		return
+	case len(a) == 2 && a[0] == "--updated":
+		ready = a[1]
+	case len(a) == 2 && a[0] == "--update-failed":
+		failed = a[1]
+	}
+	u := &update{exe: exe}
+	e := run(u, ready, failed)
+	if e == nil && u.restart {
+		e = u.handOver(stateDir())
+	}
+	if e != nil {
+		// Right after an update nobody is told here: the previous version comes back and says so.
+		if ready == "" {
+			t, _ := syscall.UTF16PtrFromString("Inkframe Studio")
+			m, _ := syscall.UTF16PtrFromString(e.Error())
+			syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), 0x10)
+		}
 		os.Exit(1)
 	}
 }
