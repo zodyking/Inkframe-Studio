@@ -72,3 +72,7 @@ export function cleanPitch(raw) {
 export const beatsText = (b = {}, labels) => BEATS.filter(([k]) => str(b[k])).map(([k, l]) => (labels ? `${l}: ${String(b[k]).trim()}` : String(b[k]).trim())).join('\n\n');
 
 export const inWizard = (series) => !!series?.data?.wizard && !series.data.wizard.done;
+// Empty and never offered the wizard, like a series made before there was one.
+const untouched = ({ data: d = {}, counts = {} }) => !d.wizard && !['logline', 'artStyle', 'story'].some((k) => str(d[k])) && !d.arcs?.length && !Object.values(counts).some(Boolean);
+// The page a series from the list opens on.
+export const doorOf = (s) => (inWizard(s) || untouched(s) ? 'start' : 'home');

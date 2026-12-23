@@ -9,7 +9,7 @@ const root = mkdtempSync(join(tmpdir(), 'ink-wizard-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
 const { Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
 const { pitchSeries } = await import('../server/ai/pitch.mjs');
-const { LINES, STEPS, beatsText, cleanPitch } = await import('../shared/wizard.js');
+const { LINES, STEPS, beatsText, cleanPitch, doorOf } = await import('../shared/wizard.js');
 const { nextUp } = await import('../shared/workflow.js');
 
 const asked = [], replies = [];
@@ -59,4 +59,14 @@ test('every step has a line, every line a recording', () => {
   for (const s of STEPS) assert.ok(LINES[s.id], s.id);
   for (const id of Object.keys(LINES)) assert.ok(existsSync(new URL(`../web/public/guide/${id}.mp3`, import.meta.url)), id);
   assert.equal(beatsText({ opening: 'A', ending: 'C' }), 'A\n\nC');
+});
+
+test('a series opens on the wizard until it is set up', () => {
+  const at = (data, counts = {}) => doorOf({ data, counts });
+  assert.equal(at({ wizard: {} }), 'start');
+  assert.equal(at({ wizard: { step: 'cast' } }, { character: 2 }), 'start');
+  assert.equal(at({ wizard: { done: true } }), 'home');
+  assert.equal(at({}), 'start');
+  assert.equal(at({ logline: 'A diver.' }), 'home');
+  assert.equal(at({}, { chapter: 1 }), 'home');
 });
