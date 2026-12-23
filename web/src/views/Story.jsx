@@ -86,7 +86,6 @@ export function Story() {
 
 // ---------- Files ----------
 const ICONS = { series: LibraryBig, script: ScrollText, premise: Lightbulb, look: Brush, arc: Milestone, arcfile: FileText, chapter: BookOpen, episode: Clapperboard, summary: AlignLeft, note: StickyNote, notes: Folder, folder: Folder };
-const AT_START = ['series', 'manga', 'anime', 'notes'];
 
 // Everything that can be done to the files: used by the row menus, the New button and dragging.
 function useFileOps(tree, setNaming, reveal) {
@@ -116,15 +115,16 @@ function useFileOps(tree, setNaming, reveal) {
 
 function Files({ tree, here }) {
   const { series, ents, sid, nav, remove, toast, update } = useStudio();
-  const memo = `ink.files.${sid}`;
+  const memo = `ink.folders.${sid}`;
   const [open, setOpen] = useState(() => { try { return JSON.parse(localStorage.getItem(memo)) || {}; } catch { return {}; } });
   const [q, setQ] = useState(''), [naming, setNaming] = useState(null), [menu, setMenu] = useState(null), [drop, setDrop] = useState(null), [gone, setGone] = useState(null);
   const drag = useRef(null), box = useRef(), top = useMenu();
   const path = pathOf(tree, here), up = path.map((n) => n.key);
-  const isOpen = (n) => open[n.key] ?? (AT_START.includes(n.key) || n.key === 'arcs' || !!n.group);
+  // Folders start closed, apart from the ones around the open file. What someone opens or closes is remembered.
+  const isOpen = (n) => open[n.key] ?? up.slice(0, -1).includes(n.key);
   const set = (k, v) => setOpen((o) => { const n = { ...o, [k]: v }; localStorage.setItem(memo, JSON.stringify(n)); return n; });
   // Opening a file from anywhere shows where it lives.
-  useEffect(() => { for (const k of up.slice(0, -1)) if (!isOpen({ key: k, group: k.includes(':') })) set(k, true); requestAnimationFrame(() => box.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' })); }, [here, up.length]);
+  useEffect(() => { for (const k of up.slice(0, -1)) if (open[k] === false) set(k, true); requestAnimationFrame(() => box.current?.querySelector('.on')?.scrollIntoView({ block: 'nearest' })); }, [here, up.length]);
   const ops = useFileOps(tree, setNaming, (k) => pathOf(tree, k).forEach((n) => set(n.key, true)));
   const hits = useMemo(() => (q.trim() ? searchFiles(tree, series, ents, q) : null), [q, tree]);
   const go = (n) => nav('story', n.at[0], n.at[1]);

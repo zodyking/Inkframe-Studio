@@ -18,7 +18,7 @@ export function Knob({ p, value, onChange, big }) {
   return (
     <div className={'knob' + (big ? ' big' : '')}>
       <svg viewBox="0 0 52 52" role="slider" tabIndex={0} aria-label={p.label} aria-valuemin={p.min} aria-valuemax={p.max} aria-valuenow={value} aria-valuetext={show(value, p)} onPointerDown={down} onPointerMove={move} onPointerUp={() => { start.current = null; }} onPointerCancel={() => { start.current = null; }} onDoubleClick={() => onChange(p.def)} onKeyDown={key}>
-        <path d={arc(0, 1)} className="track" /><path d={arc(zero, x)} className="fill" /><circle cx="26" cy="26" r="13.5" className="cap" /><line x1={26 + Math.sin(a) * 5} y1={26 - Math.cos(a) * 5} x2={26 + Math.sin(a) * 11.5} y2={26 - Math.cos(a) * 11.5} className="tick" />
+        <path d={arc(0, 1)} className="track" /><path d={arc(zero, x)} className="fill" /><circle cx="26" cy="26" r="13.5" className="knob-c" /><line x1={26 + Math.sin(a) * 5} y1={26 - Math.cos(a) * 5} x2={26 + Math.sin(a) * 11.5} y2={26 - Math.cos(a) * 11.5} className="tick" />
       </svg>
       <b>{show(value, p)}</b><span>{p.label}</span>
     </div>

@@ -3,13 +3,13 @@
 // Shot opens one of them up close, and Play runs the whole board with its real timing.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Play, Pause, Plus, Link2, Scissors, Copy, Trash2, Undo2, Redo2, Sparkles, Film, Upload, AlertTriangle, BadgeCheck, LayoutGrid, Rows3, Maximize2, Image as ImageIcon,
-  PenLine, MapPin, Printer, PanelRightOpen, MoreHorizontal, ArrowUp, ArrowDown, Recycle, Music, Square, X, SkipBack, SkipForward, Clapperboard, Video,
+  Play, Pause, Plus, Link2, Scissors, Copy, Trash2, Undo2, Redo2, Sparkles, Film, Upload, AlertTriangle, BadgeCheck, LayoutGrid, Rows3, Maximize2, Image as ImageIcon, Check, Eye, SlidersHorizontal,
+  PenLine, Printer, MoreHorizontal, ArrowUp, ArrowDown, Recycle, Music, Square, X, SkipBack, SkipForward, Clapperboard, Video,
 } from 'lucide-react';
 import { formatOf } from '@shared/schema.js';
 import { moveOf } from '@shared/stage.js';
 import { settle, peopleIn, plateOf, checkCut } from '@shared/continuity.js';
-import { animated, stageState } from '@shared/director.js';
+import { stageState } from '@shared/director.js';
 import { cutNo, drawn, runtime, seconds } from '@shared/board.js';
 import { captionCues, captionsOf, cut, mixOf, presetOf, shotAt } from '@shared/editor.js';
 import { speakerName } from '@shared/filler.js';
@@ -56,7 +56,7 @@ export default function Storyboard({ e }) {
   const scenes = e.data.scenes || [];
   const [pick, setPick] = useState(() => lastShot.get(e.id));
   const [tab, setTab] = useState('setup');
-  const [layout, setLayout] = useKept('layout', 'board'), [show, setShow] = useKept('show', 'picture'), [size, setSize] = useKept('size', 260), [dock, setDock] = useKept('dock', true);
+  const [layout, setLayout] = useKept('layout', 'board'), [show, setShow] = useKept('show', 'picture'), [size, setSize] = useKept('size', 260), [dock, setDock] = useKept('tools', false);
   const [turned, setTurned] = useState({}); // shot id -> shown differently from the rest of the board
   const [editing, setEditing] = useState(null); // 'action' or a line id, on the selected panel
   const [playing, setPlaying] = useState(false);
@@ -151,7 +151,7 @@ export default function Storyboard({ e }) {
     const running = busy && [`img:${path}`, `vid:${path}`].includes(busy.current);
     return <Panel key={x.id} f={x} no={cutNo(i, j)} si={i} on={on} view={view} sketch={sketch} editing={on ? editing : null} first={!j} acts={acts} live={liveOf(x.id) || running || null}
       issues={steady(`i${x.id}`, issues.filter((y) => y.id === x.id))} names={steady(`n${x.id}`, (x.dialogue || []).map((d) => speakerName(ents, d.speaker) || (['caption', 'sfx'].includes(d.kind) ? '' : 'Narrator')))}
-      cues={steady(`c${x.id}`, (e.data.cues || []).filter((c) => c.at === x.id).map((c) => c.label || c.prompt))} clip={fmt.picture !== 'image' && animated(e, x)}
+      tight={layout === 'board'} cues={steady(`c${x.id}`, (e.data.cues || []).filter((c) => c.at === x.id).map((c) => c.label || c.prompt))}
       price={est?.one ? usd(est.one) : ''} canImg={canImg} canVid={canVid} />;
   };
   const dockEl = <Dock e={e} cur={cur} model={model} set={set} setScene={setScene} run={run} select={select} tab={tab} setTab={setTab} director={director} onClose={layout === 'shot' ? null : () => { setDock(false); setAssistant(false); }} />;
@@ -161,16 +161,14 @@ export default function Storyboard({ e }) {
     <div className="prod sb">{bar}
       <div className="sb-tools">
         <div className="seg" role="group" aria-label="Layout">{LAYOUTS.map(([k, l, Icon]) => <button key={k} className={layout === k ? 'on' : ''} aria-pressed={layout === k} onClick={(ev) => { ev.currentTarget.blur(); setLayout(k); }}><Icon size={14} />{l}</button>)}</div>
-        {layout !== 'shot' && <div className="seg" role="group" aria-label="Show">{SHOWS.filter(([k]) => k !== 'clip' || fmt.picture !== 'image' || all.some((x) => x.f.video)).map(([k, l, Icon]) => <button key={k} className={show === k ? 'on' : ''} aria-pressed={show === k} title={l} onClick={(ev) => { ev.currentTarget.blur(); setShow(k); setTurned({}); }}><Icon size={14} /><span className="sb-l">{l}</span></button>)}</div>}
-        {layout === 'board' && <input className="sb-size" type="range" min="190" max="460" step="10" value={size} onChange={(ev) => setSize(+ev.target.value)} aria-label="Panel size" title="Panel size" />}
+        {layout !== 'shot' && <ViewMenu shows={SHOWS.filter(([k]) => k !== 'clip' || fmt.picture !== 'image' || all.some((x) => x.f.video))} show={show} setShow={(k) => { setShow(k); setTurned({}); }} size={layout === 'board' ? size : 0} setSize={setSize} print={() => printBoard(e, ents)} />}
         <span className="sb-sum"><b>{mmss(runtime(scenes))}</b>{all.length} {all.length === 1 ? 'panel' : 'panels'}</span>
         <span className="sp" />
         {issues.length > 0 && <CheckButton e={e} issues={issues} run={run} open={select} busy={busy} est={est} />}
-        <button className="btn sm ghost icon" title="Print" aria-label="Print" onClick={() => printBoard(e, ents)}><Printer size={16} /></button>
         <button className="btn sm" onClick={() => setPlaying(true)} title="Play the board (Space)"><Play size={14} />Play</button>
         {busy ? <Progress job={busy} cancel={() => q.cancel(busy.id)} /> : left > 0 && canImg && <button className="btn sm pri" onClick={() => start('episode', { until: 'frames' })}><Sparkles size={14} />Draw {left === 1 ? '1 panel' : `${left} panels`}{cost ? ` · ${usd(cost)}` : ''}</button>}
         {left > 0 && !canImg && <button className="btn sm" onClick={() => nav('settings')}>Connect AI to draw</button>}
-        {!docked && layout !== 'shot' && <button className="btn sm ghost icon" title="Set-ups, camera and light" aria-label="Open panel" onClick={() => setDock(true)}><PanelRightOpen size={16} /></button>}
+        {layout !== 'shot' && <button className={'btn sm' + (docked ? ' sb-on' : '')} aria-pressed={!!docked} title="Set-ups, camera, light and action" onClick={() => { setDock(!docked); if (docked) setAssistant(false); }}><SlidersHorizontal size={14} />Shot tools</button>}
       </div>
       {layout === 'shot' ? (
         <div className="dr-grid">
@@ -216,6 +214,16 @@ function CheckButton({ e, issues, run, open, busy, est }) {
   return <><button className="btn sm sb-check" onClick={m.open}><AlertTriangle size={14} />{issues.length} to check</button>
     {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={440}><div className="sb-checks"><Checks e={e} issues={issues} run={run} open={(id) => { open(id); m.close(); }} busy={busy} est={est} /></div></Menu>}</>;
 }
+// What the board shows, how big, and the paper copy.
+function ViewMenu({ shows, show, setShow, size, setSize, print }) {
+  const m = useMenu(), go = (fn) => () => { m.close(); fn(); };
+  return <><button className="btn sm ghost" onClick={m.open}><Eye size={14} />View</button>
+    {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={220}>
+      {shows.map(([k, l, Icon]) => <button key={k} aria-pressed={show === k} onClick={go(() => setShow(k))}><Icon size={14} />{l}<span className="sp" />{show === k && <Check size={14} />}</button>)}
+      {size > 0 && <label className="sb-size">Panel size<input type="range" min="190" max="460" step="10" value={size} onChange={(ev) => setSize(+ev.target.value)} /></label>}
+      <div className="menu-sep" /><button onClick={go(print)}><Printer size={14} />Print</button>
+    </Menu>}</>;
+}
 function Progress({ job, cancel }) {
   useTick(true);
   return <span className="sb-run" role="status"><span className="small">{job.state === 'queued' ? 'Waiting' : job.total ? `${job.done}/${job.total}` : job.note || 'Drawing'}</span><span className="bar big"><i style={{ width: `${Math.max(3, progressOf(job) * 100)}%` }} /></span><button className="btn sm ghost icon" title="Stop" aria-label="Stop" onClick={cancel}><Square size={13} /></button></span>;
@@ -229,8 +237,8 @@ function SceneHead({ e, s, i, last, on, run, act, setAi, busy, canImg, cost, sta
   const go = (fn) => () => { m.close(); fn(); }, end = shots.at(-1)?.id;
   return (
     <header className={'sb-head' + (on ? ' on' : '')}>
-      <button className="sb-set" onClick={() => shots[0] && act.light(shots[0].id)} title="Place and light" aria-label={`Place and light of scene ${i + 1}`}>{plate ? <img src={assetUrl(plate)} alt="" loading="lazy" /> : <MapPin size={16} />}</button>
       <b className="sb-no">{i + 1}</b>
+      {plate && <button className="sb-set" onClick={() => shots[0] && act.light(shots[0].id)} title="Place and light" aria-label={`Place and light of scene ${i + 1}`}><img src={assetUrl(plate)} alt="" loading="lazy" /></button>}
       <div className="sb-what">
         <input className="sb-sum-in" value={s.summary || ''} placeholder="What happens in this scene" aria-label={`Scene ${i + 1} summary`} onChange={(ev) => run([{ op: 'set_scene', scene: i, set: { summary: ev.target.value } }])} />
         <span className="small mute ell">{[ents[s.location]?.name || 'No location', s.time, s.light, s.mood].filter(Boolean).join(' · ')}</span>
@@ -260,10 +268,11 @@ function useNear(ref) {
 }
 const stop = (ev) => ev.stopPropagation();
 const toEnd = ({ target: t }) => t.setSelectionRange(t.value.length, t.value.length);
+const LINES = 2; // lines of dialogue on a board panel; the sheet has them all
 let dragged = null;
 
-const Panel = memo(function Panel({ f, no, si, on, view, sketch, editing, first, acts, live, issues, names, cues, clip, price, canImg, canVid }) {
-  const box = useRef(), inp = useRef(), near = useNear(box), [over, setOver] = useState(''), [hover, setHover] = useState(false);
+const Panel = memo(function Panel({ f, no, on, view, sketch, editing, first, tight, acts, live, issues, names, cues, price, canImg, canVid }) {
+  const more = useMenu(), warn = useMenu(), box = useRef(), inp = useRef(), near = useNear(box), [over, setOver] = useState(''), [hover, setHover] = useState(false);
   const move = moveOf(f.move).id, views = [['sketch', PenLine, 'Sketch', true], ['picture', ImageIcon, 'Picture', !!f.image], ['clip', Film, 'Clip', !!f.video]].filter((x) => x[3]);
   const set = (patch) => acts.set(f.id, patch), line = (id, text) => acts.run([{ op: 'set_line', id, set: { text } }]);
   const side = (ev) => { const r = box.current.getBoundingClientRect(); return (box.current.closest('.lay-sheet') ? ev.clientY > r.top + r.height / 2 : ev.clientX > r.left + r.width / 2) ? 'after' : 'before'; };
@@ -276,48 +285,53 @@ const Panel = memo(function Panel({ f, no, si, on, view, sketch, editing, first,
       dragged = null;
     },
   };
-  const tool = (Icon, label, fn, more = {}) => <button key={label} title={label} aria-label={label} onClick={(ev) => { stop(ev); fn(); }} onDoubleClick={stop} {...more}><Icon size={15} /></button>;
+  const pickOne = (fn) => () => { more.close(); fn(); };
+  const tool = (Icon, label, fn, rest = {}) => <button key={label} title={label} aria-label={label} onClick={(ev) => { stop(ev); fn(); }} onDoubleClick={stop} {...rest}><Icon size={15} /></button>;
   return (
-    <article ref={box} data-shot={f.id} className={'bp' + (on ? ' on' : '') + (over ? ` drop-${over}` : '') + (f.final ? ' final' : '')} onClick={() => !on && acts.select(f.id)} {...drag}>
-      {!first && <button className={'join bp-join' + (f.link ? ' on' : '')} onClick={(ev) => { stop(ev); set({ link: f.link ? undefined : true }); }} title={f.link ? 'Runs on without a cut. Click to cut.' : 'Cut. Click to run on without one.'} aria-label={f.link ? 'Runs on' : 'Cut'}>{f.link ? <Link2 size={14} /> : <Scissors size={13} />}</button>}
+    <article ref={box} data-shot={f.id} className={'bp' + (more.anchor ? ' busy-menu' : '') + (on ? ' on' : '') + (over ? ` drop-${over}` : '') + (f.final ? ' final' : '')} onClick={() => !on && acts.select(f.id)} {...drag}>
       <div className="bp-h" draggable onDragStart={(ev) => { dragged = f.id; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', no); ev.dataTransfer.setDragImage(box.current, 20, 20); }} onDragEnd={() => { dragged = null; }}>
         <b>{no}</b>
+        {f.link && !first && <span className="bp-c" title="Runs on from the panel before"><Link2 size={13} /></span>}
         {f.final && <BadgeCheck size={15} className="okc" aria-label="Approved" />}
-        {issues.length > 0 && <span className="bp-w" title={issues.map((x) => x.text).join('\n')}><AlertTriangle size={13} /></span>}
-        {clip && <span className={'bp-c' + (f.video ? ' has' : '')} title={f.video ? 'Animated' : 'Will be animated'}><Film size={13} /></span>}
-        {f.bank && <Recycle size={12} className="mute" aria-label="Reuses an earlier drawing" />}
+        {f.video && <span className="bp-c" title="Has a clip"><Film size={13} /></span>}
+        {issues.length > 0 && <button className="bp-w" title={issues.map((x) => x.text).join('\n')} aria-label={`${issues.length} to check`} onClick={(ev) => { stop(ev); acts.select(f.id); warn.open(ev); }}><AlertTriangle size={14} /></button>}
       </div>
       <div className="bp-pic" draggable={false} onDoubleClick={() => acts.open(f.id)} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
         {!near ? null : view === 'sketch' ? <SetCanvas model={{ ...sketch, ents: acts.ents() }} /> : f.image && <img src={assetUrl(f.image)} alt="" draggable={false} />}
         {near && f.video && (view === 'clip' || (view === 'picture' && hover)) && <video key={f.video} src={assetUrl(f.video)} poster={f.image ? assetUrl(f.image) : undefined} muted loop playsInline autoPlay />}
-        {view !== 'clip' && !(hover && f.video && view === 'picture') && <MoveMark move={move} />}
+        {view === 'sketch' && <MoveMark move={move} />}
         {live && <div className="busy col"><Spinner />{live !== true && <JobBar job={live} />}</div>}
-        <div className="bp-views" onDoubleClick={stop}>{views.length > 1 && views.map(([k, Icon, label]) => <button key={k} className={view === k ? 'on' : ''} title={label} aria-label={label} onClick={(ev) => { stop(ev); acts.turn(f.id, k); }}><Icon size={12} /></button>)}</div>
         <div className="bp-tools">
           {canImg && tool(Sparkles, `${f.image ? 'Redraw' : 'Draw'}${price ? ` · ${price}` : ''}`, () => acts.make('image', f), { disabled: !!live || !!f.final })}
           {canVid && f.image && tool(Video, f.video ? 'Reshoot' : 'Animate', () => acts.make('video', f), { disabled: !!live || (!!f.final && !!f.video) })}
-          {tool(Upload, 'Use your own picture or clip', () => inp.current.click())}
           {drawn(f) && tool(BadgeCheck, f.final ? 'Approved. Click to reopen.' : 'Approve', () => set({ final: f.final ? undefined : true }), { className: f.final ? 'okd' : '', 'aria-pressed': !!f.final })}
           <span className="sp" />
-          {tool(Copy, 'Duplicate', () => acts.select(acts.run([{ op: 'duplicate_shot', shot: f.id }])))}
-          {tool(Trash2, 'Delete', () => acts.remove(f.id))}
           {tool(Maximize2, 'Open (Enter)', () => acts.open(f.id))}
+          <button title="More" aria-label={`More for panel ${no}`} onDoubleClick={stop} onClick={(ev) => { stop(ev); acts.select(f.id); more.open(ev); }}><MoreHorizontal size={16} /></button>
         </div>
         <input ref={inp} type="file" accept="image/*,video/*" hidden onClick={stop} onChange={(ev) => { if (ev.target.files[0]) acts.put(ev.target.files[0], f); ev.target.value = ''; }} />
       </div>
       <div className="bp-a">
         {editing === 'action' ? <SmartText autoFocus className="bp-in" value={f.action || ''} placeholder="What we see" onChange={(v) => set({ action: v })} onFocus={toEnd} onBlur={() => acts.edit(f.id, null)} />
-          : <p className={f.action ? '' : 'mute'} onClick={(ev) => { stop(ev); acts.edit(f.id, 'action'); }}>{f.action || 'What we see'}</p>}
-        <span className="bp-cam">{[f.shot || 'Medium', f.angle && f.angle !== 'Eye level' && f.angle, move !== 'Static' && move].filter(Boolean).join(' · ')}</span>
+          : <p className={f.action ? '' : 'mute'} title={tight ? f.action : undefined} onClick={(ev) => { stop(ev); acts.edit(f.id, 'action'); }}>{f.action || 'What we see'}</p>}
+        <span className="bp-cam ell">{[f.shot || 'Medium', f.angle && f.angle !== 'Eye level' && f.angle, move !== 'Static' && move].filter(Boolean).join(' · ')}</span>
       </div>
       <div className="bp-d">
-        {(f.dialogue || []).map((d, i) => <div key={d.id || i} className="bp-l">{names[i] && <b>{names[i]}</b>}
+        {(f.dialogue || []).map((d, i) => (tight && i >= LINES && editing !== d.id ? null : <div key={d.id || i} className="bp-l" title={tight ? d.text : undefined}>
           {d.id && editing === d.id ? <SmartText autoFocus className="bp-in" value={d.text || ''} placeholder="Line" onChange={(v) => line(d.id, v)} onFocus={toEnd} onBlur={() => acts.edit(f.id, null)} />
-            : <span onClick={(ev) => { stop(ev); if (d.id) acts.edit(f.id, d.id); else acts.select(f.id); }}>{d.text || '…'}</span>}</div>)}
-        {cues.map((c, i) => <div key={i} className="bp-s"><Music size={11} /><span>{c}</span></div>)}
+            : <>{names[i] && <b>{names[i]}</b>}<span onClick={(ev) => { stop(ev); if (d.id) acts.edit(f.id, d.id); else acts.select(f.id); }}>{d.text || '…'}</span></>}</div>))}
+        {tight && f.dialogue?.length > LINES && <button className="bp-more" onClick={(ev) => { stop(ev); acts.open(f.id); }}>{f.dialogue.length - LINES} more</button>}
+        {cues.length > 0 && <div className="bp-s" title={cues.join('\n')}><Music size={11} /><span className="ell">{cues.join(' · ')}</span></div>}
       </div>
       <label className="bp-t" onClick={stop}><input type="number" min="0.25" step="0.25" value={clean(seconds(f))} aria-label={`Seconds of panel ${no}`} onFocus={() => !on && acts.select(f.id)} onChange={(ev) => +ev.target.value > 0 && set({ duration: +ev.target.value })} />s</label>
-      {on && issues.length > 0 && <div className="bp-i">{issues.map((x) => <div key={x.kind} className="st-issue"><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => acts.run(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => acts.fix(x)}>{FIX[x.kind] || 'Fix'}</button>}</div>)}</div>}
+      {warn.anchor && issues.length > 0 && <Menu anchor={warn.anchor} onClose={warn.close} width={340}><div className="bp-i" onClick={stop}>{issues.map((x) => <div key={x.kind} className="st-issue"><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => acts.run(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => { warn.close(); acts.fix(x); }}>{FIX[x.kind] || 'Fix'}</button>}</div>)}</div></Menu>}
+      {more.anchor && <Menu anchor={more.anchor} onClose={more.close} width={210}><div onClick={stop} onDoubleClick={stop}>
+        {views.length > 1 && <>{views.map(([k, Icon, label]) => <button key={k} onClick={pickOne(() => acts.turn(f.id, k))}><Icon size={14} />Show {label.toLowerCase()}<span className="sp" />{view === k && <Check size={14} />}</button>)}<div className="menu-sep" /></>}
+        <button onClick={pickOne(() => inp.current.click())}><Upload size={14} />Use your own art</button>
+        {!first && <button onClick={pickOne(() => set({ link: f.link ? undefined : true }))}>{f.link ? <Scissors size={14} /> : <Link2 size={14} />}{f.link ? 'Cut before this' : 'Run on from the last'}</button>}
+        <button onClick={pickOne(() => acts.select(acts.run([{ op: 'duplicate_shot', shot: f.id }])))}><Copy size={14} />Duplicate</button>
+        <button className="danger" onClick={pickOne(() => acts.remove(f.id))}><Trash2 size={14} />Delete</button>
+      </div></Menu>}
     </article>
   );
 });
