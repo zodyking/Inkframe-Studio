@@ -18,6 +18,7 @@ import { textSpec } from '../shared/expand.js';
 import { TYPES, fieldOf } from '../shared/schema.js';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
+import { readMap, readPrompt, parseRead, writePlaces, drawPlaces } from './ai/atlas.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
@@ -104,6 +105,7 @@ on('PUT', '/api/providers/:id', ({ p, b }) => {
 on('GET', '/api/providers/:id/models', ({ p, q }) => listModels(p.id, q.get('refresh'), TASKS[q.get('task')]?.cap || q.get('cap') || 'text'));
 on('POST', '/api/providers/:id/test', async ({ p }) => { const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
 on('GET', '/api/sheet-price', () => sheetRate());
+on('GET', '/api/place-price', () => sheetRate('imageWorld'));
 on('GET', '/api/route/:task', ({ p }) => route(p.task));
 on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
 on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
@@ -136,6 +138,8 @@ on('POST', '/api/series/:id/quick', async ({ b }) => ({ text: await quick(b.prom
 on('POST', '/api/series/:id/image/preview', ({ p, b }) => buildImageJob(p.id, b));
 on('POST', '/api/series/:id/attach', ({ b }) => (attach(b, b.asset), { ok: true }));
 on('POST', '/api/series/:id/world/plan', ({ p, b }) => planWorld(p.id, b));
+on('POST', '/api/series/:id/world/read-prompt', ({ p, b }) => ({ prompt: readPrompt(p.id, b) }));
+on('POST', '/api/series/:id/world/read-answer', ({ b }) => parseRead(b));
 // --- Background AI tasks. Every slow AI call runs through the queue so pages never wait on it.
 const WORK = {
   image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); let r = await generateFor(sid, b, x.signal); if (b.frame) { r = await director.looked(sid, b, 'image', r, x.signal); spend(b.id, r.cost); } return r; } },
@@ -169,6 +173,9 @@ const WORK = {
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   dress: { lane: 'text', run: (sid, b, x) => finishDressed(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
+  mapread: { lane: 'text', run: (sid, b, x) => readMap(sid, { ...b, signal: x.signal }) },
+  places: { lane: 'text', run: (sid, b, x) => writePlaces(sid, b, x) },
+  mockups: { lane: 'image', run: (sid, b, x) => drawPlaces(sid, b, x) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
   // Script to finished episode in one task.
   episode: { lane: 'image', run: (sid, b, x) => { alone(b.id, x); return makeEpisode(sid, { id: b.id, until: b.until, signal: x.signal, step: x.step }); } },
@@ -186,7 +193,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Narrator', voicebox: 'Narrator setup', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Narrator', voicebox: 'Narrator setup', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -207,7 +214,7 @@ on('POST', '/api/series/:id/jobs', ({ p, b }) => {
   // Asking again for work already waiting or running returns that task instead of a duplicate.
   const same = Jobs.list().find((j) => j.sid === p.id && j.kind === b.kind && ['queued', 'running'].includes(j.state) && j.key === JSON.stringify(args) && j.keep === !!b.keep);
   if (same) return same;
-  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot } : null }, (ctx) => w.run(p.id, args, ctx));
+  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot, place: args.place } : null }, (ctx) => w.run(p.id, args, ctx));
 });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });

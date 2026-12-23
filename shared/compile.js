@@ -8,6 +8,7 @@ import { relationText } from './relations.js';
 import { autoLines, bondLines } from './bonds.js';
 import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uniforms.js';
 import { traitFacts } from './kin.js';
+import { placeArt } from './world.js';
 import { extraLines, extraLabel } from './filler.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
@@ -218,7 +219,6 @@ export function refImages(g, frame) {
     const pick = (fm?.image?.[0]) || (o?.image?.[0]) || views.find((v) => v.slot === 'Front') || views.find((v) => v.slot !== 'Sheet');
     if (pick) out.push(pick.asset || pick);
   }
-  const loc = g[frame.location];
-  if (loc?.data?.images?.[0]) out.push(loc.data.images[0].asset || loc.data.images[0]);
+  out.push(placeArt(g[frame.location], { time: frame.time, text: [frame.action, frame.summary].filter(Boolean).join(' ') }));
   return out.filter(Boolean).slice(0, 6);
 }

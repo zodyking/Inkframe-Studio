@@ -106,7 +106,7 @@ function Shell() {
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
   const full = (view === 'manga' || view === 'anime') && id;
-  const fixed = full || view === 'story'; // fills the window and scrolls inside
+  const fixed = full || view === 'story' || (view === 'world' && !rec); // fills the window and scrolls inside
   const editing = view === 'anime' && rec && hasDirector(animeMode(rec, route.sub));
   const compact = mini || full || narrow;
   const steps = Object.fromEntries(seriesSteps(series, byType).map((s) => [s.id, s]));

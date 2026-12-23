@@ -3,9 +3,9 @@
 // so changing a step means changing it once.
 import { STAGES } from './schema.js';
 import { hasStory, hasSummary } from './story.js';
-import { stageState, planJobs, boardOf } from './director.js';
+import { stageState, planJobs, boardOf, frames } from './director.js';
 
-const LABELS = { episode: { board: 'Direct', production: 'Shoot', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
+const LABELS = { episode: { production: 'Shoot', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
 // Where a step lives, when it isn't a page of its own.
 const ROUTES = { episode: { delivery: 'edit' } };
 // Writing happens on the Story page, for manga and anime alike.
@@ -15,6 +15,9 @@ export const unitWord = (e) => (e.type === 'chapter' ? 'Chapter' : 'Episode');
 export const viewOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 export const isFinished = (e) => e.data.status === 'Done';
 const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+// Panels of an episode's storyboard that have no picture yet.
+export const undrawn = (e) => frames(e).filter(({ f }) => !f.image && !f.video).length;
 
 // Steps of one chapter or episode: [{ id, label, view, sub, status, open }].
 export function unitSteps(e) {
@@ -26,8 +29,8 @@ export function unitSteps(e) {
     if (anime) {
       open = true;
       if (status === 'locked') status = 'todo';
-      // Shots stay open to change and are never signed off on their own.
-      if (id === 'board' && ['draft', 'edited'].includes(status)) status = 'approved';
+      // The storyboard is done once every panel has its picture. It stays open to change and is never signed off.
+      if (id === 'board' && ['draft', 'edited', 'approved'].includes(status)) status = undrawn(e) ? 'draft' : 'approved';
     }
     if (id === 'delivery' && isFinished(e)) status = 'approved';
     return { id, label: LABELS[e.type]?.[id] || label, sub: ROUTES[e.type]?.[id] || id, view: WRITING.includes(id) ? 'story' : viewOf(e), status, open };
@@ -50,8 +53,9 @@ export function nextFor(e) {
   if (s.id === 'summary') return at('Write the summary');
   if (s.id === 'script') return at(s.status === 'stale' ? 'Update the script' : s.status === 'todo' ? 'Write the script' : 'Approve the script');
   if (s.id === 'board') {
-    if (s.status === 'stale') return at(manga ? 'Update the storyboard' : 'Update the shots');
-    return at(s.status === 'todo' || s.status === 'locked' ? (manga ? 'Storyboard the pages' : 'Direct the shots') : 'Approve the storyboard');
+    if (s.status === 'stale') return at('Update the storyboard');
+    if (s.status === 'todo' || s.status === 'locked') return at(manga ? 'Storyboard the pages' : 'Storyboard the script');
+    return at(manga ? 'Approve the storyboard' : `Draw ${count(undrawn(e), 'panel')}`);
   }
   if (s.id === 'production') {
     const left = planJobs(e).filter((j) => !j.done).length;
@@ -114,7 +118,7 @@ export function nextUp(series, byType) {
   const asked = new Set();
   for (const e of units) {
     const n = nextFor(e), about = `${unitWord(e)} ${e.data.number ?? ''}: ${e.name}`.replace(/ :/, ':');
-    if (n.step === 'production') {
+    if (n.step === 'production' || (e.type === 'episode' && n.step === 'board')) {
       const ids = castIn(e);
       for (const c of cast) if (ids.has(c.id) && !hasArt(c) && !asked.has(c.id)) { asked.add(c.id); out.push({ label: `Design ${c.name}`, about: `Appears in ${unitWord(e).toLowerCase()} ${e.data.number ?? ''}`.trim(), view: 'characters', id: c.id, sub: 'look' }); }
     }

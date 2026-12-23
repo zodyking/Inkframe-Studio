@@ -16,11 +16,11 @@ import { Spinner } from '../ui/kit.jsx';
 import { StepBar } from '../ui/Flow.jsx';
 import { DirectorCard } from './Pipeline.jsx';
 import { useEstimate } from './Plan.jsx';
-import { FIX } from './Direct.jsx';
+import { Checks } from './Shot.jsx';
 import './editor.css';
 import './direct.css';
 
-const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Sound'];
+const PHASES = ['Script', 'Storyboard', 'Sound cues', 'Pictures', 'Clips', 'Sound'];
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 export default function Shoot({ e }) {
@@ -31,10 +31,6 @@ export default function Shoot({ e }) {
   const open = (id) => { lastShot.set(e.id, id); nav('anime', e.id, 'board'); };
   const start = async (kind, args) => { try { await saved(e.id); q.run(kind, { id: e.id, ...args }).then((r) => toast(r.stopped || (r.failed ? `${r.ok} done, ${r.failed} left to retry. ${r.error || ''}` : 'Done'), r.stopped || r.failed ? 'warn' : 'ok')).catch((err) => !err.cancelled && toast(err.message, 'error')); } catch (err) { toast(err.message, 'error'); } };
   const part = (si, kinds) => jobs.filter((j) => !j.done && kinds.includes(j.kind) && +j.path?.slice(1).split('.')[0] === si).map((j) => j.id);
-  const where = (id) => { for (const [si, s] of scenes.entries()) { const fi = (s.shots || []).findIndex((f) => f.id === id); if (fi >= 0) return `s${si}.f${fi}`; } };
-  const redo = async (list) => { try { await saved(e.id); } catch (err) { return toast(err.message, 'error'); } for (const x of list) q.run(x.fix === 'reshoot' ? 'video' : 'image', { id: e.id, frame: where(x.id), frameId: x.id }).catch((err) => !err.cancelled && toast(err.message, 'error')); };
-  const redraw = [...new Map(issues.filter((x) => x.fix === 'redraw').map((x) => [x.id, x])).values()], again = [...new Map(issues.filter((x) => x.fix === 'reshoot').map((x) => [x.id, x])).values()];
-  const easy = issues.filter((x) => x.fix?.ops);
   return (
     <div className="prod sh">
       <StepBar e={e} stage="production" go={(s) => nav(s.view, e.id, s.sub)} />
@@ -42,12 +38,7 @@ export default function Shoot({ e }) {
         <AutoCard e={e} jobs={jobs} est={est} live={live} busy={busy} start={start} />
         {scenes.length > 0 && <details className="fold"><summary>Quality, models and single steps</summary><DirectorCard e={e} medium="anime" bare /></details>}
         {issues.length > 0 && <section className="cont">
-          <div className="row"><AlertTriangle size={16} className="warnc" /><h3 className="sp">{plural(issues.length, 'thing')} to check</h3>
-            {easy.length > 1 && <button className="btn sm" onClick={() => cut(easy.flatMap((x) => x.fix.ops))}>Fix {easy.length} set-ups</button>}
-            {redraw.length > 0 && canImg && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => redo(redraw)}><Sparkles size={13} />Redraw {redraw.length}{est?.one ? ` · ${usd(est.one * redraw.length)}` : ''}</button>}
-            {again.length > 0 && canVid && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => redo(again)}><Film size={13} />Reshoot {again.length}</button>}</div>
-          <div className="cont-l">{issues.slice(0, 40).map((x, i) => { const fi = (scenes[x.scene].shots || []).findIndex((f) => f.id === x.id); return (
-            <div key={i} className="cont-i"><button onClick={() => x.id && open(x.id)}>{x.scene + 1}.{fi + 1}</button><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => cut(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => (x.fix.ops ? cut(x.fix.ops) : x.fix.design ? nav('characters', x.fix.design, 'look') : redo([x]))}>{FIX[x.kind] || 'Fix'}</button>}</div>); })}</div>
+          <Checks e={e} issues={issues} run={cut} open={open} busy={busy} est={est} />
         </section>}
         {scenes.map((s, si) => { const pics = part(si, ['set', 'image']), clips = part(si, ['video']), plate = plateOf(e, s), cost = est?.scenes?.[`s${si}`]; return (
           <section key={s.id || si} className="sh-scene">
@@ -91,8 +82,8 @@ function AutoCard({ e, jobs, est, live, busy, start }) {
       {live ? <div className="row"><div className="bar big sp"><i style={{ width: `${Math.max(2, progressOf(live) * 100)}%` }} /></div><span className="small">{live.state === 'queued' ? 'Waiting' : live.total ? `${live.done}/${live.total}` : live.note}</span><button className="btn sm" onClick={() => q.cancel(live.id)}><Square size={13} />Stop</button></div>
         : <div className="row wrap">
           {!done && (canImg || !shots.length) && <button className="btn pri big" disabled={!!busy || !canText || !canImg || (fmt.picture !== 'image' && !canVid)} onClick={() => start('episode', {})}><Clapperboard size={17} />{shots.length ? 'Finish episode' : 'Make episode'}{cost}</button>}
-          {!done && pics.length > 0 && canImg && <button className="btn big" disabled={!!busy} onClick={() => start('episode', { until: 'frames' })}><ImageIcon size={16} />Key frames only{picCost ? ` · ${usd(picCost)}` : ''}</button>}
-          {!shots.length && <button className="btn big" disabled={!!busy || !canText} onClick={() => start('episode', { until: 'shots' })}>Plan shots only</button>}
+          {!done && pics.length > 0 && canImg && <button className="btn big" disabled={!!busy} onClick={() => start('episode', { until: 'frames' })}><ImageIcon size={16} />Pictures only{picCost ? ` · ${usd(picCost)}` : ''}</button>}
+          {!shots.length && <button className="btn big" disabled={!!busy || !canText} onClick={() => start('episode', { until: 'shots' })}>Storyboard only</button>}
           {!shots.length && !script && <button className="btn big" onClick={() => nav('story', e.id, 'script')}>Open script</button>}
           {(!canText || !canImg || (fmt.picture !== 'image' && !canVid)) && !done && <button className="btn" onClick={() => nav('settings')}>Connect AI</button>}
         </div>}

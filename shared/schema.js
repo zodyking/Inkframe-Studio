@@ -21,6 +21,7 @@ export const TYPES = {
         { k: 'genre', label: 'Genre', t: 'tags', story: 1 },
         { k: 'tone', label: 'Tone', t: 'text', story: 1, visual: 1 },
         { k: 'era', label: 'Era / tech level', t: 'text', story: 1, visual: 1 },
+        { k: 'source', label: 'Based on', t: 'text', story: 1, manual: 1 }, // an existing manga or book: writers stay true to it
       ] },
       { id: 'rules', label: 'Rules', fields: [
         { k: 'powerSystem', label: 'Power system', t: 'long', story: 1 },
@@ -52,7 +53,13 @@ export const TYPES = {
         { k: 'culture', label: 'Culture & customs', t: 'long', story: 1 },
         { k: 'economy', label: 'Economy', t: 'long', story: 1 },
         { k: 'history', label: 'History', t: 'long', story: 1 },
+        { k: 'tensions', label: 'Tensions', t: 'long', story: 1 },
         { k: 'factions', label: 'Factions present', t: 'refs', ref: 'faction', story: 1, create: 1 },
+      ] },
+      { id: 'ties', label: 'Ties', fields: [
+        { k: 'ties', label: 'Ties', t: 'list', story: 1, of: [
+          { k: 'target', label: 'Place', t: 'ref', ref: 'location' }, { k: 'is', label: 'Standing', t: 'select', opts: ['Allied', 'At war', 'Rival', 'Uneasy peace', 'Trade', 'Vassal', 'Overlord', 'Neutral'] },
+          { k: 'detail', label: 'Detail', t: 'text' }, unlock ] },
       ] },
       { id: 'look', label: 'Look', fields: [
         { k: 'architecture', label: 'Architecture', t: 'long', visual: 1 },
@@ -60,6 +67,12 @@ export const TYPES = {
           { k: 'name', label: 'Name', t: 'text' }, { k: 'detail', label: 'Detail', t: 'long' } ] },
         { k: 'palette', label: 'Palette', t: 'colors', visual: 1 },
         { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
+      ] },
+      { id: 'scenes', label: 'Scenes', fields: [
+        { k: 'scenes', label: 'Scenes', t: 'list', story: 1, of: [ // spots where the story can play, see world.js
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'view', label: 'View', t: 'select', opts: ['Establishing', 'Street level', 'Interior', 'From above', 'Landmark', 'Edge'] },
+          { k: 'time', label: 'Time', t: 'select', opts: ['Day', 'Dawn', 'Dusk', 'Night', 'Rain', 'Snow', 'Fog'] },
+          { k: 'look', label: 'What we see', t: 'long' }, { k: 'hook', label: 'What can happen here', t: 'long' }, { k: 'image', label: 'Image', t: 'images' }, unlock ] },
       ] },
       { id: 'traits', label: 'Shared traits', fields: [
       { k: 'sharedTraits', label: 'Shared traits', t: 'list', story: 1, of: [ // every member has these, see kin.js
@@ -248,7 +261,7 @@ const LEN = {
     'relations.detail': '2-6 words', 'arcs.name': '2-5 words', 'arcs.detail': '1-2 sentences', 'trivia.fact': '1 sentence',
   },
   world: { tone: '2-5 words', era: '1-4 words', genre: '2-4 items, 1-2 words each', 'laws.rule': '3-8 words', 'laws.detail': '1-2 sentences' },
-  location: { ...KIN, climate: '2-6 words', population: 'a number or 1-3 words', government: '1-4 words', 'landmarks.name': '1-4 words', 'landmarks.detail': '1-2 sentences' },
+  location: { ...KIN, climate: '2-6 words', population: 'a number or 1-3 words', government: '1-4 words', 'landmarks.name': '1-4 words', 'landmarks.detail': '1-2 sentences', tensions: '1-2 sentences', ties: '1-4 items', 'ties.detail': '3-10 words', scenes: '3-4 items', 'scenes.name': '2-5 words', 'scenes.look': '1-2 sentences, what is visible, no people', 'scenes.hook': '1 sentence' },
   faction: { ...KIN, emblem: '1 sentence', ranks: '4-8 items, highest first', 'ranks.name': '1-3 words', 'ranks.insignia': '3-10 words, what shows it on clothing', 'ranks.duties': '1 sentence' },
   uniform: { summary: '1-2 sentences', description: '2-3 sentences, garments from head to shoes', accessories: '2-12 words', insignia: '3-12 words', materials: '2-6 words', palette: '2-5 colors', ranks: '0-4 items, empty when every rank wears it' },
   item: { materials: '2-6 words', size: '1-4 words', 'abilities.name': '1-4 words', 'abilities.limits': '3-10 words' },
