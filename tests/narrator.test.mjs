@@ -6,15 +6,15 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-voice-'));
-process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
+process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = ''; process.env.INKFRAME_RETRY_MS = '1';
 // Voicebox, standing in: the parts of its API the app uses, with models that have to be downloaded first.
-const seen = { speech: [], downloads: [], profiles: [], samples: 0 }, have = new Set(); let broken = '', active = 0, most = 0;
+const seen = { speech: [], downloads: [], profiles: [], samples: 0 }, have = new Set(); let broken = '', flaky = 2, active = 0, most = 0;
 const server = createServer(async (q, r) => {
   const chunks = []; for await (const c of q) chunks.push(c);
   const raw = Buffer.concat(chunks), body = /json/.test(q.headers['content-type'] || '') ? JSON.parse(raw) : raw, send = (x, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(x)); };
   if (q.url === '/health') return send({ status: 'healthy' });
   if (q.url === '/models/status') return send({ models: ['kokoro', 'qwen-tts-0.6B', 'qwen-custom-voice-1.7B'].map((m) => ({ model_name: m, downloaded: have.has(m), downloading: false })) });
-  if (q.url === '/models/download') { seen.downloads.push(body.model_name); if (!broken) have.add(body.model_name); return send({}); }
+  if (q.url === '/models/download') { seen.downloads.push(body.model_name); if (flaky) { flaky--; broken = 'Connection error'; } else if (/^Conn/.test(broken)) broken = ''; if (!broken) have.add(body.model_name); return send({}); }
   if (q.url === '/models/download/cancel') return send({});
   if (q.url === '/tasks/active') return send({ downloads: broken ? [{ model_name: seen.downloads.at(-1), status: 'error', error: broken }] : [] });
   if (q.url === '/profiles' && q.method === 'GET') return send(seen.profiles);
@@ -39,7 +39,7 @@ test('nothing speaks until the narrator is set up, and the error says where', as
   await assert.rejects(V.speak({ text: 'Hi', narrator: of() }), (e) => e.code === 'no_voicebox' && /Voices page/.test(e.message));
   process.env.INKFRAME_VOICEBOX = `http://127.0.0.1:${server.address().port}`;
   const notes = []; assert.equal((await V.setup({ step: (p) => notes.push(p) })).ready, true);
-  assert.deepEqual(seen.downloads, ['kokoro']); assert.equal(notes.at(-1).done, notes.at(-1).total);
+  assert.deepEqual(seen.downloads, ['kokoro', 'kokoro', 'kokoro'], 'a dropped connection is tried again'); assert.equal(notes.at(-1).done, notes.at(-1).total);
 });
 test('lines are read one at a time in the chosen voice and pace; delivery only goes where it is understood', async () => {
   const r = await Promise.all([V.speak({ text: 'One', direction: 'softly', narrator: of({ voiceId: 'kokoro:bf_emma', pace: 0.8 }) }), V.speak({ text: 'Two', narrator: of() })]);

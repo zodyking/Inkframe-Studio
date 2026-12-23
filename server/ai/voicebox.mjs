@@ -90,17 +90,26 @@ const folder = (d) => { try { return readdirSync(d, { recursive: true, withFileT
 export async function fetchModel(model, { signal, note = () => {} } = {}) {
   const of = async () => (await call('/models/status', { signal })).models?.find((m) => m.model_name === model);
   if ((await of())?.downloaded) return keep(model);
-  const had = folder(join(DIR, 'models'));
+  const had = folder(join(DIR, 'models')), drop = () => call('/models/download/cancel', { json: { model_name: model } }).catch(() => {});
   await call('/models/download', { json: { model_name: model }, signal });
-  for (;;) {
+  for (let tries = 1; ;) {
     await pause(800);
-    if (signal?.aborted) { await call('/models/download/cancel', { json: { model_name: model } }).catch(() => {}); throw fail('Cancelled'); }
+    if (signal?.aborted) { await drop(); throw fail('Cancelled'); }
     const bad = (await call('/tasks/active', { signal }).catch(() => ({}))).downloads?.find((d) => d.model_name === model && d.status === 'error');
-    if (bad) { await call('/models/download/cancel', { json: { model_name: model } }).catch(() => {}); throw fail(/connect|proxy|retries|resolve host|timed? ?out/i.test(bad.error || '') ? 'The voice could not be downloaded. Check the internet connection and try again.' : `The voice could not be downloaded: ${String(bad.error || 'unknown error').slice(0, 160)}`); }
+    if (bad) {
+      await drop(); console.error('Voicebox download:', bad.error);
+      const net = /connect|proxy|retries|resolve host|timed? ?out|429|too many|50\d/i.test(bad.error || '');
+      if (!net) throw fail(`The voice could not be downloaded: ${String(bad.error || 'unknown error').slice(0, 160)}`);
+      // The download site turns people away for a moment now and then. What has arrived is kept.
+      if (tries++ >= 5) throw fail('The voice could not be downloaded. Check the internet connection and try again.');
+      for (let i = 0; i < tries * WAIT && !signal?.aborted; i += 250) await pause(250);
+      await call('/models/download', { json: { model_name: model }, signal }); continue;
+    }
     const m = await of(); if (m?.downloaded && !m.downloading) return keep(model);
     note(Math.max(0, folder(join(DIR, 'models')) - had));
   }
 }
+const WAIT = +(process.env.INKFRAME_RETRY_MS || 5000);
 
 // ---------- Setting it up ----------
 async function download(file, { signal, note }) {
