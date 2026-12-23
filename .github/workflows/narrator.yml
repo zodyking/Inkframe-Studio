@@ -33,6 +33,7 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}", fetch-depth: 0 }
       - uses: actions/download-artifact@v4
         with: { name: narrator-guide, path: /tmp/guide }
       - run: |
@@ -40,4 +41,4 @@ jobs:
           mkdir -p web/public/guide
           for f in /tmp/guide/*.wav; do ffmpeg -v error -y -i "$f" -af loudnorm=I=-17:TP=-1.5:LRA=11 -ar 24000 -ac 1 -b:a 64k "web/public/guide/$(basename "$f" .wav).mp3"; done
           git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add web/public/guide && git diff --cached --quiet || (git commit -qm "Record the wizard's lines" && git push)
+          git add web/public/guide && git diff --cached --quiet || (git commit -qm "Record the wizard's lines" && git pull -q --rebase && git push)
