@@ -1,5 +1,5 @@
 /* Launch screen. Two identical halves sit edge to edge along a diagonal; "cut" slides them apart. */
-.lx { position: fixed; inset: 0; z-index: 200; overflow: hidden; cursor: default; user-select: none; }
+.lx { position: fixed; inset: 0; z-index: 200; overflow: hidden; cursor: pointer; user-select: none; }
 .lx-half { position: absolute; inset: 0; background: #171a1b; will-change: transform; }
 .lx-half.a { clip-path: polygon(0 0, 66.05% 0, 34.05% 100%, 0 100%); }
 .lx-half.b { clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 100%); }
@@ -19,6 +19,23 @@
   --rays: repeating-conic-gradient(#fff 0 .5deg, #0000 .9deg 4deg, #fff 4.3deg 5.4deg, #0000 5.8deg 11deg, #fff 11.2deg 11.6deg, #0000 12deg 18deg); }
 .lx-slash { position: absolute; left: 50%; top: 50%; width: 10px; height: 0; background: #ffd23f; opacity: 0; }
 
+/* Waiting for a click: strokes fly past, light runs along the brush, the frame breathes */
+.lx-turn, .lx-fly { position: absolute; inset: 0; }
+.lx-fly svg { position: absolute; left: calc(50% + var(--x) - var(--s) / 2); top: calc(50% - var(--s) / 2); width: var(--s); height: var(--s); fill: #2a3032; opacity: 0; }
+.lx-fly .hi { fill: #ffd23f; }
+.lx-gleam { fill: #fff; opacity: 0; transform-box: view-box; transform-origin: 32px 32px; }
+.lx-go { position: absolute; inset: auto 0 clamp(36px, 9vh, 96px); text-align: center; color: #fff; font: 700 clamp(18px, 1.6vw, 24px)/1.3 var(--display); opacity: 0; }
+.lx.loop .lx-turn { animation: lx-turn 90s linear infinite; }
+.lx.loop .lx-fly svg { animation: lx-fly var(--t) var(--h) linear infinite; }
+.lx.loop .lx-fly { animation: lx-in .8s ease-out both; }
+.lx.loop .lx-corner { translate: 0 0; animation: lx-draw .6s .2s cubic-bezier(.6, 0, .2, 1) both, lx-nudge 2.6s ease-in-out infinite; }
+.lx-corner { --n: -1.6px; }
+.lx-corner.two { --n: 1.6px; }
+.lx.loop .lx-corner.two { animation-delay: .34s, 0s; }
+.lx.loop .lx-gleam { animation: lx-gleam 2.6s .3s cubic-bezier(.5, 0, .3, 1) infinite; }
+.lx.loop .lx-go { opacity: 1; animation: lx-by .5s ease-out both; }
+.lx.loop .lx-go span { display: inline-block; animation: lx-pulse 2.6s ease-in-out infinite; }
+
 .lx.cut { pointer-events: none; }
 .lx.cut .lx-slash { opacity: 1; inset: 0; width: auto; height: auto; clip-path: polygon(66.5% 0, 65.5% 0, 33.5% 100%, 34.5% 100%); animation: lx-slash .5s cubic-bezier(.7, 0, .2, 1) both; }
 .lx.cut .a { animation: lx-left .64s .26s cubic-bezier(.75, 0, .2, 1) both; }
@@ -31,6 +48,12 @@
 @keyframes lx-by { from { opacity: 0; transform: translateY(8px); } }
 @keyframes lx-rays { from { opacity: 0; transform: scale(1.35); } 18% { opacity: .3; } to { opacity: .07; } }
 @keyframes lx-slash { 0% { clip-path: polygon(34.5% 100%, 33.5% 100%, 33.5% 100%, 34.5% 100%); } 52% { clip-path: polygon(66.8% 0, 65.2% 0, 33.2% 100%, 34.8% 100%); opacity: 1; } to { clip-path: polygon(66% 0, 66% 0, 34% 100%, 34% 100%); opacity: 0; } }
+@keyframes lx-in { from { opacity: 0; } }
+@keyframes lx-turn { to { transform: rotate(360deg); } }
+@keyframes lx-fly { from { opacity: 1; transform: translate(-62vh, 75vh); } to { opacity: 1; transform: translate(62vh, -75vh); } }
+@keyframes lx-nudge { 50% { translate: var(--n) var(--n); } }
+@keyframes lx-gleam { 0% { opacity: .85; transform: rotate(-42deg) translateX(0); } 45%, to { opacity: .85; transform: rotate(-42deg) translateX(90px); } }
+@keyframes lx-pulse { 50% { opacity: .45; } }
 @keyframes lx-left { to { transform: translateX(-68%); } }
 @keyframes lx-right { to { transform: translateX(68%); } }
 
