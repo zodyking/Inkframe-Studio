@@ -134,7 +134,7 @@ export function SceneCard({ l, s, edit, onOpen }) {
           <div className="pl-two"><select className="sel" aria-label="View" value={s.view || 'Establishing'} onChange={(e) => put({ view: e.target.value })}>{VIEWS.map((v) => <option key={v.id}>{v.id}</option>)}</select><select className="sel" aria-label="Time" value={s.time || 'Day'} onChange={(e) => put({ time: e.target.value })}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
           <AutoText value={s.look} onChange={(v) => put({ look: v })} placeholder="What we see" aria-label="What we see" />
           <AutoText value={s.hook} onChange={(v) => put({ hook: v })} placeholder="What can happen here" aria-label="What can happen here" />
-        </> : <button className="sc-t" onClick={onOpen}><b>{s.name || 'Untitled'}</b>{(s.hook || s.look) && <span>{s.hook || s.look}</span>}</button>}
+        </> : <button className="sc-say" onClick={onOpen}><b>{s.name || 'Untitled'}</b>{(s.hook || s.look) && <span>{s.hook || s.look}</span>}</button>}
         <div className="row">
           <button className={'btn sm' + (art ? '' : ' ai-btn')} disabled={busy} onClick={() => dr.draw(s)}>{dr.can ? <Sparkles size={14} /> : <Copy size={14} />}{dr.can ? (art ? 'Redraw' : 'Draw') : 'Copy prompt'}</button>
           <button className="btn sm" onClick={story.open}><BookPlus size={14} />Use in story</button><span className="sp" />

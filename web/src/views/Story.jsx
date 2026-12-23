@@ -11,7 +11,8 @@ import { SmartText } from '../ui/SmartText.jsx';
 import { RichText, ScriptText, SCENE_ICONS } from '../ui/RichText.jsx';
 import { Tags, RefField } from '../ui/fields.jsx';
 import { StepBar } from '../ui/Flow.jsx';
-import { StoryMap } from '../ui/Showpiece.jsx';
+import { InText, NameLayer } from '../ui/Mentions.jsx';
+import { castOrder } from '@shared/casting.js';
 import { arcsOf, arcOf, hasStory, hasSummary, siblings, unitName, gist, castFor } from '@shared/story.js';
 import { unitWord, unitSteps, viewOf } from '@shared/workflow.js';
 import { stageState, writtenFrom, scriptText } from '@shared/director.js';
@@ -232,19 +233,20 @@ function PlanWaiting() {
 }
 
 // ---------- Pages ----------
-// title: heading text, or { value, set, ph } when it can be renamed. side: details column.
-function Page({ over, title, side, map, children }) {
+// title: heading text, or { value, set, ph } when it can be renamed. side: details column. top: who and what is in the text.
+function Page({ over, title, side, top, children }) {
   return (
-    <div className="st-scroll">{map !== undefined && <div className="st-map"><StoryMap here={map} blank={<><PlanButton type="chapter" pri /><PlanButton type="episode" /></>} /></div>}<div className="st-page">
+    <NameLayer className="st-scroll">{top}<div className="st-page">
       <div className="st-doc">
         {over && <div className="st-over">{over}</div>}
         {typeof title === 'string' ? <h1 className="st-title">{title}</h1> : <input className="st-title" value={title.value} onChange={(e) => title.set(e.target.value)} placeholder={title.ph} aria-label="Title" autoFocus={title.focus} onFocus={(e) => title.focus && e.target.select()} />}
         {children}
       </div>
       {side && <aside className="st-side">{side}</aside>}
-    </div></div>
+    </div></NameLayer>
   );
 }
+const paras = (...texts) => texts.flat().filter(Boolean).flatMap((t) => plain(t).split('\n')).map((text) => ({ text }));
 const Part = ({ title, children }) => <section className="st-part"><h2>{title}</h2>{children}</section>;
 const Link = ({ over, children, onClick, sub }) => <button className="st-link" onClick={onClick}>{over && <small>{over}</small>}<b>{children}</b>{sub && <span>{sub}</span>}</button>;
 const headings = (text) => toDoc(text).content.filter((b) => b.type === 'heading').map((b) => ({ level: b.attrs.level, text: b.content.map((n) => n.text || '').join('') }));
@@ -254,13 +256,15 @@ function Outline({ text, api }) {
 }
 const Count = ({ text }) => <p className="st-count">{plural(wordsIn(plain(text)), 'word')}</p>;
 
+const LEADS = ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival'];
 function SeriesScript() {
-  const { series, saveSeries, nav } = useStudio(), { ask } = useJobs(), api = useRef();
+  const { series, byType, saveSeries, nav } = useStudio(), { ask } = useJobs(), api = useRef();
   const d = series.data, told = hasStory(series), arcs = arcsOf(series);
-  return <Page title="Story script" map="" side={<>
+  const segs = useMemo(() => paras(d.story), [d.story]), leads = useMemo(() => castOrder((byType.character || []).filter((c) => LEADS.includes(c.data.role))).slice(0, 6).map((c) => c.id), [byType.character]);
+  return <Page title="Story script" top={<InText label="In the story" segs={segs} expected={leads} api={api} />} side={<>
     <Outline text={d.story} api={api} />
     {arcs.length > 0 && <Part title="Arcs"><ol className="st-toc num">{arcs.map((a, i) => <li key={a.id}><button onClick={() => nav('story', a.id)}><span className="ell">{arcName(a, i)}</span></button></li>)}</ol></Part>}
-    {told && <Part title="Next"><PlanButton sm type="chapter" /><PlanButton sm type="episode" /></Part>}
+    {(told || arcs.length > 0) && <Part title="Next"><PlanButton sm type="chapter" /><PlanButton sm type="episode" /></Part>}
     <Count text={d.story} /></>}>
     <RichText api={api} value={d.story} onChange={(v) => saveSeries({ data: { story: v } })} label="Story script" placeholder="The whole story, from the opening to the ending. Press / to insert">
       <DraftSlot sm slot="story"><button className={'btn sm' + (told ? '' : ' pri')} onClick={() => ask({ kind: 'story', args: {} })}><Wand2 size={14} />{told ? 'Revise with AI' : 'Write with AI'}</button></DraftSlot>
@@ -275,7 +279,7 @@ function useSeriesField() {
 }
 function PremiseDoc() {
   const { d, set, line, at } = useSeriesField();
-  return <Page title="Premise" map=""><div className="grid2 two st-form">
+  return <Page title="Premise"><div className="grid2 two st-form">
     <div className="wide"><Label text={at('logline')}>Logline</Label><AutoText className="ta big" value={d.logline} onChange={(v) => set('logline', v)} placeholder="A salvager girl finds a memory of the end of the world" aria-label="Logline" /></div>
     <div className="wide"><Label text={at('genre')}>Genre</Label><Tags value={d.genre || []} onChange={(v) => set('genre', v)} /></div>
     {line('audience', 'Audience', 'Shonen')}{line('tone', 'Tone', 'Wistful, bright, with sudden dread')}
@@ -283,37 +287,37 @@ function PremiseDoc() {
 }
 function LookDoc() {
   const { line } = useSeriesField();
-  return <Page title="Art style" map=""><div className="grid2 two st-form">
+  return <Page title="Art style"><div className="grid2 two st-form">
     {line('artStyle', 'Style', 'Line weight, shading, proportions')}{line('coloring', 'Color script', 'Teal, coral and pearl')}{line('negative', 'Never draw', 'text, watermark')}
     {line('mangaStyle', 'Manga finish', 'Black and white, screentones')}{line('animeStyle', 'Anime finish', 'Cel shading, cinematic lighting')}
   </div></Page>;
 }
 
 function ArcDoc({ a }) {
-  const { series, saveSeries, byType, nav } = useStudio(), newUnit = useNewUnit(), arcs = arcsOf(series), i = arcs.indexOf(a);
+  const { series, saveSeries, byType, nav } = useStudio(), newUnit = useNewUnit(), arcs = arcsOf(series), i = arcs.indexOf(a), api = useRef(), segs = useMemo(() => paras(a.summary), [a.summary]);
   const set = (p) => saveSeries({ data: { arcs: arcs.map((x) => (x.id === a.id ? { ...x, ...p } : x)) } });
   const list = (type) => (byType[type] || []).filter((e) => arcOf(series, e) === a);
-  return <Page map={a.id} over={`Arc ${i + 1} of ${arcs.length}`} title={{ value: a.name || '', set: (name) => set({ name }), ph: 'Arc name', focus: !a.name && !a.summary }} side={<>
+  return <Page top={<InText label="In this arc" segs={segs} expected={a.cast} api={api} />} over={`Arc ${i + 1} of ${arcs.length}`} title={{ value: a.name || '', set: (name) => set({ name }), ph: 'Arc name', focus: !a.name && !a.summary }} side={<>
     <Part title="Characters"><RefField type="character" multi value={a.cast || []} onChange={(cast) => set({ cast })} /></Part>
     {['chapter', 'episode'].map((t) => <Part key={t} title={t === 'chapter' ? 'Chapters' : 'Episodes'}>{list(t).map((e) => <Link key={e.id} onClick={() => nav('story', e.id, 'summary')} sub={gist(e, 90)}>{unitLabel(e)}</Link>)}<button className="btn sm" onClick={() => newUnit(t, { arc: a.id })}><Plus size={14} />New {t}</button></Part>)}
     <Count text={a.summary} /></>}>
-    <RichText value={a.summary} onChange={(v) => set({ summary: v })} label="Arc story" placeholder="What happens in this arc and how it ends"><TextAi text={{ at: 'arc', arc: a.id, k: 'summary' }} label="Arc" /></RichText>
+    <RichText api={api} value={a.summary} onChange={(v) => set({ summary: v })} label="Arc story" placeholder="What happens in this arc and how it ends"><TextAi text={{ at: 'arc', arc: a.id, k: 'summary' }} label="Arc" /></RichText>
   </Page>;
 }
 
 function NoteDoc({ e }) {
-  const { update } = useStudio(), api = useRef();
-  return <Page title={{ value: e.name, set: (name) => update(e.id, { name }), ph: 'Untitled', focus: e.name === 'Untitled' && !e.data.text }} side={<><Outline text={e.data.text} api={api} /><Count text={e.data.text} /></>}>
+  const { update } = useStudio(), api = useRef(), segs = useMemo(() => paras(e.data.text), [e.data.text]);
+  return <Page top={<InText label="In this file" segs={segs} api={api} />} title={{ value: e.name, set: (name) => update(e.id, { name }), ph: 'Untitled', focus: e.name === 'Untitled' && !e.data.text }} side={<><Outline text={e.data.text} api={api} /><Count text={e.data.text} /></>}>
     <RichText api={api} value={e.data.text} onChange={(text) => update(e.id, (c) => ({ ...c, data: { ...c.data, text } }))} label={e.name}><TextAi text={{ at: 'note', id: e.id, k: 'text' }} label={e.name} /></RichText>
   </Page>;
 }
 
 // ---------- One chapter or episode ----------
-function UnitFrame({ e, stage, side, children }) {
+function UnitFrame({ e, stage, side, top, children }) {
   const { series, update, nav } = useStudio();
   return <>
     <StepBar e={e} stage={stage} plain go={(s) => nav(s.view, e.id, s.sub)} />
-    <Page over={[unitName(e), arcOf(series, e)?.name].filter(Boolean).join(' · ')} title={{ value: e.name, set: (name) => update(e.id, { name }), ph: unitName(e) }} side={side}>{children}</Page>
+    <Page top={top} over={[unitName(e), arcOf(series, e)?.name].filter(Boolean).join(' · ')} title={{ value: e.name, set: (name) => update(e.id, { name }), ph: unitName(e) }} side={side}>{children}</Page>
   </>;
 }
 const Near = ({ e, sub }) => {
@@ -322,14 +326,15 @@ const Near = ({ e, sub }) => {
 };
 
 function SummaryDoc({ e }) {
-  const { series, byType, update } = useStudio(), { ask } = useJobs();
+  const { series, byType, update } = useStudio(), { ask } = useJobs(), api = useRef();
   const d = e.data, word = unitWord(e).toLowerCase(), arcs = arcsOf(series), moments = d.moments || [], script = (d.script?.scenes || []).length > 0;
   const set = (p) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...p } }));
   const changes = d.changes || [], setChange = (i, p) => set({ changes: changes.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   const inIt = new Set(d.cast || []), people = [...(byType.character || [])].sort((a, b) => inIt.has(b.id) - inIt.has(a.id));
   const written = script || (d.pages || []).length > 0 || (d.scenes || []).length > 0, chapters = e.type === 'episode' ? byType.chapter || [] : [];
+  const segs = useMemo(() => [...paras(d.synopsis, d.moments, d.hook), ...(d.changes || []).map((c) => ({ text: c.text || '', ids: c.text && c.who ? [c.who] : [] }))], [d.synopsis, d.moments, d.hook, d.changes]);
   return (
-    <UnitFrame e={e} stage="summary" side={<>
+    <UnitFrame e={e} stage="summary" top={<InText label="In this summary" segs={segs} expected={d.cast} api={api} />} side={<>
       <Part title="Details">
         <div><label className="f">Number</label><input className="inp" type="number" min="0" aria-label="Number" value={d.number ?? ''} onChange={(ev) => set({ number: ev.target.value === '' ? '' : +ev.target.value })} /></div>
         <div><label className="f">Arc</label><select className="sel" aria-label="Arc" value={arcOf(series, e)?.id || ''} onChange={(ev) => set({ arc: ev.target.value })}><option value="">None</option>{arcs.map((a, i) => <option key={a.id} value={a.id}>{arcName(a, i)}</option>)}</select></div>
@@ -337,7 +342,7 @@ function SummaryDoc({ e }) {
         {chapters.length > 0 && <div><label className="f">Adapts</label><div className="row wrap">{chapters.map((c) => { const on = (d.adapts || []).includes(c.id); return <button key={c.id} className={'chip click' + (on ? ' acc' : '')} aria-pressed={on} title={c.name} onClick={() => set({ adapts: on ? d.adapts.filter((x) => x !== c.id) : [...(d.adapts || []), c.id] })}>Chapter {c.data.number}</button>; })}</div></div>}
       </Part>
       <Near e={e} sub="summary" /></>}>
-      <RichText short value={d.synopsis} onChange={(v) => set({ synopsis: v })} label="Summary" placeholder={`What happens in this ${word}? Press / to insert`}>
+      <RichText api={api} short value={d.synopsis} onChange={(v) => set({ synopsis: v })} label="Summary" placeholder={`What happens in this ${word}? Press / to insert`}>
         <DraftSlot sm slot={`sum:${e.id}`}>
           {written && <button className={'btn sm' + (hasSummary(e) ? '' : ' pri')} onClick={() => ask({ kind: 'summary', args: { id: e.id, from: 'script' } })}><FileText size={14} />{hasSummary(e) ? `From ${script ? 'script' : 'storyboard'}` : script ? 'Summarize the script' : 'Summarize the storyboard'}</button>}
           <button className={'btn sm' + (hasSummary(e) || written ? '' : ' pri')} onClick={() => ask({ kind: 'summary', args: { id: e.id, from: 'story' } })}><Wand2 size={14} />{hasSummary(e) ? 'Improve with AI' : 'Write with AI'}</button>
@@ -345,19 +350,19 @@ function SummaryDoc({ e }) {
       </RichText>
       <section className="st-sec">
         <div className="f-h"><h2>Key moments</h2><TextAi text={{ at: 'unit', id: e.id, k: 'moments' }} label="Key moments" /></div>
-        {moments.map((m, i) => <div key={i} className="moment"><span className="arc-n">{i + 1}</span><SmartText className="ta bare" value={m} onChange={(v) => set({ moments: moments.map((x, j) => (j === i ? v : x)) })} aria-label={`Moment ${i + 1}`} />
+        {moments.map((m, i) => <div key={i} className="moment"><span className="arc-n">{i + 1}</span><SmartText names className="ta bare" value={m} onChange={(v) => set({ moments: moments.map((x, j) => (j === i ? v : x)) })} aria-label={`Moment ${i + 1}`} />
           <button className="btn sm ghost icon" title="Move up" disabled={!i} onClick={() => set({ moments: swap(moments, i, i - 1) })}><ArrowUp size={14} /></button>
           <button className="btn sm ghost icon danger" title="Delete" onClick={() => set({ moments: moments.filter((_, j) => j !== i) })}><Trash2 size={14} /></button></div>)}
         <button className="btn sm" onClick={() => set({ moments: [...moments, ''] })}><Plus size={14} />Add moment</button>
       </section>
       <section className="st-sec">
         <div className="f-h"><h2>Ends on</h2><TextAi text={{ at: 'unit', id: e.id, k: 'hook' }} label="Ends on" /></div>
-        <SmartText value={d.hook} onChange={(v) => set({ hook: v })} placeholder="The last image or line" aria-label="Ends on" />
+        <SmartText names value={d.hook} onChange={(v) => set({ hook: v })} placeholder="The last image or line" aria-label="Ends on" />
       </section>
       <section className="st-sec">
         <h2>Afterwards</h2>
         {changes.map((c, i) => <div key={c.id} className="moment"><select className="sel after-who" aria-label={`Character ${i + 1}`} value={c.who || ''} onChange={(ev) => setChange(i, { who: ev.target.value })}><option value="">Character</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-          <SmartText className="ta bare" value={c.text} onChange={(v) => setChange(i, { text: v })} placeholder="What is different for them now" aria-label={`Change ${i + 1}`} />
+          <SmartText names className="ta bare" value={c.text} onChange={(v) => setChange(i, { text: v })} placeholder="What is different for them now" aria-label={`Change ${i + 1}`} />
           <button className="btn sm ghost icon danger" title="Delete" onClick={() => set({ changes: changes.filter((_, j) => j !== i) })}><Trash2 size={14} /></button></div>)}
         <button className="btn sm" onClick={() => set({ changes: [...changes, { id: uid(), who: '', text: '' }] })}><Plus size={14} />Add change</button>
       </section>
@@ -376,8 +381,9 @@ function ScriptDoc({ e }) {
   const save = (list) => setData((d) => ({ ...d, script: { ...(d.script || {}), scenes: list } }));
   const label = (s) => s.heading || ents[s.location]?.name || plain(s.summary) || 'Scene';
   const waiting = scenes.map((s, i) => [s, i]).filter(([s]) => draftAt(`doc:${e.id}:script:${s.id}`));
+  const list = e.data.script?.scenes, segs = useMemo(() => (list || []).flatMap((s) => [{ text: s.heading || '', ids: [s.location] }, ...paras(s.summary), ...(s.beats || []).map((b) => ({ text: plain(b.text), ids: [b.speaker] }))]), [list]);
   return (
-    <UnitFrame e={e} stage="script" side={<>
+    <UnitFrame e={e} stage="script" top={scenes.length > 0 && <InText label="In this script" segs={segs} expected={cast} api={api} />} side={<>
       {scenes.length > 0 && <Part title="Scenes"><ol className="st-toc num">{scenes.map((s) => <li key={s.id}><button onClick={() => api.current?.goto(s.id)}><span className="ell">{label(s)}</span></button></li>)}</ol></Part>}
       <Part title="Length"><label className="row small dim"><input className="inp" type="number" min="1" style={{ width: 76 }} aria-label="Length" value={e.data[target[0]] ?? target[2]} onChange={(ev) => setData((d) => ({ ...d, [target[0]]: +ev.target.value }))} />{target[1]}</label></Part>
       <Part title="Summary"><button className="st-link" onClick={() => nav('story', e.id, 'summary')}><span className="long">{gistOf(e) || 'No summary yet'}</span></button></Part>
