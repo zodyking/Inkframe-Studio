@@ -5,7 +5,7 @@ import { entityBlock, sceneContext, refImages, reletter, optimizePrompt } from '
 import { chat, image, safeJSON, route, tuning } from './providers.mjs';
 import { overlong, fitPatch } from '../../shared/fit.js';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
-import { scriptText, mediumOf, layoutFor, frames, frameAspect } from '../../shared/director.js';
+import { scriptText, mediumOf, layoutFor, frames, frameAspect, animated } from '../../shared/director.js';
 import { formatOf, SHOT_TYPES, ANGLES } from '../../shared/schema.js';
 import { planOf } from '../../shared/budget.js';
 import { relationChoices } from '../../shared/relations.js';
@@ -20,6 +20,8 @@ import { bible as bibleOf, storyContext, castFor, roster, planText, STORY_RULE }
 import { pointOf, settle, plateOf, linkedTo, peopleIn, shotPrompt, platePrompt, pictureSig } from '../../shared/continuity.js';
 import { MOVE_NAMES, LIGHTS, EFFECTS, SPEEDS, LENSES, moveOf, lightOf, effectsOf } from '../../shared/stage.js';
 import { economize, stockOf, fromStock } from '../../shared/thrift.js';
+import { polish } from '../../shared/grammar.js';
+import { flagged, remedy } from '../../shared/takes.js';
 import { cutGrid } from './grid.mjs';
 import { guideRef, gridGuideRef } from './guide.mjs';
 import { learn, imageKey, engineFor, keepEngine } from './costs.mjs';
@@ -94,7 +96,9 @@ export async function generateFor(sid, args, signal, task) {
   const e = Entities.get(args.id), anime = args.frame && e.type === 'episode';
   const rt = anime ? await engineFor(e, 'image') : null, f0 = anime && framePath(e, args.frame, frameId), sig = anime && pictureSig(e, sceneOf(e, f0), f0);
   const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame, frameId), args.prompt) : args.prompt;
-  const prompt = own || job.prompt;
+  // Drawn again because the last take was broken: say what to put right, unless the set-up has changed since.
+  const fix = anime && f0.drawn === sig ? remedy(flagged(f0, 'image')) : '';
+  const prompt = [own || job.prompt, fix].filter(Boolean).join('\n');
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
   learn(imageKey(r.model), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
@@ -108,7 +112,7 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid), medium = mediumOf(e);
   const raw = shots.map(({ path, frameId }) => framePath(e, path, frameId)), anime = medium === 'anime';
   const list = raw.map((f) => settle(e, sceneOf(e, f), f)), sigs = anime ? raw.map((f) => pictureSig(e, sceneOf(e, f), f)) : [];
-  const prompt = gridPrompt(g, { series, list, medium, color: !!formatOf(medium, e.data.format).color, point: pointOf(e) });
+  const prompt = gridPrompt(g, { series, list, medium, color: !!formatOf(medium, e.data.format).color, point: pointOf(e), opens: (i) => animated(e, raw[i]) });
   const refs = labelledRefs(g, list, anime ? carried(e, sceneOf(e, raw[0]), raw[0]) : { point: pointOf(e) });
   if (anime && list.some((f) => f.placed)) refs.push(gridGuideRef(list, (f) => peopleIn(g, f), (x) => g[x].name));
   const rt = anime ? await engineFor(e, 'image') : null;
@@ -125,12 +129,13 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
 }
 
 // Draw the empty set a scene plays on.
-export async function drawPlate(sid, { id, scene }, signal) {
+// empty: the last one had somebody in it.
+export async function drawPlate(sid, { id, scene, empty }, signal) {
   const g = graphOf(sid), e = g[id], s = e?.data.scenes?.find((x) => x.id === scene);
   if (!s) throw new Error('That scene was deleted');
   const look = e.data.scenes.find((x) => x.plate && x.id !== scene)?.plate, loc = refImages(g, { location: s.location })[0];
   const refs = [loc && { asset: loc, note: `the setting, ${g[s.location].name}. Keep its architecture and palette` }, look && { asset: look, note: 'another set of this episode. Match only how it is drawn, never its place or light' }].filter(Boolean);
-  const prompt = optimizePrompt(platePrompt(g, { series: Series.get(sid), e, scene: s })).text, rt = await engineFor(e, 'image');
+  const prompt = optimizePrompt(platePrompt(g, { series: Series.get(sid), e, scene: s })).text + (empty ? '\nMost important in this take: a deserted place, only architecture, ground, objects and sky' : ''), rt = await engineFor(e, 'image');
   const r = await image({ task: 'imageShot', ...(rt || {}), prompt, refs: refData(refs), aspect: '16:9', signal });
   learn(imageKey(r.model), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: `${g[s.location]?.name || 'Scene'} set`, meta: { prompt, provider: r.provider, model: r.model } });
@@ -242,7 +247,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const wardrobe = wardrobeText(g, [...castIds], pointOf(e));
     thrift = planOf(e).thrift && fmt.picture !== 'image';
     if (planOf(e).thrift) stock = stockOf(g, { skip: e.id, cast: castIds, limit: 24 });
-    system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' + grow : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark only the shots that need real animation (action, transformation, emotional peaks) with "key": true, at most a quarter of them; the rest are held drawings, so give those a camera move.' : ''}${fmt.picture !== 'image' && planOf(e).speech ? ' Characters speak inside animated clips, and every shot with character dialogue is animated without being marked key. Clips cost money by the second, so gather dialogue into fewer shots of 4-8 seconds that hold one or two lines each, spoken by characters in that shot, and carry the rest of the scene with silent held shots. Narration has no speaker.' : ''}${thrift ? THRIFT_RULE : ''} Cut like TV anime: mostly 2-4 second shots, about 9 shots a minute in quiet talk and up to 19 in action. When the camera returns to a set-up already used in the scene (same framing, same characters, same poses), as in back-and-forth talk, set "bank" to that earlier shot's number in the scene, counting from 1, so its drawing is reused; aim for about a quarter of shots, never the first or an action shot. ${stock.length ? 'STOCK lists finished shots from other episodes. Where one shows exactly what a silent shot needs, set "stock" to its code and it is used as it is; at most one shot in eight. ' : ''}Action describes one clear pose or movement. DIRECT THE CAMERA: choose shot, angle, lens, move and effects for what the moment feels like. Quiet talk stays simple (35-85mm, static or a slow push in). Fights and big reveals go bold, each beat its own shot: wind-up, contact, reaction. Never put two bold moves back to back. CONTINUITY: "light" is set once per scene and stays. Two people keep the same side of the frame across cuts. Give every named character's outfit in the first shot they appear in. Change framing or angle at every cut; when a shot carries straight on from the one before in the same take, set "link": true instead. Pick only from these: move ${MOVE_NAMES.join('|')}; light ${LIGHTS.map((l) => l.id).join('|')}; lens ${LENSES.map((l) => l.mm).join('|')}; speed ${SPEEDS.map((s) => s.id).join('|')}; fx ${EFFECTS.map((x) => x.id).join('|')}. Use NAMES exactly. ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","light":"","mood":"","summary":"","shots":[{"shot":"${SHOT_TYPES.join('|')}","angle":"${ANGLES.join('|')}","lens":35,"move":"Static","speed":"normal","fx":[],"on":"name the camera is on, or empty","link":false,"duration":3,"key":false,"bank":null${thrift ? ',"off":false' : ''}${stock.length ? ',"stock":null' : ''},"action":"","cast":${wardrobe ? CAST_DRESSED : '["name"]'},"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
+    system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' + grow : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark only the shots that need real animation (action, transformation, emotional peaks) with "key": true, at most a quarter of them; the rest are held drawings, so give those a camera move.' : ''}${fmt.picture !== 'image' && planOf(e).speech ? ' Characters speak inside animated clips, and every shot with character dialogue is animated without being marked key. Clips cost money by the second, so gather dialogue into fewer shots of 4-8 seconds that hold one or two lines from one character in that shot, and carry the rest of the scene with silent held shots. Narration has no speaker.' : ''}${thrift ? THRIFT_RULE : ''} Cut like TV anime: mostly 2-4 second shots, about 9 shots a minute in quiet talk and up to 19 in action. When the camera returns to a set-up already used in the scene (same framing, same characters, same poses), as in back-and-forth talk, set "bank" to that earlier shot's number in the scene, counting from 1, so its drawing is reused; aim for about a quarter of shots, never the first or an action shot. ${stock.length ? 'STOCK lists finished shots from other episodes. Where one shows exactly what a silent shot needs, set "stock" to its code and it is used as it is; at most one shot in eight. ' : ''}${ACTION_RULE}${planOf(e).speech && fmt.picture !== 'image' ? TALK_RULE : ''}${CARRY_RULE} DIRECT THE CAMERA: choose shot, angle, lens, move and effects for what the moment feels like. Quiet talk stays simple (35-85mm, static or a slow push in). Fights and big reveals go bold, each beat its own shot: wind-up, contact, reaction. Never put two bold moves back to back. CONTINUITY: "light" is set once per scene and stays. Two people keep the same side of the frame across cuts. Give every named character's outfit in the first shot they appear in. Change framing or angle at every cut; when a shot carries straight on from the one before in the same take, set "link": true instead. Pick only from these: move ${MOVE_NAMES.join('|')}; light ${LIGHTS.map((l) => l.id).join('|')}; lens ${LENSES.map((l) => l.mm).join('|')}; speed ${SPEEDS.map((s) => s.id).join('|')}; fx ${EFFECTS.map((x) => x.id).join('|')}. Use NAMES exactly. ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","light":"","mood":"","summary":"","shots":[{"shot":"${SHOT_TYPES.join('|')}","angle":"${ANGLES.join('|')}","lens":35,"move":"Static","speed":"normal","fx":[],"on":"name the camera is on, or empty","link":false,"duration":3,"key":false,"bank":null${thrift ? ',"off":false' : ''}${stock.length ? ',"stock":null' : ''},"action":"","leaves":"","cast":${CAST_SHOT(wardrobe)},"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
     user = `Episode ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, [...castIds])}\n` + src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...named(g, x), shots: (x.shots || []).map((f) => ({ ...named(g, f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${stock.length ? `STOCK:\n${stock.map((x, i) => `K${i + 1}: ${x.text}${x.video ? ' (animated)' : ''}`).join('\n')}\n\n` : ''}${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
   // Records named in the direction (inserted with "/") ride along as context.
@@ -254,7 +259,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   if ((kind === 'pages' || kind === 'scenes') && sc.length > 1 && !Number.isInteger(scope) && !revise) {
     const full = scriptText(e.data.script, (x) => g[x]?.name || x);
     const r = await breakDown(sid, e, { kind, task, system, user: user.replace(`SCRIPT:\n${full}\n`, ''), signal, onStep });
-    if (kind === 'scenes') r.patch.scenes = finishShots(e, r.patch.scenes, stock);
+    if (kind === 'scenes') r.patch.scenes = finishShots(sid, e, r.patch.scenes, stock);
     return { ...r, base };
   }
   const ask = (imgs) => chat({ task, ...(rt || {}), system, messages: [{ role: 'user', content: user, ...(imgs ? { images: shown.map((x) => `data:${x.data.mime};base64,${x.data.b64}`) } : {}) }], json: true, signal, maxTokens: 12000 });
@@ -271,7 +276,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   const key = { script: 'scenes', pages: 'pages', scenes: 'scenes' }[kind];
   if (key && !out?.[key]?.length) throw unusable(r, kind);
   let patch = resolveNames(sid, kind, out, e.type, e.data);
-  if (kind === 'scenes') patch.scenes = finishShots(e, patch.scenes, stock, cur0(e) && (revise || Number.isInteger(scope)));
+  if (kind === 'scenes') patch.scenes = finishShots(sid, e, patch.scenes, stock, cur0(e) && (revise || Number.isInteger(scope)));
   // Models sometimes answer for other sections as well; those were not asked for.
   if (sec) patch = Object.fromEntries(Object.entries(patch).filter(([k]) => k === 'name' || sec.fields.some((f) => f.k === k)));
   if (sec) {
@@ -370,7 +375,7 @@ async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
 }
 
 // Names instead of ids, no media, for compact prompts.
-const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt', 'bank', 'plate', 'drawn', 'filmed', 'by', 'marks', 'view', 'sun'].includes(k) ? undefined : v)));
+const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt', 'bank', 'plate', 'drawn', 'filmed', 'by', 'marks', 'view', 'sun', 'check', 'reels'].includes(k) ? undefined : v)));
 
 // The same for storyboards and shot lists, with people, places and clothes by the names writers answer with.
 const named = (g, x) => {
@@ -382,12 +387,17 @@ const named = (g, x) => {
     if ('location' in v) out.location = name(v.location);
     if ('on' in v && v.on !== 'all') out.on = name(v.on);
     if ('speaker' in v) out.speaker = name(v.speaker);
-    if (Array.isArray(v.cast)) out.cast = v.cast.filter((c) => g[c.id]).map((c) => ({ name: name(c.id), ...(c.outfit ? { outfit: g[c.outfit]?.name || c.outfit } : {}), ...(c.form ? { form: c.form } : {}) }));
+    if (Array.isArray(v.cast)) out.cast = v.cast.filter((c) => g[c.id]).map((c) => ({ name: name(c.id), ...(c.outfit ? { outfit: g[c.outfit]?.name || c.outfit } : {}), ...(c.form ? { form: c.form } : {}), ...(c.holds !== undefined ? { holds: c.holds || 'nothing' } : {}) }));
     return out;
   };
   return strip(walk(x));
 };
 const CAST_DRESSED = '[{"name":"","outfit":"from WARDROBE, or empty"}]';
+const CAST_SHOT = (wardrobe) => `[{"name":""${wardrobe ? ',"outfit":"from WARDROBE, or empty"' : ''},"holds":"what they pick up here, or empty"}]`;
+// What a clip model can act on: things a camera sees, as one movement, in positive words.
+const ACTION_RULE = ' ACTION is what the camera sees, as one movement from start to end: who moves, which part of the body, where it finishes. Show feeling as what the face and hands do ("her jaw tightens, her eyes drop"), never as a feeling word alone. A walk says whether it comes toward the camera, goes away from it or crosses the frame. A hit, grab or hug lands within the first second. Say what is there, never what is missing, and name only people in the frame.';
+const TALK_RULE = ' TALK: one speaker per shot, seen at Medium or closer, so an answer is a new shot. Open a scene on a view that shows the place and who is in it, then move in; answer a close shot with one of the same size; let the listener have a silent reaction.';
+const CARRY_RULE = ' "holds" names a prop when somebody picks it up ("a red paper umbrella"); it stays with them in later shots until another "holds" changes it, and "nothing" puts it down. "leaves" says how a shot changes the place for the rest of the scene ("the window smashed, glass over the floor"); leave it empty when nothing changes.';
 
 // Writers name a reused drawing by shot number; keep it as the id of a shot that has its own drawing.
 function linkBank(shots) {
@@ -404,14 +414,16 @@ function linkBank(shots) {
 const THRIFT_RULE = ' SAVE LIKE TV ANIME: for about a third of speaking shots keep the mouth out of sight and set "off": true: over the speaker\'s shoulder onto the listener, the speaker from behind or in silhouette, the listener\'s reaction, or a view of the place while the voice carries on. Those are held drawings with a camera move and cost no clip. Never do it for a scene\'s first line or an emotional peak, and never twice running.';
 const cur0 = (e) => (e.data.scenes || []).length > 0;
 // Stock codes become the real art, then a new shot list gets the studio's savings. Revisions keep what was there.
-function finishShots(e, scenes, stock, keep) {
+function finishShots(sid, e, scenes, stock, keep) {
   const plan = planOf(e);
   const list = scenes.map((s) => ({ ...s, shots: s.shots.map(({ stock: code, ...f }) => {
     const x = stock[(/^K(\d+)$/i.exec(String(code || '').trim())?.[1] || 0) - 1];
     if (!x || (f.dialogue || []).some((d) => d.text)) return f;
     const { bank, ...own } = f; return { ...own, ...fromStock(x), action: f.action || x.shot.action };
   }) }));
-  return plan.thrift && !keep ? economize(list, { format: e.data.format, speech: plan.speech }) : list;
+  if (keep) return list;
+  const names = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x.name])), cut = polish(list, { format: e.data.format, speech: plan.speech, name: (id) => names[id] });
+  return plan.thrift ? economize(cut, { format: e.data.format, speech: plan.speech }) : cut;
 }
 
 // Turn names in drafts back into ids.
@@ -427,14 +439,15 @@ function resolveNames(sid, kind, out, type, cur = {}) {
     // Only what the user has given them: a writer never puts somebody in a uniform on its own.
     const hit = own?.name || (want && givenTo(g[id], g).find((u) => u.name.toLowerCase() === want.toLowerCase())?.id);
     const form = (g[id].data.forms || []).find((x) => x.name && x.name === n?.form)?.name;
-    return { id, ...(hit ? { outfit: hit } : {}), ...(form ? { form } : {}) };
+    const holds = typeof n?.holds === 'string' ? n.holds.trim().replace(/[.\s]+$/, '') : '';
+    return { id, ...(hit ? { outfit: hit } : {}), ...(form ? { form } : {}), ...(holds ? { holds: /^(nothing|none|empty)$/i.test(holds) ? '' : holds.slice(0, 160) } : {}) };
   };
   const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: [].concat(f.cast || []).map(castOf).filter(Boolean), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
   // Camera settings outside the app's own lists are dropped; the shot still works without them.
   const staged = (f) => {
-    const { lens, speed, fx, on, link, light, marks, view, sun, off, ...rest } = f, who = on && on !== 'all' ? find('character', on) : on;
+    const { lens, speed, fx, on, link, light, marks, view, sun, off, leaves, ...rest } = f, who = on && on !== 'all' ? find('character', on) : on;
     const sp = SPEEDS.find((x) => x.id === String(speed || '').toLowerCase() && x.id !== 'normal')?.id, fxs = effectsOf(fx).map((x) => x.id), l = LENSES.find((x) => x.mm === +lens)?.mm, li = lightOf(light)?.id;
-    return { ...rest, ...(f.move ? { move: MOVE_NAMES.includes(moveOf(f.move).id) ? moveOf(f.move).id : 'Static' } : {}), ...(l ? { lens: l } : {}), ...(sp ? { speed: sp } : {}), ...(fxs.length ? { fx: fxs } : {}), ...(who ? { on: who } : {}), ...(link === true ? { link: true } : {}), ...(off === true ? { off: true } : {}), ...(li ? { light: li } : {}) };
+    return { ...rest, ...(f.move ? { move: MOVE_NAMES.includes(moveOf(f.move).id) ? moveOf(f.move).id : 'Static' } : {}), ...(l ? { lens: l } : {}), ...(sp ? { speed: sp } : {}), ...(fxs.length ? { fx: fxs } : {}), ...(who ? { on: who } : {}), ...(link === true ? { link: true } : {}), ...(off === true ? { off: true } : {}), ...(li ? { light: li } : {}), ...(typeof leaves === 'string' && leaves.trim() && !/^(nothing|none|empty)\.?$/i.test(leaves.trim()) ? { leaves: leaves.trim() } : {}) };
   };
   if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: find('character', b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
   if (kind === 'pages') return { pages: (out.pages || []).map((p) => { const panels = (p.panels || []).map(frame); return { id: uid(), layout: p.layout || layoutFor(panels.length), panels }; }) };

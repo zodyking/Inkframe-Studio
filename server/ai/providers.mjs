@@ -21,6 +21,7 @@ export const TASKS = {
   scriptRevise: { label: 'Revisions and rewrites', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },
   storyboard: { label: 'Manga storyboard', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   shotlist: { label: 'Anime shot list', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
+  check: { label: 'Checking pictures and clips', cap: 'text', group: 'Images', sub: 'Production' },
   spot: { label: 'Music and sound spotting', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   records: { label: 'Character and wiki fill', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
   worldplan: { label: 'World builder', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
@@ -57,6 +58,7 @@ const PRESETS = {
     agent: { best: P(/^anthropic\/claude-fable/, 'anthropic/claude-fable-5.2'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash') },
     write: { best: P(/^anthropic\/claude-opus/, 'anthropic/claude-opus-5.5'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^deepseek\/deepseek-chat|^google\/gemini-[\d.]+-flash$/, 'deepseek/deepseek-chat') },
     quick: { best: P(/^anthropic\/claude-haiku/, 'anthropic/claude-haiku-5.5'), balanced: P(/flash-lite/, 'google/gemini-3.5-flash-lite'), cheap: P(/flash-lite/, 'google/gemini-3.5-flash-lite') },
+    check: { best: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash'), balanced: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash'), cheap: P(/^google\/gemini-[\d.]+-flash-lite$/, 'google/gemini-3.5-flash-lite') },
     image: { best: P(/^openai\/gpt-image/, 'openai/gpt-image-2'), balanced: P(/^google\/gemini.*flash-image/, 'google/gemini-3.1-flash-image'), cheap: P(/^google\/gemini.*image/, 'google/gemini-3.1-flash-lite-image') },
     video: { best: P(/seedance-[\d.]+$/, 'bytedance/seedance-2.5'), balanced: P(/seedance-[\d.]+-(mini|fast)$/, 'bytedance/seedance-2.0-mini'), cheap: P(/veo-[\d.]+-lite$/, 'google/veo-3.1-lite') },
     voice: { best: P(/gemini-[\d.]+-flash-tts$/, 'google/gemini-3.8-flash-tts'), balanced: P(/gemini-[\d.]+-flash-tts$/, 'google/gemini-3.8-flash-tts'), cheap: P(/gemini-[\d.]+-flash-lite-tts$/, 'google/gemini-3.8-flash-lite-tts') },
@@ -114,7 +116,7 @@ export async function listModels(id, force, cap = 'text') {
     const path = { text: '/models', image: '/images/models', video: '/videos/models', voice: '/models?output_modalities=speech', sfx: '/models?output_modalities=speech', music: '/models?output_modalities=audio' }[cap];
     const r = path ? await jfetch(`${p.base}${path}`, { headers: bearer(key) }) : { data: [] };
     list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'music' || /lyria|music/i.test(m.id)) && (cap !== 'sfx' || SOUND_MODEL.test(m.id)) && (cap !== 'voice' || !SOUND_MODEL.test(m.id)) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
-      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, audio: m.generate_audio, voices: m.supported_voices }));
+      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, audio: m.generate_audio, takes: m.architecture?.input_modalities, voices: m.supported_voices }));
   }
   // Grouped by maker, newest first inside each maker.
   list = list.map((m) => ({ ...m, ...makerOf(m.id, m.name) }));
@@ -122,7 +124,7 @@ export async function listModels(id, force, cap = 'text') {
   modelCache.set(ck, { at: Date.now(), list });
   return list;
 }
-const modelInfo = async (id, cap, model) => (await listModels(id, false, cap).catch(() => [])).find((m) => m.id === model);
+export const modelInfo = async (id, cap, model) => (await listModels(id, false, cap).catch(() => [])).find((m) => m.id === model);
 
 // Saved picks from older versions may name a :batch variant (keep the model, drop the variant) or a
 // connection the app no longer has (drop the pick, keep its tuning, so the task goes back to automatic).
@@ -176,7 +178,7 @@ async function jfetch(url, opt = {}) {
   return body;
 }
 
-// messages: [{role:'user'|'assistant'|'tool', content, toolCalls?, toolCallId?, images?:[dataUrl]}]
+// messages: [{role:'user'|'assistant'|'tool', content, toolCalls?, toolCallId?, images?:[dataUrl], videos?:[dataUrl]}]
 // tools: [{name, description, parameters}] -> { text, toolCalls:[{id,name,args}] }
 export async function chat({ task = 'write', provider, model, system, messages, tools, json, signal, maxTokens = 4096 }) {
   const tune = tuning(task);
@@ -203,7 +205,7 @@ async function openrouterChat(p, key, model, { system, messages, tools, json, si
   for (const m of messages) {
     if (m.role === 'tool') msgs.push({ role: 'tool', tool_call_id: m.toolCallId, content: m.content });
     else if (m.role === 'assistant') msgs.push({ role: 'assistant', content: m.content || null, ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args) } })) } : {}) });
-    else msgs.push({ role: 'user', content: m.images?.length ? [{ type: 'text', text: m.content }, ...m.images.map((u) => ({ type: 'image_url', image_url: { url: u } }))] : m.content });
+    else msgs.push({ role: 'user', content: m.images?.length || m.videos?.length ? [{ type: 'text', text: m.content }, ...(m.images || []).map((u) => ({ type: 'image_url', image_url: { url: u } })), ...(m.videos || []).map((u) => ({ type: 'video_url', video_url: { url: u } }))] : m.content });
   }
   const body = { model, messages: msgs, max_tokens: maxTokens, usage: { include: true } };
   if (temperature != null) body.temperature = temperature;

@@ -1,10 +1,12 @@
 // What carries on from shot to shot and scene to scene: place, time, light, clothes and where people stand.
 // Every drawing and clip is asked for through here, so a shot never has to repeat what the one before it said.
-import { mediumOf, sig } from './director.js';
+import { mediumOf, sig, animated } from './director.js';
 import { entityFacts, framePrompt } from './compile.js';
 import { heightCm } from './height.js';
 import { guessCm } from './lineup.js';
 import { hasArt } from './workflow.js';
+import { reviewScene } from './grammar.js';
+import { flagged, allow } from './takes.js';
 import { cameraFor, defaultMarks, lensWords, lightWords, blockingWords, effectsOf, sides, mirrored, norm } from './stage.js';
 
 const low = (s) => String(s || '').trim().toLowerCase();
@@ -17,21 +19,24 @@ export const plateOf = (e, scene) => scene?.plate || (scene?.location && (e.data
 // Where each person stands and what they wear by the time this shot starts. Moving somebody, or changing their
 // clothes, in one shot holds for the shots after it until it changes again.
 export function stateAt(e, scene, f) {
-  const scenes = e.data.scenes || [], si = scenes.indexOf(scene), order = [], marks = {}, worn = {};
+  const scenes = e.data.scenes || [], si = scenes.indexOf(scene), order = [], marks = {}, worn = {}, carried = {};
   // A scene that carries on in the same place at the same time keeps everybody's clothes.
   let from = si; while (from > 0 && scene?.location && setKey(scenes[from - 1]) === setKey(scene)) from--;
-  let placed = false;
+  let placed = false, now = '';
   for (let i = Math.max(0, from); i <= si; i++) for (const x of scenes[i]?.shots || []) {
     const past = i < si || (scene.shots || []).indexOf(x) <= (scene.shots || []).indexOf(f);
+    // What a shot does to the place shows from the next one on: in the shot itself it is still happening.
+    if (past && x !== f && x.leaves !== undefined) now = x.leaves;
     for (const c of x.cast || []) {
       if (i === si && !order.includes(c.id)) order.push(c.id);
       const w = (worn[c.id] ||= {});
       // Clothes first named later in the scene count from its start.
       for (const k of ['outfit', 'form']) if (c[k] !== undefined && (past || (k === 'outfit' && w[k] === undefined))) w[k] = c[k];
+      if (past && c.holds !== undefined) { w.holds = c.holds; if (x !== f) carried[c.id] = c.holds; }
     }
     if (i === si && past && x.marks) { Object.assign(marks, x.marks); placed = true; }
   }
-  return { order, marks: { ...defaultMarks(order), ...marks }, worn, placed };
+  return { order, marks: { ...defaultMarks(order), ...marks }, worn, placed, now, carried };
 }
 
 // The shot with everything it inherits filled in. This is what gets drawn.
@@ -40,8 +45,8 @@ export function settle(e, scene, f) {
   const st = stateAt(e, scene, f);
   return {
     ...f, location: f.location || scene.location, time: f.time || scene.time, mood: f.mood || scene.mood, light: f.light || scene.light, sun: scene.sun,
-    cast: (f.cast || []).map((c) => ({ ...c, outfit: c.outfit ?? st.worn[c.id]?.outfit, form: c.form ?? st.worn[c.id]?.form })),
-    marks: st.marks, placed: st.placed || !!f.view,
+    cast: (f.cast || []).map((c) => ({ ...c, outfit: c.outfit ?? st.worn[c.id]?.outfit, form: c.form ?? st.worn[c.id]?.form, holds: c.holds ?? st.worn[c.id]?.holds })),
+    ...(st.now?.trim() ? { now: st.now.trim() } : {}), marks: st.marks, placed: st.placed || !!f.view,
   };
 }
 export const tall = (c) => (c ? (heightCm(c.data?.height) ?? guessCm(c.data || {})) / 100 : 1.7);
@@ -58,8 +63,16 @@ export function stagingLines(g, f) {
   const people = peopleIn(g, f), name = (id) => g[id]?.name || '';
   const fx = effectsOf(f.fx).map((x) => x.still).filter(Boolean);
   const on = f.on && f.on !== 'all' && people.length > 1 ? `The camera is on ${name(f.on)}` : '';
-  return [awayWords(g, f), lensWords(f), lightWords(f.light, f.sun, f, people) && `Light: ${lightWords(f.light, f.sun, f, people)}`, on, blockingWords(f, people, name, { placed: f.placed }), fx.length ? `Effects: ${fx.join(', ')}` : ''].filter(Boolean);
+  return [awayWords(g, f), ...carriedWords(g, f), lensWords(f), lightWords(f.light, f.sun, f, people) && `Light: ${lightWords(f.light, f.sun, f, people)}`, on, blockingWords(f, people, name, { placed: f.placed }), fx.length ? `Effects: ${fx.join(', ')}` : ''].filter(Boolean);
 }
+
+// Things in people's hands and what earlier shots did to the place. Models forget both unless told every time.
+export const carriedWords = (g, f) => [
+  ...(f.cast || []).filter((c) => g[c.id] && c.holds?.trim()).map((c) => `${g[c.id].name} has ${c.holds.trim()} with them`),
+  f.now ? `The place has changed since the scene began: ${f.now}` : '',
+].filter(Boolean);
+// A clip grows out of its picture. Drawn with the action already over, it has nothing left to do.
+export const OPENING = 'This is the opening frame of a moving shot: draw the instant the action begins, poses ready, the movement still ahead';
 
 // Somebody talks and the mouth stays out of sight, so the drawing can be held while the voice plays.
 export function awayWords(g, f) {
@@ -72,7 +85,7 @@ export function awayWords(g, f) {
 
 export function shotPrompt(g, { series, e, scene, frame, color }) {
   const f = settle(e, scene, frame), anime = mediumOf(e) === 'anime';
-  return framePrompt(g, { series, frame: f, medium: mediumOf(e), color, point: pointOf(e), staging: anime ? stagingLines(g, f) : [] });
+  return framePrompt(g, { series, frame: f, medium: mediumOf(e), color, point: pointOf(e), staging: anime ? [animated(e, f) && OPENING, ...stagingLines(g, f)] : [] });
 }
 
 // The empty set: one picture of the place that every shot of the scene is drawn against.
@@ -108,7 +121,7 @@ const PIC = ['off', 'shot', 'angle', 'lens', 'depth', 'light', 'fx', 'action', '
 export function pictureSig(e, scene, f) {
   const s = settle(e, scene, f), cast = s.cast || [];
   // Only the marks of people in the shot count: moving somebody else doesn't date this picture.
-  return sig([PIC.map((k) => (k === 'prompt' ? !!s.prompt && s.prompt.length : s[k] ?? '')), cast.map((c) => [c.id, c.outfit || '', c.form || '']), s.placed ? cast.map((c) => s.marks?.[c.id]) : 0, s.sun ?? '']);
+  return sig([PIC.map((k) => (k === 'prompt' ? !!s.prompt && s.prompt.length : s[k] ?? '')), cast.map((c) => [c.id, c.outfit || '', c.form || '']), s.placed ? cast.map((c) => s.marks?.[c.id]) : 0, s.sun ?? '', ...(s.now || cast.some((c) => c.holds) ? [s.now || '', cast.map((c) => c.holds || '')] : [])]);
 }
 export const clipSig = (e, scene, f) => sig([f.image || '', f.move || '', f.speed || '', f.fx || [], f.action || '', (f.dialogue || []).map((d) => [d.speaker, d.text]), linkedNext(scene, f)?.image || '']);
 
@@ -121,12 +134,14 @@ export function checkCut(e, g) {
   const main = Object.entries(makers).sort((a, b) => b[1] - a[1])[0]?.[0];
   (e.data.scenes || []).forEach((scene, si) => {
     const add = (f, kind, text, fix) => out.push({ id: f?.id, scene: si, kind, text, fix });
+    for (const x of reviewScene(e, scene, si, (id) => g[id]?.name)) add(x.shot, x.kind, x.text, x.fix);
     if (!scene.location && (scene.shots || []).length > 1) add(scene.shots[0], 'place', `Scene ${si + 1} has no location`);
     (scene.shots || []).forEach((raw, i) => {
       const f = settle(e, scene, raw), people = peopleIn(g, f), prevRaw = scene.shots[i - 1];
       for (const c of raw.cast || []) if (g[c.id] && !hasArt(g[c.id]) && !bare.has(c.id)) { bare.add(c.id); add(raw, 'art', `${g[c.id].name} has no reference art`, { design: c.id }); }
       if (raw.image && raw.drawn && raw.drawn !== pictureSig(e, scene, raw)) add(raw, 'stale', 'Set-up changed since it was drawn', 'redraw');
       else if (raw.video && raw.filmed && raw.filmed !== clipSig(e, scene, raw)) add(raw, 'reshoot', 'Changed since it was animated', 'reshoot');
+      for (const [k, fix] of [['image', 'redraw'], ['video', 'reshoot']]) { const c = !(k === 'image' && raw.video) && flagged(raw, k); if (c) out.push({ id: raw.id, scene: si, kind: k === 'image' ? 'picture' : 'clip', text: c.bad.map((x) => x.text).join('. '), fix, ok: [{ op: 'set_shot', shot: raw.id, set: { check: allow(raw, k) } }] }); }
       if (raw.image && raw.by && main && raw.by !== main) add(raw, 'maker', 'Drawn by a different model', 'redraw');
       if (raw.prompt) add(raw, 'prompt', 'Uses a hand-written prompt', { ops: [{ op: 'set_shot', shot: raw.id, set: { prompt: undefined } }] });
       if (!prevRaw) return;

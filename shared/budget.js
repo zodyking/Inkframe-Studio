@@ -9,10 +9,11 @@ export const TIERS = {
 };
 
 // e.data.plan: { tier, model, sound, speech, grid, limit, thrift }  thrift: plan shots the way TV anime saves drawings
+// check: look at every finished picture and clip. reshoot: buy a new clip when one comes out broken
 export function planOf(e) {
   const p = e?.data?.plan || {}, anime = mediumOf(e) === 'anime';
   const tier = TIERS[p.tier] ? p.tier : 'standard';
-  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, speech: anime && p.sound !== false && p.speech !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0), thrift: p.thrift !== false };
+  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, speech: anime && p.sound !== false && p.speech !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0), thrift: p.thrift !== false, check: p.check !== false, reshoot: p.reshoot === true };
 }
 
 // USD per second: [without sound, with sound]

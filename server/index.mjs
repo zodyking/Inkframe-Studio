@@ -134,7 +134,7 @@ on('POST', '/api/series/:id/attach', ({ b }) => (attach(b, b.asset), { ok: true 
 on('POST', '/api/series/:id/world/plan', ({ p, b }) => planWorld(p.id, b));
 // --- Background AI tasks. Every slow AI call runs through the queue so pages never wait on it.
 const WORK = {
-  image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); const r = await generateFor(sid, b, x.signal); if (b.frame) spend(b.id, r.cost); return r; } },
+  image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); let r = await generateFor(sid, b, x.signal); if (b.frame) { r = await director.looked(sid, b, 'image', r, x.signal); spend(b.id, r.cost); } return r; } },
   plate: { lane: 'image', run: async (sid, b, x) => { const r = await drawPlate(sid, b, x.signal); spend(b.id, r.cost); return r; } },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
@@ -142,7 +142,7 @@ const WORK = {
     return Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: 'Map', meta: { prompt: b.prompt, model: r.model } });
   } },
   video: { lane: 'video', run: async (sid, b, x) => {
-    const r = await director.makeClip(sid, { id: b.id, frame: b.frame, frameId: b.frameId }, x.signal);
+    const r = await director.looked(sid, b, 'video', await director.makeClip(sid, { id: b.id, frame: b.frame, frameId: b.frameId }, x.signal), x.signal);
     spend(b.id, r.cost);
     return r;
   } },

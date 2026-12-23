@@ -106,6 +106,9 @@ export async function estimate(series, e) {
   const sets = jobs.filter((j) => j.kind === 'set'), clips = jobs.filter((j) => j.kind === 'video');
   add('set', sets.length, sum(sets, () => pic?.one ?? null));
   const clipCost = (j) => (j.bank ? 0 : clip?.rate == null ? null : clip.rate * pickSeconds(clipSeconds(e, byPath[j.path], clip).want, clip.durations));
+  // Looking at the takes, on the automatic model.
+  const looked = anime && plan.check ? draw.length + clips.filter((j) => !j.bank).length : 0;
+  add('check', looked, draw.length * 0.003 + clips.filter((j) => !j.bank).length * 0.005);
   // The same prices scene by scene.
   const scenes = {}, at = (p) => (scenes[p.split('.')[0]] ||= { image: 0, video: 0 });
   if (anime) { for (const x of groups) at(x[0]).image += (x.length > 1 ? pic?.four : pic?.one) || 0; for (const j of sets) at(j.path).image += pic?.one || 0; for (const j of clips) at(j.path).video += clipCost(j) || 0; }

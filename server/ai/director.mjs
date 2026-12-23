@@ -8,6 +8,8 @@ import { chat, safeJSON, video, speak, sound } from './providers.mjs';
 import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
 import { mentionContext } from '../../shared/mentions.js';
 import { generateFor, generateGrid, drawPlate, attach, framePath, quick } from './media.mjs';
+import { look, settleTake, peopled } from './takes.mjs';
+import { flagged, remedy, addReel } from '../../shared/takes.js';
 import { settle, linkedNext, clipSig, pictureSig, pointOf } from '../../shared/continuity.js';
 
 const names = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e.name]));
@@ -49,6 +51,8 @@ export async function run(sid, { id, only, emit, signal }) {
   emit({ type: 'plan', total: todo.length, jobs: todo.map((j) => j.id) });
   let ok = 0, failed = 0, skipped = 0, streak = 0, last = '', error = '', stop = '', held = 0, noGrid = 0;
   const blocked = new Set(); // kinds with nothing connected to make them
+  // Whether a second try still fits under the spending limit.
+  const room = (price) => !plan.limit || (price != null && spentOn(id) + held + price <= plan.limit);
   const halt = (msg, code) => { if (!stop) { stop = msg; error ||= msg; emit({ type: 'stop', error: msg, code }); } };
 
   // jobs: one job, or the shots sharing a drawing. price: expected cost, held back until the real bill is in.
@@ -81,12 +85,20 @@ export async function run(sid, { id, only, emit, signal }) {
     if (sets.length) { const pic = await picturePlan(e); 
       // Every shot of the scene leans on its set, so a failed one is tried again before they are drawn.
       const draw = (j) => drawPlate(sid, { id, scene: j.scene }, signal);
-      for (const j of sets) await unit([j], pic?.one, () => draw(j).catch((err) => { if (signal?.aborted || err.code) throw err; return draw(j); }));
+      for (const j of sets) await unit([j], pic?.one, async () => {
+        const r = await draw(j).catch((err) => { if (signal?.aborted || err.code) throw err; return draw(j); }), seen = await peopled(sid, id, j.scene, signal);
+        let cost = (r.cost || pic?.one || 0) + seen.cost;
+        if (seen.people > 0 && room(pic?.one)) cost += (await drawPlate(sid, { id, scene: j.scene, empty: true }, signal).catch((err) => { if (signal?.aborted) throw err; return null; }))?.cost || 0;
+        return { cost };
+      });
     }
     const draw = of('image').filter((j) => !j.bank), byPath = Object.fromEntries(draw.map((j) => [j.path, j]));
     if (draw.length) {
       const pic = await picturePlan(e), task = imageTaskOf(e), aspect = aspectOf(e), at = Object.fromEntries(frames(e).map((x) => [x.path, x]));
-      const alone = (j) => unit([j], pic?.one, () => generateFor(sid, { id, frame: j.path, frameId: j.frameId, prompt: at[j.path].f.prompt }, signal, task));
+      const make = (j) => generateFor(sid, { id, frame: j.path, frameId: j.frameId, prompt: at[j.path].f.prompt }, signal, task);
+      // A broken picture is drawn again here, before a clip is made from it or other shots follow it.
+      const sure = (j) => settleTake(sid, { id, frame: j.path, frameId: j.frameId }, 'image', { signal, again: room(pic?.one) ? () => make(j) : null });
+      const alone = (j) => unit([j], pic?.one, async () => { const r = await make(j), v = await sure(j); return { cost: (r.cost || pic?.one || 0) + v.cost }; });
       const groups = [];
       // Shots with a hand-written prompt keep it, so they are drawn alone.
       const own = draw.filter((j) => at[j.path].f.prompt), rest = draw.filter((j) => !at[j.path].f.prompt).map((j) => j.path);
@@ -98,7 +110,7 @@ export async function run(sid, { id, only, emit, signal }) {
       const draw1 = async (jobs) => {
         if (jobs.length === 1) return alone(jobs[0]);
         // Two grids came back uncut: this model can't do them, so draw the rest one at a time.
-        const r = noGrid < 2 ? await unit(jobs, pic.four, () => generateGrid(sid, { id, shots: jobs, aspect: aspect(at[jobs[0].path]) }, signal, task)) : 'alone';
+        const r = noGrid < 2 ? await unit(jobs, pic.four, async () => { const r = await generateGrid(sid, { id, shots: jobs, aspect: aspect(at[jobs[0].path]) }, signal, task); let cost = r.cost || pic.four || 0; for (const j of jobs) cost += (await sure(j)).cost; return { cost }; }) : 'alone';
         if (r === 'alone') for (const j of jobs) await alone(j);
       };
       const list = Object.values(byScene);
@@ -112,7 +124,13 @@ export async function run(sid, { id, only, emit, signal }) {
     if (!clips.length || stop) return repeat();
     const c = await clipPlan(e), at = Object.fromEntries(frames(e).map((x) => [x.path, x.f]));
     if (c?.speaks) await describeVoices(sid, e, clips.map((j) => at[j.path]), signal);
-    await lanes(clips.map((j) => [j]), 3, (j) => unit([j], c?.rate == null ? null : c.rate * pickSeconds(clipSeconds(e, at[j.path], c).want, c.durations), () => makeClip(sid, { id, frame: j.path, frameId: j.frameId }, signal, 'videoBulk')));
+    const price = (j) => (c?.rate == null ? null : c.rate * pickSeconds(clipSeconds(e, at[j.path], c).want, c.durations));
+    const filmed = async (j, each) => {
+      const where = { id, frame: j.path, frameId: j.frameId }, make = () => makeClip(sid, where, signal, 'videoBulk'), r = await make();
+      const v = await settleTake(sid, where, 'video', { signal, lines: r.lines, again: plan.reshoot && room(each) ? make : null });
+      return { cost: (r.cost || each || 0) + v.cost };
+    };
+    await lanes(clips.map((j) => [j]), 3, (j) => unit([j], price(j), () => filmed(j, price(j))));
     await repeat();
   };
   const audio = () => lanes(of('voice', 'music', 'sfx').map((j) => [j]), 3, (j) => unit([j], soundPrice(e, j), () => runSound(sid, Entities.get(id), j, signal)));
@@ -172,14 +190,16 @@ export async function makeClip(sid, { id, frame, frameId }, signal, task = 'vide
   const scene = e.data.scenes?.find((s) => s.shots?.includes(f)), whole = settle(e, scene, f);
   // A shot that runs into the next one ends on the next one's opening picture, so the join doesn't show.
   const next = c?.ends && linkedNext(scene, f), last = next?.image && next.image !== f.image ? Assets.get(next.image) : null;
-  const prompt = motionPrompt(g, { frame: whole, sound: c?.sound, lines, model: c?.model, ends: !!last, point: pointOf(e) }), made = clipSig(e, scene, f);
+  const prompt = motionPrompt(g, { frame: whole, sound: c?.sound, lines, model: c?.model, ends: !!last, point: pointOf(e) }) + (f.filmed === clipSig(e, scene, f) && flagged(f, 'video') ? `.\n${remedy(flagged(f, 'video'))}` : ''), made = clipSig(e, scene, f);
   const r = await video({ task, provider: c?.provider, model: c?.model, resolution: c?.res, sound: c?.sound, prompt, duration: want, image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, last: last ? { mime: last.mime, b64: Assets.b64(last.id) } : null, signal });
   if (c) learn(clipKey(r.model, c.res, c.sound), r.seconds, r.cost);
   const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${frame}`, meta: { model: r.model, prompt } });
-  patchEntity(id, (d, cur) => { const x = framePath({ ...cur, data: d }, frame, f.id); if (!x) return; x.video = a.id; delete x.seek; delete x.spoken; x.filmed = made; if (last) x.duration = r.seconds; if (lines.length) { x.spoken = a.id; x.duration = Math.max(+x.duration || 3, r.seconds); } });
+  patchEntity(id, (d, cur) => { const x = framePath({ ...cur, data: d }, frame, f.id); if (!x) return; x.reels = addReel(x, { video: a.id, spoken: lines.length > 0, filmed: made }); x.video = a.id; delete x.seek; delete x.spoken; x.filmed = made; if (last) x.duration = r.seconds; if (lines.length) { x.spoken = a.id; x.duration = Math.max(+x.duration || 3, r.seconds); } });
   if (e.type === 'episode') keepEngine(id, 'clip', c, r.model);
-  return { ...a, cost: r.cost };
+  return { ...a, cost: r.cost, lines };
 }
+// One picture or clip made by hand is looked at too, and only flagged: whether to try again is up to the user.
+export const looked = async (sid, b, kind, r, signal) => { const v = await look(sid, b, kind, { signal, lines: r.lines }); return { ...r, cost: (r.cost || 0) + (v?.cost || 0) }; };
 
 // Voice settings for a recorded line: the character's, or the narrator's when nobody on screen says it.
 export function voiceFor(sid, ch, direction) {
