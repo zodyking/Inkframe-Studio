@@ -21,7 +21,7 @@
 .pk { position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; background: var(--panel); border: 2px solid var(--line2); color: transparent; }
 .on > .pk { background: var(--bad); border-color: var(--bad); color: #fff; }
 .ecard.on { outline: 3px solid var(--bad); }
-.pk-bar { position: sticky; bottom: 16px; z-index: 5; display: flex; align-items: center; gap: 10px; width: fit-content; margin: 18px auto 0; padding: 10px 10px 10px 18px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line2); box-shadow: var(--shadow); }
+.pk-bar { position: sticky; bottom: 72px; z-index: 5; display: flex; align-items: center; gap: 10px; width: fit-content; margin: 18px auto 0; padding: 10px 10px 10px 18px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line2); box-shadow: var(--shadow); }
 .sw-row { display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-top: 1px solid var(--line); cursor: pointer; }
 .sw-row:first-child { border-top: 0; }
 .sw-row input { width: 20px; height: 20px; accent-color: var(--acc2); }

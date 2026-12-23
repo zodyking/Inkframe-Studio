@@ -18,7 +18,7 @@
 .stage-t > * { flex-shrink: 0; }
 @media (max-height: 860px) {
   .stage-t { gap: 10px; padding-block: 20px; }
-  .stage-t h1 { font-size: clamp(34px, min(5.4vw, 8vh), 64px); -webkit-line-clamp: 2; } .stage-t h1.long { font-size: clamp(28px, min(3.6vw, 5.4vh), 44px); }
+  .stage-t h1 { font-size: clamp(34px, min(5.4vw, 8vh), 64px); -webkit-line-clamp: 2; } .stage-t h1.long { font-size: clamp(28px, min(3.6vw, 5.4vh), 44px); -webkit-line-clamp: 3; }
   .stage-t p { font-size: 16px; -webkit-line-clamp: 2; }
 }
 .stage-t small { font-size: 14px; font-weight: 500; }

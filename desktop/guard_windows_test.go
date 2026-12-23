@@ -2,7 +2,10 @@ package main
 
 import (
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -54,5 +57,50 @@ func TestWindowsAnswers(t *testing.T) {
 		t.Logf("lock state unknown here: %d", s)
 	} else {
 		t.Logf("lock state: %d", s)
+	}
+}
+
+// The real Windows Security dialog, typed into like a person would: once wrong, then right.
+func TestDialog(t *testing.T) {
+	pass := os.Getenv("INK_TEST_MINE")
+	if pass == "" {
+		t.Skip("needs the password of the signed-in account")
+	}
+	key := user32.NewProc("keybd_event")
+	press := func(vk uintptr) {
+		key.Call(vk, 0, 0, 0)
+		key.Call(vk, 0, 2, 0)
+		time.Sleep(30 * time.Millisecond)
+	}
+	typed := func(s string) {
+		for _, c := range strings.ToUpper(s) {
+			if c == '-' {
+				c = 0xBD
+			}
+			press(uintptr(c))
+		}
+		press(0x0D)
+	}
+	got := make(chan string, 1)
+	go func() { got <- proveByPassword("Delete Kaede Akabane", 0) }()
+	time.Sleep(6 * time.Second)
+	if f := os.Getenv("INK_TEST_SHOT"); f != "" {
+		exec.Command("powershell", "-c", `Add-Type -A System.Windows.Forms,System.Drawing; $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save('`+f+`')`).Run()
+	}
+	typed(pass + "x")
+	time.Sleep(4 * time.Second)
+	select {
+	case r := <-got:
+		t.Fatalf("a wrong password ended the dialog: %s", r)
+	default:
+	}
+	typed(pass)
+	select {
+	case r := <-got:
+		if r != proved {
+			t.Errorf("right password: %s", r)
+		}
+	case <-time.After(15 * time.Second):
+		t.Error("the dialog did not close")
 	}
 }
