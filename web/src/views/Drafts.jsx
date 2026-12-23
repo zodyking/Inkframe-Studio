@@ -15,6 +15,7 @@ import { placeholder as noName } from '@shared/profile.js';
 import { speakerName } from '@shared/filler.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { ReadButton } from '../ui/Reader.jsx';
 import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { Rich } from '../ui/RichText.jsx';
 import { plain, plainLine } from '@shared/rich.js';
@@ -190,7 +191,7 @@ const PlanView = ({ d }) => { const { ents } = useStudio(), names = (d.cast || [
 
 function Review({ job, onClose }) {
   const st = useStudio(), { series, ents, toast } = st, { close, ask } = useJobs(), apply = useApply();
-  const [busy, run] = useAsync();
+  const [busy, run] = useAsync(), doc = useRef();
   const { kind, args, result: r } = job, e = ents[args.id];
   const gone = goneFrom(job, st), section = kind === 'draft' && args.kind === 'section';
   const mine = !gone && section ? changedKeys(job, e) : [];
@@ -208,15 +209,17 @@ function Review({ job, onClose }) {
   if (gone) return <Modal title={job.label} onClose={onClose} footer={<button className="btn pri" onClick={discard}>Discard draft</button>}><p className="dim" style={{ margin: 0 }}>The place this was written for has been deleted.</p></Modal>;
   return (
     <Modal wide title={job.label} icon={<Sparkles size={18} className="ai" />} onClose={onClose}
-      footer={<><button className="btn ghost" onClick={discard}>Discard</button><span className="sp" />{kind !== 'text' && !args.auto && <button className="btn" onClick={again}><RefreshCw size={15} />Try again</button>}
+      footer={<><button className="btn ghost" onClick={discard}>Discard</button><ReadButton of={doc} id={job.id} title={job.label} label="Read aloud" className="btn ghost" /><span className="sp" />{kind !== 'text' && !args.auto && <button className="btn" onClick={again}><RefreshCw size={15} />Try again</button>}
         <button className="btn pri" disabled={busy || !some} onClick={go}>{busy ? <Spinner /> : <Check size={15} />}{section && !args.only ? `Apply ${pick.size} change${pick.size === 1 ? '' : 's'}` : 'Apply'}</button></>}>
-      {!section && kind !== 'plan' && editedSince(job, st) && <div className="banner warn" style={{ marginBottom: 12 }}><AlertTriangle size={15} /><span className="sp">You edited this while it was being written. Applying replaces your edits.</span></div>}
+      <div ref={doc}>
+      {!section && kind !== 'plan' && editedSince(job, st) && <div className="banner warn" data-quiet="" style={{ marginBottom: 12 }}><AlertTriangle size={15} /><span className="sp">You edited this while it was being written. Applying replaces your edits.</span></div>}
       {kind === 'text' ? <Compare label={textSpec(args.where).label} before={[].concat(readText(args.where, series, ents)).join('\n')} after={[].concat(r.value).join('\n')} />
         : kind === 'story' ? <><Rich text={r.patch.story} />{r.patch.arcs?.map((a, i) => <p key={a.id} className="prose"><b>{i + 1}. {a.name}</b> {a.summary}{a.cast?.some((x) => ents[x]) && <span className="dim"> With {a.cast.map((x) => ents[x]?.name).filter(Boolean).join(', ')}.</span>}</p>)}</>
         : kind === 'summary' ? <>{r.name && <h3>{r.name}</h3>}<PlanView d={r.patch} /></>
         : kind === 'plan' ? <PlanList units={r.units} pick={pick} flip={flip} arcs={arcsOf(series)} />
         : section ? <SectionDiff e={e} patch={r.patch} keys={keys} mine={mine} pick={pick} flip={flip} />
         : <DocView kind={args.kind} list={args.kind === 'script' ? r.patch.script.scenes : r.patch[args.kind]} first={isScoped(args) ? at(listOf(e, args.kind), job) : 0} />}
+      </div>
     </Modal>
   );
 }
