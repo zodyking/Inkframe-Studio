@@ -39,6 +39,7 @@
 .pl-cone { fill: var(--acc2); opacity: .13; }
 .pl-sun { cursor: grab; } .pl-sun circle { fill: var(--hi); } .pl-sun line { stroke: var(--hi2); stroke-width: .07; stroke-linecap: round; }
 .pl-cam { cursor: grab; } .pl-cam rect, .pl-cam path { fill: var(--text); } .pl-cam.off { opacity: .4; pointer-events: none; }
+.pl-stand { fill: #dba873; stroke: var(--panel); stroke-width: .05; }
 .pl-face { cursor: grab; } .pl-who { cursor: grab; }
 .pl-who circle { stroke: var(--panel); stroke-width: .05; } .pl-who.on circle { stroke: var(--acc); stroke-width: .11; }
 .pl-who text { font: 800 .42px var(--display); fill: #fff; pointer-events: none; } .pl-who image { pointer-events: none; }
