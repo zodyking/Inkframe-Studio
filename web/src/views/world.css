@@ -117,8 +117,8 @@ button.chip { font: inherit; font-size: 12.5px; color: inherit; } button.chip.ac
 .sc-takes img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sc-b { padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
 .sc-b > .row { margin-top: auto; gap: 6px; } .sc-b .sp { flex: 1; }
-.sc-t { border: 0; background: none; text-align: left; padding: 0; cursor: pointer; color: var(--text); display: flex; flex-direction: column; gap: 3px; }
-.sc-t span { color: var(--dim); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sc-say { border: 0; background: none; text-align: left; padding: 0; cursor: pointer; color: var(--text); display: flex; flex-direction: column; gap: 3px; }
+.sc-say span { color: var(--dim); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .wd-board { overflow: auto; padding: 18px 22px 60px; display: flex; flex-direction: column; gap: 22px; min-height: 0; }
 .wd-board > .row > .sp { flex: 1; }
 .wd-board h3 { margin-bottom: 10px; font-size: 17px; }
