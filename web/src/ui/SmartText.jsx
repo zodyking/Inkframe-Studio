@@ -1,6 +1,7 @@
 // Text box with "/" references: type "/" to pick a character, item, ability, place… and insert its name in line.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { tokenAt, useSlash } from './Slash.jsx';
+import { useMarker, markClass } from '../lib/marks.js';
 
 // Screen position of a caret index inside a textarea (mirror element).
 function caretXY(ta, pos) {
@@ -17,7 +18,15 @@ function caretXY(ta, pos) {
   return { x, y, h };
 }
 
-export function SmartText({ value, onChange, className = 'ta', rows = 1, style, onKeyDown, onBlur, inputRef, ...p }) {
+// The same words behind the box, with only the names showing.
+function Behind({ text, className }) {
+  const hits = useMarker()(text), out = []; let at = 0;
+  hits.forEach((h, i) => { out.push(text.slice(at, h.from), <span key={i} className={markClass(h.m)} data-nm={h.m.key}>{text.slice(h.from, h.to)}</span>); at = h.to; });
+  return <div className={`${className} nm-back`} aria-hidden="true">{out}{text.slice(at)}{'\u200b'}</div>;
+}
+
+// names: highlight the characters, places and items named in it (needs a NameLayer around it for their cards).
+export function SmartText({ value, onChange, className = 'ta', rows = 1, style, onKeyDown, onBlur, inputRef, names, ...p }) {
   const ref = useRef();
   const [tok, setTok] = useState(null); // { start, q }
 
@@ -36,8 +45,7 @@ export function SmartText({ value, onChange, className = 'ta', rows = 1, style, 
   };
   const slash = useSlash({ token: tok, clear: () => setTok(null), insert, focus: () => ref.current?.focus(), where: () => ref.current && caretXY(ref.current, tok.start) });
 
-  return (
-    <>
+  const box = (
       <textarea ref={(el) => { ref.current = el; if (inputRef) inputRef.current = el; }} rows={rows} className={className} value={value || ''}
         style={style}
         onChange={(e) => { onChange(e.target.value); sync(e.target); }}
@@ -45,7 +53,6 @@ export function SmartText({ value, onChange, className = 'ta', rows = 1, style, 
         onKeyDown={(e) => { if (!slash.picking && slash.keys(e)) return; onKeyDown?.(e); }}
         onBlur={(e) => { onBlur?.(e); slash.left(); }}
         {...p} />
-      {slash.menu}
-    </>
   );
+  return <>{names ? <div className="nm-box"><Behind text={String(value || '')} className={className} />{box}</div> : box}{slash.menu}</>;
 }

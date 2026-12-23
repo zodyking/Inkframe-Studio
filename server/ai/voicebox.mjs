@@ -51,7 +51,7 @@ export function dictionary(run) {
 async function boot() {
   if (/^http/.test(own())) return { base: own().replace(/\/$/, '') };
   if (!installed()) throw fail('Set up voices on the Voices page.', 'no_voicebox');
-  const p = await port(), data = join(DIR, 'data'); mkdirSync(data, { recursive: true });
+  tidy(); const p = await port(), data = join(DIR, 'data'); mkdirSync(data, { recursive: true });
   // Its own temporary folder: what a crash leaves behind is cleared, and dictionary() can find what it unpacked.
   try { rmSync(RUN, { recursive: true, force: true }); } catch {} mkdirSync(RUN, { recursive: true });
   const log = openSync(join(DIR, 'voicebox.log'), 'w');
@@ -72,13 +72,26 @@ const up = () => (live ||= boot().catch((e) => { live = null; throw e; }));
 export const start = async () => { await up(); rest(); };
 export async function stop() {
   clearTimeout(idle); const was = live; live = null;
-  const s = await was?.catch(() => null); if (!s?.child) return;
+  const s = await was?.catch(() => null); if (!s?.child) return tidy();
   const gone = new Promise((r) => { s.child.once('exit', r); });
   await fetch(`${s.base}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => s.child.kill());
-  if (await Promise.race([gone, pause(8000).then(() => true)]) !== true) return;
+  if (await Promise.race([gone, pause(8000).then(() => true)]) !== true) return tidy();
   // It hangs on to its files while it closes slowly. It runs as two programs, one inside the other.
   if (process.platform === 'win32') spawn('taskkill', ['/pid', String(s.child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {}); else s.child.kill('SIGKILL');
-  await Promise.race([gone, pause(5000)]);
+  await Promise.race([gone, pause(5000)]); tidy();
+}
+// Voicebox keeps its own copies of recordings and takes. Once one is deleted here they all go, as soon as it is not
+// running, and it gets the voices still in use again when it next speaks. The graphics card version stays.
+const STALE = join(DIR, 'forget');
+export function forget() { if (!existsSync(DIR)) return; writeFileSync(STALE, ''); if (!live) tidy(); }
+export function tidy() {
+  if (!existsSync(STALE)) return;
+  const data = join(DIR, 'data');
+  try {
+    rmSync(RUN, { recursive: true, force: true });
+    for (const f of existsSync(data) ? readdirSync(data) : []) if (f !== 'backends') rmSync(join(data, f), { recursive: true, force: true });
+    rmSync(STALE, { force: true });
+  } catch (e) { console.error('Voice copies are cleared on the next start:', e.message); }
 }
 // Windows lets go of a closed program's files a little later, virus scanners later still.
 async function clear(dir) {

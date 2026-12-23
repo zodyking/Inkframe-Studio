@@ -72,7 +72,7 @@ function Workspace({ world, worlds, setWid, addWorld }) {
   };
   const undo = useCallback(() => {
     const e = hist.done.at(-1); if (!e) return;
-    write(e.map, e.before); if (e.made && ents[e.made]) { if (sel === e.made) setSel(null); remove(e.made, true); }
+    write(e.map, e.before); if (e.made && ents[e.made]) { if (sel === e.made) setSel(null); remove(e.made, 'undo'); }
     setHist((h) => ({ done: h.done.slice(0, -1), undone: e.made ? [] : [...h.undone, e] }));
   }, [hist, ents, sel, map]);
   const redo = useCallback(() => { const e = hist.undone.at(-1); if (!e) return; write(e.map, e.after); setHist((h) => ({ done: [...h.done, e], undone: h.undone.slice(0, -1) })); }, [hist, ents, map]);
@@ -123,12 +123,14 @@ function Workspace({ world, worlds, setWid, addWorld }) {
     });
     if (sibs.some((s) => s.data.area?.length)) setConfirm({ title: 'Redraw these borders?', body: sibs.map((s) => s.name).join(', '), ok: 'Redraw', run: go }); else go();
   };
-  const merge = (into) => setConfirm({ title: `Merge ${me.name} into ${ents[into].name}?`, body: `${ents[into].name} takes its land and the places inside it. ${me.name} is deleted.`, ok: 'Merge', run: () => {
-    const g = join(me, seen[into], aspect); setGeo({ [into]: g });
+  const merge = (into) => setConfirm({ title: `Merge ${me.name} into ${ents[into].name}?`, body: `${ents[into].name} takes its land and the places inside it. ${me.name} is deleted for good.`, ok: 'Merge', run: async () => {
+    const g = join(me, seen[into], aspect);;
+    if (!(await remove(me.id, 'sure'))) return;
+    setGeo({ [into]: g });
     for (const k of locs.filter((x) => x.data.parent === me.id)) update(k.id, (e) => ({ ...e, data: { ...e.data, parent: into === k.id ? undefined : into, world: undefined } }));
-    remove(me.id); setSel(into);
+    setSel(into);
   } });
-  const drop = () => setConfirm({ title: `Delete ${l.name}?`, body: 'Places inside it stay.', ok: 'Delete', run: () => { const up = l.data.parent; for (const k of locs.filter((x) => x.data.parent === l.id)) update(k.id, (e) => ({ ...e, data: { ...e.data, parent: up || undefined, world: up ? undefined : world.id } })); remove(l.id); setSel(null); } });
+  const drop = () => setConfirm({ title: `Delete ${l.name}?`, body: "Places inside it stay. This can't be undone.", ok: 'Delete', run: async () => { if (!(await remove(l.id, 'sure'))) return; const up = l.data.parent; for (const k of locs.filter((x) => x.data.parent === l.id)) update(k.id, (e) => ({ ...e, data: { ...e.data, parent: up || undefined, world: up ? undefined : world.id } })); setSel(null); } });
   const blank = Object.fromEntries(GEO.map((k) => [k, undefined]));
   const addPlace = async (kind, parent) => { const region = kind === 'Nation' || kind === 'Province', e = await create('location', region ? `New ${kind.toLowerCase()}` : 'New place', { kind, ...(parent ? { parent } : { world: world.id }), ...(region ? { color: REGION_COLORS[regions.length % REGION_COLORS.length] } : {}) }); setSel0(e.id); setFresh(e.id); setTab('about'); };
   const move = (id, to) => { if (id === to || (to && isInside(ents[to], id, ents))) return; update(id, (e) => ({ ...e, data: { ...e.data, parent: to || undefined, world: to ? undefined : world.id } })); };
@@ -174,7 +176,7 @@ function Workspace({ world, worlds, setWid, addWorld }) {
             {top.length > 0 && <button className="btn sm" disabled={!!busy} onClick={() => borders(null)}>{proc ? <Grid2x2 size={14} /> : <Wand2 size={14} />}{proc ? 'Auto borders' : 'Trace all borders'}</button>}
             {proc && <button className={'btn sm' + (terrain ? ' on' : '')} onClick={() => setTerrain(!terrain)}><SlidersHorizontal size={14} />Terrain</button>}
             <LayerMenu layers={layers} setLayers={setLayers} map={map} fade={(v) => update(map.id, (m) => ({ ...m, data: { ...m.data, fade: v } }))} />
-            <MapMenu world={world} regions={regions} map={map} onFile={() => choose({ map })} onImage={(a) => update(map.id, (m) => ({ ...m, data: { ...m.data, image: a, aspect: undefined, water: undefined } }))} onProcedural={() => update(map.id, (m) => ({ ...m, data: { ...m.data, image: undefined, aspect: undefined, procedural: { ...DEFAULTS, ...m.data.procedural, seed: m.data.procedural?.seed || rand() } } }))} onRemove={() => setConfirm({ title: 'Remove this map?', body: of ? 'Its pins and borders go with it.' : 'Pins and borders stay on your places and reappear on the next map.', ok: 'Remove', run: () => remove(map.id) })} />
+            <MapMenu world={world} regions={regions} map={map} onFile={() => choose({ map })} onImage={(a) => update(map.id, (m) => ({ ...m, data: { ...m.data, image: a, aspect: undefined, water: undefined } }))} onProcedural={() => update(map.id, (m) => ({ ...m, data: { ...m.data, image: undefined, aspect: undefined, procedural: { ...DEFAULTS, ...m.data.procedural, seed: m.data.procedural?.seed || rand() } } }))} onRemove={() => setConfirm({ title: 'Remove this map?', body: of ? 'Its pins and borders go with it.' : 'Pins and borders stay on your places and reappear on the next map.', ok: 'Remove', run: () => remove(map.id, 'sure') })} />
           </div>
           {terrain && proc && <TerrainPanel p={proc} onChange={(p) => update(map.id, (m) => ({ ...m, data: { ...m.data, procedural: p } }))} />}
           <div className="wd-map" {...dropFile}>

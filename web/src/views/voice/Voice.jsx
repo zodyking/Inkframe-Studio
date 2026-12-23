@@ -64,7 +64,7 @@ export default function Voice({ id }) {
 }
 
 function Stage({ c, v, chars, voices, make, put, open, write, writing, store, raw }) {
-  const { series, update, saveSeries, nav, toast } = useStudio(), state = useNarrator(), [tab, setTab] = useState('voice'), [ask, setAsk] = useState(false), accent = useMenu(), narrator = v && isNarrator(series, v);
+  const { series, update, saveSeries, nav, toast, discard } = useStudio(), state = useNarrator(), [tab, setTab] = useState('voice'), [ask, setAsk] = useState(false), accent = useMenu(), narrator = v && isNarrator(series, v);
   const t = c ? traitsOf(c) : v.traits, set = (patch) => put(v.id, patch), written = c?.data.voiceDesc || '';
   const traits = (p) => (c ? update(c.id, (e) => ({ ...e, data: { ...e.data, ...Object.fromEntries(Object.entries(p).map(([k, x]) => [fieldFor(k), x])) } })) : set({ traits: { ...v.traits, ...p }, ...(p.lang ? { lang: codeOf(p.lang) } : {}) }));
   const others = useMemo(() => [...chars.filter((x) => x.id !== c?.id).map((x) => ({ id: x.id, name: x.name, pic: portraitOf(x), t: traitsOf(x) })), ...voices.filter((x) => x.id !== v?.id && x.src === 'design').map((x) => ({ id: x.id, name: x.name, t: x.traits }))], [chars, voices, c, v]);
@@ -72,7 +72,8 @@ function Stage({ c, v, chars, voices, make, put, open, write, writing, store, ra
   const swap = (src) => set({ src, was: undefined, model: src === 'design' ? DESIGNER : src === 'own' ? OWN_MODEL : VOICES.find((x) => x.id === v.preset).model, lang: src === 'preset' ? codeOf(langOfPreset(v.preset)) : v.lang });
   const lock = async (take) => { try { const s = await openTake(take.id, fetchAsset(take.id)), n = s.buffer.duration; if (n < 2 || n > 30) throw new Error('Keep a take of 2 to 30 seconds.'); set({ src: 'own', samples: [{ asset: take.id, text: take.text }], model: OWN_MODEL, pace: take.raw ? paceOf(v) : v.pace, was: { model: v.model, samples: v.samples } }); toast('Every line now copies this take', 'ok'); } catch (e) { toast(e.message, 'error'); } };
   const share = async () => { try { const r = await fetch('/api/voicebox/export', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(v) }); if (!r.ok) throw new Error((await r.json()).error); const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `${v.name}.voicebox.zip`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } catch (e) { toast(e.message, 'error'); } };
-  const drop = () => { store(raw().filter((x) => x.id !== v.id), narrator ? { narrator: {} } : {}); open(''); };
+  // Its recordings and tries go with it.
+  const drop = async () => { const { [v.id]: tries = [], ...voiceTakes } = series.data.voiceTakes || {}; if (await discard([v, tries.map((x) => ({ asset: x.id }))], v.name, () => store(raw().filter((x) => x.id !== v.id), { voiceTakes, ...(narrator ? { narrator: {} } : {}) }))) open(''); };
   const saveFx = (fx, m) => { if (m) return saveSeries({ data: { fxPresets: mine.filter((x) => x !== m) } }); const name = `Mine ${mine.length + 1}`; saveSeries({ data: { fxPresets: [...mine, { name, fx: structuredClone(fx) }] } }); };
   const setPace = (p) => (c ? traits({ pace: p }) : design ? set({ pace: 1, traits: { ...v.traits, pace: p } }) : set({ pace: RATES[PACES.indexOf(p)] }));
   const reopen = () => set({ src: 'design', model: v.was.model, samples: v.was.samples || [], was: undefined, pace: 1, traits: { ...v.traits, pace: paceAt(v.pace) } });
