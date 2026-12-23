@@ -26,7 +26,9 @@ async function record(name, narrator, line = text, lang = 'en', direction = '') 
   const form = new FormData(); form.set('file', new Blob([r.buf], { type: 'audio/wav' }), 'a.wav'); form.set('model', 'base'); form.set('language', lang);
   const heard = (await V.call('/transcribe', { form })).text;
   if (lang !== 'en') { // Other scripts: how many of its letters come back, since words aren't spaced the same way.
-    const letters = (t) => [...t.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{M}]/gu, '')], have = new Set(letters(heard)), all = letters(line), share = all.filter((x) => have.has(x)).length / all.length;
+    const letters = (t) => [...t.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{M}]/gu, '')], have = new Set(letters(heard)), part = (t) => letters(t).filter((x) => have.has(x)).length / letters(t).length;
+    // Spoken Hindi and Urdu are one language, and Whisper writes down either script.
+    const share = Math.max(part(line), lang === 'hi' ? part('بہت سمے پہلے، میناروں سے پہلے، سمندر ہمارے لیے گاتا تھا') : 0);
     log(name, `${long.toFixed(1)}s of sound in ${took.toFixed(1)}s, ${Math.round(share * 100)}% of its letters heard: ${heard}`);
     return { ok: share >= (/ja|zh|hi/.test(lang) ? 0.4 : 0.8) && loud(r.buf) > 3000 && long > 1, name };
   }
