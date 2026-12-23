@@ -21,8 +21,10 @@ export function UpdateProvider({ children }) {
   const load = useCallback(() => api.get('/update').then(setU).catch(() => {}), []);
 
   const active = u && ['downloading', 'ready', 'restarting'].includes(u.state);
-  useEffect(() => { load(); const soon = setTimeout(load, 8000); return () => clearTimeout(soon); }, [load]);
-  useEffect(() => { const t = setInterval(load, active ? 1000 : 300e3); return () => clearInterval(t); }, [active, load]);
+  // Coming back to the window is a good moment to look for a new version.
+  const look = useCallback(() => api.post('/update/look').then(setU).catch(() => {}), []);
+  useEffect(() => { load(); look(); addEventListener('focus', look); return () => removeEventListener('focus', look); }, [load, look]);
+  useEffect(() => { const t = setInterval(load, active ? 1000 : 20e3); return () => clearInterval(t); }, [active, load]);
 
   const restart = useCallback(async (force) => {
     if (at.current) return; at.current = true;
@@ -41,7 +43,7 @@ export function UpdateProvider({ children }) {
     going.current = true; setBusy(true);
     try { setU(await api.post('/update/install')); } catch (e) { going.current = false; toast(e.message, 'error'); } finally { setBusy(false); }
   };
-  const check = async () => { setBusy(true); try { setU(await api.post('/update/check')); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
+  const check = async () => { setBusy(true); try { setU(await api.post('/update/check')); } catch { await load(); } finally { setBusy(false); } };
 
   useEffect(() => {
     if (!u || !going.current) return;
@@ -61,13 +63,16 @@ export function UpdateProvider({ children }) {
     return () => clearInterval(t);
   }, [u?.updated, u?.failed]);
 
-  return <Ctx.Provider value={{ u, go, check, busy }}>
+  return <Ctx.Provider value={{ u, go, check, look, busy }}>
     {children}
     {ask && <Confirm title="Restart now?" ok="Restart" onClose={() => setAsk(false)} onOk={() => restart(true)}
       body={[working(u.holding).length && `${and(working(u.holding))} will stop.`, u.holding.drafts && `${count(u.holding.drafts, 'unread draft')[0]} will be lost.`].filter(Boolean).join(' ')} />}
     {u?.state === 'restarting' && createPortal(<div className="up-over" role="status"><img src="/logo.svg" width="72" alt="" /><h2>Updating Inkframe Studio</h2><Spinner /></div>, document.body)}
   </Ctx.Provider>;
 }
+
+const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }), day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+const ago = (t) => (Date.now() - t < 60e3 ? 'just now' : `${new Date(t).toDateString() === new Date().toDateString() ? 'at' : `${day.format(t)} at`} ${time.format(t)}`);
 
 const pct = (u) => Math.floor((100 * u.done) / (u.latest?.size || 1));
 function words(u) {
@@ -87,12 +92,15 @@ export function UpdateButton() {
 }
 
 export function UpdateCard() {
-  const { u, go, check, busy } = useContext(Ctx);
+  const { u, go, check, look, busy } = useContext(Ctx);
+  useEffect(() => { look(); }, [look]);
   if (!u) return <Spinner />;
-  const line = !u.can ? 'Available in the Windows app' : u.latest ? `Version ${u.latest.version} is available` : u.checked ? 'Up to date' : 'Not checked yet';
+  const line = !u.can ? 'Available in the Windows app' : u.latest ? `Version ${u.latest.version} is available` : u.problem ? '' : u.checked ? 'Up to date' : 'Checking';
+  const when = u.can && u.checked ? `Last ${u.problem ? 'successful check' : 'checked'} ${ago(u.checked)}` : '';
   return <div className="sec"><div className="card row up-card">
     <img src="/logo.svg" width="44" alt="" />
-    <div className="sp"><b>Inkframe Studio {u.version}</b><div className="small dim">{line}</div></div>
+    <div className="sp"><b>Inkframe Studio {u.version}</b><div className="small dim">{[line, when].filter(Boolean).join(' · ')}</div>
+      {u.can && u.problem && <div className="small up-bad" role="alert">Couldn’t check for updates. {u.problem}</div>}</div>
     {u.can && <button className="btn ghost" onClick={check} disabled={busy || u.state !== 'idle'}><RefreshCw size={15} />Check now</button>}
     {u.can && u.latest && <button className="btn pri" onClick={go} disabled={busy || u.state === 'downloading'}>{words(u)}</button>}
   </div></div>;
