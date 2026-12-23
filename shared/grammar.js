@@ -3,6 +3,7 @@
 import { speechSeconds, fitDurations } from './director.js';
 import { formatOf } from './schema.js';
 import { lookAway } from './thrift.js';
+import { isExtra, extraLabel } from './filler.js';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 const FAR = new Set(['Extreme wide', 'Wide', 'Full']);
@@ -40,10 +41,10 @@ export const nearer = (f) => { const who = lines(f).find((d) => here(f, d.speake
 
 // One shot per turn. The first keeps the shot's id, framing and action; the answers get their own close shot.
 export function splitTurns(f, name = () => '') {
-  const turns = breaks(f);
+  const turns = breaks(f), called = (who) => name(who) || (isExtra(who) ? `The ${extraLabel(who)}` : '');
   if (turns.length < 2) return [f];
   const { at, ...first } = f, base = { location: f.location, time: f.time, mood: f.mood, light: f.light };
-  return fitDurations([{ shots: turns.map(({ who, l }, i) => { const dialogue = l.map(({ at, ...d }) => d); return i ? { id: uid(), ...Object.fromEntries(Object.entries(base).filter(([, v]) => v)), ...close(f, who), cast: (f.cast || []).map(({ holds, ...c }) => c), action: name(who) ? `${name(who)} ${turns[i - 1].who === who ? 'goes on' : 'answers'}` : '', duration: 2, dialogue } : { ...first, duration: Math.min(+f.duration || 3, 3), dialogue }; }) }])[0].shots;
+  return fitDurations([{ shots: turns.map(({ who, l }, i) => { const dialogue = l.map(({ at, ...d }) => d); return i ? { id: uid(), ...Object.fromEntries(Object.entries(base).filter(([, v]) => v)), ...close(f, who), cast: isExtra(who) ? [] : (f.cast || []).map(({ holds, ...c }) => c), ...(isExtra(who) ? { on: undefined } : {}), action: called(who) ? `${called(who)} ${turns[i - 1].who === who ? 'goes on' : 'answers'}` : '', duration: 2, dialogue } : { ...first, duration: Math.min(+f.duration || 3, 3), dialogue }; }) }])[0].shots;
 }
 
 // Runs over a freshly written shot list, before anything has been drawn.

@@ -292,6 +292,7 @@ function ArcDoc({ a }) {
   const set = (p) => saveSeries({ data: { arcs: arcs.map((x) => (x.id === a.id ? { ...x, ...p } : x)) } });
   const list = (type) => (byType[type] || []).filter((e) => arcOf(series, e) === a);
   return <Page over={`Arc ${i + 1} of ${arcs.length}`} title={{ value: a.name || '', set: (name) => set({ name }), ph: 'Arc name', focus: !a.name && !a.summary }} side={<>
+    <Part title="Characters"><RefField type="character" multi value={a.cast || []} onChange={(cast) => set({ cast })} /></Part>
     {['chapter', 'episode'].map((t) => <Part key={t} title={t === 'chapter' ? 'Chapters' : 'Episodes'}>{list(t).map((e) => <Link key={e.id} onClick={() => nav('story', e.id, 'summary')} sub={gist(e, 90)}>{unitLabel(e)}</Link>)}<button className="btn sm" onClick={() => newUnit(t, { arc: a.id })}><Plus size={14} />New {t}</button></Part>)}
     <Count text={a.summary} /></>}>
     <RichText value={a.summary} onChange={(v) => set({ summary: v })} label="Arc story" placeholder="What happens in this arc and how it ends"><TextAi text={{ at: 'arc', arc: a.id, k: 'summary' }} label="Arc" /></RichText>
@@ -322,6 +323,8 @@ function SummaryDoc({ e }) {
   const { series, byType, update } = useStudio(), { ask } = useJobs();
   const d = e.data, word = unitWord(e).toLowerCase(), arcs = arcsOf(series), moments = d.moments || [], script = (d.script?.scenes || []).length > 0;
   const set = (p) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...p } }));
+  const changes = d.changes || [], setChange = (i, p) => set({ changes: changes.map((x, j) => (j === i ? { ...x, ...p } : x)) });
+  const inIt = new Set(d.cast || []), people = [...(byType.character || [])].sort((a, b) => inIt.has(b.id) - inIt.has(a.id));
   const written = script || (d.pages || []).length > 0 || (d.scenes || []).length > 0, chapters = e.type === 'episode' ? byType.chapter || [] : [];
   return (
     <UnitFrame e={e} stage="summary" side={<>
@@ -348,6 +351,13 @@ function SummaryDoc({ e }) {
       <section className="st-sec">
         <div className="f-h"><h2>Ends on</h2><TextAi text={{ at: 'unit', id: e.id, k: 'hook' }} label="Ends on" /></div>
         <SmartText value={d.hook} onChange={(v) => set({ hook: v })} placeholder="The last image or line" aria-label="Ends on" />
+      </section>
+      <section className="st-sec">
+        <h2>Afterwards</h2>
+        {changes.map((c, i) => <div key={c.id} className="moment"><select className="sel after-who" aria-label={`Character ${i + 1}`} value={c.who || ''} onChange={(ev) => setChange(i, { who: ev.target.value })}><option value="">Character</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+          <SmartText className="ta bare" value={c.text} onChange={(v) => setChange(i, { text: v })} placeholder="What is different for them now" aria-label={`Change ${i + 1}`} />
+          <button className="btn sm ghost icon danger" title="Delete" onClick={() => set({ changes: changes.filter((_, j) => j !== i) })}><Trash2 size={14} /></button></div>)}
+        <button className="btn sm" onClick={() => set({ changes: [...changes, { id: uid(), who: '', text: '' }] })}><Plus size={14} />Add change</button>
       </section>
     </UnitFrame>
   );

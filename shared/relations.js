@@ -75,6 +75,11 @@ const ROLES = {
   original: ['Original', 'clone'], clone: ['Clone', 'original'], reincarnation: ['Reincarnation', 'pastLife'], pastLife: ['Past life', 'reincarnation'],
   futureSelf: ['Future self', 'pastSelf'], pastSelf: ['Past self', 'futureSelf'], alterEgo: ['Alter ego', 'alterEgo'], doppelganger: ['Doppelgänger', 'doppelganger'],
   counterpart: ['Otherworld counterpart', 'counterpart'], soulbound: ['Soul-bound partner', 'soulbound'],
+  clanHead: ['Clan head', 'clansman'], clansman: ['Clansman', 'Clanswoman', 'Clansperson', 'clanHead'], teamLeader: ['Team leader', 'teamMember'], teamMember: ['Team member', 'teamLeader'],
+  squadLeader: ['Squad leader', 'squadMember'], squadMember: ['Squad member', 'squadLeader'], guildmaster: ['Guildmaster', 'guildMember'], guildMember: ['Guild member', 'guildmaster'],
+  headmaster: ['Headmaster', 'Headmistress', 'School head', 'enrolled'], enrolled: ['Enrolled student', 'headmaster'], cultLeader: ['Religious leader', 'faithful'], faithful: ['Devotee', 'cultLeader'],
+  ruler: ['Ruler', 'citizen'], citizen: ['Citizen', 'ruler'], fellow: ['Fellow member', 'fellow'], believer: ['Fellow believer', 'believer'], fellowCaptive: ['Fellow captive', 'fellowCaptive'],
+  townsfolk: ['Fellow townsman', 'Fellow townswoman', 'Fellow local', 'townsfolk'], compatriot: ['Compatriot', 'compatriot'],
   other: ['Connection', 'other'],
 };
 const GROUPS = [
@@ -82,10 +87,10 @@ const GROUPS = [
   ['Step, adoptive and foster', ['stepParent', 'stepChild', 'stepSibling', 'adoptiveParent', 'adoptedChild', 'adoptiveSibling', 'fosterParent', 'fosterChild', 'fosterSibling', 'godparent', 'godchild', 'figure', 'surrogate', 'sworn', 'guardian', 'ward']],
   ['In-laws', ['parentInLaw', 'childInLaw', 'siblingInLaw', 'grandparentInLaw', 'grandchildInLaw', 'auncleInLaw', 'niblingInLaw', 'cousinInLaw']],
   ['Romance', ['spouse', 'exSpouse', 'survivor', 'lateSpouse', 'fiance', 'arranged', 'exFiance', 'lover', 'secretLover', 'affair', 'ex', 'onOff', 'love', 'firstLove', 'soulmate', 'crush', 'admirer', 'suitor', 'intended', 'loveRival', 'coParent']],
-  ['Friends and allies', ['friend', 'best', 'close', 'childhood', 'oldFriend', 'formerFriend', 'confidant', 'ally', 'formerAlly', 'teammate', 'formerTeammate', 'comrade', 'squadmate', 'crewmate', 'guildmate', 'bandmate', 'partner', 'crimePartner', 'companion', 'classmate', 'schoolmate', 'roommate', 'neighbor', 'coworker', 'acquaintance', 'stranger', 'sidekick', 'lead', 'rescuer', 'rescued', 'idol', 'fan', 'benefactor', 'beneficiary', 'caretaker', 'charge', 'informant', 'contact']],
+  ['Friends and allies', ['friend', 'best', 'close', 'childhood', 'oldFriend', 'formerFriend', 'confidant', 'ally', 'formerAlly', 'teammate', 'formerTeammate', 'comrade', 'squadmate', 'crewmate', 'guildmate', 'bandmate', 'partner', 'crimePartner', 'companion', 'classmate', 'schoolmate', 'roommate', 'neighbor', 'coworker', 'fellow', 'believer', 'fellowCaptive', 'townsfolk', 'compatriot', 'acquaintance', 'stranger', 'sidekick', 'lead', 'rescuer', 'rescued', 'idol', 'fan', 'benefactor', 'beneficiary', 'caretaker', 'charge', 'informant', 'contact']],
   ['Conflict', ['rival', 'friendlyRival', 'archRival', 'frenemy', 'enemy', 'swornEnemy', 'nemesis', 'killer', 'victim', 'betrayer', 'betrayed', 'bully', 'bullied', 'captor', 'captive', 'hunter', 'quarry', 'avenger', 'wrongdoer', 'manipulator', 'pawn', 'blackmailer', 'blackmailed', 'stalker', 'stalked', 'usurper', 'deposed', 'investigator', 'suspect', 'challenger', 'champion']],
   ['Teaching', ['mentor', 'student', 'teacher', 'pupil', 'master', 'apprentice', 'sensei', 'disciple', 'trainer', 'trainee', 'senpai', 'kohai', 'sponsor', 'protege', 'fellowStudent']],
-  ['Rank and duty', ['superior', 'subordinate', 'leader', 'follower', 'commander', 'soldier', 'captain', 'crew', 'second', 'chief', 'boss', 'underling', 'employer', 'employee', 'monarch', 'subject', 'lord', 'retainer', 'knight', 'knighted', 'household', 'servant', 'head', 'heir', 'predecessor', 'successor', 'bodyguard', 'protectee', 'adviser', 'advisee', 'handler', 'agent', 'client', 'hired', 'doctor', 'patient']],
+  ['Rank and duty', ['superior', 'subordinate', 'leader', 'follower', 'commander', 'soldier', 'captain', 'crew', 'second', 'chief', 'boss', 'underling', 'employer', 'employee', 'monarch', 'subject', 'lord', 'retainer', 'knight', 'knighted', 'household', 'servant', 'head', 'heir', 'predecessor', 'successor', 'bodyguard', 'protectee', 'adviser', 'advisee', 'handler', 'agent', 'client', 'hired', 'doctor', 'patient', 'clanHead', 'clansman', 'teamLeader', 'teamMember', 'squadLeader', 'squadMember', 'guildmaster', 'guildMember', 'headmaster', 'enrolled', 'cultLeader', 'faithful', 'ruler', 'citizen']],
   ['Supernatural', ['creator', 'creation', 'summoner', 'summon', 'contractor', 'contracted', 'familiarMaster', 'familiar', 'vessel', 'sealed', 'possessor', 'possessed', 'deity', 'worshipper', 'spirit', 'chosen', 'sire', 'fledgling', 'rider', 'mount', 'owner', 'pet', 'curser', 'cursed', 'original', 'clone', 'reincarnation', 'pastLife', 'futureSelf', 'pastSelf', 'alterEgo', 'doppelganger', 'counterpart', 'soulbound']],
   ['', ['other']],
 ];
@@ -94,7 +99,7 @@ const ALIAS = { family: 'family', 'clan member': 'clan', other: 'other' };
 
 const uniq = (a) => [...new Set(a)];
 const T = Object.fromEntries(Object.entries(ROLES).map(([k, t]) => [k, t.length === 2 ? [t[0], t[0], t[0]] : t.slice(0, 3)]));
-const INV = Object.fromEntries(Object.entries(ROLES).map(([k, t]) => [k, t.at(-1)]));
+export const INV = Object.fromEntries(Object.entries(ROLES).map(([k, t]) => [k, t.at(-1)]));
 const low = (s) => String(s || '').trim().toLowerCase();
 const ROLE_OF = {};
 for (const [role, t] of Object.entries(T)) for (const w of t) ROLE_OF[low(w)] ||= role;
@@ -113,7 +118,7 @@ export function genderOf(v) {
 }
 // Known to be neither, as opposed to not filled in yet.
 const neutral = (v) => /^(non-?binary|genderless|agender|neither|none|it|they)/.test(low(v));
-const term = (role, gender) => T[role][{ male: 0, female: 1 }[genderOf(gender)] ?? 2];
+export const term = (role, gender) => T[role][{ male: 0, female: 1 }[genderOf(gender)] ?? 2];
 
 // The gender a word implies ("Daughter" -> Female), or ''.
 export function genderIn(word) {
@@ -137,10 +142,11 @@ export function inverseOf(word, gender) {
 }
 
 // Choices for a character of this gender: [{ word, group, back }]. back: the other side's words, for search and hints.
-export function relationChoices(gender, otherGender) {
+// types: the user's own, listed first.
+export function relationChoices(gender, otherGender, types = []) {
   const set = genderOf(gender) || neutral(gender);
-  return GROUPS.flatMap(([group, roles]) => roles.flatMap((r) => (set ? [term(r, gender)] : uniq([T[r][2], T[r][0], T[r][1]]))
-    .map((word) => ({ word, group, back: term(INV[r], otherGender), search: uniq(T[INV[r]]).join(' ') }))));
+  return types.flatMap((t) => uniq([t.is, t.they]).map((word) => ({ word, group: 'Your own', back: word === t.is ? t.they : t.is, search: `${t.is} ${t.they}` }))).concat(GROUPS.flatMap(([group, roles]) => roles.flatMap((r) => (set ? [term(r, gender)] : uniq([T[r][2], T[r][0], T[r][1]]))
+    .map((word) => ({ word, group, back: term(INV[r], otherGender), search: uniq(T[INV[r]]).join(' ') })))));
 }
 
 // The other side of an entry, worded for the other character.
@@ -149,7 +155,8 @@ export const theirSide = (r, otherGender) => (roleOf(r?.is) ? (r.they && roleOf(
 // "Lily is the daughter of Mark" needs "the"; "a rival of" doesn't name the only one.
 const THE = new Set(['Family', 'Step, adoptive and foster', 'In-laws', 'Romance', 'Supernatural']);
 export function articleFor(word) {
-  if (THE.has(groupOf(word)) || /^(best|second-in|head|reigning|deposed|target)/i.test(word)) return 'the';
+  if (roleOf(word) === 'clan') return 'a';
+  if (THE.has(groupOf(word)) || /^(best|second-in|head|reigning|deposed|target|clan head|guildmaster|school head|ruler|team leader|squad leader)/i.test(word)) return 'the';
   return /^[aeiou]/i.test(word || '') ? 'an' : 'a';
 }
 
@@ -231,25 +238,52 @@ export function mirrorRelations(before, after, get) {
   return [...out].map(([id, relations]) => ({ id, relations }));
 }
 
-// Family that follows from what is already written: a sister's father is a father too.
-const PLAIN = { olderSibling: 'sibling', youngerSibling: 'sibling', twin: 'sibling', triplet: 'sibling', birthParent: 'parent', birthChild: 'child' };
-const CHAIN = { // [this is X of a middle person][who is Y of someone]: what this is to that someone
-  child: { child: 'grandchild', sibling: 'nibling', parent: 'sibling', grandchild: 'greatGrandchild', auncle: 'cousin' },
-  sibling: { child: 'child', sibling: 'sibling', parent: 'auncle', grandchild: 'grandchild', nibling: 'nibling', cousin: 'cousin' },
-  parent: { parent: 'grandparent', sibling: 'parent', spouse: 'parentInLaw', grandparent: 'greatGrandparent' },
-  nibling: { parent: 'cousin' }, grandparent: { sibling: 'grandparent' }, auncle: { sibling: 'auncle' },
-  spouse: { child: 'childInLaw', sibling: 'siblingInLaw' },
-};
-const plain = (word) => PLAIN[roleOf(word)] || roleOf(word);
-// Returns [{ target, is }] for characters this one has no relationship with yet.
-export function suggestRelations(e, get, limit = 5) {
-  const mine = rels(e), known = new Set([e.id, ...mine.map((r) => r.target)]), out = new Map();
-  for (const r of mine) {
-    const step = CHAIN[plain(r.is)], mid = step && get(r.target);
-    if (mid) for (const m of rels(mid)) {
-      const role = step[plain(m.is)];
-      if (role && !known.has(m.target) && !out.has(m.target) && get(m.target)?.type === 'character') out.set(m.target, { target: m.target, is: term(role, e.data?.gender) });
-    }
+// ---------- The list ----------
+// Only the user adds relationship types: series.data.relationTypes = [{ id, is, they }], they being the other side's word.
+const tidy = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
+export const ownTypes = (series) => (Array.isArray(series?.data?.relationTypes) ? series.data.relationTypes : [])
+  .map((t) => ({ id: t?.id, is: tidy(t?.is), they: tidy(t?.they) || tidy(t?.is) })).filter((t) => t.is);
+// One of the user's own words as an entry: { is, they }.
+export function ownType(word, types = []) {
+  const w = low(word), t = w && types.find((x) => low(x.is) === w || low(x.they) === w);
+  return t ? (low(t.is) === w ? { is: t.is, they: t.they } : { is: t.they, they: t.is }) : null;
+}
+export const onList = (word, types) => !!(roleOf(word) || ownType(word, types));
+
+const squash = (v) => low(v).normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '');
+const LISTED = {};
+for (const w of RELATION_KINDS) LISTED[squash(w)] ||= w;
+const SWAP = { dad: 'father', daddy: 'father', papa: 'father', mom: 'mother', mum: 'mother', mommy: 'mother', mama: 'mother', grandpa: 'grandfather', granddad: 'grandfather', grandma: 'grandmother', kid: 'child', adopted: 'adoptive', bro: 'brother', sis: 'sister' };
+const SAME = { bff: 'Best friend', buddy: 'Friend', pal: 'Friend', foe: 'Enemy', adversary: 'Enemy', antagonist: 'Enemy', opponent: 'Rival', competitor: 'Rival', colleague: 'Coworker', tutor: 'Teacher', instructor: 'Teacher', coach: 'Trainer', protector: 'Bodyguard', vassal: 'Retainer', lieutenant: 'Second-in-command', righthand: 'Second-in-command', righthandman: 'Second-in-command', righthandwoman: 'Second-in-command', bloodbrother: 'Sworn brother', bloodsister: 'Sworn sister', brotherinarms: 'Comrade', sisterinarms: 'Comrade', comradeinarms: 'Comrade', partnerincrime: 'Partner in crime', twinsibling: 'Twin', significantother: 'Lover', clanmember: 'Clanmate', familymember: 'Relative' };
+const lookUp = (text) => { const k = squash(text); return LISTED[k] || SAME[k] || LISTED[k.replace(/s$/, '')] || SAME[k.replace(/s$/, '')] || ''; };
+
+// An AI's word fitted to the list: { is, they?, note? }, or null when nothing on the list says it.
+// note: its own wording, when that said more than the listed word does.
+export function listed(word, gender, types = []) {
+  const said = tidy(word);
+  if (!said) return null;
+  const own = ownType(said, types);
+  if (own) return own;
+  if (roleOf(said)) return { is: worded(said, gender) };
+  if (/['’]s\b/.test(said)) return null; // "Father's killer" is about somebody else
+  const first = low(said).split(/\s*[(,;/]|\s+(?:of|to|and|or|but|who|for|with)\s+/)[0].replace(/^(the|a|an|his|her|their)\s+/, '');
+  const words = first.split(/[\s-]+/).filter(Boolean), swapped = words.map((w) => SWAP[w] || w);
+  for (const list of [words, swapped]) for (let i = 0; i < list.length; i++) {
+    const hit = lookUp(list.slice(i).join(' '));
+    if (hit) return { is: worded(hit, gender), ...(squash(said) === squash(hit) ? {} : { note: said }) };
   }
-  return [...out.values()].slice(0, limit);
+  return null;
+}
+
+// An AI's relationships held to the list. What is already saved keeps its wording. missed collects the words turned down.
+export function keepToList(next, cur = [], gender, types = [], missed = []) {
+  return next.map((r) => {
+    if (!r || typeof r !== 'object') return null;
+    const had = cur.find((x) => x.target === r.target && low(x.is) === low(r.is)) || cur.find((x) => x.id === r.id && x.target === r.target);
+    if (had && low(had.is) === low(r.is)) return r;
+    const { they, ...o } = r, fit = listed(r.is, gender, types);
+    if (fit) return { ...o, is: fit.is, ...(fit.they ? { they: fit.they } : {}), detail: r.detail || had?.detail || fit.note || '' };
+    if (tidy(r.is)) missed.push(tidy(r.is));
+    return had ? { ...o, is: had.is, ...(had.they ? { they: had.they } : {}) } : null;
+  }).filter(Boolean);
 }

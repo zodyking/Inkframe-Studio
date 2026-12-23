@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Mic, Play, Download, Square, Upload, Check, Wand2 } from 'lucide-react';
+import { speakerName } from '@shared/filler.js';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { AutoText, Confirm, Spinner, useAsync } from '../ui/kit.jsx';
@@ -96,7 +97,7 @@ function Lines({ ready }) {
       {lines.map((l) => (
         <div key={`${l.ep.id}${l.f.id}${l.d.id || l.d.text}`} className="voice-l">
           <span className="chip">Ep {l.ep.data.number} · {l.at}</span>
-          <div className="sp">{l.d.speaker && ents[l.d.speaker] && <span className="mute small">{ents[l.d.speaker].name} </span>}{l.d.text}</div>
+          <div className="sp">{speakerName(ents, l.d.speaker) && <span className="mute small">{speakerName(ents, l.d.speaker)} </span>}{l.d.text}</div>
           {l.d.audio && <button className="btn sm icon" aria-label="Play" onClick={() => play(l.d.audio)}><Play size={13} /></button>}
           <button className="btn sm ai-btn" disabled={!!gen || !ready} onClick={() => record(l)}>{gen === l.d ? <Spinner /> : <Mic size={13} />}{l.d.audio ? 'Retake' : 'Record'}</button>
         </div>))}

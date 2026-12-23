@@ -8,7 +8,7 @@ import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor, frames, frameAspect, animated } from '../../shared/director.js';
 import { formatOf, SHOT_TYPES, ANGLES } from '../../shared/schema.js';
 import { planOf } from '../../shared/budget.js';
-import { relationChoices } from '../../shared/relations.js';
+import { relationChoices, ownTypes, keepToList } from '../../shared/relations.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob, uniformJob } from '../../shared/itemprompt.js';
 import { wardrobeText, WARDROBE_RULE, dutyUniform, givenTo, rankChoices, rankKeys } from '../../shared/uniforms.js';
@@ -17,6 +17,8 @@ import { traitRule } from '../../shared/kin.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { labelledRefs, gridPrompt } from '../../shared/shots.js';
 import { EXPAND_RULE, keepWritten, stampOf } from '../../shared/expand.js';
+import { castBook, standing, CASTING_RULE } from '../../shared/casting.js';
+import { FILLER_RULE, readExtra, isExtra, speakerName } from '../../shared/filler.js';
 import { bible as bibleOf, storyContext, castFor, roster, planText, STORY_RULE } from '../../shared/story.js';
 import { pointOf, settle, plateOf, linkedTo, peopleIn, shotPrompt, platePrompt, pictureSig } from '../../shared/continuity.js';
 import { MOVE_NAMES, LIGHTS, EFFECTS, SPEEDS, LENSES, moveOf, lightOf, effectsOf } from '../../shared/stage.js';
@@ -28,7 +30,7 @@ import { guideRef, gridGuideRef } from './guide.mjs';
 import { learn, imageKey, engineFor, keepEngine } from './costs.mjs';
 
 // Shots name only the story's own cast; anyone else is an anonymous extra.
-const CAST_RULE = 'Only characters from this story may be named or listed in cast; never use characters from other works. Describe anyone else as unnamed background extras.';
+const CAST_RULE = 'Only characters from this story may be named or listed in cast; never use characters from other works. Everybody else is filler. ' + FILLER_RULE;
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
 // Accepts asset ids, { asset, note } pairs, or a picture made on the spot ({ mime, b64, note }).
 const refData = (list) => list.flatMap((x) => (x?.b64 ? [x] : stored([x])));
@@ -167,7 +169,7 @@ export function attach({ id, slot, frame, frameId, part, drawn, by, place, view,
   Entities.update(id, { data: d }, { source: 'ai' });
 }
 
-const relationWords = (gender) => [...new Set(relationChoices(gender).map((x) => x.word))];
+const relationWords = (gender, types) => [...new Set(relationChoices(gender, '', types).map((x) => x.word))];
 const JSON_RULE = 'Reply with JSON only. No commentary.';
 
 // Drafts: AI writes structured content for review. Returns a patch; nothing is saved here.
@@ -201,7 +203,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     shown = visionData(artFor(e, sec));
     seen = !!rt && rt.provider !== 'chatgpt' && shown.length > 0;
     const L = (k, f) => { const n = lenOf(e.type, k, f); return n ? ` (${n})` : ''; };
-    const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${(x.k === 'is' ? relationWords(e.data.gender) : x.opts).join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
+    const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${(x.k === 'is' ? relationWords(e.data.gender, ownTypes(series)) : x.opts).join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
     const spec = sec.fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((x) => x.t !== 'images' && x.t !== 'unlock' && !x.manual).map((x) => sub(f, x)).join(', ')}}]${e.data[f.k]?.length ? '' : L(f.k, f)}` : `"${f.k}": ${f.t === 'tags' ? `[strings]${L(f.k, f)}` : f.parts ? COLOR_SHAPE : f.t === 'colors' ? `[{"hex":"#rrggbb","name":""}]${L(f.k, f)}` : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}, or empty` : f.opts ? `one of ${f.opts.join('|')}` : `string${L(f.k, f)}`}`).join(',\n');
     // Uniforms are designed once in the Codex: the writer adds a character's other clothes, never another version of one.
     const uniform = e.type === 'character' && sec.fields.some((f) => f.k === 'outfits' || f.k === 'concept') && dutyUniform(e, g);
@@ -209,7 +211,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const kin = e.type === 'character' && sec.fields.some((f) => ['hair', 'eyes', 'skin', 'face', 'marks', 'build', 'concept', 'palette'].includes(f.k)) ? traitRule(e, g) : '';
     const rankNames = sec.fields.some((f) => f.ranks) ? `\nExisting ranks: ${rankChoices(g, e.data.factions).map((r) => `${r.name} (${r.from})`).slice(0, 60).join('; ') || 'none'}. In "ranks", use only these names, without the part in brackets.` : '';
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
-    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters, at most one entry each unless two truly apply.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}${wears}${kin ? `\n${kin}${asked ? ' Break this only if the direction says so outright.' : ''}` : ''}${rankNames}\nShape:\n{${spec}}`;
+    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters and only the listed words for "is", copied exactly; never make up a relationship type, and put anything more in "detail". At most one entry each unless two truly apply. An automatic relationship already holds by itself: write an entry with that character only if something more specific is true.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}${wears}${kin ? `\n${kin}${asked ? ' Break this only if the direction says so outright.' : ''}` : ''}${rankNames}\nShape:\n{${spec}}`;
     // Links only work with records that exist, so the writer sees which ones do.
     const wants = new Set(sec.fields.flatMap((f) => (f.manual ? [] : [f.ref, ...(f.of || []).map((x) => x.ref)])).filter(Boolean));
     const roster = [...wants].map((t) => {
@@ -220,21 +222,21 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   } else if (kind === 'script') {
     const medium = mediumOf(e);
     const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
-    const cast = who.map((x) => ({ id: x }));
-    const cur = e.data.script?.scenes || [];
+    const cur = e.data.script?.scenes || [], places = Object.fromEntries(Object.entries(g).filter(([, x]) => x.type !== 'character'));
     const scoped = Number.isInteger(scope) && cur[scope];
     const target = medium === 'manga' ? `about ${e.data.targetPages || 18} manga pages` : `a ${e.data.targetMinutes || 22} minute episode`;
     task = scoped || (cur.length && revise) ? 'scriptRevise' : 'scriptScenes';
-    system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? `Revise the script below. Keep everything the direction does not ask to change.${grow}` : `Write the full script for ${target}.${cur.some((s) => s.summary || s.beats?.some((b) => b.text)) ? " CURRENT SCRIPT is the author's own draft: keep its events and best lines, and develop them." : ''}`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. ${CAST_RULE} ${STORY_RULE} Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
+    system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? `Revise the script below. Keep everything the direction does not ask to change.${grow}` : `Write the full script for ${target}.${cur.some((s) => s.summary || s.beats?.some((b) => b.text)) ? " CURRENT SCRIPT is the author's own draft: keep its events and best lines, and develop them." : ''}`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. ${CAST_RULE} ${CASTING_RULE.replace(` ${FILLER_RULE}`, '')} ${STORY_RULE} Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
     const place = (full) => storyContext(series, units, e, { full });
-    const write = (story) => `${medium === 'manga' ? 'Chapter' : 'Episode'} ${e.data.number}: ${e.name}\n${planText(e)}\n\n${story}\n${instruction ? 'Direction: ' + instruction : ''}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.script?.scenes?.length ? scriptText(c.data.script, (x) => g[x]?.name || x) : c.data.synopsis || '')).join('\n')}\n${cur.length ? `CURRENT SCRIPT:\n${JSON.stringify({ scenes: cur.map(strip) })}` : ''}\n\n${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}\n\n${roster(g, who)}`;
+    // people: who gets a full profile. The outline picks from the whole cast; a scene only needs its own.
+    const write = (story, people = who, whole) => `${medium === 'manga' ? 'Chapter' : 'Episode'} ${e.data.number}: ${e.name}\n${planText(e)}\n\n${story}\n${instruction ? 'Direction: ' + instruction : ''}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.script?.scenes?.length ? scriptText(c.data.script, nameIn(g)) : c.data.synopsis || '')).join('\n')}\n${cur.length ? `CURRENT SCRIPT:\n${JSON.stringify({ scenes: cur.map((x) => named(g, x)) })}` : ''}\n\n${whole ? `${castBook(Object.values(g), g, { series, ...pointOf(e), first: who })}\n\n${sceneContext(g, { series, loc: e.data.location, focus: 'story', point: pointOf(e) })}` : sceneContext(g, { series, cast: people.map((x) => ({ id: x })), loc: e.data.location, focus: 'story', point: pointOf(e) })}\n\n${standing(Object.values(g), g, people, pointOf(e))}\n\n${roster(whole ? places : g, people, pointOf(e))}`;
     user = write(place(!scoped));
     // A whole chapter in one reply is long enough to be cut off: outline first, then write scenes in parts.
     if (task === 'scriptScenes' && (tuning('scriptScenes').parts ?? 1) > 0) {
       const refs = mentionContext([instruction, planText(e)], g, { skip: [e.id, ...who], point: pointOf(e) });
       const add = (x) => (refs ? `${x}\n\n${refs}` : x);
       // The outline sees the whole story; scenes follow the outline, so they only need their neighbours.
-      return { ...(await writeScript(sid, e, { medium, system, context: add(user), brief: add(write(place(false))), signal, onStep })), base };
+      return { ...(await writeScript(sid, e, { medium, system, context: add(write(place(true), who, true)), brief: (people) => add(write(place(false), people.length ? people : who)), signal, onStep })), base };
     }
   } else if (kind === 'pages') {
     task = 'storyboard';
@@ -242,16 +244,16 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const fmt = formatOf('manga', e.data.format);
     const cur = e.data.pages || [];
     const scoped = Number.isInteger(scope) && cur[scope];
-    const script = e.data.script?.scenes?.length ? scriptText(e.data.script, (x) => g[x]?.name || x) : '';
+    const script = e.data.script?.scenes?.length ? scriptText(e.data.script, nameIn(g)) : '';
     const wardrobe = wardrobeText(g, who, pointOf(e));
     system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' + grow : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 3-6 panels per page'}. Use character and location NAMES exactly as given. ${CAST_RULE} ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":${wardrobe ? CAST_DRESSED : '["name"]'},"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
-    user = `Chapter ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, who)}\n`}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map((x) => named(g, x)) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
+    user = `Chapter ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${standing(Object.values(g), g, who, pointOf(e))}\n\n${roster(g, who, pointOf(e))}\n`}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map((x) => named(g, x)) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
   } else if (kind === 'scenes') {
     task = 'shotlist';
     const src = (e.data.adapts || []).map((x) => g[x]).filter(Boolean);
     const cur = e.data.scenes || [];
     const scoped = Number.isInteger(scope) && cur[scope];
-    const script = e.data.script?.scenes?.length ? scriptText(e.data.script, (x) => g[x]?.name || x) : '';
+    const script = e.data.script?.scenes?.length ? scriptText(e.data.script, nameIn(g)) : '';
     const castIds = new Set([...who, ...src.flatMap((c) => (c.data.pages || []).flatMap((p) => p.panels.flatMap((f) => (f.cast || []).map((x) => x.id)))), ...(e.data.script?.scenes || []).flatMap((s) => (s.beats || []).map((b) => b.speaker)).filter((x) => g[x])]);
     const cast = [...castIds].map((id) => ({ id }));
     const fmt = formatOf('anime', e.data.format);
@@ -259,7 +261,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     thrift = planOf(e).thrift && fmt.picture !== 'image';
     if (planOf(e).thrift) stock = stockOf(g, { skip: e.id, cast: castIds, limit: 24 });
     system = `You are an anime series director. ${bible}\n${CAST_RULE} ${scoped ? `Redo ONLY scene ${scope + 1}; return {"scenes":[that one scene]}.` : cur.length && revise ? 'Revise the shot list below; keep what the direction does not touch.' + grow : script ? 'Break the SCRIPT into scenes and shots. Every line of dialogue must sit on a shot long enough to speak it (about 2.6 words per second).' : `Write the episode as scenes and shots for a ~${e.data.targetMinutes || 22} min episode${src.length ? ', adapting the source manga pages faithfully while adding motion, transitions and anime-original beats where they help' : ''}.`} Delivery format: ${fmt.label} (${fmt.note}). ${fmt.picture === 'key' ? 'Mark only the shots that need real animation (action, transformation, emotional peaks) with "key": true, at most a quarter of them; the rest are held drawings, so give those a camera move.' : ''}${fmt.picture !== 'image' && planOf(e).speech ? ' Characters speak inside animated clips, and every shot with character dialogue is animated without being marked key. Clips cost money by the second, so gather dialogue into fewer shots of 4-8 seconds that hold one or two lines from one character in that shot, and carry the rest of the scene with silent held shots. Narration has no speaker.' : ''}${thrift ? THRIFT_RULE : ''} Cut like TV anime: mostly 2-4 second shots, about 9 shots a minute in quiet talk and up to 19 in action. When the camera returns to a set-up already used in the scene (same framing, same characters, same poses), as in back-and-forth talk, set "bank" to that earlier shot's number in the scene, counting from 1, so its drawing is reused; aim for about a quarter of shots, never the first or an action shot. ${stock.length ? 'STOCK lists finished shots from other episodes. Where one shows exactly what a silent shot needs, set "stock" to its code and it is used as it is; at most one shot in eight. ' : ''}${ACTION_RULE}${planOf(e).speech && fmt.picture !== 'image' ? TALK_RULE : ''}${CARRY_RULE} DIRECT THE CAMERA: choose shot, angle, lens, move and effects for what the moment feels like. Quiet talk stays simple (35-85mm, static or a slow push in). Fights and big reveals go bold, each beat its own shot: wind-up, contact, reaction. Never put two bold moves back to back. CONTINUITY: "light" is set once per scene and stays. Two people keep the same side of the frame across cuts. Give every named character's outfit in the first shot they appear in. Change framing or angle at every cut; when a shot carries straight on from the one before in the same take, set "link": true instead. Pick only from these: move ${MOVE_NAMES.join('|')}; light ${LIGHTS.map((l) => l.id).join('|')}; lens ${LENSES.map((l) => l.mm).join('|')}; speed ${SPEEDS.map((s) => s.id).join('|')}; fx ${EFFECTS.map((x) => x.id).join('|')}. Use NAMES exactly. ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"scenes":[{"location":"name","time":"","light":"","mood":"","summary":"","shots":[{"shot":"${SHOT_TYPES.join('|')}","angle":"${ANGLES.join('|')}","lens":35,"move":"Static","speed":"normal","fx":[],"on":"name the camera is on, or empty","link":false,"duration":3,"key":false,"bank":null${thrift ? ',"off":false' : ''}${stock.length ? ',"stock":null' : ''},"action":"","leaves":"","cast":${CAST_SHOT(wardrobe)},"dialogue":[{"speaker":"name","text":"","direction":"delivery note"}]}]}]}`;
-    user = `Episode ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${roster(g, [...castIds])}\n` + src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${g[d.speaker]?.name || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...named(g, x), shots: (x.shots || []).map((f) => ({ ...named(g, f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${stock.length ? `STOCK:\n${stock.map((x, i) => `K${i + 1}: ${x.text}${x.video ? ' (animated)' : ''}`).join('\n')}\n\n` : ''}${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
+    user = `Episode ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${standing(Object.values(g), g, [...castIds], pointOf(e))}\n\n${roster(g, [...castIds], pointOf(e))}\n` + src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.pages || []).map((p, i) => `P${i + 1}: ` + p.panels.map((f) => `[${f.shot || ''}] ${f.action || ''} ${(f.dialogue || []).map((d) => `${nameIn(g)(d.speaker) || ''}: "${d.text}"`).join(' ')}`).join(' / ')).join('\n')).join('\n')}\n${cur.length && (revise || scoped) ? `CURRENT SHOTS:\n${JSON.stringify({ scenes: (scoped ? [cur[scope]] : cur).map((x) => ({ ...named(g, x), shots: (x.shots || []).map((f) => ({ ...named(g, f), bank: x.shots.findIndex((y) => y.id === f.bank) + 1 || null })) })) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${stock.length ? `STOCK:\n${stock.map((x, i) => `K${i + 1}: ${x.text}${x.video ? ' (animated)' : ''}`).join('\n')}\n\n` : ''}${sceneContext(g, { series, cast, focus: 'story', point: pointOf(e) })}`;
   } else throw new Error('Unknown draft');
   // Records named in the direction (inserted with "/") ride along as context.
   if (sec) base = Object.fromEntries(sec.fields.map((f) => [f.k, e.data[f.k] ?? null]));
@@ -268,7 +270,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   // Long storyboards and shot lists: one request per script scene, so no single reply gets too long.
   const sc = e.data.script?.scenes || [];
   if ((kind === 'pages' || kind === 'scenes') && sc.length > 1 && !Number.isInteger(scope) && !revise) {
-    const full = scriptText(e.data.script, (x) => g[x]?.name || x);
+    const full = scriptText(e.data.script, nameIn(g));
     const r = await breakDown(sid, e, { kind, task, system, user: user.replace(`SCRIPT:\n${full}\n`, ''), signal, onStep });
     if (kind === 'scenes') r.patch.scenes = finishShots(sid, e, r.patch.scenes, stock);
     return { ...r, base };
@@ -290,6 +292,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   if (kind === 'scenes') patch.scenes = finishShots(sid, e, patch.scenes, stock, cur0(e) && (revise || Number.isInteger(scope)));
   // Models sometimes answer for other sections as well; those were not asked for.
   if (sec) patch = Object.fromEntries(Object.entries(patch).filter(([k]) => k === 'name' || sec.fields.some((f) => f.k === k)));
+  if (sec && Array.isArray(patch.relations)) patch.relations = keepToList(patch.relations, e.data.relations, patch.gender || e.data.gender, ownTypes(series));
   if (sec) {
     // Short picks already on the record that run over are offered back shortened, except looks fixed by art.
     if (tidy) for (const x of overlong(e.type, Object.fromEntries(sec.fields.filter((f) => f.story && ['text', 'tags', 'long'].includes(f.t)).map((f) => [f.k, e.data[f.k]])), {})) if (x.limit.words && patch[x.path[0]] === undefined) patch[x.path[0]] = e.data[x.path[0]];
@@ -341,17 +344,19 @@ export async function pool(items, n, fn) {
 }
 
 // Full script in parts: a scene outline, then scenes written a few at a time against it.
-async function writeScript(sid, e, { medium, system, context, brief = context, signal, onStep }) {
+async function writeScript(sid, e, { medium, system, context, brief, signal, onStep }) {
   const pages = e.data.targetPages || 18, minutes = e.data.targetMinutes || 22;
   const size = medium === 'manga' ? `${pages} pages` : `${minutes} minutes`;
   const base = system.split('\nShape:')[0];
   onStep?.({ done: 0, total: 1, note: 'Outlining scenes' });
   const plan = await askList({ task: 'scriptOutline', kind: 'outline', key: 'scenes', signal, maxTokens: 4000,
-    system: `${base}\nFirst, plan the scenes only (no beats). The scene lengths must add up to ${size}${medium === 'manga' ? '; most scenes run 1-4 pages' : '; most scenes run 1-4 minutes'}.\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"two or three sentences: what happens and how it ends","${medium === 'manga' ? 'pages' : 'minutes'}":2}]}`,
+    system: `${base}\nFirst, plan the scenes only (no beats). The scene lengths must add up to ${size}${medium === 'manga' ? '; most scenes run 1-4 pages' : '; most scenes run 1-4 minutes'}.\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"two or three sentences: what happens and how it ends","cast":["names of the cast in it, no filler"],"${medium === 'manga' ? 'pages' : 'minutes'}":2}]}`,
     user: context });
   const per = Math.max(1, Math.min(4, tuning('scriptScenes').parts || 1));
   const groups = []; for (let i = 0; i < plan.list.length; i += per) groups.push(plan.list.slice(i, i + per).map((x, j) => ({ ...x, n: i + j })));
   const outline = plan.list.map((x, i) => `${i + 1}. ${x.heading || x.location || 'Scene'} (${x.location || ''}, ${x.time || ''}; ${x.pages || x.minutes || '?'} ${medium === 'manga' ? 'pages' : 'min'}): ${x.summary || ''}`).join('\n');
+  const people = Entities.byType(sid, 'character'), idOf = (n) => { const q = String(n?.name ?? n ?? '').trim().toLowerCase(); return q && (people.find((c) => c.name.toLowerCase() === q) || people.find((c) => c.name.toLowerCase().split(/\s+/)[0] === q))?.id; };
+  const inScenes = (grp) => [...new Set(grp.flatMap((x) => [].concat(x.cast || [])).map(idOf).filter(Boolean))];
   let done = 0; const total = groups.length + 1;
   onStep?.({ done: 1, total, note: '' });
   const written = await pool(groups, 3, async (grp) => {
@@ -359,7 +364,7 @@ async function writeScript(sid, e, { medium, system, context, brief = context, s
     const beats = grp.map((x) => `scene ${x.n + 1}: about ${Math.max(6, Math.round((+x.pages || +x.minutes || 2) * (medium === 'manga' ? 9 : 14)))} beats`).join('; ');
     const r = await askList({ task: 'scriptScenes', kind: 'script', key: 'scenes', signal,
       system: `${system}\nWrite ONLY scene${nums.length > 1 ? 's' : ''} ${nums.join(', ')} of the outline, in full, and return exactly ${nums.length} scene${nums.length > 1 ? 's' : ''} in order. Keep each scene's heading, location and time from the outline. Pick up where the previous scene ends and lead into the next. Length: ${beats}.`,
-      user: `OUTLINE:\n${outline}\n\n${brief}` });
+      user: `OUTLINE:\n${outline}\n\n${brief(inScenes(grp))}` });
     onStep?.({ done: 1 + ++done, total });
     return grp.map((x, i) => ({ ...x, ...(r.list[i] || {}), heading: r.list[i]?.heading || x.heading, location: r.list[i]?.location || x.location, time: r.list[i]?.time || x.time, summary: r.list[i]?.summary || x.summary }));
   });
@@ -369,7 +374,7 @@ async function writeScript(sid, e, { medium, system, context, brief = context, s
 
 // Storyboard or shot list built one script scene at a time.
 async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
-  const g = graphOf(sid), name = (x) => g[x]?.name || x;
+  const g = graphOf(sid), name = nameIn(g);
   const sc = e.data.script.scenes;
   const beatsOf = (s) => (s.beats || []).length || 1, all = sc.reduce((a, s) => a + beatsOf(s), 0);
   const pages = e.data.targetPages || 18, minutes = e.data.targetMinutes || 22;
@@ -389,6 +394,7 @@ async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
 const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt', 'bank', 'plate', 'drawn', 'filmed', 'by', 'marks', 'view', 'sun', 'check', 'reels'].includes(k) ? undefined : v)));
 
 // The same for storyboards and shot lists, with people, places and clothes by the names writers answer with.
+const nameIn = (g) => (x) => (isExtra(x) ? `Extra: ${speakerName(g, x).toLowerCase()}` : g[x]?.name || x);
 const named = (g, x) => {
   const name = (id) => g[id]?.name || '';
   const walk = (v) => {
@@ -397,8 +403,9 @@ const named = (g, x) => {
     const out = Object.fromEntries(Object.entries(v).map(([k, y]) => [k, walk(y)]));
     if ('location' in v) out.location = name(v.location);
     if ('on' in v && v.on !== 'all') out.on = name(v.on);
-    if ('speaker' in v) out.speaker = name(v.speaker);
-    if (Array.isArray(v.cast)) out.cast = v.cast.filter((c) => g[c.id]).map((c) => ({ name: name(c.id), ...(c.outfit ? { outfit: g[c.outfit]?.name || c.outfit } : {}), ...(c.form ? { form: c.form } : {}), ...(c.holds !== undefined ? { holds: c.holds || 'nothing' } : {}) }));
+    if ('speaker' in v) out.speaker = isExtra(v.speaker) ? nameIn(g)(v.speaker) : name(v.speaker);
+    if (Array.isArray(v.extras)) delete out.extras;
+    if (Array.isArray(v.cast)) out.cast = v.cast.filter((c) => g[c.id]).map((c) => ({ name: name(c.id), ...(c.outfit ? { outfit: g[c.outfit]?.name || c.outfit } : {}), ...(c.form ? { form: c.form } : {}), ...(c.holds !== undefined ? { holds: c.holds || 'nothing' } : {}) })).concat((v.extras || []).map((x) => ({ name: nameIn(g)(x) })));
     return out;
   };
   return strip(walk(x));
@@ -442,9 +449,12 @@ function resolveNames(sid, kind, out, type, cur = {}) {
   const all = Entities.all(sid);
   const find = (type, n) => (typeof n === 'string' && !n.trim() ? undefined : typeof n === 'string' ? all.find((e) => e.type === type && e.name.toLowerCase() === n.toLowerCase().trim())?.id || all.find((e) => e.type === type && e.name.toLowerCase().includes(n.toLowerCase().trim()))?.id : n?.id);
   const g = Object.fromEntries(all.map((x) => [x.id, x]));
+  // People go by their full name or one whole word of it: "guard" is not Bram Guardson.
+  const folk = all.filter((e) => e.type === 'character'), wordsOf = (s) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const who = (n) => { if (typeof n !== 'string') return find('character', n); const q = n.trim().toLowerCase(), w = wordsOf(n); if (!w.length || /^extra\s*:/.test(q)) return undefined; return (folk.find((e) => e.name.toLowerCase() === q) || folk.find((e) => { const x = wordsOf(e.name); return x.some((_, i) => w.every((y, j) => x[i + j] === y)); }))?.id; };
   // "Aki", or { name, outfit } where the outfit is one of their own or a uniform. Clothes that don't exist are dropped.
   const castOf = (n) => {
-    const id = n && typeof n === 'object' ? find('character', n.name) || (g[n.id]?.type === 'character' ? n.id : undefined) : find('character', n);
+    const id = n && typeof n === 'object' ? who(n.name) || (g[n.id]?.type === 'character' ? n.id : undefined) : who(n);
     if (!id) return null;
     const want = typeof n?.outfit === 'string' && n.outfit.trim(), own = want && (g[id].data.outfits || []).find((o) => o.name?.toLowerCase() === want.toLowerCase());
     // Only what the user has given them: a writer never puts somebody in a uniform on its own.
@@ -453,14 +463,20 @@ function resolveNames(sid, kind, out, type, cur = {}) {
     const holds = typeof n?.holds === 'string' ? n.holds.trim().replace(/[.\s]+$/, '') : '';
     return { id, ...(hit ? { outfit: hit } : {}), ...(form ? { form } : {}), ...(holds ? { holds: /^(nothing|none|empty)$/i.test(holds) ? '' : holds.slice(0, 160) } : {}) };
   };
-  const frame = (f) => ({ id: uid(), ...f, location: find('location', f.location) || '', cast: [].concat(f.cast || []).map(castOf).filter(Boolean), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: find('character', d.speaker) || '' })) });
+  // A speaker without a record is a filler person, never the narrator by accident. Two people named at once: the first.
+  const says = (n) => { if (isExtra(n) || /^extra\s*:/i.test(n || '')) return readExtra(n); const id = who(n); if (id) return id; const [one, ...more] = String(n || '').split(/\s*(?:&|,|\/|\band\b)\s*/i); return (more.length && who(one)) || readExtra(n); };
+  const frame = ({ extras, ...f }) => {
+    const list = [].concat(f.cast || []), cast = list.map(castOf);
+    const plain = list.filter((n, i) => !cast[i]).map((n) => String(n?.name ?? n ?? '').trim()).filter((n) => n && !g[n]).map(readExtra).filter((x) => x && x !== 'extra:stranger');
+    return { id: uid(), ...f, location: find('location', f.location) || '', cast: cast.filter(Boolean), ...(plain.length ? { extras: [...new Set(plain)].slice(0, 4) } : {}), dialogue: (f.dialogue || []).map((d) => ({ id: uid(), ...d, speaker: ['caption', 'sfx'].includes(d.kind) && !who(d.speaker) ? '' : says(d.speaker) })) };
+  };
   // Camera settings outside the app's own lists are dropped; the shot still works without them.
   const staged = (f) => {
-    const { lens, speed, fx, on, link, light, marks, view, sun, off, leaves, ...rest } = f, who = on && on !== 'all' ? find('character', on) : on;
+    const { lens, speed, fx, on, link, light, marks, view, sun, off, leaves, ...rest } = f, seen = on && on !== 'all' ? who(on) : on;
     const sp = SPEEDS.find((x) => x.id === String(speed || '').toLowerCase() && x.id !== 'normal')?.id, fxs = effectsOf(fx).map((x) => x.id), l = LENSES.find((x) => x.mm === +lens)?.mm, li = lightOf(light)?.id;
-    return { ...rest, ...(f.move ? { move: MOVE_NAMES.includes(moveOf(f.move).id) ? moveOf(f.move).id : 'Static' } : {}), ...(l ? { lens: l } : {}), ...(sp ? { speed: sp } : {}), ...(fxs.length ? { fx: fxs } : {}), ...(who ? { on: who } : {}), ...(link === true ? { link: true } : {}), ...(off === true ? { off: true } : {}), ...(li ? { light: li } : {}), ...(typeof leaves === 'string' && leaves.trim() && !/^(nothing|none|empty)\.?$/i.test(leaves.trim()) ? { leaves: leaves.trim() } : {}) };
+    return { ...rest, ...(f.move ? { move: MOVE_NAMES.includes(moveOf(f.move).id) ? moveOf(f.move).id : 'Static' } : {}), ...(l ? { lens: l } : {}), ...(sp ? { speed: sp } : {}), ...(fxs.length ? { fx: fxs } : {}), ...(seen ? { on: seen } : {}), ...(link === true ? { link: true } : {}), ...(off === true ? { off: true } : {}), ...(li ? { light: li } : {}), ...(typeof leaves === 'string' && leaves.trim() && !/^(nothing|none|empty)\.?$/i.test(leaves.trim()) ? { leaves: leaves.trim() } : {}) };
   };
-  if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: find('character', b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
+  if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: ['line', 'thought'].includes(b.kind) ? says(b.speaker) : who(b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
   if (kind === 'pages') return { pages: (out.pages || []).map((p) => { const panels = (p.panels || []).map(frame); return { id: uid(), layout: p.layout || layoutFor(panels.length), panels }; }) };
   if (kind === 'scenes') return { scenes: (out.scenes || []).map((s) => ({ id: uid(), ...s, light: lightOf(s.light)?.id || '', location: find('location', s.location) || '', shots: linkBank((s.shots || []).map((f, i) => { const x = frame(staged(f)); if (!i) delete x.link; return x; })) })) };
   // section

@@ -13,6 +13,7 @@ import { splitListItem, liftListItem, sinkListItem, wrapInList } from 'prosemirr
 import { Bold, Italic, Underline, Strikethrough, List, ListOrdered, Quote, Minus, Undo2, Redo2, Heading1, Heading2, Heading3, Pilcrow, ChevronDown, Clapperboard, MessageCircle, Cloud, Captions, AudioLines, Music, Shuffle, PersonStanding, Wand2, ArrowUp, ArrowDown, Trash2, AlignLeft } from 'lucide-react';
 import { toDoc, fromDoc, scriptToDoc, docToScript, readScript, SPOKEN } from '@shared/rich.js';
 import { BEAT_KINDS } from '@shared/schema.js';
+import { asExtra, extraLabel } from '@shared/filler.js';
 import { useStudio } from '../lib/store.jsx';
 import { Menu, Picker, useMenu } from './kit.jsx';
 import { tokenAt, useSlash } from './Slash.jsx';
@@ -286,7 +287,7 @@ const gistView = block((n, { dom, text }) => { dom.className = 'sc-gist'; text.d
 const beatView = block((n, { dom, text, ui, ctx }) => {
   const { kind, speaker, direction } = n.attrs, [label] = KINDS[kind] || [kind], spoken = SPOKEN.includes(kind);
   dom.className = `bt ${kind}`; ui.k.textContent = label; text.dataset.ph = HINT[kind] || label; ui.who.hidden = !spoken;
-  ui.spk.textContent = (speaker && (ctx.name(speaker) || speaker)) || 'Speaker'; ui.spk.classList.toggle('unset', !speaker); setVal(ui.dir, direction);
+  ui.spk.textContent = (speaker && (ctx.name(speaker) || extraLabel(speaker) || speaker)) || 'Speaker'; ui.spk.classList.toggle('unset', !speaker); setVal(ui.dir, direction);
 }, ({ dom, text, ctx, getPos, set }) => {
   const k = btn('bt-k', 'Change type (Tab)', (b) => ctx.open({ kind: 'kind', el: b, pos: getPos() })), body = el('div', 'bt-b'), who = el('div', 'bt-who');
   const spk = btn('bt-spk', 'Speaker', (b) => ctx.open({ kind: 'speaker', el: b, pos: getPos() })), dir = field('bt-dir', 'Delivery', (v) => set('direction', v));
@@ -341,7 +342,7 @@ export function ScriptText({ scenes, onChange, cast = [], label, api, sceneItems
       <div ref={host} className="rt-page" onMouseDown={(e) => { if (e.target === e.currentTarget && view) { e.preventDefault(); view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc))); view.focus(); } }} />
       {slash.menu}
       {pop?.kind === 'kind' && <Menu anchor={pop.el} onClose={close} width={180}>{BEAT_KINDS.map((k) => { const [l, I] = KINDS[k]; return <button key={k} onClick={() => set({ kind: k })}><I size={14} />{l}</button>; })}</Menu>}
-      {pop?.kind === 'speaker' && <Picker anchor={pop.el} onClose={() => { close(); view.focus(); }} placeholder="Who is speaking?" items={[...people].sort((a, b) => cast.includes(b.id) - cast.includes(a.id)).map((c) => ({ id: c.id, label: ents[c.id].name, group: !cast.length ? '' : cast.includes(c.id) ? 'In this one' : 'Everyone' }))} onPick={(c) => { set({ speaker: c.id }); view.dispatch(caretEnd(view.state, pop.pos)); view.focus(); }} />}
+      {pop?.kind === 'speaker' && <Picker anchor={pop.el} onClose={() => { close(); view.focus(); }} placeholder="Who is speaking?" items={[...people].sort((a, b) => cast.includes(b.id) - cast.includes(a.id)).map((c) => ({ id: c.id, label: ents[c.id].name, group: !cast.length ? '' : cast.includes(c.id) ? 'In this one' : 'Everyone' }))} onPick={(c) => { set({ speaker: c.id }); view.dispatch(caretEnd(view.state, pop.pos)); view.focus(); }} onCreate={(t) => { set({ speaker: asExtra(t) }); view.focus(); }} createLabel={(t) => `Extra: ${t}`} />}
       {pop?.kind === 'location' && <Picker anchor={pop.el} onClose={close} placeholder="Search places…" items={[...(view.state.doc.nodeAt(pop.pos)?.attrs.location ? [{ id: '', label: 'No location' }] : []), ...(byType.location || []).map((l) => ({ id: l.id, label: l.name }))]} onPick={(l) => set({ location: l.id })} />}
       {scene && <Menu anchor={pop.el} onClose={close} width={200}>
         {(sceneItems?.(scene.node.attrs.id) || []).map((x) => <button key={x.label} onClick={() => { close(); x.run(); }}><x.icon size={14} />{x.label}</button>)}

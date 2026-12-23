@@ -1,4 +1,5 @@
 // Prompts for production pictures: labelled references, shot grids and clip motion.
+import { extraLabel, extraLines, extrasOf, extraVoice } from './filler.js';
 import { castVisual, entityFacts, optimizePrompt, refImages } from './compile.js';
 import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
@@ -75,17 +76,18 @@ export function gridPrompt(g, { series, list, medium, color, point, opens = () =
     const facts = entityFacts(g[id], g, { focus: 'visual', point }).map(([, v]) => v);
     return `Setting ${g[id].name}: ${facts.join(', ')}`;
   });
+  const extras = [...new Set(list.flatMap((f) => extraLines(f, point?.at)))];
   const cells = SPOT.map((where, i) => {
     const f = list[i];
     if (!f) return `Picture ${i + 1} (${where}): a quiet detail of the setting, no characters`;
     const who = (f.cast || []).map((c) => g[c.id]?.name).filter(Boolean);
-    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}` : 'no main characters', g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood, anime && opens(i) && OPENING, ...(anime ? stagingLines(g, f) : [])].filter(Boolean).join('. ')}`;
+    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}${extrasOf(f).length ? ` with the ${extrasOf(f).join(' and the ')}` : ''}` : extrasOf(f).length ? `only the ${extrasOf(f).join(' and the ')}, no main characters` : 'no main characters', g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood, anime && opens(i) && OPENING, ...(anime ? stagingLines(g, f) : [])].filter(Boolean).join('. ')}`;
   });
   return optimizePrompt([
     style.filter(Boolean).join(', '),
     'A 2 by 2 grid of four separate pictures, all the same size, divided by one straight vertical and one straight horizontal pure white gutter crossing at the exact center. Each picture is full bleed inside its cell and nothing crosses a gutter',
     'All four belong to the same sequence: identical character designs, outfits, colors, line weight and rendering',
-    ...castVisual(g, cast, point, { mono: medium === 'manga' && !color && isMono(style[0]) }), ...places, ...cells,
+    ...castVisual(g, cast, point, { mono: medium === 'manga' && !color && isMono(style[0]) }), ...extras, ...places, ...cells,
     'Anyone else is an anonymous background extra with plain clothing, never a character from an existing anime or manga',
     'No text, no speech balloons, no captions, no numbers, no labels',
     s.negative ? `Avoid: ${s.negative}` : '',
@@ -100,16 +102,16 @@ const ACTS_OUT = /\b(laugh|giggl|shout|scream|yell|sing|whisper|talk|speak|call|
 // lines: dialogue the clip itself speaks. Clips can't share a voice, so each one gets the same description of it.
 // ends: the clip has a second picture to arrive at, the opening of the next shot.
 export function motionPrompt(g, { frame: f, sound = true, lines = [], model = '', ends = false, point }) {
-  const name = (id) => g[id]?.name;
+  const name = (id) => g[id]?.name || (extraLabel(id) && `The ${extraLabel(id)}`);
   const speaking = f.off ? [] : [...new Set((f.dialogue || []).filter((d) => d.text && !['thought', 'caption', 'sfx'].includes(d.kind)).map((d) => name(d.speaker)).filter(Boolean))];
   const quote = (t) => { const x = t.trim().replace(/\s+/g, ' '); return /seedance/.test(model) ? `{${x.replace(/[{}]/g, '')}}` : `"${x.replace(/["“”]/g, "'")}"`; };
-  const voices = [...new Set(lines.map((d) => d.speaker))].filter(name).map((id) => `${name(id)}'s voice, the same in every clip: ${voiceOf(g[id])}`);
+  const voices = [...new Set(lines.map((d) => d.speaker))].filter(name).map((id) => `${name(id)}'s voice, the same in every clip: ${g[id] ? voiceOf(g[id]) : extraVoice(extraLabel(id))}`);
   const cast = (f.cast || []).map((c) => c.id).filter(name);
   // Silent faces are named too: a model left to guess moves every mouth it can see.
   const quiet = f.off || (!speaking.length && ACTS_OUT.test(f.action || '')) ? [] : cast.map(name).filter((n) => !speaking.includes(n));
   const to = (d) => { const others = cast.filter((id) => id !== d.speaker); return others.length === 1 ? ` to ${name(others[0])}` : ''; };
   const says = lines.map((d) => {
-    const seen = (f.cast || []).some((c) => c.id === d.speaker), who = name(d.speaker) || 'A voice';
+    const seen = (f.cast || []).some((c) => c.id === d.speaker) || (!f.off && !!extraLabel(d.speaker)), who = name(d.speaker) || 'A voice';
     return `${who}${d.kind === 'thought' ? ' thinks aloud in voice-over, lips closed' : seen ? ` says${to(d)}` : ', off screen, says'}${d.direction ? ` (${d.direction})` : ''}: ${quote(d.text)}`;
   });
   const speed = SPEEDS.find((x) => x.id === f.speed)?.say, fx = effectsOf(f.fx).map((x) => x.clip);

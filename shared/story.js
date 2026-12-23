@@ -3,6 +3,7 @@
 
 import { plain } from './rich.js';
 import { worldBook } from './world.js';
+import { castOrder, isFiller, waiting, trackOf } from './casting.js';
 
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
 const word = (e) => (e.type === 'chapter' ? 'Chapter' : 'Episode');
@@ -71,16 +72,19 @@ export function castFor(e, g, extra = '') {
   const chars = Object.values(g).filter((x) => x.type === 'character');
   const ids = new Set((e.data.cast || []).filter((id) => g[id]?.type === 'character'));
   for (const s of e.data.script?.scenes || []) for (const b of s.beats || []) if (g[b.speaker]?.type === 'character') ids.add(b.speaker);
-  const text = [e.data.synopsis, ...(e.data.moments || []), e.data.hook, extra].filter(Boolean).join('\n');
+  // People a script shows without a line count too.
+  const text = [e.data.synopsis, ...(e.data.moments || []), e.data.hook, ...(e.data.script?.scenes || []).flatMap((s) => [s.summary, ...(s.beats || []).filter((b) => b.kind === 'action').map((b) => b.text)]), extra].filter(Boolean).join('\n');
   for (const c of chars) { const first = c.name.trim().split(/\s+/)[0]; if (has(text, c.name.trim()) || (first.length > 2 && has(text, first))) ids.add(c.id); }
-  if (!ids.size) for (const c of chars.filter((x) => ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival'].includes(x.data.role)).slice(0, 4)) ids.add(c.id);
+  const point = { track: trackOf(e.type), at: +e.data.number || Infinity };
+  if (!ids.size) for (const c of castOrder(chars.filter((x) => ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival'].includes(x.data.role) && !waiting(x, point))).slice(0, 4)) ids.add(c.id);
   return [...ids].slice(0, 12);
 }
 
 // One line for everybody and everywhere else, so writers know who and what exists.
-export function roster(g, skip = []) {
+// point: leaves out people who only enter later.
+export function roster(g, skip = [], point) {
   const all = Object.values(g), off = new Set(skip);
   const line = (e, kind) => `${e.name}${kind ? ` (${kind})` : ''}${e.data.summary ? `: ${clip(e.data.summary, 110)}` : ''}`;
-  const chars = all.filter((x) => x.type === 'character' && !off.has(x.id)).slice(0, 40), places = worldBook(g);
-  return [chars.length && `${off.size ? 'OTHER CHARACTERS' : 'CHARACTERS'}:\n${chars.map((c) => line(c, c.data.role)).join('\n')}`, places].filter(Boolean).join('\n\n');
+  const chars = castOrder(all.filter((x) => x.type === 'character' && !off.has(x.id) && !waiting(x, point))).slice(0, 40), places = worldBook(g, { point });
+  return [chars.length && `${off.size ? 'OTHER CHARACTERS' : 'CHARACTERS'}:\n${chars.map((c) => line(c, isFiller(c) ? `${c.data.role}, small parts only` : c.data.role)).join('\n')}`, places].filter(Boolean).join('\n\n');
 }

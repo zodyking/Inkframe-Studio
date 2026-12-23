@@ -1,6 +1,6 @@
 // The set on screen: a canvas that follows its shot, small tiles that show a setting on the real cast, and the floor plan.
 import { useCallback, useEffect, useRef } from 'react';
-import { eye, cameraFor, norm, restAt } from '@shared/stage.js';
+import { eye, cameraFor, norm, restAt, standIns } from '@shared/stage.js';
 import { assetUrl } from '../lib/api.js';
 import { drawSet, onArt, HUES } from '../lib/stage.js';
 import { useTheme } from './kit.jsx';
@@ -32,7 +32,7 @@ const R = (d) => (d * Math.PI) / 180, D = (r) => (r * 180) / Math.PI;
 // Top view. Drag people, turn them by their arrow, swing the camera, move the sun.
 export function FloorPlan({ f, people, ents, sun, onMark, onView, onSun, onPick }) {
   const svg = useRef();
-  const c = cameraFor(f, people), e = eye(c), far = Math.hypot(e.pos[0], e.pos[2]), k = far > PLAN - 0.7 ? (PLAN - 0.7) / far : 1, cam = [e.pos[0] * k, e.pos[2] * k];
+  const extras = people.length ? [] : standIns(f), c = cameraFor(f, people.length ? people : extras), e = eye(c), far = Math.hypot(e.pos[0], e.pos[2]), k = far > PLAN - 0.7 ? (PLAN - 0.7) / far : 1, cam = [e.pos[0] * k, e.pos[2] * k];
   const spot = (ev) => { const r = svg.current.getBoundingClientRect(); return [((ev.clientX - r.left) / r.width - 0.5) * 2 * PLAN, ((ev.clientY - r.top) / r.height - 0.5) * 2 * PLAN]; };
   const drag = (fn, tap) => (ev) => {
     ev.preventDefault(); ev.stopPropagation(); const from = [ev.clientX, ev.clientY]; let moved = false;
@@ -56,6 +56,7 @@ export function FloorPlan({ f, people, ents, sun, onMark, onView, onSun, onPick 
       <path className="pl-cone" d={`M${cam} L${l} L${r} Z`} />
       <g className="pl-sun" transform={`translate(${sp})`} onPointerDown={drag(([x, z]) => onSun(Math.round(norm(D(Math.atan2(x, z))) / 5) * 5))} opacity={sun == null ? 0.45 : 1}><title>Main light</title><circle r=".24" />{[0, 45, 90, 135, 180, 225, 270, 315].map((d) => <line key={d} x1={Math.sin(R(d)) * 0.32} y1={Math.cos(R(d)) * 0.32} x2={Math.sin(R(d)) * 0.44} y2={Math.cos(R(d)) * 0.44} />)}</g>
       <g className={'pl-cam' + (rig ? ' off' : '')} transform={`translate(${cam}) rotate(${-D(look) + 180})`} onPointerDown={drag(([x, z]) => onView({ az: Math.round(norm(D(Math.atan2(x - c.aim[0], z - c.aim[2])))) }))}><title>Camera</title><rect x="-.27" y="-.12" width=".54" height=".4" rx=".08" /><path d="M-.14 -.12 L-.22 -.36 H.22 L.14 -.12 Z" /></g>
+      {extras.map((p) => <circle key={p.id} className="pl-stand" cx={p.x} cy={p.z} r=".36" />)}
       {people.map((p, i) => { const pic = portraitOf(ents[p.id]), h = R(p.face), on = f.on === p.id; return (
         <g key={p.id} transform={`translate(${p.x} ${p.z})`}>
           <g className="pl-face" onPointerDown={drag(([x, z]) => onMark(p.id, { x: p.x, z: p.z, face: Math.round(norm(D(Math.atan2(x - p.x, z - p.z))) / 5) * 5 }))}><title>Turn</title><path transform={`translate(${Math.sin(h) * 0.62} ${Math.cos(h) * 0.62}) rotate(${-p.face + 180})`} d="M0 -.2 L.2 .13 H-.2 Z" fill={HUES[i % HUES.length]} /></g>
@@ -65,14 +66,14 @@ export function FloorPlan({ f, people, ents, sun, onMark, onView, onSun, onPick 
   );
 }
 
-// A choice shown as the shot itself with that choice made. Moves play while the pointer is on them.
+// A choice shown as the shot itself with that choice made. Moves and effects play while the pointer is on them.
 export function Tile({ label, on, onClick, model, set, at: from, wide, children }) {
   const cv = useRef(), raf = useRef(), { dark } = useDark();
   const f = { ...model.f, ...set }, at = from ?? restAt(f), box = useRef(f); box.current = { ...model, f, plain: true, dark };
   const paint = useCallback((p) => { const c = cv.current; if (!c?.clientWidth) return; const k = Math.min(2, devicePixelRatio || 1); const W = Math.round(c.clientWidth * k), H = Math.round(c.clientHeight * k); if (c.width !== W) { c.width = W; c.height = H; } drawSet(c.getContext('2d'), W, H, { ...box.current, p }); }, []);
   useEffect(() => { if (!raf.current) paint(at); });
   useEffect(() => { const off = onArt(() => paint(at)); return () => { off(); cancelAnimationFrame(raf.current); }; }, [paint, at]);
-  const play = () => { if (raf.current || (f.move || 'Static') === 'Static') return; const t0 = performance.now(); const tick = (now) => { const x = ((now - t0) / 2200) % 1.15; paint(Math.min(1, x)); raf.current = requestAnimationFrame(tick); }; raf.current = requestAnimationFrame(tick); };
+  const play = () => { if (raf.current || ((f.move || 'Static') === 'Static' && !f.fx?.length)) return; const t0 = performance.now(); const tick = (now) => { const x = ((now - t0) / 2200) % 1.15; paint(Math.min(1, x)); raf.current = requestAnimationFrame(tick); }; raf.current = requestAnimationFrame(tick); };
   const stop = () => { cancelAnimationFrame(raf.current); raf.current = null; paint(at); };
   return <button type="button" className={'tl' + (on ? ' on' : '') + (wide ? ' wide' : '')} aria-pressed={!!on} onClick={onClick} onPointerEnter={play} onPointerLeave={stop} onFocus={play} onBlur={stop}><canvas ref={cv} /><span>{label}</span>{children}</button>;
 }
