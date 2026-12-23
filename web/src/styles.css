@@ -730,3 +730,14 @@ button.link-t { background: none; border: 0; padding: 0; text-align: left; curso
 .rs-list { max-height: 220px; overflow: auto; gap: 6px; }
 html[data-theme=dark] :is(.ecard .art.crested, .infobox .pic.crested, .rec-h .portrait.crested) { background: #dfe3e2 !important; }
 html[data-theme=dark] .crest-pic.checker { background-color: #e8ebea; background-image: conic-gradient(#d3d8d6 25%, transparent 0 50%, #d3d8d6 0 75%, transparent 0); }
+/* Settings: voice models */
+.vm-w { padding: 0; overflow-x: auto; }
+.vm { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.vm th, .vm td { padding: 11px 12px; text-align: left; border-top: 1px solid var(--line); min-width: 150px; }
+.vm thead th { border-top: 0; font-size: 12px; color: var(--mute); vertical-align: bottom; }
+.vm thead .chip { display: table; margin-top: 5px; }
+.vm th:first-child { padding-left: 18px; }
+.vm td.on, .vm thead th.on { background: var(--ai-bg); }
+.vm .sel { width: 100%; }
+.vm-fix { display: inline-flex; align-items: center; gap: 5px; color: var(--mute); }
+.vs-pin { background: none; border-width: 0 0 1px; padding: 0; margin-top: 6px; }

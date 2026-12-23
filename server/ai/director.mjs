@@ -6,7 +6,7 @@ import { planOf, pickSeconds, usd } from '../../shared/budget.js';
 import { gridGroups, motionPrompt } from '../../shared/shots.js';
 import { chat, safeJSON, video, sound } from './providers.mjs';
 import { speak } from './voicebox.mjs';
-import { narratorVoice, request } from '../../shared/voices.js';
+import { narrator } from './voiceuse.mjs';
 import { writeVoices } from './voices.mjs';
 import { extraLabel } from '../../shared/filler.js';
 import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
@@ -207,7 +207,7 @@ async function runSound(sid, e, j, signal) {
   if (j.kind === 'voice') {
     const f = framePath(e, j.path, j.frameId); const l = lineOf(f, j);
     if (!l?.text) return;
-    const r = await speak({ text: l.text, direction: l.direction, voice: request(narratorVoice(Series.get(sid))), signal });
+    const r = await speak({ text: l.text, direction: l.direction, voice: narrator(Series.get(sid), formatOf('anime', e.data.format).id === 'motion' ? 'motion' : 'episode'), signal });
     const a = Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `Narrator: ${l.text.slice(0, 40)}`, meta: { text: l.text, provider: r.provider, model: r.model } });
     return patchEntity(e.id, (d, cur) => { const x = lineOf(framePath({ ...cur, data: d }, j.path, j.frameId), j); if (x) x.audio = a.id; });
   }

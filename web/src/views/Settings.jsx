@@ -5,6 +5,7 @@ import { api } from '../lib/api.js';
 import { guarded } from '../lib/guard.jsx';
 import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 import { UpdateCard } from '../ui/Update.jsx';
+import VoiceModels from './VoiceModels.jsx';
 import { SignalBoard } from '../ui/Showpiece.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
@@ -12,14 +13,16 @@ const CAN = { text: 'Connect ChatGPT or OpenRouter' };
 const CAP = { text: 'Text', image: 'Images', video: 'Video', music: 'Music', sfx: 'Sound FX' };
 
 export default function Settings() {
-  const { settings, loadSettings } = useStudio();
-  const [tab, setTab] = useState(null), [pick, setPick] = useState('');
+  const { settings, loadSettings, route } = useStudio();
+  const [tab, setTab] = useState(route.id), [pick, setPick] = useState('');
+  useEffect(() => { if (route.id) setTab(route.id); }, [route.id]);
   if (!settings) return <div className="page"><Spinner /></div>;
   return (
     <div className="page" style={{ maxWidth: 1100 }}>
-      <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['conn', 'Connections'], ['safety', 'Protection'], ['usage', 'Usage'], ['updates', 'Updates']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
-      <SignalBoard settings={settings} onSource={() => setTab('conn')} onJob={(g) => { localStorage.setItem('ink.aiGroups', JSON.stringify([g])); setPick(g); setTab('ai'); }} />
+      <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['voices', 'Voice models'], ['conn', 'Connections'], ['safety', 'Protection'], ['usage', 'Usage'], ['updates', 'Updates']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
+      {tab !== 'voices' && <SignalBoard settings={settings} onSource={() => setTab('conn')} onJob={(g) => { localStorage.setItem('ink.aiGroups', JSON.stringify([g])); setPick(g); setTab('ai'); }} />}
       {tab === 'ai' && <Defaults key={pick} settings={settings} reload={loadSettings} />}
+      {tab === 'voices' && <VoiceModels settings={settings} reload={loadSettings} />}
       {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div></div>}
       {tab === 'safety' && <Protection />}
       {tab === 'updates' && <UpdateCard />}
