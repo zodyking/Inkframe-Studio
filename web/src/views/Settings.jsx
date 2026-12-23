@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, LogIn, LogOut, Check, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal } from 'lucide-react';
+import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
-import { Spinner, useAsync, AutoText, Picker, useMenu } from '../ui/kit.jsx';
+import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
-const GROUPS = [['Accounts', ['chatgpt']], ['Cloud', ['openrouter', 'anthropic', 'openai', 'gemini', 'elevenlabs', 'fal']], ['On this computer', ['ollama', 'lmstudio', 'comfyui', 'custom']]];
+const CAN = { text: 'Connect ChatGPT or OpenRouter' };
 const CAP = { text: 'Text', image: 'Images', voice: 'Voice', video: 'Video', music: 'Music', sfx: 'Sound FX' };
 
 export default function Settings() {
@@ -16,7 +16,7 @@ export default function Settings() {
     <div className="page" style={{ maxWidth: 1100 }}>
       <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['conn', 'Connections'], ['usage', 'Usage']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
       {tab === 'ai' && <Defaults settings={settings} reload={loadSettings} />}
-      {tab === 'conn' && GROUPS.map(([g, ids]) => <div key={g} className="sec"><div className="sec-h"><h3>{g}</h3></div><div className="prov">{ids.map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div></div>)}
+      {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div></div>}
       {tab === 'usage' && <Usage rows={settings.usage} />}
     </div>
   );
@@ -80,7 +80,7 @@ function TaskRow({ t, info, settings, pin, r, connected, setTask }) {
   return (
     <div className="ai-row">
       <div className="row">
-        <div style={{ width: 210 }}><b>{info.label}</b><div className="small mute ell" title={r ? r.model : ''}>{r ? `${settings.providers[r.provider]?.name} · ${r.model}` : opts.length ? 'Not available' : 'No provider connected'}</div></div>
+        <div style={{ width: 210 }}><b>{info.label}</b><div className="small mute ell" title={r ? r.model : ''}>{r ? `${settings.providers[r.provider]?.name} · ${r.model}` : opts.length ? 'Not available' : CAN[info.cap] || 'Connect OpenRouter'}</div></div>
         <select className="sel" style={{ width: 200 }} value={pin.provider || ''} disabled={!opts.length} onChange={(e) => setTask(t, { provider: e.target.value || undefined, model: undefined })}>
           <option value="">{like ? `Same as ${like.label}` : 'Automatic'}</option>{opts.map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}
         </select>
@@ -121,28 +121,17 @@ function ModelPick({ provider, task, value, onChange }) {
 function Provider({ id, p, chatgpt, reload }) {
   const { toast } = useStudio();
   const [key, setKey] = useState('');
-  const [base, setBase] = useState(p.base || '');
-  const [wf, setWf] = useState(p.workflow || '');
   const [busy, run] = useAsync();
-  const put = (b, msg) => run(async () => { await api.put(`/providers/${id}`, b); if (b.key || b.enabled) { try { const t = await api.post(`/providers/${id}/test`); toast(`${p.name} connected · ${t.models} models`, 'ok'); } catch (e) { toast(`${p.name}: ${e.message}`, 'error'); } } else if (msg) toast(msg); setKey(''); reload(); });
+  const put = (b, msg) => run(async () => { await api.put(`/providers/${id}`, b); if (b.key) { try { const t = await api.post(`/providers/${id}/test`); toast(`${p.name} connected · ${t.models} models`, 'ok'); } catch (e) { toast(`${p.name}: ${e.message}`, 'error'); } } else if (msg) toast(msg); setKey(''); reload(); });
   return (
     <div className="card">
       <div className="row" style={{ marginBottom: 10 }}>
-        <span className={'dotc' + (p.connected ? ' on' : '')} /><b className="sp">{p.name}</b>
-        {p.caps.map((c) => <span key={c} className="chip" style={{ fontSize: 11, padding: '1px 8px' }}>{CAP[c]}</span>)}
-      </div>
+        <span className={'dotc' + (p.connected ? ' on' : '')} /><b className="sp">{p.name}</b></div>
+      <div className="row wrap" style={{ gap: 6, marginBottom: 14 }}>{p.caps.map((c) => <span key={c} className="chip" style={{ fontSize: 11, padding: '1px 8px' }}>{CAP[c]}</span>)}</div>
       {p.signin ? (
         chatgpt.status === 'unavailable' ? <p className="small mute">Not included in this build.</p> :
         p.connected ? <div className="row"><span className="small dim sp">{chatgpt.identity?.email || chatgpt.identity?.name || 'Signed in'}</span><button className="btn sm" disabled={busy} onClick={() => run(async () => { await api.post('/chatgpt/signout'); reload(); })}><LogOut size={14} />Sign out</button></div>
           : <div className="row"><span className="small dim sp">Use your ChatGPT plan.</span><button className="btn sm pri" disabled={busy} onClick={() => run(async () => { await api.post('/chatgpt/signin'); reload(); }, 'Signed in to ChatGPT')}>{busy ? <Spinner /> : <LogIn size={14} />}Sign in</button></div>
-      ) : p.local || p.custom ? (
-        <div className="col" style={{ gap: 8 }}>
-          <input className="inp" value={base} onChange={(e) => setBase(e.target.value)} placeholder="Server URL" />
-          {p.custom && <input className="inp" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={p.hasKey ? '•••••••• saved' : 'API key (optional)'} />}
-          {id === 'comfyui' && <AutoText className="ta mono" value={wf} onChange={setWf} placeholder='API-format workflow JSON. Use "{{prompt}}" and "{{seed}}" placeholders.' />}
-          <div className="row"><span className="sp" />{p.enabled && <button className="btn sm ghost" onClick={() => put({ enabled: false }, 'Turned off')}>Turn off</button>}
-            <button className="btn sm pri" disabled={busy} onClick={() => put({ enabled: true, base, ...(key ? { key } : {}), ...(id === 'comfyui' ? { workflow: wf } : {}) })}>{busy ? <Spinner /> : p.enabled ? <RefreshCw size={14} /> : <Check size={14} />}{p.enabled ? 'Save' : 'Connect'}</button></div>
-        </div>
       ) : (
         <div className="row">
           <input className="inp" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={p.hasKey ? '•••••••• saved' : 'API key'} onKeyDown={(e) => e.key === 'Enter' && key && put({ key })} />
@@ -164,7 +153,7 @@ function Usage({ rows }) {
         <thead><tr className="dim" style={{ textAlign: 'left' }}><th style={{ padding: 12 }}>Model</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Cost</th></tr></thead>
         <tbody>{rows.map((r) => <tr key={r.provider + r.model} style={{ borderTop: '1px solid var(--line)' }}><td style={{ padding: 12 }}>{r.model}<div className="small mute">{r.provider}</div></td><td>{r.calls}</td><td>{(r.tin || 0).toLocaleString()}</td><td>{(r.tout || 0).toLocaleString()}</td><td>{r.cost ? `$${r.cost.toFixed(3)}` : '—'}</td></tr>)}</tbody>
       </table>
-      {total > 0 && <div style={{ padding: 12, borderTop: '1px solid var(--line)' }} className="small dim">Reported cost: ${total.toFixed(2)} (OpenRouter reports cost; other providers show tokens).</div>}
+      {total > 0 && <div style={{ padding: 12, borderTop: '1px solid var(--line)' }} className="small dim">Reported cost: ${total.toFixed(2)} (OpenRouter only).</div>}
     </div>
   );
 }

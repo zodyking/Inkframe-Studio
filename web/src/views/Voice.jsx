@@ -53,8 +53,8 @@ function CastPanel({ c, lines }) {
   const narrates = c.id === NARRATOR, who = narrates ? undefined : c.id;
   const setField = (id, k, v) => (narrates ? saveSeries({ data: { narrator: { ...c.data, [k]: v } } }) : setChar(id, k, v));
   const textOn = useConnected('text');
-  const provs = Object.entries(settings?.providers || {}).filter(([, p]) => p.connected && p.caps.includes('voice')).map(([id, p]) => ({ id, name: p.name })).sort((a, b) => (a.id === 'openrouter') - (b.id === 'openrouter'));
-  const provider = c.data.voiceProvider || provs[0]?.id || 'browser';
+  const provs = Object.entries(settings?.providers || {}).filter(([, p]) => p.connected && p.caps.includes('voice')).map(([id, p]) => ({ id, name: p.name }));
+  const saved = c.data.voiceProvider, provider = saved === 'browser' || provs.some((p) => p.id === saved) ? saved : provs[0]?.id || 'browser';
   const [voices, setVoices] = useState([]);
   const [busy, run] = useAsync();
   const [gen, setGen] = useState(null);
@@ -89,7 +89,7 @@ function CastPanel({ c, lines }) {
             {textOn && voices.length > 0 && <button className="btn icon ai-btn" title="Cast with AI" disabled={busy} onClick={suggest}><Sparkles size={15} /></button>}</div></div>
           <div style={{ gridColumn: '1/-1' }}><label className="f">Audition line</label><div className="row"><input className="inp" value={c.data.voiceSample || ''} placeholder={sample} onChange={(e) => setField(c.id, 'voiceSample', e.target.value)} /><button className="btn pri" disabled={busy} onClick={audition}>{busy ? <Spinner /> : <Play size={15} />}Audition</button></div></div>
         </div>
-        {!provs.length && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => nav('settings')}>Add a voice provider</button>}
+        {!provs.length && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => nav('settings')}>Connect OpenRouter</button>}
       </div>
       <div className="card pad">
         <div className="row" style={{ marginBottom: 10 }}><b className="sp">Lines · {lines.length}</b>

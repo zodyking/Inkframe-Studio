@@ -43,7 +43,7 @@ test('matching locks an allowed color and rewrites the description', () => {
 
 const root = mkdtempSync(join(tmpdir(), 'ink-kin-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
-const { Series, Entities, Settings } = await import('../server/db.mjs');
+const { Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
 const { writeCast } = await import('../server/ai/cast.mjs');
 const { writeProfile } = await import('../server/ai/profile.mjs');
 const asked = []; let reply;
@@ -53,8 +53,9 @@ const srv = createServer((req, res) => { let b = ''; req.on('data', (c) => (b +=
   res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply(sys, usr)) }, finish_reason: 'stop' }], usage: {} }));
 }); });
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-Settings.set('providers', { custom: { enabled: true, base: `http://127.0.0.1:${srv.address().port}/v1` } });
-Settings.set('routing', { mode: 'balanced', write: { provider: 'custom', model: 'local' } });
+Settings.set('providers', { openrouter: { base: `http://127.0.0.1:${srv.address().port}/v1` } });
+Secrets.set('key:openrouter', 'test');
+Settings.set('routing', { mode: 'balanced', write: { provider: 'openrouter', model: 'local' } });
 test.after(() => srv.close());
 
 test('new members come out with the clan traits even when the model ignores them', async () => {
