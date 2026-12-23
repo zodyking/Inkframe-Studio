@@ -202,7 +202,7 @@ function Setups({ f, model, set, insert }) {
   return (
     <div className="col" style={{ gap: 18 }}>
       {['Simple', 'Drama', 'Epic'].map((g) => <div key={g}><h4 className="dk-h">{g}</h4><div className="tiles">
-        {SETUPS.filter((s) => s.group === g).map((s) => { const p = clean(applySetup(s, ids)); return <Tile key={s.id} label={s.id} on={isOn(s)} model={model} set={{ view: undefined, fx: undefined, light: model.f.light, ...p }} onClick={() => set(applySetup(s, ids))} />; })}
+        {SETUPS.filter((s) => s.group === g).map((s) => { const p = clean(applySetup(s, ids.length ? ids : ['stand-in-1', 'stand-in-2'])); return <Tile key={s.id} label={s.id} on={isOn(s)} model={model} set={{ view: undefined, fx: undefined, light: model.f.light, ...p }} onClick={() => set(applySetup(s, ids))} />; })}
       </div></div>)}
       <div><h4 className="dk-h">Sequences</h4><div className="col" style={{ gap: 8 }}>
         {SEQUENCES.map((s) => <button key={s.id} className="seq" onClick={() => insert(s)}><span className="sp"><b>{s.id}</b><small>{s.beats.map((b) => setupOf(b[0]).id).join(', ')}</small></span><span className="seq-n"><Plus size={13} />{s.note}</span></button>)}
@@ -243,7 +243,7 @@ function Light({ e, scene, f, model, set, setScene }) {
       <div><h4 className="dk-h">Time</h4><div className="row wrap" style={{ gap: 6 }}>{TIMES.map((x) => <button key={x} className={'chip click' + (scene.time === x ? ' acc' : '')} onClick={() => setScene({ time: scene.time === x ? '' : x, plate: undefined })}>{x}</button>)}<input className="inp" style={{ width: 110, height: 30 }} value={TIMES.includes(scene.time) ? '' : scene.time || ''} placeholder="Other" aria-label="Time" onChange={(ev) => setScene({ time: ev.target.value, plate: undefined })} /></div></div>
       <div><h4 className="dk-h">Scene light</h4><div className="tiles">{LIGHTS.map((l) => <Tile key={l.id} label={l.id} on={scene.light === l.id} model={model} set={{ light: l.id, move: 'Static' }} onClick={() => setScene({ light: scene.light === l.id ? undefined : l.id, plate: undefined })} />)}</div></div>
       <div><h4 className="dk-h">This shot only</h4><select className="sel" value={f.light || ''} aria-label="Light for this shot" onChange={(ev) => set({ light: ev.target.value || undefined })}><option value="">Same as the scene</option>{LIGHTS.map((l) => <option key={l.id}>{l.id}</option>)}</select></div>
-      <div><h4 className="dk-h">Effects</h4><div className="tiles">{EFFECTS.map((x) => <Tile key={x.id} label={x.id} on={fx.includes(x.id)} model={model} set={{ fx: [x.id], move: 'Static' }} at={0.35} onClick={() => set({ fx: fx.includes(x.id) ? fx.filter((y) => y !== x.id) : [...fx, x.id] })} />)}</div></div>
+      <div><h4 className="dk-h">Effects</h4><div className="tiles">{EFFECTS.map((x) => <Tile key={x.id} label={x.id} on={fx.includes(x.id)} model={model} set={{ fx: [x.id], move: 'Static', shot: 'Full', angle: 'Eye level', view: undefined, depth: undefined }} at={0.35} onClick={() => set({ fx: fx.includes(x.id) ? fx.filter((y) => y !== x.id) : [...fx, x.id] })} />)}</div></div>
       <div><h4 className="dk-h">Mood</h4><input className="inp" value={scene.mood || ''} placeholder="Tense" aria-label="Mood" onChange={(ev) => setScene({ mood: ev.target.value })} /></div>
     </div>
   );
