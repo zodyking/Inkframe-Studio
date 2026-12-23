@@ -51,6 +51,14 @@ test('planners read each character\'s own record, storyline and place in the sto
   assert.deepEqual(units[0].data.changes.map((c) => [c.who, c.text]), [[ren.id, 'knows her name']]);
 });
 
+test('planners read automatic relationships, and secrets only from when they are out', () => {
+  const x = (id, data) => ({ id, type: 'character', name: id, data }), g = { f: { id: 'f', type: 'faction', name: 'Oak Clan', data: { kind: 'Clan' } }, Aki: x('Aki', { affiliation: ['f'] }), Jun: x('Jun', { affiliation: ['f'] }),
+    Dad: x('Dad', { gender: 'Male', relations: [{ id: '1', target: 'Kid', is: 'Father' }] }), Kid: x('Kid', {}), Sis: x('Sis', { gender: 'Female', relations: [{ id: '2', target: 'Kid', is: 'Sister', unlock: { manga: 5 } }] }) };
+  const at = (n) => castBook(Object.values(g), g, { track: 'manga', at: n });
+  assert.match(at(1), /Also: Clanmate of Jun \(Oak Clan\)/);
+  assert.ok(!/Also: Daughter of Dad/.test(at(1)) && /Also: Daughter of Dad/.test(at(5)));
+});
+
 test('arcs name who they are about, and a revision that says nothing keeps them', async () => {
   reply = () => ({ story: 'x', arcs: [{ name: 'Rise', summary: 'u', cast: ['Mio Sato', 'Nobody'] }] });
   const { patch } = await writeStory(s.id, {});

@@ -4,6 +4,7 @@ import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KI
 import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
 import { PARTS, assignParts, changeColors } from '../../shared/palette.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
+import { keepToList, ownTypes, relationChoices } from '../../shared/relations.js';
 import { withRank, laddersOf, rankChoices, rankKeys, uniformsFor, offersFor, dressAs, isRankParam } from '../../shared/uniforms.js';
 import { chat } from './providers.mjs';
 import { generateFor, draft } from './media.mjs';
@@ -87,8 +88,9 @@ function normalize(sid, type, k, v) {
   return norm(f, v);
 }
 
-// Relationships need a real character on the other end; ones already saved keep their id and details.
-const realRelations = (e, list) => keepRelations(e?.data.relations, list.filter((r) => r.target !== e?.id && Entities.get(r.target)?.type === 'character'), { drop: true });
+// Relationships need a real character on the other end and a word on the list; ones already saved keep their id and details.
+const realRelations = (sid, e, list, gender, missed) => keepRelations(e?.data.relations, keepToList(list.filter((r) => r.target !== e?.id && Entities.get(r.target)?.type === 'character'), e?.data.relations, gender, ownTypes(Series.get(sid)), missed), { drop: true });
+const listNote = (sid, gender, missed) => (missed.length ? { not_saved: `Not on the relationship list: ${[...new Set(missed)].join(', ')}. Use the closest listed word and put the rest in detail. Only the user can add a type, under Types on a character's Relationships tab.`, relationship_list: [...new Set(relationChoices(gender || 'none', '', ownTypes(Series.get(sid))).map((x) => x.word))].join('|') } : {});
 
 // Tells the assistant which values it just wrote run over their field, so it can shorten them.
 const lengthNote = (type, data, cur) => {
@@ -162,7 +164,7 @@ Rules:
 - This chat belongs to the open series, so every message is about it, even when its name, characters or setting differ from what the user mentions or from a work you know. Never say that no series or the wrong series is open, and never ask which one is meant. If an earlier reply here said so, it was mistaken.
 - What you cannot find with search is simply not in this series yet: say that and offer to create it.
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
-- Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, dislikes, fears, goals, speech style, species, occupation are one or two words, catchphrases two to five; only summaries, descriptions and backstory get sentences. In relations, "is" says what the record's own character is to target: on Lily, the daughter of Mark, {target: Mark, is: "Daughter"}. The other character's side is written automatically, so set only one. Respect "Hard rules" of the world and the power system.
+- Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, dislikes, fears, goals, speech style, species, occupation are one or two words, catchphrases two to five; only summaries, descriptions and backstory get sentences. In relations, "is" says what the record's own character is to target: on Lily, the daughter of Mark, {target: Mark, is: "Daughter"}. The other character's side is written automatically, so set only one. "is" must be a word from the app's relationship list; never make one up, put nuance in detail. Clanmates, teammates, family that follows and the like are automatic: write an entry only for something more specific. Respect "Hard rules" of the world and the power system.
 - Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Clothes a group shares are a uniform record assigned to that faction, place or rank, not outfits typed on each character. Check for an existing uniform before describing what someone wears. Never dress a character in one unless the user chose it.
@@ -208,15 +210,15 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       return { id: e.id, type: e.type, name: e.name, facts: TYPES[e.type] ? entityBlock(e, g, { focus: 'all' }) : undefined, data: e.data };
     }
     case 'create': {
-      const data = {};
+      const data = {}, missed = [];
       for (const [k, v] of Object.entries(a.data || {})) data[k] = TYPES[a.type] ? normalize(sid, a.type, k, v) : v;
-      if (a.type === 'character' && data.relations) data.relations = realRelations(null, data.relations);
+      if (a.type === 'character' && data.relations) data.relations = realRelations(sid, null, data.relations, data.gender, missed);
       const clean = a.type === 'param' ? normalizeParam(data) : uniformRanks(sid, a.type, materializeRefs(sid, a.type, fixProduction(a.type, data, sid), 'ai'));
       const e = Entities.create(sid, a.type, a.name, clean, 'ai');
       changes.push({ id: e.id, created: true });
       emit({ type: 'changed', id: e.id });
       const could = uniformNames(sid, [e.id]);
-      return { id: e.id, name: e.name, ...lengthNote(e.type, data), ...(could.length ? { uniforms_available: could, note: 'Ask the user whether they should wear one of these.' } : {}) };
+      return { id: e.id, name: e.name, ...lengthNote(e.type, data), ...listNote(sid, data.gender, missed), ...(could.length ? { uniforms_available: could, note: 'Ask the user whether they should wear one of these.' } : {}) };
     }
     case 'create_characters': {
       const r = await writeCast(sid, { prompt: a.brief, count: a.count, full: a.detail === 'full', sheets: a.sheets, ...(Array.isArray(a.uniforms) ? { outfits: a.uniforms.map((x) => resolveRef(sid, 'uniform', x)) } : {}) }, { signal, step() {} });
@@ -225,7 +227,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
     }
     case 'update': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
-      const data = { ...e.data };
+      const data = { ...e.data }, missed = [];
       for (const [k, v] of Object.entries(a.set || {})) data[k] = TYPES[e.type] ? normalize(sid, e.type, k, v) : v;
       for (const [k, v] of Object.entries(a.append || {})) {
         const add = TYPES[e.type] ? normalize(sid, e.type, k, Array.isArray(v) ? v : [v]) : withIds(Array.isArray(v) ? v : [v]);
@@ -234,12 +236,12 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       // Naming one locked color changes that one; the others stay.
       const colors = e.type === 'character' && (a.set?.palette || a.append?.palette);
       if (colors) data.palette = changeColors(e.data.palette, assignParts(normalize(sid, e.type, 'palette', colors), data));
-      if (e.type === 'character' && (a.set?.relations || a.append?.relations)) data.relations = realRelations(e, data.relations);
+      if (e.type === 'character' && (a.set?.relations || a.append?.relations)) data.relations = realRelations(sid, e, data.relations, data.gender, missed);
       const clean = e.type === 'param' ? normalizeParam(data) : uniformRanks(sid, e.type, materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid), 'ai'));
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });
       emit({ type: 'changed', id: e.id });
-      return { ok: true, id: e.id, ...lengthNote(e.type, clean, e.data) };
+      return { ok: true, id: e.id, ...lengthNote(e.type, clean, e.data), ...listNote(sid, clean.gender, missed) };
     }
     case 'write_sections': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid || !TYPES[e.type]) return { error: 'not found' };
@@ -302,8 +304,8 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       return { ok: true };
     }
     case 'update_series': {
-      const s = Series.get(sid);
-      Series.update(sid, { name: a.name, data: { ...s.data, ...(a.set || {}) } });
+      const s = Series.get(sid), { relationTypes, ...set } = a.set || {}; // the relationship list is the user's
+      Series.update(sid, { name: a.name, data: { ...s.data, ...set } });
       emit({ type: 'changed', series: true });
       return { ok: true };
     }

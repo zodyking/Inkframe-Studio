@@ -2,6 +2,7 @@
 // what a story writer needs: what drives each one, their own storyline, when they come in and where they stand now.
 import { plain } from './rich.js';
 import { relationText } from './relations.js';
+import { autoLines } from './bonds.js';
 import { ranksOf } from './uniforms.js';
 import { FILLER_RULE } from './filler.js';
 
@@ -48,10 +49,12 @@ export function trails(all, track, before = Infinity) {
 const from = (u, track) => (+u?.[track] ? ` (not known before ${unitWord(track)} ${+u[track]})` : '');
 
 // One character as the writers see them.
-function profile(c, g, { track, trail, arcs }) {
+function profile(c, g, { track, at, trail, arcs }) {
   const d = c.data, w = unitWord(track);
   const who = [d.role, d.status && d.status !== 'Alive' && d.status, d.age && `age ${d.age}`, d.occupation, ...ranksOf(c, g).filter((r) => r.group).map((r) => `${r.name} of ${r.group.name}`), ...arr(d.affiliation).filter((x) => g[x] && !ranksOf(c, g).some((r) => r.group?.id === x)).map((x) => g[x].name)].filter(Boolean).join(', ');
   const bonds = arr(d.relations).filter((r) => g[r.target]).slice(0, 5).map((r) => relationText(r, c.name, g[r.target].name) + from(r.unlock, track));
+  // Clanmates, teammates and family nobody had to write down.
+  const follows = autoLines(c, g, { track, at }).slice(0, 4);
   const own = arr(d.arcs).filter((a) => a.name || a.detail).map((a) => [a.name, clip(a.detail, 220)].filter(Boolean).join(': ') + from(a.unlock, track));
   const inArcs = arcs.filter((a) => arr(a.cast).includes(c.id)).map((a) => a.name).filter(Boolean);
   const enters = entrance(c, track), last = trail?.now.at(-1);
@@ -61,6 +64,7 @@ function profile(c, g, { track, trail, arcs }) {
     [arr(d.traits).length && `Is: ${d.traits.join(', ')}`, d.goals && `Wants: ${clip(d.goals, 140).replace(/\.$/, '')}`, d.fears && `Fears: ${clip(d.fears, 100).replace(/\.$/, '')}`].filter(Boolean).join('. '),
     d.backstory && `Past: ${clip(d.backstory, 320)}`, own.length && `Own storyline: ${own.join(' | ')}`,
     bonds.length && `Ties: ${bonds.join('; ')}`,
+    follows.length && `Also: ${follows.join('; ')}`,
     arr(d.abilities).length && `Can: ${d.abilities.slice(0, 4).map((a) => a.name + from(a.unlock, track)).filter(Boolean).join(', ')}`,
     inArcs.length && `Belongs to: ${inArcs.join(', ')}`,
     `${place}.${last ? ` Now (since ${w} ${last.at}): ${last.text}` : ''}`,
@@ -74,7 +78,7 @@ export function castBook(all, g, { series, track = 'manga', at = Infinity, max =
   const cast = people.filter((c) => !isFiller(c) || lead.has(c.id)), filler = people.filter((c) => !cast.includes(c));
   const line = (c) => `${c.name}${c.data.role ? ` (${c.data.role})` : ''}${c.data.summary ? `: ${clip(c.data.summary, 110)}` : ''}${entrance(c, track) > at ? ` Enters in ${unitWord(track)} ${entrance(c, track)}.` : seen[c.id]?.times ? ` Last in ${unitWord(track)} ${seen[c.id].last}.` : ''}`;
   return [
-    cast.length && `CAST (from their own records):\n${cast.slice(0, max).map((c) => profile(c, g, { track, trail: seen[c.id], arcs })).join('\n\n')}`,
+    cast.length && `CAST (from their own records):\n${cast.slice(0, max).map((c) => profile(c, g, { track, at, trail: seen[c.id], arcs })).join('\n\n')}`,
     cast.length > max && `MORE CAST:\n${cast.slice(max, max + 40).map(line).join('\n')}`,
     filler.length && `FILLER WITH A NAME (small parts only):\n${filler.slice(0, 30).map((c) => `${c.name}: ${[c.data.occupation, ...arr(c.data.affiliation).map((x) => g[x]?.name)].filter(Boolean).join(', ') || clip(c.data.summary, 60)}`).join('\n')}`,
   ].filter(Boolean).join('\n\n');
