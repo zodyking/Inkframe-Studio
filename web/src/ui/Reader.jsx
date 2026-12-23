@@ -31,6 +31,7 @@ function useReadPage() {
 // Top bar: reads the open page, or only what is selected on it.
 export function ReadPage() {
   const page = usePage(), a = useAloud(), read = useReadPage(), m = useMenu(), t = useRef(), { toast } = useStudio();
+  useEffect(() => { if (page) a.expect(); }, [page]);
   if (!page) return null;
   const on = a.key === page.node && a.phase !== 'idle', at = () => atCursor(collect(page.node), page.node);
   const go = (from) => { m.close(); read(page, from).then((r) => r === 'done' && !collect(page.node).length && toast('Nothing to read here yet', 'info')); };
@@ -71,7 +72,7 @@ export function ReaderBar() {
     <section className={'reader' + (a.error ? ' bad' : '')} aria-label="Read aloud">
       <div className="rd-p"><i style={{ width: `${idle ? 0 : ((a.i + (a.phase === 'playing' ? 0.5 : 0)) / a.n) * 100}%` }} /></div>
       <Meter busy={busy} />
-      <div className="rd-t"><b>{a.title || 'Read aloud'}</b><small>{a.error || (busy && !a.i ? 'Getting the narrator ready' : a.text)}</small></div>
+      <div className="rd-t"><b>{a.title || 'Read aloud'}</b><small>{a.error || (busy && !a.i ? 'Starting the narrator' : a.text)}</small></div>
       {!idle && <>
         <button className="btn ghost sm icon" title="Back" aria-label="Back a paragraph" onClick={() => a.skip(-1)}><SkipBack size={15} /></button>
         <button className="btn pri icon rd-go" title={a.phase === 'paused' ? 'Play' : 'Pause'} aria-label={a.phase === 'paused' ? 'Play' : 'Pause'} onClick={a.phase === 'paused' ? a.resume : a.pause}>{a.phase === 'paused' ? <Play size={16} /> : <Pause size={16} />}</button>
