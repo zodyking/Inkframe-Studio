@@ -88,9 +88,9 @@ export async function picturePlan(e) {
   return { ...rt, one, four, canGrid, grid: plan.grid && canGrid };
 }
 
-// Voices and effects bill by length on the default models; music by the song. Close enough to plan with.
-const VOICE_SECOND = 0.00025, SONG = 0.1, EFFECT_SECOND = 0.0025;
-export const soundPrice = (e, j) => (j.kind === 'music' ? SONG : j.kind === 'sfx' ? EFFECT_SECOND * ((e.data.cues || []).find((c) => c.id === j.cue)?.duration || 3) : lineSeconds(frames(e).find((x) => x.path === j.path)?.f.dialogue?.[j.line] || {}) * VOICE_SECOND);
+// Effects bill by length; music by the song. The narrator runs on this PC. Close enough to plan with.
+const SONG = 0.1, EFFECT_SECOND = 0.0025;
+export const soundPrice = (e, j) => (j.kind === 'music' ? SONG : j.kind === 'sfx' ? EFFECT_SECOND * ((e.data.cues || []).find((c) => c.id === j.cue)?.duration || 3) : 0);
 
 // Everything still to make for a chapter or episode, priced.
 export async function estimate(series, e) {
@@ -106,6 +106,9 @@ export async function estimate(series, e) {
   const sets = jobs.filter((j) => j.kind === 'set'), clips = jobs.filter((j) => j.kind === 'video');
   add('set', sets.length, sum(sets, () => pic?.one ?? null));
   const clipCost = (j) => (j.bank ? 0 : clip?.rate == null ? null : clip.rate * pickSeconds(clipSeconds(e, byPath[j.path], clip).want, clip.durations));
+  // Looking at the takes, on the automatic model.
+  const looked = anime && plan.check ? draw.length + clips.filter((j) => !j.bank).length : 0;
+  add('check', looked, draw.length * 0.003 + clips.filter((j) => !j.bank).length * 0.005);
   // The same prices scene by scene.
   const scenes = {}, at = (p) => (scenes[p.split('.')[0]] ||= { image: 0, video: 0 });
   if (anime) { for (const x of groups) at(x[0]).image += (x.length > 1 ? pic?.four : pic?.one) || 0; for (const j of sets) at(j.path).image += pic?.one || 0; for (const j of clips) at(j.path).video += clipCost(j) || 0; }
@@ -118,7 +121,7 @@ export async function estimate(series, e) {
     const talk = lines.reduce((a, d) => a + lineSeconds(d), 0), secs = Math.max(talk, (e.data.targetMinutes || Math.max(1, (talk * 2) / 60)) * 60), shots = secs / 3.2;
     const drawings = shots * (plan.thrift ? 0.7 : 0.8) + new Set(e.data.script.scenes.map((s) => s.location)).size;
     // Clips are sold in whole lengths, so about a third more is bought than shown.
-    const moving = fmt === 'image' ? 0 : fmt === 'video' ? secs : (plan.speech ? talk * (plan.thrift ? 0.67 : 1) : 0) + secs * 0.12;
+    const moving = fmt === 'image' ? 0 : fmt === 'video' ? secs : (plan.speech ? talk : 0) + secs * 0.12;
     if (!moving || clip?.rate != null) guess = drawings * (pic.grid && pic.four != null ? pic.four / 4 + pic.one / 12 : pic.one) + moving * 1.33 * (clip?.rate || 0) + 0.5;
   }
   const known = Object.values(kinds).every((k) => k.cost != null);

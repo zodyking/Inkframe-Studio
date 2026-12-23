@@ -7,7 +7,7 @@ import { PNG } from 'pngjs';
 import jpeg from 'jpeg-js';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-prod-'));
-process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
+process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = ''; process.env.INKFRAME_VOICEBOX = 'http://vb';
 const { Series, Entities, Assets, Secrets, Settings, Usage } = await import('../server/db.mjs');
 const { cutGrid } = await import('../server/ai/grid.mjs');
 const { estimate, spentOn } = await import('../server/ai/costs.mjs');
@@ -97,13 +97,16 @@ test('clip prompts describe motion, not the drawing', () => {
 const calls = { image: [], video: [], speech: [], music: [], text: [], sfx: [] };
 let gridOk = true, tooBig = false;
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+// Voicebox, standing in.
+const wavOf = () => new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/wav' } });
+const voicebox = (path, body) => { if (path === '/v1/audio/speech') { calls.speech.push(body); return wavOf(); } return json({}); };
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), body = opt.body ? JSON.parse(opt.body) : null;
   if (u.endsWith('/images/models')) return json({ data: [{ id: 'google/gemini-3.1-flash-image', name: 'Flash Image', supported_parameters: { aspect_ratio: { values: ['16:9', '2:3'] }, resolution: { values: ['1K', '2K'] }, input_references: { max: 14 } } }] });
   if (u.endsWith('/videos/models')) return json({ data: [
     { id: 'bytedance/seedance-2.0-mini', name: 'Seedance Mini', supported_durations: [4, 5, 6, 8, 10, 12, 15], supported_resolutions: ['480p', '720p'], supported_frame_images: ['first_frame', 'last_frame'], generate_audio: true, supported_aspect_ratios: ['16:9'] },
     { id: 'google/veo-3.1-lite', name: 'Veo Lite', supported_durations: [4, 6, 8], supported_resolutions: ['720p', '1080p'], supported_frame_images: ['first_frame'], generate_audio: true, supported_aspect_ratios: ['16:9'] }] });
-  if (u.includes('output_modalities=speech')) return json({ data: [{ id: 'google/gemini-3.8-flash-tts', name: 'TTS', architecture: { output_modalities: ['speech'] }, supported_voices: ['Kore', 'Puck'] }, { id: 'bytedance-seed/seed-audio-1-5', name: 'Seed Audio', architecture: { output_modalities: ['speech'] }, supported_voices: ['Tim'] }] });
+  if (u.includes('output_modalities=speech')) return json({ data: [{ id: 'google/gemini-3.8-flash-tts', name: 'TTS', architecture: { output_modalities: ['speech'] }, supported_voices: [] }, { id: 'bytedance-seed/seed-audio-1-5', name: 'Seed Audio', architecture: { output_modalities: ['speech'] }, supported_voices: ['Tim'] }] });
   if (u.includes('output_modalities=audio')) return json({ data: [{ id: 'google/lyria-4', name: 'Lyria 4', architecture: { output_modalities: ['audio'] } }, { id: 'openai/gpt-audio', name: 'x' }] });
   if (u.endsWith('/images')) {
     calls.image.push(body);
@@ -114,7 +117,8 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.endsWith('/videos')) { calls.video.push(body); return json({ id: 'v', polling_url: 'https://x/poll' }); }
   if (u === 'https://x/poll') return json({ status: 'completed', urls: ['https://x/clip.mp4'], usage: { cost: 0.3 } });
   if (u.endsWith('.mp4')) return new Response(Buffer.from('mp4'), { headers: { 'content-type': 'video/mp4' } });
-  if (u.endsWith('/audio/speech')) { if (/seed-audio/.test(body.model)) { calls.sfx.push(body); return new Response('ID3thud', { headers: { 'content-type': 'audio/mpeg' } }); } calls.speech.push(body); return body.response_format === 'pcm' ? new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/pcm' } }) : json({ error: { message: 'format' } }, 400); }
+  if (u.startsWith('http://vb/')) return voicebox(u.slice(9), body);
+  if (u.endsWith('/audio/speech')) { if (/seed-audio/.test(body.model)) { calls.sfx.push(body); return new Response('ID3thud', { headers: { 'content-type': 'audio/mpeg' } }); } return json({}, 404); }
   if (u.endsWith('/chat/completions') && !body.modalities) { calls.text.push(body); return json({ choices: [{ message: { content: '{"Nami":"Low, dry alto"}' } }] }); }
   if (u.endsWith('/chat/completions')) { calls.music.push(body); return new Response(`data: {"choices":[{"delta":{"audio":{"data":"${Buffer.from('ID3music').toString('base64')}"}}}]}\n\ndata: {"choices":[],"usage":{"cost":0.1}}\n\ndata: [DONE]\n`); }
   return json({}, 404);
@@ -124,7 +128,7 @@ globalThis.setTimeout = (fn, ms, ...a) => realTimeout(fn, ms === 5000 ? 0 : ms, 
 
 function episode(sid, n = 8, extra = {}) {
   const art = Assets.add(sid, { kind: 'image', mime: 'image/png', buf: PNG.sync.write(new PNG({ width: 4, height: 4 })), name: 'front' }).id;
-  const c = Entities.create(sid, 'character', 'Nami', { hair: 'black bob', views: [{ slot: 'Front', asset: art }], voiceId: 'elsewhere' });
+  const c = Entities.create(sid, 'character', 'Nami', { hair: 'black bob', views: [{ slot: 'Front', asset: art }] });
   const shots = Array.from({ length: n }, (_, i) => ({ id: `f${i}`, duration: 3, action: `beat ${i}`, cast: [{ id: c.id }], dialogue: i % 2 ? [{ id: `d${i}`, speaker: c.id, text: 'Hold the line' }] : [], key: i % 4 === 0, ...(i % 4 === 3 ? { bank: `f${i - 1}` } : {}) }));
   return Entities.create(sid, 'episode', 'Pilot', { number: 1, format: 'limited', scenes: [{ id: 's', shots }], cues: [{ id: 'm', kind: 'music', prompt: 'piano', duration: 40 }, { id: 'x', kind: 'sfx', prompt: 'thud' }], plan: { speech: false }, ...extra });
 }
@@ -147,7 +151,7 @@ test('a full run draws grids, reuses set-ups, animates key shots and voices line
   assert.match(calls.image[1].prompt, /an earlier shot of this scene/);
   assert.equal(calls.video.length, 2);
   assert.deepEqual([calls.video[0].duration, calls.video[0].resolution, calls.video[0].generate_audio], [4, '720p', true]);
-  assert.ok(['Kore', 'Puck'].includes(calls.speech[0].voice));
+  assert.equal(calls.speech[0].voice, 'kokoro:bm_george');
   assert.equal(calls.music[0].model, 'google/lyria-4');
   const d = Entities.get(e.id).data;
   assert.ok(d.scenes[0].shots.every((f) => f.image)); assert.equal(d.scenes[0].shots[3].image, d.scenes[0].shots[2].image);
@@ -199,9 +203,9 @@ test('a 21-minute episode is priced in line with the study', async () => {
   assert.ok(std.total > 30 && std.total < 45); assert.ok(save.total < std.total);
 });
 
-test('characters speak in their clips with one voice description; only the narrator is recorded', async () => {
+test('characters speak in their clips with one voice description; only the narrator is recorded, on this PC', async () => {
   reset();
-  const s = Series.create('V', { narrator: { voiceId: 'Puck', voiceDesc: 'Old storyteller' } }), e = episode(s.id, 4, { plan: {}, cues: [] });
+  const s = Series.create('V', { narrator: { voiceId: 'kokoro:bf_emma', pace: 0.9 } }), e = episode(s.id, 4, { plan: {}, cues: [] });
   const d0 = structuredClone(Entities.get(e.id).data); d0.scenes[0].shots[2].dialogue = [{ id: 'n', speaker: '', text: 'Long ago' }]; Entities.update(e.id, { data: d0 });
   const est = await estimate(s, Entities.get(e.id));
   assert.deepEqual([est.kinds.video.n, est.kinds.video.talking, est.kinds.voice.n], [3, 2, 1]);
@@ -211,16 +215,16 @@ test('characters speak in their clips with one voice description; only the narra
   const talk = calls.video.filter((b) => /Hold the line/.test(b.prompt));
   assert.equal(talk.length, 2); assert.equal(calls.video.length, 3);
   for (const b of talk) { assert.match(b.prompt, /Nami's voice, the same in every clip: Low, dry alto/); assert.match(b.prompt, /Nami says: \{Hold the line\}/); assert.equal(b.generate_audio, true); }
-  assert.deepEqual(calls.speech.filter((b) => b.response_format === 'pcm').map((b) => [b.input, b.voice]), [['Long ago', 'Puck']]);
+  assert.deepEqual(calls.speech.map((b) => [b.input, b.voice, b.speed]), [['Long ago', 'kokoro:bf_emma', 0.9]]);
   const now = Entities.get(e.id), shots = now.data.scenes[0].shots;
   assert.ok(shots[1].spoken === shots[1].video && shots[1].duration >= 4);
   assert.ok(planJobs(now).every((j) => j.done));
-  // An imported clip has no voices in it, so its line goes back to being recorded.
+  // An imported clip has no voices in it, so the narrator reads its line.
   shots[1].video = 'other';
   assert.equal(planJobs(now).filter((j) => !j.done).map((j) => j.kind).join(), 'voice');
 });
 
-test('a line too long for any clip is recorded instead', async () => {
+test('a line too long for any clip is read by the narrator', async () => {
   reset();
   const s = Series.create('W', {}), e = episode(s.id, 2, { plan: { tier: 'saver' }, cues: [] });
   const d = structuredClone(Entities.get(e.id).data); d.scenes[0].shots[1].dialogue[0].text = 'word '.repeat(60); d.scenes[0].shots[1].key = true; Entities.update(e.id, { data: d });

@@ -42,6 +42,8 @@ export function PlanBar({ e, medium, est, disabled }) {
       <div className="plan-f checks">
         {anime && clip && <label className="row small"><input type="checkbox" disabled={disabled} checked={plan.sound} onChange={(ev) => set({ sound: ev.target.checked })} />Clip sound</label>}
         {moves && clip && <label className="row small"><input type="checkbox" disabled={disabled || !plan.sound} checked={plan.speech} onChange={(ev) => set({ speech: ev.target.checked })} />Characters speak in clips</label>}
+        {anime && <label className="row small" title="Finds missing people, wrong words and broken drawings, and redraws those once"><input type="checkbox" disabled={disabled} checked={plan.check} onChange={(ev) => set({ check: ev.target.checked })} />Check every take</label>}
+        {moves && plan.check && <label className="row small" title="Buys one more clip when one comes out broken"><input type="checkbox" disabled={disabled} checked={plan.reshoot} onChange={(ev) => set({ reshoot: ev.target.checked })} />Reshoot broken clips</label>}
         {est?.canGrid && <label className="row small" title="Cheaper, and keeps shots of a scene matching"><input type="checkbox" disabled={disabled} checked={plan.grid} onChange={(ev) => set({ grid: ev.target.checked })} />Four {anime ? 'shots' : 'panels'} per drawing</label>}
       </div>
     </div>

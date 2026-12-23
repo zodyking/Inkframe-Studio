@@ -7,11 +7,12 @@ import {
 } from 'lucide-react';
 import { SHOT_TYPES, ANGLES, MOVES } from '@shared/schema.js';
 import { SETUPS, SEQUENCES, cameraFor, LENSES, FOCUS, SPEEDS, LIGHTS, EFFECTS, applySetup, sequenceShots, setupOf, moveOf, lensOf } from '@shared/stage.js';
-import { settle, peopleIn, plateOf, setKey, checkCut, shotPrompt } from '@shared/continuity.js';
+import { settle, stateAt, peopleIn, plateOf, setKey, checkCut, shotPrompt } from '@shared/continuity.js';
 import { formatOf } from '@shared/schema.js';
 import { clipLines, stageState } from '@shared/director.js';
 import { usd } from '@shared/budget.js';
 import { lookAway, stockOf, fromStock } from '@shared/thrift.js';
+import { addReel, reelSet } from '@shared/takes.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { useCut, typing, lastShot } from '../lib/cut.js';
@@ -98,7 +99,7 @@ export default function Direct({ e }) {
       <div className="dr-grid">
         <section className="dr-main">
           {stale && <StaleBanner e={e} medium="anime" onRebuild={() => setAi({ revise: true, instruction: 'Update the shots to match the current script.' })} />}
-          <Stage key={f.id} e={e} scene={scene} si={si} f={f} fi={fi} model={model} set={set} setScene={setScene} mark={mark} step={step} issues={mine} fix={fix} />
+          <Stage key={f.id} e={e} scene={scene} si={si} f={f} fi={fi} model={model} set={set} setScene={setScene} mark={mark} step={step} issues={mine} fix={fix} run={run} />
         </section>
         <aside className="dr-dock">
           <div className="ed-tabs" role="tablist">
@@ -120,7 +121,7 @@ export default function Direct({ e }) {
 const sceneCast = (s) => [...new Map((s.shots || []).flatMap((x) => x.cast || []).map((c) => [c.id, { id: c.id }])).values()];
 
 // ---------- Viewfinder and floor plan ----------
-function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, fix }) {
+function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, fix, run }) {
   const { ents, saved, toast, sid } = useStudio();
   const canImg = useConnected('image'), canVid = useConnected('video'), q = useJobs(), est = useEstimate(e);
   const [view, setView] = useState(f.video ? 'clip' : f.image ? 'picture' : 'setup');
@@ -155,7 +156,7 @@ function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, 
   };
   const path = `s${si}.f${fi}`, live = q.find('image', e.id, { frameId: f.id }) || q.find('video', e.id, { frameId: f.id });
   const make = async (kind) => { try { await saved(e.id); await q.run(kind, { id: e.id, frame: path, frameId: f.id, prompt: kind === 'image' ? f.prompt || undefined : undefined }); } catch (err) { if (!err.cancelled) toast(err.message, 'error'); } };
-  const put = async (file) => { try { const a = await api.upload(sid, file); set(file.type.startsWith('video') ? { video: a.id, seek: undefined, spoken: undefined, filmed: undefined } : { image: a.id, drawn: undefined, by: undefined, takes: [...(f.takes || []), a.id] }); } catch (err) { toast(err.message, 'error'); } };
+  const put = async (file) => { try { const a = await api.upload(sid, file); set(file.type.startsWith('video') ? { reels: addReel(f, { video: a.id }), video: a.id, seek: undefined, spoken: undefined, filmed: undefined } : { image: a.id, drawn: undefined, by: undefined, takes: [...(f.takes || []), a.id] }); } catch (err) { toast(err.message, 'error'); } };
   const words = [f.shot || 'Medium', f.angle || 'Eye level', `${lensOf(f.lens).mm}mm`, moveOf(f.move).id].join(' · ');
   const placed = f.view || f.marks;
   return (
@@ -173,13 +174,14 @@ function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, 
           <button className="btn icon play" onClick={() => { setView('setup'); setPlaying(!playing || view !== 'setup'); }} title={playing ? 'Stop' : 'Preview the move'} aria-label={playing ? 'Stop' : 'Preview the move'}>{playing && view === 'setup' ? <Square size={15} /> : <Play size={17} />}</button>
           <div className="seg sm">{[['setup', 'Set-up'], ['picture', 'Picture'], ['clip', 'Clip']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
           <span className="st-words ell" title={words}>{words}</span>
-          {f.takes?.length > 1 && <div className="st-takes">{f.takes.slice(-4).map((t, i) => <img key={t} src={assetUrl(t)} alt={`Take ${i + 1}`} className={f.image === t ? 'on' : ''} onClick={() => { set({ image: t, ...(t === f.image ? {} : { drawn: undefined }) }); setView('picture'); }} />)}</div>}
+          {view === 'clip' && f.reels?.length > 1 && <div className="seg sm" role="group" aria-label="Takes">{f.reels.map((r, i) => <button key={r.video} className={f.video === r.video ? 'on' : ''} title={`Take ${i + 1}`} onClick={() => set(reelSet(r))}>{i + 1}</button>)}</div>}
+          {view !== 'clip' && f.takes?.length > 1 && <div className="st-takes">{f.takes.slice(-4).map((t, i) => <img key={t} src={assetUrl(t)} alt={`Take ${i + 1}`} className={f.image === t ? 'on' : ''} onClick={() => { set({ image: t, ...(t === f.image ? {} : { drawn: undefined }) }); setView('picture'); }} />)}</div>}
           <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={(ev) => { if (ev.target.files[0]) put(ev.target.files[0]); ev.target.value = ''; }} />
           <button className="btn sm icon ghost" onClick={() => inp.current.click()} title="Upload a picture or clip" aria-label="Upload a picture or clip"><Upload size={15} /></button>
           {canImg && <button className="btn sm ai-btn" disabled={!!live} onClick={() => make('image')}><Sparkles size={14} />{f.image ? 'Redraw' : 'Draw'}{est?.one ? ` · ${usd(est.one)}` : ''}</button>}
           {canVid && f.image && <button className="btn sm ai-btn" disabled={!!live} onClick={() => make('video')}><Film size={14} />{f.video ? 'Reshoot' : 'Animate'}</button>}
         </div>
-        {issues.map((x) => <div key={x.kind} className="st-issue"><AlertTriangle size={14} /><span className="sp">{x.text}</span>{x.fix && <button className="btn sm" onClick={() => fix(x)}>{FIX[x.kind] || 'Fix'}</button>}</div>)}
+        {issues.map((x) => <div key={x.kind} className="st-issue"><AlertTriangle size={14} /><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => run(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => fix(x)}>{FIX[x.kind] || 'Fix'}</button>}</div>)}
       </div>
       <div className="st-plan">
         <div className="row"><b className="sp">Floor plan</b>{placed && <button className="btn ghost sm icon" title="Reset positions" aria-label="Reset positions" onClick={() => set({ view: undefined, marks: undefined })}><RotateCcw size={13} /></button>}</div>
@@ -191,7 +193,7 @@ function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, 
     </div>
   );
 }
-export const FIX = { stale: 'Redraw', maker: 'Redraw', reshoot: 'Reshoot', line: 'Switch sides', jump: 'Run on', prompt: 'Use set-up', art: 'Design' };
+export const FIX = { stale: 'Redraw', maker: 'Redraw', reshoot: 'Reshoot', line: 'Switch sides', jump: 'Run on', prompt: 'Use set-up', art: 'Design', picture: 'Redraw', clip: 'Reshoot', voices: 'One shot each', long: 'Split', small: 'Move closer', open: 'Add opening', react: 'Show listener' };
 
 // ---------- Dock ----------
 function Setups({ f, model, set, insert }) {
@@ -251,18 +253,20 @@ function Action({ e, scene, f, set, run, series }) {
   const { ents, toast } = useStudio(), [open, setOpen] = useState(!!f.prompt);
   const prompt = useMemo(() => (open ? shotPrompt(ents, { series, e, scene, frame: f }) : ''), [open, ents, series, e, scene, f]);
   const fmt = formatOf('anime', e.data.format), talks = clipLines(e, f, { retake: true }).length > 0, speaks = (f.dialogue || []).some((d) => d.speaker && d.text);
+  const before = stateAt(e, scene, f);
   const away = () => { const { shot, angle, lens, on, view, cast } = lookAway(scene, f); return { off: true, shot, angle, lens, on, view, cast }; };
   return (
     <div className="col" style={{ gap: 16 }}>
       <div><label className="f">What happens</label><SmartText value={f.action || ''} onChange={(v) => set({ action: v })} placeholder="She draws her sword" /></div>
+      <div><label className="f">What it leaves behind</label><SmartText value={f.leaves || ''} onChange={(v) => set({ leaves: v || undefined })} placeholder={before.now || 'Window smashed, glass on the floor'} /></div>
       <div className="grid2" style={{ gridTemplateColumns: '90px 1fr', gap: 10, alignItems: 'end' }}>
         <div><label className="f">Seconds</label><input className="inp" type="number" min="0.25" step="0.25" value={f.duration ?? 3} onChange={(ev) => set({ duration: +ev.target.value })} /></div>
         {fmt.picture === 'key' && <label className="row small" style={{ gap: 8, height: 38, cursor: 'pointer' }}><input type="checkbox" checked={!!f.key || talks} disabled={talks} onChange={(ev) => set({ key: ev.target.checked })} />{talks ? 'Animated, someone speaks' : 'Animate this shot'}</label>}
       </div>
-      {speaks && <label className="row small tog"><input type="checkbox" checked={!!f.off} onChange={(ev) => set(ev.target.checked ? away() : { off: undefined })} />Mouth out of sight <span className="mute">no clip needed</span></label>}
+      {speaks && <label className="row small tog"><input type="checkbox" checked={!!f.off} onChange={(ev) => set(ev.target.checked ? away() : { off: undefined })} />Mouth out of sight</label>}
       {f.bank && <span className="row small"><span className="chip">Reuses an earlier drawing</span><a className="wl" onClick={() => set({ bank: undefined })}>Draw its own</a></span>}
-      <CastEditor cast={f.cast || []} onChange={(v) => set({ cast: v, ...(f.on && f.on !== 'all' && !v.some((c) => c.id === f.on) ? { on: undefined } : {}) })} />
-      <DialogueEditor lines={f.dialogue || []} cast={f.cast || []} medium="anime" onVoice={(id, audio) => run([{ op: 'set_line', id, set: { audio } }])} onChange={(v) => set({ dialogue: v })} />
+      <CastEditor cast={f.cast || []} carried={before.carried} onChange={(v) => set({ cast: v, ...(f.on && f.on !== 'all' && !v.some((c) => c.id === f.on) ? { on: undefined } : {}) })} />
+      <DialogueEditor lines={f.dialogue || []} cast={f.cast || []} medium="anime" reads={(l) => !clipLines(e, f, { retake: true }).includes(l)} onVoice={(id, audio) => run([{ op: 'set_line', id, set: { audio } }])} onChange={(v) => set({ dialogue: v })} />
       <div><a className="wl small" onClick={() => setOpen(!open)}>{open ? 'Hide prompt' : 'Show prompt'}</a>
         {open && <><AutoText className="ta mono" style={{ marginTop: 8 }} value={f.prompt ?? prompt} onChange={(v) => set({ prompt: v === prompt ? undefined : v })} />
           <div className="meter">{f.prompt !== undefined && <a className="wl" onClick={() => set({ prompt: undefined })}>Reset</a>}<a className="wl" onClick={() => { navigator.clipboard.writeText(f.prompt ?? prompt); toast('Prompt copied'); }}><Copy size={11} /> Copy</a></div></>}

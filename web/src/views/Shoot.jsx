@@ -20,7 +20,7 @@ import { FIX } from './Direct.jsx';
 import './editor.css';
 import './direct.css';
 
-const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Voices'];
+const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Sound'];
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 export default function Shoot({ e }) {
@@ -33,7 +33,7 @@ export default function Shoot({ e }) {
   const part = (si, kinds) => jobs.filter((j) => !j.done && kinds.includes(j.kind) && +j.path?.slice(1).split('.')[0] === si).map((j) => j.id);
   const where = (id) => { for (const [si, s] of scenes.entries()) { const fi = (s.shots || []).findIndex((f) => f.id === id); if (fi >= 0) return `s${si}.f${fi}`; } };
   const redo = async (list) => { try { await saved(e.id); } catch (err) { return toast(err.message, 'error'); } for (const x of list) q.run(x.fix === 'reshoot' ? 'video' : 'image', { id: e.id, frame: where(x.id), frameId: x.id }).catch((err) => !err.cancelled && toast(err.message, 'error')); };
-  const redraw = [...new Map(issues.filter((x) => x.fix === 'redraw').map((x) => [x.id, x])).values()], again = issues.filter((x) => x.fix === 'reshoot');
+  const redraw = [...new Map(issues.filter((x) => x.fix === 'redraw').map((x) => [x.id, x])).values()], again = [...new Map(issues.filter((x) => x.fix === 'reshoot').map((x) => [x.id, x])).values()];
   const easy = issues.filter((x) => x.fix?.ops);
   return (
     <div className="prod sh">
@@ -42,12 +42,12 @@ export default function Shoot({ e }) {
         <AutoCard e={e} jobs={jobs} est={est} live={live} busy={busy} start={start} />
         {scenes.length > 0 && <details className="fold"><summary>Quality, models and single steps</summary><DirectorCard e={e} medium="anime" bare /></details>}
         {issues.length > 0 && <section className="cont">
-          <div className="row"><AlertTriangle size={16} className="warnc" /><h3 className="sp">{plural(issues.length, 'thing')} won't match</h3>
+          <div className="row"><AlertTriangle size={16} className="warnc" /><h3 className="sp">{plural(issues.length, 'thing')} to check</h3>
             {easy.length > 1 && <button className="btn sm" onClick={() => cut(easy.flatMap((x) => x.fix.ops))}>Fix {easy.length} set-ups</button>}
             {redraw.length > 0 && canImg && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => redo(redraw)}><Sparkles size={13} />Redraw {redraw.length}{est?.one ? ` · ${usd(est.one * redraw.length)}` : ''}</button>}
             {again.length > 0 && canVid && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => redo(again)}><Film size={13} />Reshoot {again.length}</button>}</div>
           <div className="cont-l">{issues.slice(0, 40).map((x, i) => { const fi = (scenes[x.scene].shots || []).findIndex((f) => f.id === x.id); return (
-            <div key={i} className="cont-i"><button onClick={() => x.id && open(x.id)}>{x.scene + 1}.{fi + 1}</button><span className="sp">{x.text}</span>{x.fix && <button className="btn sm" onClick={() => (x.fix.ops ? cut(x.fix.ops) : x.fix.design ? nav('characters', x.fix.design, 'look') : redo([x]))}>{FIX[x.kind] || 'Fix'}</button>}</div>); })}</div>
+            <div key={i} className="cont-i"><button onClick={() => x.id && open(x.id)}>{x.scene + 1}.{fi + 1}</button><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => cut(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => (x.fix.ops ? cut(x.fix.ops) : x.fix.design ? nav('characters', x.fix.design, 'look') : redo([x]))}>{FIX[x.kind] || 'Fix'}</button>}</div>); })}</div>
         </section>}
         {scenes.map((s, si) => { const pics = part(si, ['set', 'image']), clips = part(si, ['video']), plate = plateOf(e, s), cost = est?.scenes?.[`s${si}`]; return (
           <section key={s.id || si} className="sh-scene">
@@ -99,10 +99,8 @@ function AutoCard({ e, jobs, est, live, busy, start }) {
       <div className="auto-save">
         <label className="row small"><input type="checkbox" disabled={!!busy} checked={plan.thrift} onChange={(ev) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, plan: { ...(cur.data.plan || {}), thrift: ev.target.checked } } }))} />Studio savings</label>
         {shots.length > 0 && <>
-          <span title="Lines spoken with the mouth out of sight"><VolumeX size={14} />{plural(s.away, 'shot')} speaking off camera</span>
           <span title="Shots that use a drawing already made"><Recycle size={14} />{plural(s.reused, 'reused drawing')}</span>
           <span title="Drawings brought to life by the camera"><Move size={14} />{plural(s.held, 'camera-only shot')}</span>
-          {est?.clip?.rate && fmt.picture !== 'image' && s.seconds > 0 && <b>Saves about {usd(s.seconds * est.clip.rate)}</b>}
           {plan.thrift && thrifty && <button className="btn sm" disabled={!!busy} onClick={() => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, scenes: thrifty } }))}>Apply to these shots</button>}
           {talks > 0 && <span className="mute">{plural(talks, 'speaking clip')}</span>}</>}
       </div>

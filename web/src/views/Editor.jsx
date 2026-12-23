@@ -6,12 +6,12 @@ import {
   Undo2, Redo2, Download, Clapperboard, Captions, Film, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
   FileText, Subtitles, Star, Video, MousePointerClick, MessageSquareText, SlidersHorizontal, Mic, Square,
 } from 'lucide-react';
-import { MIN_SHOT, planJobs } from '@shared/director.js';
+import { MIN_SHOT, planJobs, clipLines } from '@shared/director.js';
 import {
   PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, cut, shotAt, anchor, applyOps, speakerColor,
   CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_POS, TRANSITIONS, TITLE_STYLES, MIX_TRACKS,
 } from '@shared/editor.js';
-import { useStudio, useConnected } from '../lib/store.jsx';
+import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Media, drawFrame, audioItems, syncClips, exportVideo, exportStill } from '../lib/render.js';
 import { Mixer, soundInfo, useSound } from '../lib/sound.js';
@@ -27,6 +27,7 @@ import { StepBar } from '../ui/Flow.jsx';
 import './editor.css';
 import './direct.css';
 import { useJobs } from '../lib/jobs.jsx';
+import { useNarrator } from '../lib/narrator.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const tc = (s, fps = 30) => { s = Math.max(0, s); const f = Math.floor((s % 1) * fps); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}:${String(f).padStart(2, '0')}`; };
@@ -657,7 +658,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg }) {
           <button className="btn ghost sm icon" title="Duplicate" onClick={() => { const id = run([{ op: 'duplicate_shot', shot: f.id }]); setSel({ kind: 'shot', id }); }}><Copy size={13} /></button>
           <button className="btn ghost sm icon danger" title="Delete" onClick={() => { run([{ op: 'delete_shot', shot: f.id }]); setSel(null); }}><Trash2 size={13} /></button></div>
         <button className="btn" onClick={() => direct(f.id)}><Video size={15} />Direct this shot</button>
-        {line && <LineCard f={f} k={sel.line} line={line} cfg={cfg} run={run} />}
+        {line && <LineCard e={e} f={f} k={sel.line} line={line} cfg={cfg} run={run} />}
         <div className="grid2" style={{ gridTemplateColumns: '1fr 90px', gap: 10 }}>
           <div><label className="f">Transition in</label><select className="sel" value={f.transition || 'cut'} onChange={(ev) => set({ transition: ev.target.value })}>{TRANSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
           <div><label className="f">Length</label><input className="inp" type="number" min="0.1" max="3" step="0.1" disabled={(f.transition || 'cut') === 'cut'} value={f.tdur ?? 0.5} onChange={(ev) => set({ tdur: +ev.target.value })} /></div>
@@ -696,23 +697,23 @@ function ClipCard({ f, set }) {
   );
 }
 
-function LineCard({ f, k, line, cfg, run }) {
+function LineCard({ e, f, k, line, cfg, run }) {
   const jobs = useJobs();
   const { ents, byType, sid, toast } = useStudio();
-  const voiceOn = useConnected('voice');
+  const narrator = useNarrator();
   const [busy, go] = useAsync();
   const set = (p) => run([{ op: 'set_line', shot: f.id, line: k, set: p }]);
   const col = speakerColor(cfg, line.speaker, ents, line.color);
   return (
     <div className="card pad line-card" style={{ '--c': col }}>
-      <div className="row"><select className="sel" value={line.speaker || ''} onChange={(ev) => set({ speaker: ev.target.value })} style={{ color: col, fontWeight: 700 }}><option value="">Narrator</option>{(byType.character || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <div className="row"><select className="sel" value={line.speaker || ''} onChange={(ev) => set({ speaker: ev.target.value })} style={{ color: line.speaker ? col : undefined, fontWeight: 700 }}><option value="">Narrator</option>{(byType.character || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <input type="color" value={col} onChange={(ev) => set({ color: ev.target.value })} title="Caption color" />
         {line.color && <button className="btn ghost sm" onClick={() => set({ color: undefined })}>Auto</button>}</div>
       <SmartText value={line.text || ''} onChange={(v) => set({ text: v })} placeholder="Line" autoFocus />
       <div className="row">
         <input className="inp" value={line.direction || ''} onChange={(ev) => set({ direction: ev.target.value })} placeholder="Delivery" />
         {line.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(line.audio)).play()} title="Play"><Play size={13} /></button>}
-        {voiceOn && line.text && <button className="btn sm ai-btn icon" disabled={busy} title="Generate voice" onClick={() => go(async () => { const a = await jobs.run('voice', { text: line.text, character: line.speaker, direction: line.direction }); run([{ op: 'set_line', ...(line.id ? { id: line.id } : { shot: f.id, line: k }), set: { audio: a.id } }]); new Audio(assetUrl(a.id)).play(); })}>{busy ? <Spinner /> : <Mic size={13} />}</button>}
+        {narrator?.ready && line.text && !clipLines(e, f).includes(line) && <button className="btn sm ai-btn icon" disabled={busy} title="Read by the narrator" onClick={() => go(async () => { const a = await jobs.run('voice', { text: line.text, direction: line.direction }); run([{ op: 'set_line', ...(line.id ? { id: line.id } : { shot: f.id, line: k }), set: { audio: a.id } }]); new Audio(assetUrl(a.id)).play(); })}>{busy ? <Spinner /> : <Mic size={13} />}</button>}
       </div>
       <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={!!line.hide} onChange={(ev) => set({ hide: ev.target.checked })} />Hide caption</label>
     </div>

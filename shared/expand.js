@@ -13,7 +13,7 @@ export const sameValue = (a, b) => (isEmpty(a) && isEmpty(b)) || JSON.stringify(
 export const overItem = (old, next) => ({ ...old, ...Object.fromEntries(Object.entries(next).filter(([, v]) => !isEmpty(v))), id: old.id });
 
 // Fingerprint of a script, storyboard or shot list, blind to art, clips and voices the app adds on its own.
-const MEDIA = new Set(['image', 'video', 'audio', 'takes', 'timed', 'seek']);
+const MEDIA = new Set(['image', 'video', 'audio', 'takes', 'timed', 'seek', 'check', 'reels']);
 export function stampOf(v) {
   let h = 5381;
   for (const c of JSON.stringify(v ?? null, (k, x) => (MEDIA.has(k) ? undefined : x))) h = ((h * 33) ^ c.codePointAt(0)) >>> 0;

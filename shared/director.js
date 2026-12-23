@@ -7,7 +7,7 @@ import { setsToDraw } from './continuity.js';
 export const mediumOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 
 // Stable short hash of anything JSON-able (ignores generated media so art doesn't re-open a stage).
-const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed', 'spoken', 'plate', 'drawn', 'filmed', 'by']);
+const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed', 'spoken', 'plate', 'drawn', 'filmed', 'by', 'check', 'reels']);
 export function sig(v) {
   const s = JSON.stringify(v ?? null, (k, x) => (MEDIA_KEYS.has(k) ? undefined : x));
   let h = 5381;
@@ -68,13 +68,11 @@ export function frames(e) {
 }
 
 // ---------- Who speaks where ----------
-// Characters speak inside the clip of their shot; a line without a speaker is the narrator's and is recorded on its own.
-// f.spoken is the clip that carries the shot's lines, so a silent or imported clip still gets recorded voices.
+// Characters speak inside the clip of their shot. The narrator reads everything else: lines without a speaker, and
+// lines no clip can carry. f.spoken is the clip that carries the shot's lines, so a silent or imported clip is read over.
 export function clipLines(e, f, { retake } = {}) {
   const p = e.data.plan || {};
   if (mediumOf(e) !== 'anime') return [];
-  // The mouth isn't seen: no clip has to speak it, a recorded voice plays over the picture.
-  if (f.off && !spokenIn(f)) return [];
   if (!spokenIn(f) || retake) {
     if (formatOf('anime', e.data.format).picture === 'image' || p.sound === false || p.speech === false) return [];
     if (f.video && !retake) return [];
@@ -85,6 +83,13 @@ export function clipLines(e, f, { retake } = {}) {
 export const spokenIn = (f) => !!f?.video && f.spoken === f.video;
 // Seconds a clip needs to get through its lines.
 export const speechSeconds = (lines) => (lines.length ? lines.reduce((a, d) => a + lineSeconds(d) + 0.2, 0.3) : 0);
+
+// Whether the shot is made into a clip, so its picture is an opening frame and not a held drawing.
+export function animated(e, f) {
+  if (mediumOf(e) !== 'anime') return false;
+  const picture = formatOf('anime', e.data.format).picture;
+  return picture === 'video' || (picture === 'key' && (!!f.key || clipLines(e, f, { retake: true }).length > 0));
+}
 
 // ---------- Job planning ----------
 // job: { id, kind: image|video|voice|music|sfx, path?, line?, cue?, label, done, after? }

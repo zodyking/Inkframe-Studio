@@ -4,7 +4,7 @@ import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
 import { dressed, wearing, uniformPic } from './uniforms.js';
 import { SIZES, seen, moveOf, SPEEDS, effectsOf } from './stage.js';
-import { peopleIn, stagingLines } from './continuity.js';
+import { peopleIn, stagingLines, carriedWords, OPENING } from './continuity.js';
 
 const SPOT = ['top left', 'top right', 'bottom left', 'bottom right'];
 const framing = (f) => [f.shot && (/shot|view|pov|insert|over/i.test(f.shot) ? f.shot : `${f.shot} shot`), f.angle].filter(Boolean).join(', ');
@@ -64,7 +64,7 @@ export function gridGroups(e, paths, aspectOf) {
   return out;
 }
 
-export function gridPrompt(g, { series, list, medium, color, point }) {
+export function gridPrompt(g, { series, list, medium, color, point, opens = () => false }) {
   const s = series?.data || {};
   const style = medium === 'manga'
     ? (color ? ['full color webtoon panel, clean lineart, soft cel shading', s.artStyle, s.coloring] : [s.mangaStyle || 'black and white manga, screentone shading, clean inked lineart', s.artStyle])
@@ -79,7 +79,7 @@ export function gridPrompt(g, { series, list, medium, color, point }) {
     const f = list[i];
     if (!f) return `Picture ${i + 1} (${where}): a quiet detail of the setting, no characters`;
     const who = (f.cast || []).map((c) => g[c.id]?.name).filter(Boolean);
-    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}` : 'no main characters', g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood, ...(anime ? stagingLines(g, f) : [])].filter(Boolean).join('. ')}`;
+    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}` : 'no main characters', g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood, anime && opens(i) && OPENING, ...(anime ? stagingLines(g, f) : [])].filter(Boolean).join('. ')}`;
   });
   return optimizePrompt([
     style.filter(Boolean).join(', '),
@@ -95,6 +95,7 @@ export function gridPrompt(g, { series, list, medium, color, point }) {
 // How a character sounds, in words that never change between clips.
 export const voiceOf = (c) => c.data.voiceDesc?.trim().replace(/\s+/g, ' ').replace(/\.$/, '') || [c.data.age && `age ${c.data.age}`, c.data.gender, 'natural anime voice'].filter(Boolean).join(', ');
 
+const ACTS_OUT = /\b(laugh|giggl|shout|scream|yell|sing|whisper|talk|speak|call|cheer|cry|cries|sob|chant|roar|eat|drink|kiss|yawn|gasp|pant)\w*/i;
 // Clip prompt: the still already carries the look, so this only says what moves.
 // lines: dialogue the clip itself speaks. Clips can't share a voice, so each one gets the same description of it.
 // ends: the clip has a second picture to arrive at, the opening of the next shot.
@@ -103,16 +104,20 @@ export function motionPrompt(g, { frame: f, sound = true, lines = [], model = ''
   const speaking = f.off ? [] : [...new Set((f.dialogue || []).filter((d) => d.text && !['thought', 'caption', 'sfx'].includes(d.kind)).map((d) => name(d.speaker)).filter(Boolean))];
   const quote = (t) => { const x = t.trim().replace(/\s+/g, ' '); return /seedance/.test(model) ? `{${x.replace(/[{}]/g, '')}}` : `"${x.replace(/["“”]/g, "'")}"`; };
   const voices = [...new Set(lines.map((d) => d.speaker))].filter(name).map((id) => `${name(id)}'s voice, the same in every clip: ${voiceOf(g[id])}`);
+  const cast = (f.cast || []).map((c) => c.id).filter(name);
+  // Silent faces are named too: a model left to guess moves every mouth it can see.
+  const quiet = f.off || (!speaking.length && ACTS_OUT.test(f.action || '')) ? [] : cast.map(name).filter((n) => !speaking.includes(n));
+  const to = (d) => { const others = cast.filter((id) => id !== d.speaker); return others.length === 1 ? ` to ${name(others[0])}` : ''; };
   const says = lines.map((d) => {
     const seen = (f.cast || []).some((c) => c.id === d.speaker), who = name(d.speaker) || 'A voice';
-    return `${who}${d.kind === 'thought' ? ' thinks aloud in voice-over, lips closed' : seen ? ' says' : ', off screen, says'}${d.direction ? ` (${d.direction})` : ''}: ${quote(d.text)}`;
+    return `${who}${d.kind === 'thought' ? ' thinks aloud in voice-over, lips closed' : seen ? ` says${to(d)}` : ', off screen, says'}${d.direction ? ` (${d.direction})` : ''}: ${quote(d.text)}`;
   });
   const speed = SPEEDS.find((x) => x.id === f.speed)?.say, fx = effectsOf(f.fx).map((x) => x.clip);
   // The first frame shows one side of everybody. Their design in words holds when they turn.
   const stay = (f.cast || []).length < 4 ? castVisual(g, dressed(g, f, point), point).filter((x) => /: ./.test(x)) : [];
   return [
     'Bring this exact frame to life as hand-drawn 2D TV anime. Keep the line art, cel shading, colors, faces, outfits and background exactly as drawn',
-    f.action ? `Action: ${f.action}` : 'Action: subtle breathing, blinking, hair and cloth stirring',
+    f.action ? `Action, from the first frame to the last: ${f.action}` : 'Action: subtle breathing, blinking, hair and cloth stirring',
     `Camera: ${moveOf(f.move).say}`,
     speed,
     fx.length ? `Effects: ${fx.join('; ')}` : '',
@@ -120,9 +125,11 @@ export function motionPrompt(g, { frame: f, sound = true, lines = [], model = ''
     'Light, weather, time of day and everyone\'s clothes stay the same from first frame to last',
     ends ? 'The clip ends exactly on the second picture: everything moves naturally from the first to the second in one take' : '',
     speaking.length ? `${speaking.join(' and ')} ${speaking.length > 1 ? 'talk' : 'talks'} with simple anime mouth movement` : '',
-    f.off ? 'Nobody\'s lips are seen moving; the speaker stays turned away' : '',
-    'Clear poses with small secondary motion in hair and cloth. One continuous shot, no cuts, no morphing, no new characters, no text',
+    f.off ? 'The speaker stays turned away from the camera the whole time' : '',
+    quiet.length ? speaking.length ? `${quiet.join(' and ')} ${quiet.length > 1 ? 'listen' : 'listens'} in silence, lips together, reacting with the eyes and small movements` : `${quiet.join(' and ')} ${quiet.length > 1 ? 'keep' : 'keeps'} their lips together` : '',
+    ...carriedWords(g, f),
+    'Clear poses with small secondary motion in hair and cloth. One continuous take from a single camera, and everyone keeps one steady face, build and outfit',
     ...voices, ...says,
-    lines.length ? 'Only these lines are spoken, once each, in this order, word for word, by the character named. No subtitles. Sound: natural ambience and effects under the voices. No music, no narrator' : sound ? 'Sound: natural ambience and effects for the action only. No music, no speech' : '',
+    lines.length ? 'Only these lines are spoken, once each, in this order, word for word, by the character named. After the last line all lips close and the feeling stays on the face to the final frame. No subtitles. Sound: natural ambience and effects under the voices. No music, no narrator' : sound ? 'Sound: natural ambience and effects for the action only. No music, no speech' : '',
   ].filter(Boolean).join('.\n');
 }

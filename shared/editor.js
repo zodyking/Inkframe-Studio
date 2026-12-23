@@ -2,6 +2,7 @@
 // output presets, captions (on-screen transcript), titles, transitions and cut operations.
 import { signatureHex } from './palette.js';
 import { timeline, lineLength, fitDurations, MIN_SHOT } from './director.js';
+import { splitTurns } from './grammar.js';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 
@@ -178,6 +179,8 @@ export function applyOp(data, op) {
       d.scenes[at[0]].shots.splice(at[1], 1, { ...f, duration: cutAt, dialogue: a }, second);
       d._last = second.id; break;
     }
+    // A shot where several people talk becomes one shot per turn.
+    case 'split_turns': { const at = locate(d.scenes, op.shot); if (at) d.scenes[at[0]].shots.splice(at[1], 1, ...splitTurns(d.scenes[at[0]].shots[at[1]], (id) => op.names?.[id])); break; }
     case 'set_line': if (op.id) { d.scenes = d.scenes.map((s) => ({ ...s, shots: s.shots.map((f) => ((f.dialogue || []).some((l) => l.id === op.id) ? { ...f, dialogue: f.dialogue.map((l) => (l.id === op.id ? { ...l, ...op.set } : l)) } : f)) })); break; }
       d.scenes = mapShot(d.scenes, op.shot, (f) => ({ ...f, dialogue: (f.dialogue || []).map((l, i) => (i === op.line ? { ...l, ...op.set } : l)) })); break;
     case 'add_line': d.scenes = mapShot(d.scenes, op.shot, (f) => { const ls = [...(f.dialogue || [])], l = { id: uid(), kind: 'speech', speaker: '', text: '', ...(op.set || op.line_data || {}) }; ls.splice(Number.isInteger(op.line) ? op.line : ls.length, 0, l); return { ...f, dialogue: ls }; }); break;
@@ -236,7 +239,7 @@ export function applyOps(data, ops) {
 
 // ---------- Merging work that lands while the cut is being edited ----------
 // Media the AI attached between two versions (base -> theirs), laid over mine by shot, line and cue id.
-const MEDIA = ['image', 'video', 'takes', 'audio', 'seconds', 'timed', 'spoken', 'drawn', 'filmed', 'by', 'plate'];
+const MEDIA = ['image', 'video', 'takes', 'audio', 'seconds', 'timed', 'spoken', 'drawn', 'filmed', 'by', 'plate', 'check', 'reels'];
 const kids = (d) => [...(d?.scenes || []).flatMap((s) => s.shots || []), ...(d?.pages || []).flatMap((p) => p.panels || [])];
 const parts = (d) => [...(d?.scenes || []), ...kids(d), ...kids(d).flatMap((f) => f.dialogue || []), ...(d?.cues || [])].filter((x) => x?.id);
 export function carryMedia(base, theirs, mine) {

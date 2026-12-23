@@ -11,6 +11,7 @@ import { RefField } from '../ui/fields.jsx';
 import { OutfitSelect } from './Uniforms.jsx';
 import { portraitOf } from './Record.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { useNarrator } from '../lib/narrator.js';
 import { JobBar } from '../ui/Tasks.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -42,7 +43,8 @@ export function FrameInspector({ e, path, frame, scene, onChange, onVoice, mediu
   );
 }
 
-export function CastEditor({ cast, onChange }) {
+// carried: what each person has with them when the shot starts, from this shot or an earlier one. Leave out for manga.
+export function CastEditor({ cast, onChange, carried }) {
   const { byType, ents } = useStudio();
   const m = useMenu();
   const chars = (byType.character || []).map((c) => ({ id: c.id, label: c.name, hint: c.data.role }));
@@ -62,6 +64,7 @@ export function CastEditor({ cast, onChange }) {
               <OutfitSelect ch={ch} value={c.outfit} onChange={(v) => setC(i, 'outfit', v)} />
               {ch.data.forms?.length > 0 && <select className="sel" value={c.form || ''} onChange={(ev) => setC(i, 'form', ev.target.value)}><option value="">Base form</option>{ch.data.forms.map((o) => <option key={o.id}>{o.name}</option>)}</select>}
             </div>}
+            {carried && <div className="row" style={{ marginTop: 8 }}><input className="inp sp" value={c.holds ?? ''} placeholder={carried[c.id] ? `Still has ${carried[c.id]}` : 'Carrying'} aria-label={`What ${ch.name} is carrying`} onChange={(ev) => setC(i, 'holds', ev.target.value || undefined)} />{carried[c.id] && c.holds === undefined && <button className="btn sm" onClick={() => setC(i, 'holds', '')}>Put down</button>}{c.holds === '' && <button className="btn sm" onClick={() => setC(i, 'holds', undefined)}>Pick back up</button>}</div>}
             {ch.data.abilities?.length > 0 && <div className="row wrap" style={{ marginTop: 8, gap: 4 }}>{ch.data.abilities.map((a) => {
               const on = (c.abilities || []).includes(a.name);
               return <span key={a.id} className={'chip click' + (on ? ' acc' : '')} onClick={() => setC(i, 'abilities', on ? c.abilities.filter((x) => x !== a.name) : [...(c.abilities || []), a.name])}>{a.name}</span>;
@@ -75,16 +78,16 @@ export function CastEditor({ cast, onChange }) {
 }
 
 const KINDS = ['speech', 'thought', 'caption', 'sfx'];
-export function DialogueEditor({ lines, cast, medium, onChange, onVoice }) {
+export function DialogueEditor({ lines, cast, medium, onChange, onVoice, reads }) {
   const jobs = useJobs();
   const { ents, byType, sid, toast } = useStudio();
-  const voiceOn = useConnected('voice');
+  const narrator = useNarrator();
   const [busy, setBusy] = useState(null);
   const speakers = cast.length ? cast.map((c) => ents[c.id]).filter(Boolean) : byType.character || [];
   const setL = (i, k, v) => onChange(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const voice = async (i) => {
     const l = lines[i]; setBusy(i);
-    try { const a = await jobs.run('voice', { text: l.text, character: l.speaker, direction: l.direction }); if (onVoice && l.id) onVoice(l.id, a.id); else setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
+    try { const a = await jobs.run('voice', { text: l.text, direction: l.direction }); if (onVoice && l.id) onVoice(l.id, a.id); else setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
     catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
   };
   return (
@@ -102,7 +105,7 @@ export function DialogueEditor({ lines, cast, medium, onChange, onVoice }) {
             {medium === 'anime' && <div className="row" style={{ marginTop: 6 }}>
               <input className="inp" value={l.direction || ''} onChange={(ev) => setL(i, 'direction', ev.target.value)} placeholder="Delivery — e.g. whispering, afraid" />
               {l.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(l.audio)).play()} title="Play"><Play size={13} /></button>}
-              {voiceOn && l.text && <button className="btn sm ai-btn" disabled={busy === i} onClick={() => voice(i)} title="Generate voice">{busy === i ? <Spinner /> : <Mic size={13} />}</button>}
+              {narrator?.ready && l.text && reads?.(l) && <button className="btn sm ai-btn" disabled={busy === i} onClick={() => voice(i)} title="Read by the narrator" aria-label="Read by the narrator">{busy === i ? <Spinner /> : <Mic size={13} />}</button>}
             </div>}
           </div>
         ))}
