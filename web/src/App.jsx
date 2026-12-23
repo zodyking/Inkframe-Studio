@@ -122,7 +122,7 @@ function Shell() {
           <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
-        <div className={'body' + (full || view === 'story' ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
+        <div className={'body' + (full || view === 'story' || (view === 'world' && !rec) ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       <Boundary><DraftHost key={route.sid} /></Boundary>

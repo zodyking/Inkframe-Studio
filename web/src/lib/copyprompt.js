@@ -1,7 +1,7 @@
 // Without an image service, the prompt goes to the clipboard (with its reference picture) for use in ChatGPT.
 import { api, assetUrl } from './api.js';
 
-async function copyWithImage(text, url) {
+export async function copyWithImage(text, url) {
   let png = await (await fetch(url)).blob();
   if (png.type !== 'image/png') {
     const bmp = await createImageBitmap(png), c = document.createElement('canvas');
@@ -10,8 +10,6 @@ async function copyWithImage(text, url) {
   }
   await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'image/png': png })]);
 }
-
-// Force a transparent, trimmed PNG for character art (generated or imported).
 
 // Returns what to tell the user.
 export async function copyPrompt(sid, body, data, views = data?.views || []) {

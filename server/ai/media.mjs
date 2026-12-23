@@ -12,6 +12,7 @@ import { relationChoices } from '../../shared/relations.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob, uniformJob } from '../../shared/itemprompt.js';
 import { wardrobeText, WARDROBE_RULE, dutyUniform, givenTo, rankChoices, rankKeys } from '../../shared/uniforms.js';
+import { mockupPrompt, mockupRefs } from '../../shared/world.js';
 import { traitRule } from '../../shared/kin.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { labelledRefs, gridPrompt } from '../../shared/shots.js';
@@ -57,7 +58,8 @@ const carried = (e, scene, f) => ({ plate: plateOf(e, scene), follows: linkedTo(
 const sceneOf = (e, f) => (e.type === 'episode' ? (e.data.scenes || []).find((s) => (s.shots || []).includes(f)) : null);
 
 // Build the image prompt + refs for any target. Used by preview (no spend) and generation.
-export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brief, notes, outfit, guide }) {
+// place, view, time: one scene of a location (by id), or a view of it at an hour.
+export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brief, notes, outfit, guide, place, view, time }) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
@@ -77,18 +79,24 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
     ({ prompt, refs, aspect, transparent } = uniformJob(e, g, series, { brief, notes }));
   } else if (e.type === 'item') {
     ({ prompt, refs, aspect, transparent } = itemJob(e, g, series, { brief, notes }));
+  } else if (e.type === 'location') {
+    const spot = part ? part.item : (e.data.scenes || []).find((x) => x.id === place);
+    if (place && !spot) throw new Error('That scene was deleted');
+    prompt = mockupPrompt(g, { series, loc: e, scene: spot, view, time });
+    refs = mockupRefs(g, e, { scene: spot });
+    aspect = '16:9';
   } else {
     const look = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
-    const kind = e.type === 'location' ? `establishing shot of ${e.name}, ${e.data.kind || 'place'}, environment concept art, no characters` : e.type === 'item' ? `prop design of ${e.name}, isolated object` : `concept art of ${e.name}`;
+    const kind = e.type === 'item' ? `prop design of ${e.name}, isolated object` : `concept art of ${e.name}`;
     prompt = [kind, s.artStyle || 'anime background art, painterly', look].join('\n');
-    aspect = e.type === 'location' || e.type === 'world' ? '16:9' : '1:1';
+    aspect = e.type === 'world' ? '16:9' : '1:1';
   }
   if (extra) prompt += `\n${extra}`;
   if (notes && !['character', 'item', 'uniform'].includes(e.type)) prompt += `\n${designNotes(notes)}`;
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
-const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : args.part || ['item', 'uniform'].includes(e?.type) ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
+const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : e?.type === 'location' ? 'imageWorld' : args.part || ['item', 'uniform'].includes(e?.type) ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
 export async function generateFor(sid, args, signal, task) {
   task ||= imageTask(Entities.get(args.id), args);
   const frameId = args.frame && (args.frameId || framePath(Entities.get(args.id), args.frame)?.id);
@@ -133,7 +141,7 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
 export async function drawPlate(sid, { id, scene, empty }, signal) {
   const g = graphOf(sid), e = g[id], s = e?.data.scenes?.find((x) => x.id === scene);
   if (!s) throw new Error('That scene was deleted');
-  const look = e.data.scenes.find((x) => x.plate && x.id !== scene)?.plate, loc = refImages(g, { location: s.location })[0];
+  const look = e.data.scenes.find((x) => x.plate && x.id !== scene)?.plate, loc = refImages(g, { location: s.location, time: s.time, summary: s.summary })[0];
   const refs = [loc && { asset: loc, note: `the setting, ${g[s.location].name}. Keep its architecture and palette` }, look && { asset: look, note: 'another set of this episode. Match only how it is drawn, never its place or light' }].filter(Boolean);
   const prompt = optimizePrompt(platePrompt(g, { series: Series.get(sid), e, scene: s })).text + (empty ? '\nMost important in this take: a deserted place, only architecture, ground, objects and sky' : ''), rt = await engineFor(e, 'image');
   const r = await image({ task: 'imageShot', ...(rt || {}), prompt, refs: refData(refs), aspect: '16:9', signal });
@@ -144,7 +152,7 @@ export async function drawPlate(sid, { id, scene, empty }, signal) {
   return { ok: true, asset: asset.id, cost: r.cost };
 }
 
-export function attach({ id, slot, frame, frameId, part, drawn, by }, assetId) {
+export function attach({ id, slot, frame, frameId, part, drawn, by, place, view, time }, assetId) {
   const e = Entities.get(id); if (!e) return; const d = structuredClone(e.data);
   if (part) return; // list item images are placed by the editor, which holds the unsaved list
   if (frame) { const f = framePath({ ...e, data: d }, frame, frameId); if (!f) return; f.image = assetId; f.takes = [...(f.takes || []), assetId].slice(-12); if (drawn) f.drawn = drawn; else delete f.drawn; if (by) f.by = by; else delete f.by; }
@@ -152,7 +160,10 @@ export function attach({ id, slot, frame, frameId, part, drawn, by }, assetId) {
     const slotName = slot || 'Front';
     d.views = (d.views || []).filter((v) => v.slot !== slotName);
     d.views.push({ slot: slotName, asset: assetId });
-  } else d.images = [...(d.images || []), { asset: assetId }];
+  } else if (place) { // newest take first; it is the one shown and used
+    const at = (d.scenes || []).find((x) => x.id === place); if (!at) return;
+    at.image = [{ asset: assetId }, ...(at.image || [])].slice(0, 8);
+  } else d.images = [...(d.images || []), { asset: assetId, ...(view ? { view } : {}), ...(time ? { time } : {}) }];
   Entities.update(id, { data: d }, { source: 'ai' });
 }
 
@@ -455,10 +466,11 @@ function resolveNames(sid, kind, out, type, cur = {}) {
   // section
   const fix = {};
   for (const [k, v] of Object.entries(out && typeof out === 'object' && !Array.isArray(out) ? out : {})) {
-    if (Array.isArray(v)) fix[k] = v.map((it) => (it && typeof it === 'object' && !it.hex ? { id: it.id || uid(), ...it, ...(it.target ? { target: find('character', it.target) || it.target } : {}) } : it));
+    if (Array.isArray(v)) fix[k] = v.map((it) => (it && typeof it === 'object' && !it.hex ? { id: it.id || uid(), ...it, ...(it.target ? { target: find(type === 'location' ? 'location' : 'character', it.target) || it.target } : {}) } : it));
     else fix[k] = v;
   }
   if (fix.relations) fix.relations = [].concat(fix.relations).filter((r) => all.some((x) => x.id === r?.target && x.type === 'character'));
+  if (fix.ties) fix.ties = [].concat(fix.ties).filter((r) => g[r?.target]?.type === 'location');
   if (type === 'faction' && typeof fix.parent === 'string') fix.parent = find('faction', fix.parent) || '';
   for (const k of ['origin', 'base', ...(type === 'faction' ? [] : ['parent'])]) if (typeof fix[k] === 'string') fix[k] = find('location', fix[k]) || '';
   for (const k of ['leader', 'owner', 'ruler']) if (typeof fix[k] === 'string') fix[k] = find('character', fix[k]) || '';

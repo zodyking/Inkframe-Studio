@@ -1,285 +1,239 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Globe, Shuffle, Upload, MapPin, ChevronRight, ChevronDown, ExternalLink, Sparkles, Trash2, MousePointer2, PenTool, SlidersHorizontal, MoreHorizontal, Layers, Wand2, Grid2x2, RefreshCw, X, Check } from 'lucide-react';
-import { fieldOf } from '@shared/schema.js';
+// The world workspace: the tree of places, the map with its tools, and the place being worked on.
+import './world.css';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Check, ChevronDown, ChevronRight, Clapperboard, Copy, Ellipsis, Globe, Grid2x2, Images, Layers, Map as MapIcon, MapPin, PanelLeft, PenLine, Plus, RefreshCw, ScanText, Search, Shuffle, SlidersHorizontal, Sparkles, Trash2, Upload, Wand2, X, Minus, ExternalLink } from 'lucide-react';
+import { GEO, artOf, geoOf, inWorld, isInside, isWritten, mapsOf, ringsOf, worldState } from '@shared/world.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
-import { api, assetUrl } from '../lib/api.js';
-import { renderMap, landMaskUrl, toLand, STYLES, SHAPES, CLIMATES, DEFAULTS } from '../lib/mapgen.js';
-import { isRegion, colorOf, REGION_COLORS, REGION_KINDS, divide, regionAt, centroid, contains, ancestors, area } from '../lib/regions.js';
-import { SmartText } from '../ui/SmartText.jsx';
-import { Modal, Spinner, useAsync, AutoText, Confirm, Menu, useMenu } from '../ui/kit.jsx';
-import { FieldInput } from '../ui/fields.jsx';
-import { TypeIcon } from '../ui/icons.jsx';
-import { portraitOf } from './Record.jsx';
-import { useJobs } from '../lib/jobs.jsx';
+import { useJobs, LIVE } from '../lib/jobs.jsx';
+import { api } from '../lib/api.js';
+import { toLand, STYLES, SHAPES, CLIMATES, DEFAULTS } from '../lib/mapgen.js';
+import { isRegion, colorOf, REGION_COLORS, divide, regionAt, contains, ancestors } from '../lib/regions.js';
+import { fitted, halve, heart, join, paint, pick, pixelsOf, traceAll, useAspect } from '../lib/atlas.js';
+import { Confirm, Menu, Modal, Spinner, useAsync, useMenu } from '../ui/kit.jsx';
 import { DraftSlot } from '../ui/Draft.jsx';
+import { SmartText } from '../ui/SmartText.jsx';
+import MapCanvas from './WorldMap.jsx';
+import { ImportMap, ReadMap, MapReview } from './WorldImport.jsx';
+import { Place, SceneCard } from './WorldPlace.jsx';
+import { rand } from './WorldGenerate.jsx';
 
-const rand = () => Math.floor(Math.random() * 1e6);
-const inWorld = (l, wid, ents) => { let c = l, n = 0; while (c && n++ < 20) { if (c.data.world === wid) return true; if (c.data.world) return false; c = ents[c.data.parent]; } return false; };
-const pt = ([x, y]) => `${(x * 1000).toFixed(1)},${(y * 1000).toFixed(1)}`;
-const labelAt = (l) => (l.data.area?.length ? (l.data.pin && contains(l.data.area, l.data.pin) ? l.data.pin : centroid(l.data.area)) : l.data.pin);
+const keep = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const isPicture = (f) => f?.type.startsWith('image/');
 
 export default function World() {
-  const { byType, create, nav, sid } = useStudio();
-  const worlds = byType.world || [];
-  const [wid, setWid] = useState(() => localStorage.getItem('ink.world.' + sid));
-  const world = worlds.find((w) => w.id === wid) || worlds[0];
+  const { byType, create, sid } = useStudio(), worlds = byType.world || [];
+  const [wid, setWid] = useState(() => localStorage.getItem('ink.world.' + sid)), world = worlds.find((w) => w.id === wid) || worlds[0];
   useEffect(() => { if (world) localStorage.setItem('ink.world.' + sid, world.id); }, [world, sid]);
-  const { ask } = useJobs();
-  if (!world) return (
-    <div className="page"><div className="empty"><div className="ico"><Globe size={28} /></div><h3>Build your first world</h3>
-      <button className="btn pri" style={{ marginTop: 14 }} onClick={async () => { const w = await create('world', 'New world'); setWid(w.id); }}><Plus size={16} />New world</button></div></div>
-  );
-  return (
-    <div className="page" style={{ maxWidth: 1600 }}>
-      <div className="page-h">
-        <h1>World</h1>
-        <div className="seg">{worlds.map((w) => <button key={w.id} className={w.id === world.id ? 'on' : ''} onClick={() => setWid(w.id)}><Globe size={14} />{w.name}</button>)}</div>
-        <button className="btn ghost sm icon" title="New world" onClick={async () => { const w = await create('world', `World ${worlds.length + 1}`); setWid(w.id); }}><Plus size={15} /></button>
-        <span className="sp" />
-        <button className="btn" onClick={() => nav('world', world.id)}><ExternalLink size={15} />Details</button>
-        <DraftSlot slot={`world:${world.id}`}><button className="btn pri" onClick={() => ask({ kind: 'worldplan', args: { world: world.id } })}><Sparkles size={16} />Generate</button></DraftSlot>
-      </div>
-      <Builder key={world.id} world={world} onGenerate={() => ask({ kind: 'worldplan', args: { world: world.id } })} />
-    </div>
-  );
+  const add = async () => setWid((await create('world', worlds.length ? `World ${worlds.length + 1}` : 'New world')).id);
+  if (!world) return <div className="wd-start"><Globe size={34} /><h2>Build your first world</h2><button className="btn pri" onClick={add}><Plus size={16} />New world</button></div>;
+  return <Workspace key={world.id} world={world} worlds={worlds} setWid={setWid} addWorld={add} />;
 }
 
-function useMap(world) {
-  const { byType, create, update } = useStudio();
-  const map = (byType.map || []).find((m) => m.data.world === world.id);
-  const save = async (data) => { if (map) update(map.id, (m) => ({ ...m, data: { ...data, world: world.id } })); else await create('map', world.name, { world: world.id, ...data }); };
-  return [map, save];
-}
-
-function Builder({ world, onGenerate }) {
-  const { byType, ents, setField, update, create, remove } = useStudio();
-  const [map, saveMap] = useMap(world);
-  const locs = (byType.location || []).filter((l) => inWorld(l, world.id, ents));
-  const regions = locs.filter(isRegion);
-  const [sel, setSel] = useState(null);
-  const [tool, setTool] = useState('select');
-  const [draft, setDraft] = useState([]);
-  const [terrain, setTerrain] = useState(false);
-  const [layers, setLayers] = useState(() => JSON.parse(localStorage.getItem('ink.layers') || '{"borders":true,"labels":true,"pins":true}'));
-  const [confirm, setConfirm] = useState(null);
+function Workspace({ world, worlds, setWid, addWorld }) {
+  const { byType, ents, update, create, remove, sid, toast } = useStudio(), jobs = useJobs(), canWrite = useConnected('text');
+  const maps = mapsOf(world.id, ents), [mapId, setMapId] = useState(() => sessionStorage.getItem('ink.map.' + world.id)), map = maps.find((m) => m.id === mapId) || maps[0];
+  const locs = useMemo(() => (byType.location || []).filter((l) => inWorld(l, world.id, ents)), [byType.location, ents, world.id]);
+  const [sel, setSel0] = useState(() => sessionStorage.getItem('ink.place.' + world.id)), l = ents[sel] && inWorld(ents[sel], world.id, ents) ? ents[sel] : null;
+  const [view, setView] = useState('map'), [tab, setTab] = useState('about'), [tool, setTool] = useState('select'), [redrawing, setRedrawing] = useState(''), [fresh, setFresh] = useState(''), [tree, setTree] = useState(() => keep('ink.tree', true));
+  const [opts, setOpts0] = useState({ size: 0.04, tol: 26, erase: false, water: false }), setOpts = useCallback((o) => setOpts0((x) => ({ ...x, ...o })), []);
+  const [layers, setLayers] = useState(() => ({ borders: true, labels: true, pins: true, ties: false, printed: false, ...keep('ink.layers', {}) }));
+  const [confirm, setConfirm] = useState(null), [terrain, setTerrain] = useState(false), [busy, setBusy] = useState(''), [incoming, setIncoming] = useState(null), [reading, setReading] = useState(null), [plan, setPlan] = useState(null), [batch, setBatch] = useState('');
+  const [hist, setHist] = useState({ done: [], undone: [] }), cam = useRef(), file = useRef(), want = useRef({});
   useEffect(() => localStorage.setItem('ink.layers', JSON.stringify(layers)), [layers]);
-  const selected = ents[sel] && inWorld(ents[sel], world.id, ents) ? ents[sel] : null;
-  const proc = map && !map.data.image ? { ...DEFAULTS, ...map.data.procedural } : null;
-  const onLand = (p) => (proc ? toLand(proc, p) : p);
+  useEffect(() => localStorage.setItem('ink.tree', JSON.stringify(tree)), [tree]);
+  useEffect(() => { sessionStorage.setItem('ink.place.' + world.id, sel || ''); }, [sel, world.id]);
+  useEffect(() => { sessionStorage.setItem('ink.map.' + world.id, map?.id || ''); setTool('select'); }, [map?.id, world.id]);
+  const setSel = useCallback((id) => { setSel0(id); setFresh(''); }, []);
 
-  const finishDraw = async (pts) => {
-    setDraft([]);
-    if (pts.length < 3) return;
-    const poly = pts.map((p) => [+p.x.toFixed(4), +p.y.toFixed(4)]);
-    const c = centroid(poly);
-    if (selected && isRegion(selected)) { update(selected.id, (e) => ({ ...e, data: { ...e.data, area: poly, pin: e.data.pin && contains(poly, e.data.pin) ? e.data.pin : c, color: e.data.color || colorOf(e) } })); }
-    else {
-      const parent = regionAt(regions, c, ents);
-      const e = await create('location', parent ? 'New province' : 'New nation', { kind: parent ? 'Province' : 'Nation', ...(parent ? { parent: parent.id } : { world: world.id }), area: poly, pin: c, color: REGION_COLORS[regions.length % REGION_COLORS.length] });
-      setSel(e.id);
-    }
-    setTool('select');
+  // ---------- What this map shows ----------
+  const of = map?.data.of, aspect = useAspect(map), proc = map && !map.data.image ? { ...DEFAULTS, ...map.data.procedural } : null;
+  // A map of one place has its own pins and borders, so its places are seen through them.
+  const seen = useMemo(() => {
+    if (!of) return ents;
+    return Object.fromEntries(Object.entries(ents).map(([id, e]) => (e.type !== 'location' ? [id, e] : [id, { ...e, data: { ...e.data, ...Object.fromEntries(GEO.map((k) => [k, undefined])), ...geoOf(map, e) } }])));
+  }, [ents, of, map]);
+  const shown = useMemo(() => locs.filter((x) => !of || isInside(x, of, ents)).map((x) => seen[x.id]), [locs, of, ents, seen]);
+  const regions = shown.filter(isRegion), places = shown.filter((x) => !isRegion(x)), me = l && shown.find((x) => x.id === l.id), onLand = (p) => (proc ? toLand(proc, p) : p);
+  // Drawing and tracing fill in the region in hand while it has no border, or redraw it when asked to; otherwise they make a new one.
+  const drawFor = me && isRegion(me) && (!me.data.area?.length || redrawing === me.id) ? me : null;
+  useEffect(() => { if (tool === 'select') setRedrawing(''); }, [tool]);
+  const top = regions.filter((r) => !regions.some((x) => x.id === r.data.parent));
+
+  // ---------- Changing pins and borders, with undo ----------
+  const write = (mid, geo) => {
+    const m = ents[mid] || map;
+    if (m.data.of) return update(mid, (e) => { const p = { ...e.data.places }; for (const [id, g] of Object.entries(geo)) p[id] = { ...p[id], ...g }; return { ...e, data: { ...e.data, places: p } }; });
+    for (const [id, g] of Object.entries(geo)) update(id, (e) => ({ ...e, data: { ...e.data, ...g } }));
   };
-  const dropPin = async (id, p) => {
-    const l = ents[id];
-    const host = regionAt(regions.filter((r) => r.id !== id && !ancestors(r, ents).includes(id)), p, ents);
-    update(id, (e) => ({ ...e, data: { ...e.data, pin: p, ...(!e.data.parent && host && !isRegion(l) ? { parent: host.id, world: undefined } : {}) } }));
+  const setGeo = (geo, made) => {
+    const full = Object.fromEntries(Object.entries(geo).map(([id, g]) => { const x = { ...g }; if (x.area?.length && !('pin' in x)) { const pin = seen[id]?.data.pin; if (!pin || !ringsOf(x).some((r) => contains(r, pin))) x.pin = heart(x.area, aspect); } return [id, x]; }));
+    const before = Object.fromEntries(Object.entries(full).map(([id, g]) => [id, Object.fromEntries(Object.keys(g).map((k) => [k, seen[id]?.data[k]]))]));
+    write(map.id, full); setHist((h) => ({ done: [...h.done, { map: map.id, before, after: full, made }].slice(-60), undone: [] }));
   };
-  const addPlace = async (p) => {
-    const host = regionAt(regions, p, ents);
-    const e = await create('location', 'New place', { kind: 'City', ...(host ? { parent: host.id } : { world: world.id }), pin: p });
-    setSel(e.id); setTool('select');
+  const undo = useCallback(() => {
+    const e = hist.done.at(-1); if (!e) return;
+    write(e.map, e.before); if (e.made && ents[e.made]) { if (sel === e.made) setSel(null); remove(e.made, true); }
+    setHist((h) => ({ done: h.done.slice(0, -1), undone: e.made ? [] : [...h.undone, e] }));
+  }, [hist, ents, sel, map]);
+  const redo = useCallback(() => { const e = hist.undone.at(-1); if (!e) return; write(e.map, e.after); setHist((h) => ({ done: [...h.done, e], undone: h.undone.slice(0, -1) })); }, [hist, ents, map]);
+  const makeRegion = async (geo, name) => {
+    const at = heart(geo.area, aspect), host = regionAt(regions, at, seen), up = host?.id || of;
+    const e = await create('location', name || (up ? 'New province' : 'New nation'), { kind: up ? 'Province' : 'Nation', ...(up ? { parent: up } : { world: world.id }), color: REGION_COLORS[regions.length % REGION_COLORS.length] });
+    setGeo({ [e.id]: { ...geo, pin: at } }, e.id); setSel0(e.id); setFresh(e.id); setTab('about'); return e;
   };
-  const autoBorders = (parent) => {
-    const sibs = regions.filter((r) => (parent ? r.data.parent === parent.id : !regions.some((x) => x.id === r.data.parent)) && r.data.pin);
-    if (sibs.length < 2) return;
-    const go = () => { for (const r of divide(sibs.map((s) => ({ id: s.id, pin: parent ? s.data.pin : onLand(s.data.pin) })), parent?.data.area, (proc?.seed || 1) + (parent ? 7 : 0))) update(r.id, (e) => ({ ...e, data: { ...e.data, area: r.area, color: e.data.color || colorOf(e) } })); };
-    if (sibs.some((s) => s.data.area?.length)) setConfirm({ title: 'Redraw these borders?', body: `${sibs.map((s) => s.name).join(', ')} get new borders from their pins.`, ok: 'Redraw', run: go });
-    else go();
+  const shape = (geo) => (drawFor ? setGeo({ [drawFor.id]: geo }) : makeRegion(geo));
+  // Slow work on pixels: let the label paint first.
+  const slow = async (text, fn) => { setBusy(text); await new Promise((ok) => setTimeout(ok, 30)); try { await fn(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); } };
+  const siblings = (id) => regions.filter((x) => x.id !== id && !isInside(x, id, ents) && !isInside(seen[id], x.id, ents)); // neighbors, not what lies around or within
+  const on = {
+    draw: (pts) => { const ring = pts, id = drawFor?.id || ''; const up = id ? null : regionAt(regions, heart(ring, aspect), seen); const g = fitted(id ? siblings(id) : up ? regions.filter((r) => r.data.parent === up.id) : top.filter((r) => !contains(ring, r.data.pin || { x: -1, y: -1 })), id, [ring], aspect); if (!g.area) return toast('That ground belongs to another region already', 'warn'); shape(g); setTool('select'); },
+    paint: (path, erase, size) => {
+      const id = me && isRegion(me) ? me.id : ''; if (!id && erase) return;
+      const out = paint(id ? [...siblings(id), seen[id]] : top, id || 'new', path, size, { aspect, erase });
+      if (id) return setGeo(out);
+      const { new: mine, ...rest } = out; if (!mine?.area) return;
+      makeRegion(mine).then(() => { if (Object.keys(rest).length) setGeo(rest); });
+    },
+    shape: setGeo,
+    pin: (id, p) => { const r = isRegion(ents[id]) ? null : regionAt(regions, p, seen); setGeo({ [id]: { pin: p } }); if (r && !ents[id].data.parent) update(id, (e) => ({ ...e, data: { ...e.data, parent: r.id, world: undefined } })); },
+    add: async (p) => {
+      if (me && !isRegion(me) && !me.data.pin) { on.pin(me.id, p); return setTool('select'); }
+      const up = regionAt(regions, p, seen)?.id || of, e = await create('location', 'New place', { kind: of ? 'Landmark' : 'City', ...(up ? { parent: up } : { world: world.id }) });
+      setGeo({ [e.id]: { pin: p } }, e.id); setSel0(e.id); setFresh(e.id); setTab('about'); setTool('select');
+    },
+    wand: (p) => slow('Tracing', async () => { const id = drawFor?.id || '', img = await pixelsOf(map, proc), g = pick(img, p, opts.tol, id ? siblings(id) : top.filter((r) => !ringsOf(r.data).some((x) => contains(x, p))), id); if (!g?.area) return toast('No closed area there. Try a different spot or tolerance.', 'warn'); await shape(g); }),
+    water: (p, i) => update(map.id, (m) => ({ ...m, data: { ...m.data, water: i == null ? [...(m.data.water || []), p] : (m.data.water || []).filter((_, j) => j !== i) } })),
+    split: async (path) => {
+      const two = halve([seen[me.id]], me.id, path, aspect); if (!two) return toast('Draw the line all the way across', 'warn');
+      const [a, b] = two, pin = me.data.pin, first = pin && ringsOf(b).some((r) => contains(r, pin)) ? [b, a] : [a, b];
+      const e = await create('location', `${me.name} (new)`, { kind: me.data.kind || 'Province', ...(me.data.parent ? { parent: me.data.parent } : { world: world.id }), color: REGION_COLORS[(REGION_COLORS.indexOf(colorOf(me)) + 5) % REGION_COLORS.length] });
+      setGeo({ [me.id]: first[0], [e.id]: { ...first[1], pin: heart(first[1].area, aspect) } }, e.id); setSel0(e.id); setFresh(e.id); setTool('select');
+    },
   };
+  // Every border at once: traced from the picture, or drawn between the pins on generated terrain.
+  const borders = (parent) => {
+    const sibs = regions.filter((r) => (parent ? r.data.parent === parent.id : top.includes(r)) && r.data.pin && r.data.kind !== 'Ocean'), inside = parent ? ringsOf(seen[parent.id].data) : undefined;
+    if (!sibs.length || (parent && sibs.length < 2)) return toast('Add regions with a pin first', 'warn');
+    const go = () => slow('Tracing borders', async () => {
+      if (proc) return setGeo(Object.fromEntries(divide(sibs.map((s) => ({ id: s.id, pin: parent ? s.data.pin : onLand(s.data.pin) })), inside?.[0], (proc.seed || 1) + (parent ? 7 : 0)).map((r) => [r.id, { area: r.area, islands: undefined }])));
+      const water = [...(map.data.water || []), ...regions.filter((r) => r.data.kind === 'Ocean' && r.data.pin).map((r) => r.data.pin)];
+      const got = Object.entries(traceAll(await pixelsOf(map, proc), sibs.map((s) => ({ id: s.id, points: [s.data.pin] })), { water, inside })).filter(([, g]) => g.area);
+      if (!got.length) return toast('No borders found. Mark the sea, then try again.', 'warn');
+      setGeo(Object.fromEntries(got));
+    });
+    if (sibs.some((s) => s.data.area?.length)) setConfirm({ title: 'Redraw these borders?', body: sibs.map((s) => s.name).join(', '), ok: 'Redraw', run: go }); else go();
+  };
+  const merge = (into) => setConfirm({ title: `Merge ${me.name} into ${ents[into].name}?`, body: `${ents[into].name} takes its land and the places inside it. ${me.name} is deleted.`, ok: 'Merge', run: () => {
+    const g = join(me, seen[into], aspect); setGeo({ [into]: g });
+    for (const k of locs.filter((x) => x.data.parent === me.id)) update(k.id, (e) => ({ ...e, data: { ...e.data, parent: into === k.id ? undefined : into, world: undefined } }));
+    remove(me.id); setSel(into);
+  } });
+  const drop = () => setConfirm({ title: `Delete ${l.name}?`, body: 'Places inside it stay.', ok: 'Delete', run: () => { const up = l.data.parent; for (const k of locs.filter((x) => x.data.parent === l.id)) update(k.id, (e) => ({ ...e, data: { ...e.data, parent: up || undefined, world: up ? undefined : world.id } })); remove(l.id); setSel(null); } });
+  const blank = Object.fromEntries(GEO.map((k) => [k, undefined]));
+  const addPlace = async (kind, parent) => { const region = kind === 'Nation' || kind === 'Province', e = await create('location', region ? `New ${kind.toLowerCase()}` : 'New place', { kind, ...(parent ? { parent } : { world: world.id }), ...(region ? { color: REGION_COLORS[regions.length % REGION_COLORS.length] } : {}) }); setSel0(e.id); setFresh(e.id); setTab('about'); };
+  const move = (id, to) => { if (id === to || (to && isInside(ents[to], id, ents))) return; update(id, (e) => ({ ...e, data: { ...e.data, parent: to || undefined, world: to ? undefined : world.id } })); };
+
+  // ---------- Bringing pictures in ----------
+  const choose = (w = {}) => { want.current = w; file.current.click(); };
+  useEffect(() => {
+    const f = (e) => { if (e.target.closest?.('input,textarea,[contenteditable=true],.overlay')) return; const p = [...(e.clipboardData?.files || [])].find(isPicture); if (p) { e.preventDefault(); setIncoming({ file: p }); } };
+    addEventListener('paste', f); return () => removeEventListener('paste', f);
+  }, []);
+  const dropFile = { onDragOver: (e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }, onDrop: (e) => { const p = [...e.dataTransfer.files].find(isPicture); if (p) { e.preventDefault(); setIncoming({ file: p }); } } };
+  const openMap = () => { const m = maps.find((x) => x.data.of === l.id); if (m) { setMapId(m.id); setView('map'); } else choose({ of: l.id }); };
+  const generate = () => jobs.ask({ kind: 'worldplan', args: { world: world.id } });
+
+  // ---------- Where the work stands ----------
+  const st = worldState(world.id, ents), live = Object.values(jobs.jobs).find((j) => LIVE(j) && ['places', 'mockups'].includes(j.kind) && j.sid === sid);
+  const steps = [
+    { id: 'map', label: 'Map', done: st.map, go: () => setView('map') },
+    { id: 'places', label: 'Places', n: st.places || '', done: st.places > 1, go: () => { setView('map'); if (map?.data.image) setReading({}); } },
+    { id: 'written', label: 'Written', n: st.places ? `${st.written}/${st.places}` : '', done: st.places > 1 && st.written >= st.places, go: () => setBatch('write') },
+    { id: 'drawn', label: 'Drawn', n: st.places ? `${st.drawn}/${st.places}` : '', done: st.places > 1 && st.drawn >= st.places, go: () => setBatch('draw') },
+    { id: 'story', label: 'Story', done: !!(byType.chapter?.length || byType.episode?.length), go: () => setBatch('story') },
+  ], next = steps.find((s) => !s.done);
 
   return (
-    <div className="wb">
-      <aside className="card wb-side">
-        <Atlas world={world} locs={locs} sel={selected?.id} setSel={setSel} />
-        {selected && <Inspector key={selected.id} l={selected} world={world} regions={regions} onTool={(t) => { setSel(selected.id); setTool(t); setDraft([]); }} onDivide={() => autoBorders(selected)} onDelete={() => setConfirm({ title: `Delete ${selected.name}?`, body: 'Places inside it stay.', ok: 'Delete', run: () => { const up = selected.data.parent; for (const k of locs.filter((x) => x.data.parent === selected.id)) update(k.id, (e) => ({ ...e, data: { ...e.data, parent: up || undefined, world: up ? undefined : world.id } })); remove(selected.id); setSel(null); } })} />}
-      </aside>
-      <section style={{ minWidth: 0 }}>
-        {!map ? <MapEmpty world={world} onGenerate={onGenerate} onBlank={() => saveMap({ procedural: { ...DEFAULTS, seed: rand() } })} onImage={(a) => saveMap({ image: a })} /> : (
-          <>
-            <div className="wb-bar">
-              <div className="seg">
-                <button className={tool === 'select' ? 'on' : ''} onClick={() => { setTool('select'); setDraft([]); }} title="Select and move"><MousePointer2 size={14} />Select</button>
-                <button className={tool === 'pin' ? 'on' : ''} onClick={() => { setTool('pin'); setDraft([]); }} title={selected && !isRegion(selected) ? `Place ${selected.name}` : 'Add a place'}><MapPin size={14} />Place</button>
-                <button className={tool === 'draw' ? 'on' : ''} onClick={() => { setTool('draw'); setDraft([]); }} title={selected && isRegion(selected) ? `Draw ${selected.name}` : 'Draw a region'}><PenTool size={14} />Border</button>
-              </div>
-              <LayerMenu layers={layers} setLayers={setLayers} />
-              <span className="sp" />
-              {regions.filter((r) => !regions.some((x) => x.id === r.data.parent) && r.data.pin).length > 1 && <button className="btn sm" onClick={() => autoBorders(null)}><Grid2x2 size={14} />Auto borders</button>}
-              {proc && <button className={'btn sm' + (terrain ? ' on' : '')} onClick={() => setTerrain(!terrain)}><SlidersHorizontal size={14} />Terrain</button>}
-              <MapMenu world={world} regions={regions} map={map} onImage={(a) => saveMap({ image: a })} onProcedural={() => saveMap({ procedural: { ...DEFAULTS, ...map.data.procedural, seed: map.data.procedural?.seed || rand() } })} onRemove={() => setConfirm({ title: 'Remove this map?', body: 'Pins and borders stay on your places and reappear on the next map.', ok: 'Remove', run: () => remove(map.id) })} />
-            </div>
-            {terrain && proc && <TerrainPanel p={proc} onChange={(p) => update(map.id, (m) => ({ ...m, data: { ...m.data, procedural: p } }))} />}
-            <MapCanvas map={map} proc={proc} locs={locs} regions={regions} layers={layers} sel={selected?.id} setSel={setSel} tool={tool} draft={draft} setDraft={setDraft}
-              onFinish={finishDraw} onPin={dropPin} onAddPlace={addPlace} onVertex={(id, area) => setField(id, 'area', area)} />
-            {layers.pins && locs.some((l) => !l.data.pin && !isRegion(l)) && <div className="row wrap" style={{ marginTop: 12 }}><span className="small mute">Unplaced</span>{locs.filter((l) => !l.data.pin && !isRegion(l)).map((l) => <span key={l.id} className="chip click" onClick={() => { setSel(l.id); setTool('pin'); }}><MapPin size={12} />{l.name}</span>)}</div>}
-          </>
-        )}
+    <div className={`wd${tree && locs.length ? '' : ' no-tree'}${l ? ' with-place' : ''}`}>
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) setIncoming({ ...want.current, file: f }); }} />
+      <header className="wd-h">
+        <WorldMenu world={world} worlds={worlds} setWid={setWid} add={addWorld} />
+        <ol className="wd-steps">{steps.map((s) => <li key={s.id}><button className={(s.done ? 'done' : '') + (next?.id === s.id ? ' now' : '')} onClick={s.go} disabled={!st.places && ['written', 'drawn', 'story'].includes(s.id)}>{s.done && <Check size={13} strokeWidth={3} />}{s.label}{s.n !== '' && s.n != null && <small>{s.n}</small>}</button></li>)}</ol>
+        <span className="sp" />
+        <div className="seg"><button className={view === 'map' ? 'on' : ''} onClick={() => setView('map')}><MapIcon size={14} />Map</button><button className={view === 'scenes' ? 'on' : ''} onClick={() => setView('scenes')}><Clapperboard size={14} />Scenes</button></div>
+        {live ? <DraftSlot job={live} /> : <DraftSlot slot={`world:${world.id}`}>
+          {map?.data.image ? <button className="btn" onClick={() => setReading({})}><ScanText size={15} />Read map</button> : <button className="btn" onClick={generate}><Sparkles size={15} />Generate</button>}</DraftSlot>}
+      </header>
+      {tree && locs.length > 0 && <Atlas world={world} locs={locs} sel={l?.id} setSel={(id) => { setSel(id); const p = seen[id]?.data.pin; if (p) cam.current?.show(p); }} onAdd={addPlace} move={move} onMap={(x) => !!(seen[x.id]?.data.pin || seen[x.id]?.data.area?.length)} />}
+      <section className="wd-main">
+        {view === 'scenes' ? <Board world={world} locs={locs} onOpen={(id) => { setSel(id); setTab('scenes'); }} onWrite={() => setBatch('write')} onDraw={() => setBatch('scenes')} /> : !map ? <Start world={world} dropFile={dropFile} onFile={() => choose()} onGenerate={generate} onBlank={() => create('map', world.name, { world: world.id, procedural: { ...DEFAULTS, seed: rand() } })} /> : <>
+          <div className="wd-bar">
+            {locs.length > 0 && <button className={'btn ghost sm icon' + (tree ? '' : ' on')} onClick={() => setTree(!tree)} title="Places" aria-label="Places"><PanelLeft size={16} /></button>}
+            <div className="wd-maps">{maps.map((m) => <button key={m.id} className={m.id === map.id ? 'on' : ''} onClick={() => setMapId(m.id)}>{m.data.of ? ents[m.data.of]?.name || m.name : world.name}</button>)}</div>
+            <span className="sp" />
+            {top.length > 0 && <button className="btn sm" disabled={!!busy} onClick={() => borders(null)}>{proc ? <Grid2x2 size={14} /> : <Wand2 size={14} />}{proc ? 'Auto borders' : 'Trace all borders'}</button>}
+            {proc && <button className={'btn sm' + (terrain ? ' on' : '')} onClick={() => setTerrain(!terrain)}><SlidersHorizontal size={14} />Terrain</button>}
+            <LayerMenu layers={layers} setLayers={setLayers} map={map} fade={(v) => update(map.id, (m) => ({ ...m, data: { ...m.data, fade: v } }))} />
+            <MapMenu world={world} regions={regions} map={map} onFile={() => choose({ map })} onImage={(a) => update(map.id, (m) => ({ ...m, data: { ...m.data, image: a, aspect: undefined, water: undefined } }))} onProcedural={() => update(map.id, (m) => ({ ...m, data: { ...m.data, image: undefined, aspect: undefined, procedural: { ...DEFAULTS, ...m.data.procedural, seed: m.data.procedural?.seed || rand() } } }))} onRemove={() => setConfirm({ title: 'Remove this map?', body: of ? 'Its pins and borders go with it.' : 'Pins and borders stay on your places and reappear on the next map.', ok: 'Remove', run: () => remove(map.id) })} />
+          </div>
+          {terrain && proc && <TerrainPanel p={proc} onChange={(p) => update(map.id, (m) => ({ ...m, data: { ...m.data, procedural: p } }))} />}
+          <div className="wd-map" {...dropFile}>
+            {aspect && <MapCanvas map={map} proc={proc} aspect={aspect} regions={regions} places={places} ents={seen} layers={{ ...layers, names: proc ? layers.labels : layers.printed }} ties={layers.ties} sel={me?.id} setSel={setSel} tool={tool} setTool={setTool} opts={opts} setOpts={setOpts} on={on} drawFor={drawFor} busy={busy} camRef={cam} undo={undo} redo={redo} canUndo={!!hist.done.length} canRedo={!!hist.undone.length} onOpen={(id) => { setSel(id); setTab('about'); }} onDropPlace={(id, p) => on.pin(id, p)} />}
+            <ToolOptions tool={tool} opts={opts} setOpts={setOpts} proc={proc} />
+          </div>
+        </>}
       </section>
-      {confirm && <Confirm title={confirm.title} body={confirm.body} ok={confirm.ok} onOk={confirm.run} onClose={() => setConfirm(null)} />}
+      {l && <Place key={l.id} l={l} world={world} map={me ? map : null} geo={me?.data} regions={regions} fresh={fresh === l.id} tab={tab} setTab={setTab} onTool={(t) => { setView('map'); setRedrawing(l.id); setTool(t); }} onDivide={() => borders(l)} onMerge={merge} onClear={() => setGeo({ [l.id]: { area: undefined, islands: undefined } })} onUnmap={() => setGeo({ [l.id]: blank })} onDelete={drop} onMap={openMap} onInside={() => addPlace(isRegion(l) ? 'City' : 'Landmark', l.id)} onClose={() => setSel(null)} />}
+      {incoming && <ImportMap world={world} {...incoming} onClose={() => setIncoming(null)} onDone={(m, read) => { setIncoming(null); setMapId(m.id); setView('map'); if (read) setReading({ map: m }); }} />}
+      {reading && (reading.map || map)?.data.image && <ReadMap world={world} map={ents[reading.map?.id] || reading.map || map} view={!reading.map && cam.current?.zoomed ? cam.current.view() : null} onClose={() => setReading(null)} onPlan={(p) => { setPlan({ plan: p, map: (reading.map || map).id }); setReading(null); }} />}
+      {plan && <MapReview world={world} args={{ map: plan.map }} plan={plan.plan} onClose={() => setPlan(null)} />}
+      {batch === 'write' && <WriteAll world={world} locs={locs} canWrite={canWrite} onClose={() => setBatch('')} />}
+      {(batch === 'draw' || batch === 'scenes') && <DrawAll world={world} locs={locs} scenes={batch === 'scenes'} onClose={() => setBatch('')} />}
+      {batch === 'story' && <StoryFrom locs={locs} l={l} onClose={() => setBatch('')} />}
+      {confirm && <Confirm {...confirm} onOk={confirm.run} onClose={() => setConfirm(null)} />}
     </div>
   );
 }
 
-// ---------------- Map ----------------
-function ProcMap({ p }) {
-  const ref = useRef();
-  useEffect(() => { renderMap(ref.current, p || {}); }, [JSON.stringify(p)]);
-  return <canvas ref={ref} />;
+// ---------------- Header ----------------
+function WorldMenu({ world, worlds, setWid, add }) {
+  const { update, nav } = useStudio(), m = useMenu();
+  return <div className="wd-name"><input className="inp bare" value={world.name} onChange={(e) => update(world.id, { name: e.target.value })} aria-label="World name" size={Math.max(6, world.name.length)} /><button className="btn ghost sm icon" onClick={m.open} aria-label="Worlds"><ChevronDown size={16} /></button>
+    {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={220}>
+      {worlds.map((w) => <button key={w.id} onClick={() => { m.close(); setWid(w.id); }}><Globe size={14} /><span style={{ flex: 1 }}>{w.name}</span>{w.id === world.id && <Check size={14} />}</button>)}
+      <div className="menu-sep" /><button onClick={() => { m.close(); nav('world', world.id); }}><ExternalLink size={14} />World details</button><button onClick={() => { m.close(); add(); }}><Plus size={14} />New world</button></Menu>}</div>;
 }
 
-function useMask(proc) {
-  const key = proc ? [proc.seed, proc.shape, proc.rough, proc.coast, proc.scale, proc.sea].join('|') : '';
-  return useMemo(() => (proc ? landMaskUrl(proc) : null), [key]);
+// ---------------- Around the map ----------------
+function ToolOptions({ tool, opts, setOpts, proc }) {
+  if (!['brush', 'push', 'wand'].includes(tool)) return null;
+  return <div className="wm-opts">
+    {tool === 'brush' && <div className="seg"><button className={opts.erase ? '' : 'on'} onClick={() => setOpts({ erase: false })}><Plus size={14} />Add</button><button className={opts.erase ? 'on' : ''} onClick={() => setOpts({ erase: true })}><Minus size={14} />Erase</button></div>}
+    {tool !== 'wand' && <label>Size<input type="range" min="0.008" max="0.2" step="0.002" value={opts.size} onChange={(e) => setOpts({ size: +e.target.value })} /></label>}
+    {tool === 'wand' && <>{!proc && <div className="seg"><button className={opts.water ? '' : 'on'} onClick={() => setOpts({ water: false })}>Area</button><button className={opts.water ? 'on' : ''} onClick={() => setOpts({ water: true })}>Mark sea</button></div>}
+      {!opts.water && <label>Tolerance<input type="range" min="6" max="70" value={opts.tol} onChange={(e) => setOpts({ tol: +e.target.value })} /></label>}</>}
+  </div>;
 }
 
-// Region fills and borders. Children are clipped to their parents; everything to land on generated maps.
-export function RegionLayer({ regions, proc, sel, ents, uid = 'm' }) {
-  const mask = useMask(proc);
-  const byId = Object.fromEntries(regions.map((r) => [r.id, r]));
-  const drawn = regions.filter((r) => r.data.area?.length).sort((a, b) => area(b.data.area) - area(a.data.area));
-  const chain = (r) => ancestors(r, ents || byId).filter((id) => byId[id]?.data.area?.length).reverse();
-  const wrap = (ids, el) => ids.reduceRight((acc, id) => <g clipPath={`url(#${uid}c-${id})`}>{acc}</g>, el);
-  return (
-    <svg className="regions" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-      <defs>
-        {mask && <mask id={uid + 'land'} maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="1000"><image href={mask} x="0" y="0" width="1000" height="1000" preserveAspectRatio="none" /></mask>}
-        {drawn.map((r) => <clipPath key={r.id} id={`${uid}c-${r.id}`}><polygon points={r.data.area.map(pt).join(' ')} /></clipPath>)}
-      </defs>
-      <g mask={mask ? `url(#${uid}land)` : undefined}>
-        {drawn.map((r) => {
-          const c = colorOf(r), depth = chain(r).length, on = sel === r.id;
-          return <g key={r.id}>{wrap(chain(r), <polygon points={r.data.area.map(pt).join(' ')} fill={c} fillOpacity={on ? 0.34 : depth ? 0.14 : 0.22} stroke={c} strokeOpacity={on ? 1 : 0.85} strokeWidth={on ? 3 : depth ? 1.2 : 2} strokeDasharray={depth ? '5 4' : undefined} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />)}</g>;
-        })}
-      </g>
-    </svg>
-  );
+function LayerMenu({ layers, setLayers, map, fade }) {
+  const m = useMenu(), L = { borders: 'Borders', [map.data.image ? 'printed' : 'labels']: 'Names', pins: 'Places', ties: 'Alliances and wars' };
+  return <><button className="btn sm icon ghost" onClick={m.open} title="Layers" aria-label="Layers"><Layers size={16} /></button>
+    {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={220}>{Object.entries(L).map(([k, v]) => <button key={k} onClick={() => setLayers({ ...layers, [k]: !layers[k] })}><span style={{ flex: 1 }}>{v}</span>{layers[k] && <Check size={14} />}</button>)}
+      {map.data.image && <label className="wm-fade">Fade map<input type="range" min="0" max="0.85" step="0.05" value={map.data.fade || 0} onChange={(e) => fade(+e.target.value)} /></label>}</Menu>}</>;
 }
 
-function MapCanvas({ map, proc, locs, regions, layers, sel, setSel, tool, draft, setDraft, onFinish, onPin, onAddPlace, onVertex }) {
-  const { ents, nav } = useStudio();
-  const wrap = useRef(), drag = useRef(null);
-  const [hover, setHover] = useState(null);
-  const at = (ev) => { const r = wrap.current.getBoundingClientRect(); return { x: +Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)).toFixed(4), y: +Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)).toFixed(4) }; };
-  const selected = ents[sel];
-  useEffect(() => {
-    const mv = (ev) => {
-      const d = drag.current; if (!d) return;
-      const p = at(ev); d.moved = true;
-      if (d.kind === 'pin') d.p = p, wrap.current.querySelector(`[data-pin="${d.id}"]`)?.setAttribute('style', `left:${p.x * 100}%;top:${p.y * 100}%`);
-      if (d.kind === 'v') { d.area = d.area.map((v, i) => (i === d.i ? [p.x, p.y] : v)); onVertex(d.id, d.area); }
-    };
-    const up = () => { const d = drag.current; drag.current = null; if (d?.kind === 'pin' && d.moved) onPin(d.id, d.p); };
-    addEventListener('mousemove', mv); addEventListener('mouseup', up);
-    return () => { removeEventListener('mousemove', mv); removeEventListener('mouseup', up); };
-  }, [onPin, onVertex]);
-  useEffect(() => {
-    if (tool !== 'draw') return;
-    const k = (e) => {
-      if (e.target.closest?.('input,textarea,select')) return;
-      if (e.key === 'Enter') onFinish(draft);
-      if (e.key === 'Escape') setDraft([]);
-      if (e.key === 'Backspace') setDraft((d) => d.slice(0, -1));
-    };
-    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
-  }, [tool, draft, onFinish, setDraft]);
-
-  const click = (ev) => {
-    const p = at(ev);
-    if (tool === 'draw') {
-      if (draft.length > 2 && Math.hypot((draft[0].x - p.x) * 1.6, draft[0].y - p.y) < 0.015) return onFinish(draft);
-      return setDraft([...draft, p]);
-    }
-    if (tool === 'pin') {
-      if (selected && !isRegion(selected) && !selected.data.pin) return onPin(selected.id, p);
-      return onAddPlace(p);
-    }
-    const r = regionAt(regions, p, ents);
-    setSel(r?.id || null);
-  };
-  const showVerts = tool === 'select' && selected?.data.area?.length && selected.data.area.length <= 80;
-  const hint = tool === 'draw' ? (draft.length ? 'Click the first point or press Enter to finish' : selected && isRegion(selected) ? `Draw the border of ${selected.name}` : 'Click to draw a new region')
-    : tool === 'pin' ? (selected && !isRegion(selected) && !selected.data.pin ? `Click to place ${selected.name}` : 'Click to add a place') : null;
-
-  return (
-    <div ref={wrap} className={'mapwrap tool-' + tool} onClick={click} onDoubleClick={(ev) => { if (tool === 'draw') { ev.preventDefault(); onFinish(draft); } }}
-      onMouseMove={(ev) => { if (tool === 'select' && !drag.current) { const r = regionAt(regions, at(ev), ents); if (r?.id !== hover) setHover(r?.id || null); } }} onMouseLeave={() => setHover(null)}>
-      {map.data.image ? <img src={assetUrl(map.data.image)} alt="" draggable={false} /> : <ProcMap p={proc} />}
-      {layers.borders && <RegionLayer regions={regions} proc={proc} sel={sel || hover} ents={ents} />}
-      {draft.length > 0 && (
-        <svg className="regions" viewBox="0 0 1000 1000" preserveAspectRatio="none">
-          <polyline points={draft.map((d) => pt([d.x, d.y])).join(' ')} fill="color-mix(in srgb, var(--acc) 18%, transparent)" stroke="var(--acc)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
-      )}
-      {draft.map((d, i) => <span key={i} className={'vtx' + (i === 0 ? ' first' : '')} style={{ left: d.x * 100 + '%', top: d.y * 100 + '%' }} />)}
-      {showVerts && selected.data.area.map((v, i) => (
-        <span key={i} className="vtx edit" style={{ left: v[0] * 100 + '%', top: v[1] * 100 + '%' }} onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => { e.stopPropagation(); drag.current = { kind: 'v', id: selected.id, i, area: selected.data.area }; }} />
-      ))}
-      {layers.labels && regions.filter((r) => r.data.area?.length || r.data.pin).map((r) => {
-        const p = labelAt(r); if (!p) return null;
-        const depth = ancestors(r, ents).filter((id) => regions.some((x) => x.id === id)).length;
-        return <div key={r.id} className={'rlabel' + (depth ? ' sub' : '') + (sel === r.id ? ' on' : '')} style={{ left: p.x * 100 + '%', top: p.y * 100 + '%', '--c': colorOf(r) }}
-          onClick={(e) => { if (tool === 'select') { e.stopPropagation(); setSel(r.id); } }} onDoubleClick={() => nav('world', r.id)}>{r.name}</div>;
-      })}
-      {layers.pins && locs.filter((l) => l.data.pin && !isRegion(l)).map((l) => (
-        <div key={l.id} data-pin={l.id} className={`pin k-${l.data.kind} ${sel === l.id ? 'on' : ''}`} style={{ left: l.data.pin.x * 100 + '%', top: l.data.pin.y * 100 + '%' }}
-          onClick={(e) => e.stopPropagation()} onMouseDown={(ev) => { if (tool === 'draw') return; ev.stopPropagation(); setSel(l.id); drag.current = { kind: 'pin', id: l.id }; }} onDoubleClick={() => nav('world', l.id)}>
-          <span className="tag">{l.name}</span><span className="dot" />
-        </div>
-      ))}
-      {hint && <div className="maphint">{hint}</div>}
-    </div>
-  );
-}
-
-function LayerMenu({ layers, setLayers }) {
-  const m = useMenu();
-  const L = { borders: 'Borders', labels: 'Region names', pins: 'Places' };
-  return <>
-    <button className="btn sm icon ghost" onClick={m.open} title="Layers" aria-label="Layers"><Layers size={15} /></button>
-    {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={200}>{Object.entries(L).map(([k, v]) => <button key={k} onClick={() => setLayers({ ...layers, [k]: !layers[k] })}><span style={{ flex: 1 }}>{v}</span>{layers[k] && <Check size={14} />}</button>)}</Menu>}
-  </>;
-}
-
-function useUpload(onDone) {
-  const { sid } = useStudio();
-  const inp = useRef();
-  const el = <input ref={inp} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files[0]; if (f) onDone((await api.upload(sid, f)).id); e.target.value = ''; }} />;
-  return [el, () => inp.current.click()];
-}
-
-function MapMenu({ world, regions, map, onImage, onProcedural, onRemove }) {
-  const jobs = useJobs();
-  const { sid } = useStudio();
-  const m = useMenu();
-  const canPaint = useConnected('image');
-  const [el, pick] = useUpload(onImage);
-  const [busy, run] = useAsync();
-  const p = { ...DEFAULTS, ...map.data.procedural };
-  const paint = () => run(async () => {
+function MapMenu({ world, regions, map, onFile, onImage, onProcedural, onRemove }) {
+  const jobs = useJobs(), m = useMenu(), canPaint = useConnected('image'), [busy, run] = useAsync(), p = { ...DEFAULTS, ...map.data.procedural };
+  const paintIt = () => run(async () => {
     const prompt = `Top-down fantasy world map of ${world.name}. ${SHAPES[p.shape]} geography, ${CLIMATES[p.climate].toLowerCase()} climate.${world.data.summary ? ` ${world.data.summary}` : ''}${regions.length ? ` Distinct terrain for ${regions.map((r) => r.name).join(', ')}.` : ''} ${({ parchment: 'Antique hand-drawn cartography on aged parchment, ink coastlines, mountain glyphs', atlas: 'Painted atlas, soft watercolor terrain, clear biome colors', anime: 'Anime illustrated world map, vivid colors, soft cel-shaded terrain', ink: 'Black and white manga-style map, ink linework, screentone shading' })[p.style]}. No text, no labels, no borders, full map edge to edge.`;
     onImage((await jobs.run('map', { prompt, aspect: '16:10' })).id);
-  }, 'Map painted');
-  return <>{el}
-    <button className="btn sm icon ghost" onClick={m.open} aria-label="Map options" disabled={busy}>{busy ? <Spinner /> : <MoreHorizontal size={16} />}</button>
+  }, 'Map painted'), go = (f) => () => { m.close(); f(); };
+  return <><button className="btn sm icon ghost" onClick={m.open} aria-label="Map options" disabled={busy}>{busy ? <Spinner /> : <Ellipsis size={16} />}</button>
     {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={220}>
-      {canPaint && <button onClick={() => { m.close(); paint(); }}><Wand2 size={15} />Paint with AI</button>}
-      <button onClick={() => { m.close(); pick(); }}><Upload size={15} />Upload map image</button>
-      {map.data.image && <button onClick={() => { m.close(); onProcedural(); }}><RefreshCw size={15} />Use generated terrain</button>}
-      <button onClick={() => { m.close(); onRemove(); }}><Trash2 size={15} />Remove map</button>
-    </Menu>}
-  </>;
+      <button onClick={go(onFile)}><Upload size={15} />Replace map picture</button>
+      {canPaint && !map.data.of && <button onClick={go(paintIt)}><Wand2 size={15} />Paint with AI</button>}
+      {map.data.image && !map.data.of && <button onClick={go(onProcedural)}><RefreshCw size={15} />Use generated terrain</button>}
+      <button onClick={go(onRemove)}><Trash2 size={15} />Remove map</button></Menu>}</>;
 }
 
 function TerrainPanel({ p, onChange }) {
@@ -300,199 +254,77 @@ function TerrainPanel({ p, onChange }) {
   );
 }
 
-function MapEmpty({ world, onGenerate, onBlank, onImage }) {
-  const [el, pick] = useUpload(onImage);
-  return (
-    <div className="card" style={{ padding: 48, textAlign: 'center' }}>{el}
-      <div className="ico" style={{ width: 64, height: 64, borderRadius: 20, margin: '0 auto 14px', display: 'grid', placeItems: 'center', background: 'var(--panel2)', color: 'var(--acc)' }}><Globe size={28} /></div>
-      <h3 style={{ fontSize: 22 }}>Give this world a map</h3>
-      <div className="row" style={{ justifyContent: 'center', marginTop: 18 }}>
-        <DraftSlot slot={`world:${world.id}`}><button className="btn pri" onClick={onGenerate}><Sparkles size={15} />Generate world</button></DraftSlot>
-        <button className="btn" onClick={onBlank}><Shuffle size={15} />Blank terrain</button>
-        <button className="btn" onClick={pick}><Upload size={15} />Upload</button>
-      </div>
-    </div>
-  );
+function Start({ world, dropFile, onFile, onGenerate, onBlank }) {
+  const [over, setOver] = useState(false);
+  return <div className={'wd-start' + (over ? ' over' : '')} {...dropFile} onDragEnter={() => setOver(true)} onDragLeave={(e) => e.currentTarget === e.target && setOver(false)} onDropCapture={() => setOver(false)}>
+    <MapIcon size={34} /><h2>Bring in your map</h2><p>Drop, paste or choose a picture</p>
+    <button className="btn pri" onClick={onFile}><Upload size={16} />Import map</button>
+    <div className="row"><DraftSlot slot={`world:${world.id}`}><button className="btn" onClick={onGenerate}><Sparkles size={15} />Generate a world</button></DraftSlot><button className="btn" onClick={onBlank}><Shuffle size={15} />Blank terrain</button></div>
+  </div>;
 }
 
-// ---------------- Atlas tree + inspector ----------------
-function Atlas({ world, locs, sel, setSel }) {
-  const { create } = useStudio();
-  const m = useMenu();
-  const roots = locs.filter((l) => !l.data.parent || !locs.some((x) => x.id === l.data.parent));
-  const add = async (kind) => { m.close(); const e = await create('location', kind === 'Nation' ? 'New nation' : 'New place', { kind, world: world.id, ...(kind === 'Nation' ? { color: REGION_COLORS[locs.filter(isRegion).length % REGION_COLORS.length] } : {}) }); setSel(e.id); };
-  return (
-    <div>
-      <div className="row" style={{ marginBottom: 8 }}><b className="sp">Atlas</b><span className="mute small">{locs.length}</span><button className="btn ghost sm icon" onClick={m.open} aria-label="Add"><Plus size={15} /></button></div>
-      {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={180}><button onClick={() => add('Nation')}><span className="swatch" style={{ background: REGION_COLORS[0] }} />Nation</button><button onClick={() => add('City')}><MapPin size={14} />Place</button></Menu>}
-      {!locs.length && <p className="mute small">No places yet</p>}
-      <div className="tree">{roots.sort(byRegion).map((l) => <Node key={l.id} l={l} locs={locs} sel={sel} setSel={setSel} />)}</div>
-    </div>
-  );
-}
+// ---------------- Tree of places ----------------
 const byRegion = (a, b) => (isRegion(b) - isRegion(a)) || a.name.localeCompare(b.name);
-
-function Node({ l, locs, sel, setSel }) {
-  const kids = locs.filter((x) => x.data.parent === l.id).sort(byRegion);
-  const [open, setOpen] = useState(true);
-  const { nav } = useStudio();
-  return (
-    <div>
-      <div className={'node' + (sel === l.id ? ' on' : '')} onClick={() => setSel(l.id)} onDoubleClick={() => nav('world', l.id)}>
-        <span onClick={(e) => { e.stopPropagation(); setOpen(!open); }} style={{ width: 14, display: 'flex' }}>{kids.length ? (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : null}</span>
-        {isRegion(l) ? <span className="swatch" style={{ background: colorOf(l), opacity: l.data.area?.length ? 1 : 0.4 }} /> : <MapPin size={12} className={l.data.pin ? 'dim' : 'mute'} />}
-        <span className="sp">{l.name}</span><span className="mute small">{l.data.kind}</span>
-      </div>
-      {open && kids.length > 0 && <div className="kids">{kids.map((k) => <Node key={k.id} l={k} locs={locs} sel={sel} setSel={setSel} />)}</div>}
+function Atlas({ world, locs, sel, setSel, onAdd, move, onMap }) {
+  const m = useMenu(), [q, setQ] = useState(''), t = q.trim().toLowerCase(), roots = locs.filter((l) => !locs.some((x) => x.id === l.data.parent)).sort(byRegion), [over, setOver] = useState(null);
+  const add = (k) => { m.close(); onAdd(k); }, hits = t ? locs.filter((l) => l.name.toLowerCase().includes(t)).sort(byRegion) : null;
+  const zone = (id) => ({ onDragOver: (e) => { if (e.dataTransfer.types.includes('ink/place')) { e.preventDefault(); e.stopPropagation(); setOver(id); } }, onDragLeave: () => setOver(null), onDrop: (e) => { const x = e.dataTransfer.getData('ink/place'); setOver(null); if (x) { e.preventDefault(); e.stopPropagation(); move(x, id); } } });
+  const row = { sel, setSel, locs, over, zone, onMap };
+  return <aside className="wd-tree" {...zone('')}>
+    <div className="row"><div className="wd-find"><Search size={14} /><input className="inp" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a place" aria-label="Find a place" />{q && <button onClick={() => setQ('')} aria-label="Clear"><X size={13} /></button>}</div><button className="btn sm icon" onClick={m.open} aria-label="Add"><Plus size={16} /></button></div>
+    {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={170}>{['Nation', 'City', 'Village', 'Landmark'].map((k) => <button key={k} onClick={() => add(k)}>{k === 'Nation' ? <span className="swatch" style={{ background: REGION_COLORS[0] }} /> : <MapPin size={14} />}{k}</button>)}</Menu>}
+    <div className={'tree' + (over === '' ? ' over' : '')} role="tree" aria-label={world.name}>{(hits || roots).map((l) => <Node key={l.id} l={l} flat={!!hits} {...row} />)}{hits && !hits.length && <p className="mute small">Nothing found</p>}</div>
+  </aside>;
+}
+function Node({ l, flat, ...p }) {
+  const { locs, sel, setSel, over, zone, onMap } = p, kids = flat ? [] : locs.filter((x) => x.data.parent === l.id).sort(byRegion), [open, setOpen] = useState(true), ref = useRef();
+  useEffect(() => { if (sel === l.id) ref.current?.scrollIntoView({ block: 'nearest' }); }, [sel, l.id]);
+  return <div role="treeitem" aria-selected={sel === l.id} aria-expanded={kids.length ? open : undefined}>
+    <div ref={ref} className={'node' + (sel === l.id ? ' on' : '') + (over === l.id ? ' over' : '')} draggable onDragStart={(e) => { e.stopPropagation(); e.dataTransfer.setData('ink/place', l.id); }} {...zone(l.id)} onClick={() => setSel(l.id)}>
+      <button className="tw" tabIndex={kids.length ? 0 : -1} aria-label={open ? 'Collapse' : 'Expand'} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{kids.length > 0 && (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />)}</button>
+      {isRegion(l) ? <span className="swatch" style={{ background: colorOf(l), opacity: onMap(l) ? 1 : 0.35 }} /> : <MapPin size={13} style={{ opacity: onMap(l) ? 1 : 0.35 }} />}
+      <span className="ell sp">{l.name}</span>
+      {isWritten(l) && <PenLine size={12} className="okc" aria-label="Written" />}{artOf(l) && <Images size={12} className="okc" aria-label="Drawn" />}
     </div>
-  );
+    {open && kids.length > 0 && <div className="kids" role="group">{kids.map((k) => <Node key={k.id} l={k} {...p} />)}</div>}
+  </div>;
 }
 
-function Inspector({ l, world, regions, onTool, onDivide, onDelete }) {
-  const { ents, byType, update, setField, create, nav } = useStudio();
-  const region = isRegion(l);
-  const inside = (id) => { let c = ents[id], n = 0; while (c && n++ < 20) { if (c.id === l.id) return true; c = ents[c.data.parent]; } return false; };
-  const people = (byType.character || []).filter((c) => c.data.origin && inside(c.data.origin));
-  const factions = (byType.faction || []).filter((f) => (f.data.base && inside(f.data.base)) || (f.data.territory || []).includes(l.id));
-  const childRegions = regions.filter((r) => r.data.parent === l.id && r.data.pin);
-  const F = (k) => fieldOf('location', k);
-  return (
-    <div className="insp">
-      <div className="row">
-        {region ? <label className="swatch big" style={{ background: colorOf(l) }}><input type="color" value={colorOf(l)} onChange={(e) => setField(l.id, 'color', e.target.value)} /></label> : <TypeIcon type="location" size={16} className="ai" />}
-        <input className="inp bare name" value={l.name} onChange={(e) => update(l.id, { name: e.target.value })} aria-label="Name" />
-        <button className="btn ghost sm icon" title="Open page" onClick={() => nav('world', l.id)}><ExternalLink size={14} /></button>
-      </div>
-      <div className="col" style={{ gap: 8 }}>
-        <div><label className="f">Kind</label><FieldInput f={F('kind')} value={l.data.kind} onChange={(v) => setField(l.id, 'kind', v)} entity={l} /></div>
-        <div><label className="f">Part of</label><FieldInput f={F('parent')} value={l.data.parent} onChange={(v) => update(l.id, (e) => ({ ...e, data: { ...e.data, parent: v, world: v ? undefined : world.id } }))} entity={l} /></div>
-      </div>
-      <div><label className="f">Summary</label><AutoText value={l.data.summary} onChange={(v) => setField(l.id, 'summary', v)} placeholder="—" /></div>
-      <div className="row wrap">
-        {region ? <>
-          <button className="btn sm" onClick={() => onTool('draw')}><PenTool size={13} />{l.data.area?.length ? 'Redraw' : 'Draw border'}</button>
-          {l.data.area?.length > 0 && <button className="btn sm ghost" onClick={() => setField(l.id, 'area', undefined)}><X size={13} />Clear</button>}
-          {childRegions.length > 1 && l.data.area?.length > 0 && <button className="btn sm" onClick={onDivide}><Grid2x2 size={13} />Divide</button>}
-        </> : <button className="btn sm" onClick={() => { if (l.data.pin) setField(l.id, 'pin', undefined); onTool('pin'); }}><MapPin size={13} />{l.data.pin ? 'Move pin' : 'Place on map'}</button>}
-        <button className="btn sm ghost" onClick={async () => { const e = await create('location', region ? 'New place' : 'New spot', { kind: region ? 'City' : 'Landmark', parent: l.id }); nav('world', e.id); }}><Plus size={13} />Inside</button>
-        <span className="sp" />
-        <button className="btn sm icon ghost danger" title="Delete" onClick={onDelete}><Trash2 size={13} /></button>
-      </div>
-      {(people.length > 0 || factions.length > 0) && <div className="links">
-        {people.length > 0 && <><label className="f">From here</label><div className="row wrap">{people.map((c) => <span key={c.id} className="chip click" onClick={() => nav('characters', c.id)}>{portraitOf(c) ? <img src={assetUrl(portraitOf(c))} alt="" /> : <TypeIcon type="character" size={12} />}{c.name}</span>)}</div></>}
-        {factions.length > 0 && <><label className="f">Factions</label><div className="row wrap">{factions.map((f) => <span key={f.id} className="chip click vi" onClick={() => nav('codex', f.id)}><TypeIcon type="faction" size={12} />{f.name}</span>)}</div></>}
-      </div>}
-    </div>
-  );
+// ---------------- Scenes of the whole world ----------------
+function Board({ world, locs, onOpen, onWrite, onDraw }) {
+  const { ents } = useStudio(), withScenes = locs.filter((l) => l.data.scenes?.length), topOf = (l) => { const up = ancestors(l, ents); return ents[up.at(-1)] || l; };
+  const [only, setOnly] = useState(''), tops = [...new Map(withScenes.map((l) => [topOf(l).id, topOf(l)])).values()].sort(byRegion), n = withScenes.reduce((a, l) => a + l.data.scenes.filter((s) => !s.image?.length).length, 0);
+  if (!withScenes.length) return <div className="wd-start"><Clapperboard size={34} /><h2>No scenes yet</h2><button className="btn pri" disabled={!locs.length} onClick={onWrite}><Sparkles size={16} />Write scenes for {world.name}</button></div>;
+  return <div className="wd-board">
+    <div className="row wrap"><button className={'chip click' + (only ? '' : ' acc')} onClick={() => setOnly('')}>All</button>{tops.map((r) => <button key={r.id} className={'chip click' + (only === r.id ? ' acc' : '')} onClick={() => setOnly(r.id)}><span className="swatch" style={{ background: colorOf(r) }} />{r.name}</button>)}<span className="sp" />{n > 0 && <button className="btn sm ai-btn" onClick={onDraw}><Sparkles size={14} />Draw {n} scene{n > 1 ? 's' : ''}</button>}</div>
+    {tops.filter((r) => !only || r.id === only).map((r) => <section key={r.id}><h3>{r.name}</h3><div className="sc-grid">{withScenes.filter((l) => topOf(l).id === r.id).sort((a, b) => (b.id === r.id) - (a.id === r.id) || a.name.localeCompare(b.name)).flatMap((l) => l.data.scenes.map((s) => <div key={s.id} className="sc-cell"><span className="small mute">{l.name}</span><SceneCard l={l} s={s} onOpen={() => onOpen(l.id)} /></div>))}</div></section>)}
+  </div>;
 }
 
-// ---------------- Generate ----------------
-const IDEAS = ['Floating sky islands ruled by rival wind guilds', 'A frozen empire on the edge of a dying sun', 'Desert city-states built around buried mecha', 'An archipelago of spirit shrines and pirate clans', 'Two continents at war across a haunted strait'];
-
-// Without job: the description. With job: the plan that came back.
-export function GenerateWorld({ world, args, job, onClose }) {
-  const jobs = useJobs();
-  const { ents, byType, create, update, nav } = useStudio();
-  const canWrite = useConnected('text');
-  const [map, saveMap] = useMap(world);
-  const [prompt, setPrompt] = useState(() => localStorage.getItem('ink.worldprompt.' + world.id) || '');
-  const [nations, setNations] = useState(args.nations || 5);
-  const [places, setPlaces] = useState(args.places ?? 2);
-  const plan = job?.result;
-  const [seed, setSeed] = useState(rand);
-  const [applying, apply] = useAsync();
-  useEffect(() => localStorage.setItem('ink.worldprompt.' + world.id, prompt), [prompt, world.id]);
-  const locs = (byType.location || []).filter((l) => inWorld(l, world.id, ents));
-
-  // Lay the plan onto terrain: snap to land, draw borders, keep places inside their nation.
-  const laid = useMemo(() => {
-    if (!plan) return null;
-    const proc = { ...DEFAULTS, ...plan.map, seed };
-    const named = new Set(plan.regions.map((r) => r.name.toLowerCase()));
-    const regs = plan.regions.map((r, i) => ({ ...r, id: 'r' + i, pin: toLand(proc, { x: r.x, y: r.y }), color: r.color || REGION_COLORS[i % REGION_COLORS.length] }));
-    for (const l of locs.filter((l) => isRegion(l) && l.data.pin && !named.has(l.name.toLowerCase()) && !locs.some((x) => x.id === l.data.parent)))
-      regs.push({ id: l.id, existing: l.id, name: l.name, kind: l.data.kind, color: colorOf(l), summary: l.data.summary, pin: toLand(proc, l.data.pin), places: [] });
-    const cells = divide(regs, null, seed);
-    regs.forEach((r, i) => { r.area = cells[i].area; });
-    for (const r of regs) r.places = r.places.map((p, j) => {
-      let q = toLand(proc, { x: p.x, y: p.y });
-      if (!contains(r.area, q)) q = toLand(proc, { x: r.pin.x + Math.cos(j * 2.4) * 0.04, y: r.pin.y + Math.sin(j * 2.4) * 0.06 });
-      return { ...p, pin: { x: +q.x.toFixed(4), y: +q.y.toFixed(4) } };
-    });
-    return { proc, regs };
-  }, [plan, seed]);
-
-  const generate = () => { jobs.start('worldplan', { world: world.id, prompt, nations, places }); onClose(); };
-  const commit = () => apply(async () => {
-    const { proc, regs } = laid;
-    await saveMap({ procedural: proc });
-    const find = (name) => locs.find((l) => l.name.toLowerCase() === name.toLowerCase());
-    for (const r of regs) {
-      if (r.existing) { update(r.existing, (e) => ({ ...e, data: { ...e.data, pin: r.pin, area: r.area, color: r.color } })); continue; }
-      const data = { kind: r.kind, color: r.color, pin: r.pin, area: r.area };
-      const fill = { summary: r.summary, climate: r.climate, government: r.government, culture: r.culture };
-      let reg = find(r.name);
-      if (reg) update(reg.id, (e) => ({ ...e, data: { ...Object.fromEntries(Object.entries(fill).filter(([, v]) => v)), ...e.data, ...data } }));
-      else reg = await create('location', r.name, { world: world.id, ...data, ...fill });
-      for (const p of r.places) {
-        const ex = find(p.name);
-        if (ex) update(ex.id, (e) => ({ ...e, data: { ...e.data, pin: p.pin, summary: e.data.summary || p.summary, ...(e.data.parent ? {} : { parent: reg.id, world: undefined }) } }));
-        else await create('location', p.name, { kind: p.kind, parent: reg.id, summary: p.summary, pin: p.pin });
-      }
-    }
-    const w = plan.world || {};
-    update(world.id, (e) => ({ ...e, data: { ...e.data, summary: e.data.summary || w.summary, tone: e.data.tone || w.tone, era: e.data.era || w.era, genre: e.data.genre?.length ? e.data.genre : w.genre } }));
-    jobs.close(job.id); onClose();
-  }, 'World generated');
-
-  return (
-    <Modal wide title={plan ? 'Your world' : 'Generate world'} icon={<Sparkles size={18} className="ai" />} onClose={onClose}
-      footer={plan ? <>
-        <button className="btn ghost" onClick={() => { jobs.close(job.id); onClose(); }}>Discard</button>
-        <button className="btn" onClick={() => setSeed(rand())}><Shuffle size={15} />New terrain</button>
-        <span className="sp" />
-        <button className="btn" onClick={() => { onClose(); jobs.ask({ kind: 'worldplan', args: job.args }); }}><RefreshCw size={15} />Try again</button>
-        <button className="btn pri" disabled={applying} onClick={commit}>{applying ? <Spinner /> : <Check size={15} />}{map ? 'Replace map' : 'Create world'}</button>
-      </> : <>
-        <span className="sp" />
-        {canWrite ? <button className="btn pri" onClick={generate}><Sparkles size={15} />Generate</button>
-          : <button className="btn pri" onClick={() => { onClose(); nav('settings'); }}>Connect AI</button>}
-      </>}>
-      {!plan ? (
-        <div className="col">
-          <label className="f">Describe your world</label>
-          <SmartText value={prompt} onChange={setPrompt} placeholder="A storm-wracked archipelago where five sea kingdoms fight over sunken sky-iron…" style={{ minHeight: 120 }} autoFocus />
-          <div className="row wrap">{IDEAS.map((i) => <span key={i} className="chip click" onClick={() => setPrompt(i)}>{i}</span>)}</div>
-          <div className="row" style={{ gap: 24, marginTop: 6 }}>
-            <Stepper label="Nations" value={nations} set={setNations} min={1} max={12} />
-            <Stepper label="Places each" value={places} set={setPlaces} min={0} max={6} />
-            {locs.length > 0 && <span className="small mute">Keeps your {locs.length} places</span>}
-          </div>
-        </div>
-      ) : (
-        <div className="genview">
-          <div className="mapwrap"><ProcMap p={laid.proc} /><RegionLayer uid="g" regions={laid.regs.map((r) => ({ id: r.id, name: r.name, data: { area: r.area, color: r.color } }))} proc={laid.proc} />
-            {laid.regs.map((r) => <div key={r.id} className="rlabel" style={{ left: r.pin.x * 100 + '%', top: r.pin.y * 100 + '%', '--c': r.color }}>{r.name}</div>)}
-            {laid.regs.flatMap((r) => r.places).map((p, i) => <div key={i} className="pin" style={{ left: p.pin.x * 100 + '%', top: p.pin.y * 100 + '%' }}><span className="tag">{p.name}</span><span className="dot" /></div>)}
-          </div>
-          <div className="genlist">
-            {plan.world?.summary && <p className="dim small" style={{ marginTop: 0 }}>{plan.world.summary}</p>}
-            {laid.regs.map((r) => (
-              <div key={r.id} className="genrow">
-                <div className="row"><span className="swatch" style={{ background: r.color }} /><b className="sp">{r.name}</b><span className="mute small">{r.kind}</span></div>
-                {r.summary && <p className="small dim">{r.summary}</p>}
-                {r.places.length > 0 && <div className="row wrap">{r.places.map((p) => <span key={p.name} className="chip"><MapPin size={11} />{p.name}</span>)}</div>}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </Modal>
-  );
+// ---------------- Whole-world tasks ----------------
+function WriteAll({ world, locs, canWrite, onClose }) {
+  const { sid, saved, nav } = useStudio(), [text, setText] = useState(''), [scenes, setScenes] = useState(true), [busy, run] = useAsync();
+  const left = locs.filter((l) => !isWritten(l)).length, bare = locs.filter((l) => !l.data.scenes?.length).length, n = scenes ? locs.filter((l) => !isWritten(l) || !l.data.scenes?.length).length : left;
+  const go = () => run(async () => { await saved(world.id); await api.post(`/series/${sid}/jobs`, { kind: 'places', args: { world: world.id, instruction: text, scenes } }); onClose(); });
+  return <Modal title="Write places" icon={<Sparkles size={18} className="ai" />} onClose={onClose} footer={canWrite ? <button className="btn pri" disabled={busy || !n} onClick={go}>{busy ? <Spinner /> : <Sparkles size={15} />}Write {n} place{n === 1 ? '' : 's'}</button> : <button className="btn pri" onClick={() => { onClose(); nav('settings'); }}>Connect AI</button>}>
+    <div className="col" style={{ gap: 14 }}><div><label className="f">Direction</label><SmartText className="ta lg" value={text} onChange={setText} placeholder="What should drive this world: grudges, secrets, who holds power" autoFocus /></div>
+      <label className="row"><input type="checkbox" checked={scenes} onChange={(e) => setScenes(e.target.checked)} />Scenes to set stories in<span className="mute small">{bare} without</span></label></div></Modal>;
 }
 
-function Stepper({ label, value, set, min, max }) {
-  return <div className="row small"><span className="dim">{label}</span><div className="stepper"><button onClick={() => set(Math.max(min, value - 1))}>−</button><b>{value}</b><button onClick={() => set(Math.min(max, value + 1))}>+</button></div></div>;
+function DrawAll({ world, locs, scenes: first, onClose }) {
+  const { sid, saved, nav } = useStudio(), can = useConnected('image'), [scenes, setScenes] = useState(first), [price, setPrice] = useState({}), [busy, run] = useAsync();
+  useEffect(() => { if (can) api.get('/place-price').then(setPrice).catch(() => {}); }, [can]);
+  const nP = locs.filter((l) => !artOf(l)).length, nS = locs.reduce((a, l) => a + (l.data.scenes || []).filter((s) => !s.image?.length).length, 0), n = scenes ? nS : nP;
+  const go = () => run(async () => { await saved(world.id); await api.post(`/series/${sid}/jobs`, { kind: 'mockups', args: { world: world.id, scenes } }); onClose(); });
+  return <Modal title="Draw world" icon={<Images size={18} className="ai" />} onClose={onClose} footer={can ? <><span className="mute small">{price.each && n ? `About $${(price.each * n).toFixed(2)}` : ''}</span><span className="sp" /><button className="btn pri" disabled={busy || !n} onClick={go}>{busy ? <Spinner /> : <Sparkles size={15} />}Draw {n} picture{n === 1 ? '' : 's'}</button></> : <><button className="btn" onClick={() => { onClose(); nav('settings'); }}>Connect OpenRouter</button></>}>
+    <div className="wd-pick">{[[false, 'Places', `${nP} without a picture`], [true, 'Scenes', nS ? `${nS} not drawn yet` : 'Write scenes first']].map(([v, a, b]) => <button key={a} className={scenes === v ? 'on' : ''} onClick={() => setScenes(v)}><b>{a}</b><span className="mute small">{b}</span></button>)}</div>
+    {!can && <p className="dim small" style={{ marginBottom: 0 }}><Copy size={12} /> Each place has a prompt you can copy into ChatGPT.</p>}</Modal>;
 }
 
-export { REGION_KINDS };
+function StoryFrom({ locs, l, onClose }) {
+  const jobs = useJobs(), [type, setType] = useState('chapter'), [ids, setIds] = useState(() => new Set(l ? [l.id] : []));
+  const names = locs.filter((x) => ids.has(x.id)).map((x) => x.name), flip = (id) => setIds((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  return <Modal title="Story from this world" icon={<Clapperboard size={18} />} onClose={onClose} footer={<button className="btn pri" onClick={() => { onClose(); jobs.ask({ kind: 'plan', args: { type, instruction: names.length ? `Set it in ${names.join(', ')}. Use the tensions, ties and scenes of ${names.length > 1 ? 'these places' : 'this place'}.` : 'Build it from the tensions, ties and scenes of the world.' } }); }}>Plan {type === 'chapter' ? 'chapters' : 'episodes'}<ArrowRight size={15} /></button>}>
+    <div className="col" style={{ gap: 14 }}><div className="seg" style={{ alignSelf: 'start' }}><button className={type === 'chapter' ? 'on' : ''} onClick={() => setType('chapter')}>Manga</button><button className={type === 'episode' ? 'on' : ''} onClick={() => setType('episode')}>Anime</button></div>
+      <div><label className="f">Where it plays</label><div className="row wrap wd-where">{[...locs].sort(byRegion).map((x) => <button key={x.id} className={'chip click' + (ids.has(x.id) ? ' acc' : '')} onClick={() => flip(x.id)}>{isRegion(x) ? <span className="swatch" style={{ background: colorOf(x) }} /> : <MapPin size={11} />}{x.name}</button>)}</div></div></div></Modal>;
+}

@@ -18,7 +18,8 @@ import { Rich } from '../ui/RichText.jsx';
 import { plain, plainLine } from '@shared/rich.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { createMissingRefs } from '../ui/fields.jsx';
-import { GenerateWorld } from './World.jsx';
+import { GenerateWorld } from './WorldGenerate.jsx';
+import { MapReview } from './WorldImport.jsx';
 
 const isScoped = (a) => !!a.part || Number.isInteger(a.scope);
 const listOf = (e, kind) => (kind === 'script' ? e.data.script?.scenes : e.data[kind]) || [];
@@ -36,6 +37,7 @@ export default function DraftHost() {
   }
   if (job) {
     if (job.kind === 'worldplan') return ents[job.args.world] ? <GenerateWorld key={job.id} world={ents[job.args.world]} args={job.args} job={job} onClose={() => review(null)} /> : null;
+    if (job.kind === 'mapread') return ents[job.args.world] ? <MapReview key={job.id} world={ents[job.args.world]} args={job.args} plan={job.result} job={job} onClose={() => review(null)} /> : null;
     return <Review key={job.id} job={job} onClose={() => review(null)} />;
   }
   return null;

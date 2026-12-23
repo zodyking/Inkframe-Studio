@@ -2,6 +2,7 @@
 // Every writer gets its place in that story from here, so chapters follow on from one another.
 
 import { plain } from './rich.js';
+import { worldBook } from './world.js';
 
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
 const word = (e) => (e.type === 'chapter' ? 'Chapter' : 'Episode');
@@ -80,6 +81,6 @@ export function castFor(e, g, extra = '') {
 export function roster(g, skip = []) {
   const all = Object.values(g), off = new Set(skip);
   const line = (e, kind) => `${e.name}${kind ? ` (${kind})` : ''}${e.data.summary ? `: ${clip(e.data.summary, 110)}` : ''}`;
-  const chars = all.filter((x) => x.type === 'character' && !off.has(x.id)).slice(0, 40), places = all.filter((x) => x.type === 'location').slice(0, 30);
-  return [chars.length && `${off.size ? 'OTHER CHARACTERS' : 'CHARACTERS'}:\n${chars.map((c) => line(c, c.data.role)).join('\n')}`, places.length && `PLACES:\n${places.map((p) => line(p, p.data.kind)).join('\n')}`].filter(Boolean).join('\n\n');
+  const chars = all.filter((x) => x.type === 'character' && !off.has(x.id)).slice(0, 40), places = worldBook(g);
+  return [chars.length && `${off.size ? 'OTHER CHARACTERS' : 'CHARACTERS'}:\n${chars.map((c) => line(c, c.data.role)).join('\n')}`, places].filter(Boolean).join('\n\n');
 }
