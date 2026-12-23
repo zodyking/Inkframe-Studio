@@ -1,0 +1,99 @@
+// Who the story is about. Reads every character's own record and where they already appeared, and turns it into
+// what a story writer needs: what drives each one, their own storyline, when they come in and where they stand now.
+import { plain } from './rich.js';
+import { relationText } from './relations.js';
+import { autoLines } from './bonds.js';
+import { ranksOf } from './uniforms.js';
+import { FILLER_RULE } from './filler.js';
+
+const clip = (s, n) => { const t = plain(String(s || '')).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
+const arr = (v) => (Array.isArray(v) ? v : []);
+const num = (e) => +e?.data?.number || 0;
+export const trackOf = (type) => (type === 'episode' ? 'anime' : 'manga');
+const typeOf = (track) => (track === 'anime' ? 'episode' : 'chapter');
+const unitWord = (track) => typeOf(track);
+
+const RANK = ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival', 'Mentor', 'Ally', 'Supporting', '', 'Minor', 'Background'];
+const weight = (c) => { const i = RANK.indexOf(c.data.role || ''); return i < 0 ? 7 : i; };
+// People made to fill small parts. Everybody else has a story of their own.
+export const isFiller = (c) => ['Minor', 'Background'].includes(c?.data?.role);
+export const castOrder = (list) => [...list].sort((a, b) => weight(a) - weight(b));
+
+// The chapter or episode somebody first enters in, when the user set one.
+export const entrance = (c, track) => +c?.data?.entrance?.[track] || 0;
+export const waiting = (c, point) => !!point && entrance(c, point.track) > point.at;
+
+// Everyone who is in a chapter or episode: planned, speaking in the script, or drawn.
+export function peopleOf(e) {
+  const d = e.data, out = new Set(arr(d.cast));
+  for (const s of arr(d.script?.scenes)) for (const b of arr(s.beats)) if (b.speaker) out.add(b.speaker);
+  for (const f of [...arr(d.pages).flatMap((p) => arr(p.panels)), ...arr(d.scenes).flatMap((s) => arr(s.shots))]) {
+    for (const c of arr(f.cast)) out.add(c.id);
+    for (const l of arr(f.dialogue)) if (l.speaker) out.add(l.speaker);
+  }
+  return out;
+}
+
+// What became of each character so far: { id: { first, last, times, now: [{ at, text }] } }, before point when given.
+export function trails(all, track, before = Infinity) {
+  const out = {};
+  const units = all.filter((e) => e.type === typeOf(track) && num(e) < before).sort((a, b) => num(a) - num(b));
+  for (const e of units) {
+    const t = (id) => (out[id] ||= { first: num(e), last: num(e), times: 0, now: [] });
+    for (const id of peopleOf(e)) { const x = t(id); x.last = num(e); x.times++; }
+    for (const c of arr(e.data.changes)) if (c.who && c.text) t(c.who).now.push({ at: num(e), unit: e.id, text: c.text });
+  }
+  return out;
+}
+
+const from = (u, track) => (+u?.[track] ? ` (not known before ${unitWord(track)} ${+u[track]})` : '');
+
+// One character as the writers see them.
+function profile(c, g, { track, at, trail, arcs }) {
+  const d = c.data, w = unitWord(track);
+  const who = [d.role, d.status && d.status !== 'Alive' && d.status, d.age && `age ${d.age}`, d.occupation, ...ranksOf(c, g).filter((r) => r.group).map((r) => `${r.name} of ${r.group.name}`), ...arr(d.affiliation).filter((x) => g[x] && !ranksOf(c, g).some((r) => r.group?.id === x)).map((x) => g[x].name)].filter(Boolean).join(', ');
+  const bonds = arr(d.relations).filter((r) => g[r.target]).slice(0, 5).map((r) => relationText(r, c.name, g[r.target].name) + from(r.unlock, track));
+  // Clanmates, teammates and family nobody had to write down.
+  const follows = autoLines(c, g, { track, at }).slice(0, 4);
+  const own = arr(d.arcs).filter((a) => a.name || a.detail).map((a) => [a.name, clip(a.detail, 220)].filter(Boolean).join(': ') + from(a.unlock, track));
+  const inArcs = arcs.filter((a) => arr(a.cast).includes(c.id)).map((a) => a.name).filter(Boolean);
+  const enters = entrance(c, track), last = trail?.now.at(-1);
+  const place = trail?.times ? `In ${trail.times} ${w}${trail.times > 1 ? 's' : ''} so far, ${trail.first === trail.last ? `${w} ${trail.first}` : `first ${trail.first}, last ${trail.last}`}` : enters ? `Not in the story yet, enters in ${w} ${enters}` : 'Not in the story yet';
+  return [
+    `## ${c.name}${who ? ` (${who})` : ''}`, clip(d.summary || d.concept, 260),
+    [arr(d.traits).length && `Is: ${d.traits.join(', ')}`, d.goals && `Wants: ${clip(d.goals, 140).replace(/\.$/, '')}`, d.fears && `Fears: ${clip(d.fears, 100).replace(/\.$/, '')}`].filter(Boolean).join('. '),
+    d.backstory && `Past: ${clip(d.backstory, 320)}`, own.length && `Own storyline: ${own.join(' | ')}`,
+    bonds.length && `Ties: ${bonds.join('; ')}`,
+    follows.length && `Also: ${follows.join('; ')}`,
+    arr(d.abilities).length && `Can: ${d.abilities.slice(0, 4).map((a) => a.name + from(a.unlock, track)).filter(Boolean).join(', ')}`,
+    inArcs.length && `Belongs to: ${inArcs.join(', ')}`,
+    `${place}.${last ? ` Now (since ${w} ${last.at}): ${last.text}` : ''}`,
+  ].filter(Boolean).join('\n');
+}
+
+// The cast for anybody planning story. at: the number of the first chapter or episode being written.
+export function castBook(all, g, { series, track = 'manga', at = Infinity, max = 18, first = [] } = {}) {
+  const lead = new Set(first), people = castOrder(all.filter((x) => x.type === 'character')).sort((a, b) => lead.has(b.id) - lead.has(a.id));
+  const seen = trails(all, track, at), arcs = arr(series?.data?.arcs);
+  const cast = people.filter((c) => !isFiller(c) || lead.has(c.id)), filler = people.filter((c) => !cast.includes(c));
+  const line = (c) => `${c.name}${c.data.role ? ` (${c.data.role})` : ''}${c.data.summary ? `: ${clip(c.data.summary, 110)}` : ''}${entrance(c, track) > at ? ` Enters in ${unitWord(track)} ${entrance(c, track)}.` : seen[c.id]?.times ? ` Last in ${unitWord(track)} ${seen[c.id].last}.` : ''}`;
+  return [
+    cast.length && `CAST (from their own records):\n${cast.slice(0, max).map((c) => profile(c, g, { track, at, trail: seen[c.id], arcs })).join('\n\n')}`,
+    cast.length > max && `MORE CAST:\n${cast.slice(max, max + 40).map(line).join('\n')}`,
+    filler.length && `FILLER WITH A NAME (small parts only):\n${filler.slice(0, 30).map((c) => `${c.name}: ${[c.data.occupation, ...arr(c.data.affiliation).map((x) => g[x]?.name)].filter(Boolean).join(', ') || clip(c.data.summary, 60)}`).join('\n')}`,
+  ].filter(Boolean).join('\n\n');
+}
+
+// Where the people in a scene stand after everything before it, and who has to stay out.
+export function standing(all, g, ids, point) {
+  if (!point) return '';
+  const seen = trails(all, point.track, point.at), w = unitWord(point.track);
+  const now = ids.filter((id) => g[id]).flatMap((id) => { const t = seen[id]; return t?.now.length ? [`${g[id].name}: ${t.now.slice(-2).map((x) => `${x.text} (${w} ${x.at})`).join('; ')}`] : t?.times ? [] : [`${g[id].name}: first appearance, give them an entrance`]; });
+  const out = all.filter((c) => c.type === 'character' && !ids.includes(c.id) && waiting(c, point) && !seen[c.id]?.times).map((c) => c.name);
+  return [now.length && `WHERE THEY STAND NOW:\n${now.join('\n')}`, out.length && `NOT IN THE STORY YET (never show, name or mention): ${out.join(', ')}`].filter(Boolean).join('\n\n');
+}
+
+export const CASTING_RULE = `Grow the story out of the CAST. What they want, fear, hide and did before is what causes events, and their ties decide who helps, clashes or betrays. When a character appears, their own storyline moves a step. ${FILLER_RULE}`;
+// For whoever decides who appears when.
+export const ROTATION_RULE = 'Choose who each one needs: usually 2 to 6 of the CAST, picked by role, place, ties and storyline. The leads carry most of them, the others come and go, and nobody appears just to be seen. Bring people into the story over time, each entrance with a reason and an effect; not everyone has to be in by the end. Somebody marked as entering later stays out, unnamed, until then. Somebody who has been away for long returns when the story calls for them.';
+export const CHANGE_SHAPE = '"changes":[{"name":"cast member","now":"what is different for them afterwards, under 15 words"}]';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mirrorRelations, inverseOf, worded, normalizeRelations, relationChoices, suggestRelations, relationText, roleOf, theirSide, RELATION_KINDS } from '../shared/relations.js';
+import { mirrorRelations, inverseOf, worded, normalizeRelations, relationChoices, relationText, roleOf, theirSide, RELATION_KINDS, listed, keepToList } from '../shared/relations.js';
 import { normalizeData } from '../shared/schema.js';
 
 const ch = (id, relations = [], gender) => ({ id, type: 'character', name: id, data: { relations, ...(gender ? { gender } : {}) } });
@@ -100,8 +100,16 @@ test('changing gender rewords the character\'s own side', () => {
   assert.equal(normalizeData('character', { gender: 'Male', relations: [{ id: 'r', target: 'x', is: 'Daughter' }] }).relations[0].is, 'Son');
 });
 
-test('family that follows is suggested', () => {
-  const mark = ch('mark', [{ id: '1', target: 'lily', is: 'Father' }, { id: '2', target: 'tom', is: 'Father' }, { id: '3', target: 'ann', is: 'Brother' }], 'Male');
-  const lily = ch('lily', [{ id: 'r', target: 'mark', is: 'Daughter' }], 'Female');
-  assert.deepEqual(suggestRelations(lily, world(mark, lily, ch('tom'), ch('ann'))), [{ target: 'tom', is: 'Sister' }, { target: 'ann', is: 'Niece' }]);
+test('an AI is held to the list and to the words the user added', () => {
+  const own = [{ is: 'Drift leader', they: 'Drift partner' }];
+  assert.deepEqual(listed('sister', 'Male'), { is: 'Brother' });
+  assert.deepEqual(listed('Step-dad', 'Male'), { is: 'Stepfather', note: 'Step-dad' });
+  assert.deepEqual(listed('Overprotective older brother', 'Male'), { is: 'Older brother', note: 'Overprotective older brother' });
+  assert.deepEqual(listed('Mentor and friend', ''), { is: 'Mentor', note: 'Mentor and friend' });
+  assert.deepEqual(listed('drift partner', '', own), { is: 'Drift partner', they: 'Drift leader' });
+  for (const w of ['Drift partner', "Father's killer", 'Soul anchor']) assert.equal(listed(w, '')?.is, w === 'Drift partner' ? 'Partner' : undefined, w);
+  const missed = [], cur = [{ id: 'a', target: 'x', is: 'Moon twin soul' }];
+  const out = keepToList([{ id: 'a', target: 'x', is: 'Moon twin soul' }, { id: 'n', target: 'y', is: 'Soul anchor' }, { id: 'm', target: 'z', is: 'Trusted ally', they: 'Boss' }], cur, '', [], missed);
+  assert.deepEqual(out.map((r) => [r.target, r.is, r.detail]), [['x', 'Moon twin soul', undefined], ['z', 'Ally', 'Trusted ally']]); // what was saved stays
+  assert.ok(!('they' in out[1])); assert.deepEqual(missed, ['Soul anchor']);
 });

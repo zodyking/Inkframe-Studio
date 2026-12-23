@@ -4,9 +4,11 @@
 import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
 import { colorFacts, isMono } from './palette.js';
 import { paramFacts, paramText } from './params.js';
-import { relationText, partnerOf } from './relations.js';
+import { relationText } from './relations.js';
+import { autoLines, bondLines } from './bonds.js';
 import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uniforms.js';
 import { traitFacts } from './kin.js';
+import { extraLines, extraLabel } from './filler.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -51,6 +53,7 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
   if (g && e.type === 'character') {
     if (focus === 'all' || focus === 'visual') out.push(...traitFacts(e, g, { mono }));
     if (focus === 'visual') { const w = wearing(e, g, { outfit, point }); if (w?.kind === 'uniform') out.push(['Uniform', uniformText(w.u, e, g, { mono })]); }
+    if (focus === 'all') for (const x of autoLines(e, g, point)) out.push(['Automatic relationship', x]);
     if (focus === 'all') for (const u of givenTo(e, g, point)) out.push(['Uniform', uniformText(u, e, g)]);
     if (focus === 'all' || focus === 'story') for (const r of ranksOf(e, g)) if (r.group) out.push(['Rank', `${r.name} of ${r.group.name}`]);
   }
@@ -93,15 +96,7 @@ export function sceneContext(g, { series, cast = [], loc, focus = 'story', point
   const present = new Set(cast.map((c) => c.id));
   for (const c of cast) if (g[c.id]) parts.push(entityBlock(g[c.id], g, { focus, point, ...c }));
   if (focus !== 'visual') {
-    const rel = [], told = new Set();
-    for (const c of cast) for (const r of g[c.id]?.data?.relations || []) {
-      if (!present.has(r.target) || !g[r.target] || !revealed(r.unlock, point)) continue;
-      // "Lily is Mark's daughter" already says what Mark is to Lily: the other side is listed only when it adds a detail.
-      const p = partnerOf(r, c.id, g[c.id].data.relations, g[r.target].data?.relations || []);
-      if (p && told.has(p) && !r.detail) continue;
-      told.add(r);
-      rel.push(relationText(r, g[c.id].name, g[r.target].name));
-    }
+    const rel = bondLines([...present], g, point);
     if (rel.length) parts.push(`## Relationships\n${rel.join('\n')}`);
   }
   if (loc && g[loc]) {
@@ -166,7 +161,7 @@ const letteringOf = (g, frame) => (frame.dialogue || []).filter((d) => d.text?.t
   const text = `"${d.text.trim().replace(/\s+/g, ' ').replace(/["“”]/g, "'")}"`;
   if (d.kind === 'sfx') return `Sound effect lettering: ${text}`;
   if (d.kind === 'caption') return `Caption box: ${text}`;
-  return `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : ''}: ${text}`;
+  return `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : extraLabel(d.speaker) ? ` from the ${extraLabel(d.speaker)}` : ''}: ${text}`;
 });
 const letteringLines = (said) => said.length
   ? [...said, 'Draw this lettering into the art in reading order, spelled exactly as written, nothing else written', 'Keep balloons and boxes small, whole and inside the frame, over empty background, never covering faces, hands or the main action']
@@ -202,6 +197,7 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color, 
     frame.action,
     ...staging,
     ...castVisual(g, dressed(g, frame, point), point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
+    ...extraLines(frame, point?.at),
     loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
     frame.mood ? `Mood: ${frame.mood}` : '',
     named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',

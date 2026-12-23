@@ -3,6 +3,7 @@
 import { STAGES, formatOf, PAGE_LAYOUTS } from './schema.js';
 import { plain, plainLine } from './rich.js';
 import { setsToDraw } from './continuity.js';
+import { isExtra, extraLabel } from './filler.js';
 
 export const mediumOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 
@@ -184,11 +185,12 @@ export const frameAspect = (e, f) => {
 
 // ---------- Script text (for prompts and export) ----------
 export function scriptText(script, name = (id) => id) {
+  const says = (v) => { const n = name(v); return (isExtra(n) ? '' : n) || extraLabel(v); };
   return (script?.scenes || []).map((s, i) => [
     `${i + 1}. ${(s.heading || name(s.location) || 'SCENE').toUpperCase()}${s.time ? ' — ' + s.time.toUpperCase() : ''}`,
     s.summary ? `(${plain(s.summary)})` : '',
     ...(s.beats || []).map((b) => b.kind === 'line' || b.kind === 'thought'
-      ? `  ${String(name(b.speaker) || '?').toUpperCase()}${b.kind === 'thought' ? ' (thinking)' : ''}${b.direction ? ` (${b.direction})` : ''}: ${plainLine(b.text)}`
+      ? `  ${String(says(b.speaker) || '?').toUpperCase()}${b.kind === 'thought' ? ' (thinking)' : ''}${b.direction ? ` (${b.direction})` : ''}: ${plainLine(b.text)}`
       : `  [${b.kind}] ${plainLine(b.text)}`),
   ].filter(Boolean).join('\n')).join('\n\n');
 }

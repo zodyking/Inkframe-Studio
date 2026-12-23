@@ -3,6 +3,7 @@
 import { signatureHex } from './palette.js';
 import { timeline, lineLength, fitDurations, MIN_SHOT } from './director.js';
 import { splitTurns } from './grammar.js';
+import { speakerName } from './filler.js';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
 
@@ -78,7 +79,7 @@ export function captionCues(tl, cfg, ents) {
   const out = [];
   for (const l of tl.lines) {
     const d = l.d; if (!d.text || d.kind === 'sfx' || d.hide) continue;
-    const name = ents?.[d.speaker]?.name || '';
+    const name = speakerName(ents, d.speaker);
     const color = speakerColor(cfg, d.speaker, ents, d.color);
     const text = cfg.upper ? d.text.toUpperCase() : d.text;
     const italic = d.kind === 'thought' || d.kind === 'caption';
@@ -273,7 +274,7 @@ export function cutDigest(e, ents, limit = 9000) {
     if (s.scene !== lastScene) { const sc = e.data.scenes[s.scene]; out.push(`SCENE ${s.scene} — ${sc.summary || ''} @${name(sc.location)} ${sc.time || ''} ${sc.light || ''}`); lastScene = s.scene; }
     const f = s.f;
     out.push(`  shot ${f.id} ${fmt(s.start)}+${s.dur}s [${[f.shot, f.angle, f.lens && `${f.lens}mm`, f.move, f.speed, ...(f.fx || []), f.link && 'runs on from the shot before', f.transition && f.transition !== 'cut' ? `in:${f.transition}` : ''].filter(Boolean).join(', ')}]${f.image ? ' art' : ''}${f.video ? ' clip' : ''} ${f.action || ''}`);
-    (f.dialogue || []).forEach((l, i) => out.push(`    line ${i} ${name(l.speaker)}${l.direction ? ` (${l.direction})` : ''}: ${l.text}${l.audio ? ' [voiced]' : ''}`));
+    (f.dialogue || []).forEach((l, i) => out.push(`    line ${i} ${speakerName(ents, l.speaker) || name(l.speaker)}${l.direction ? ` (${l.direction})` : ''}: ${l.text}${l.audio ? ' [voiced]' : ''}`));
   }
   for (const x of c.cues) out.push(`cue ${x.id} ${x.kind} ${fmt(x.start)}+${x.dur}s "${x.label || x.prompt}"${x.audio ? ' [audio]' : ''}`);
   for (const x of c.titles) out.push(`title ${x.id} ${x.style} ${fmt(x.start)}+${x.dur}s "${x.text}"`);
