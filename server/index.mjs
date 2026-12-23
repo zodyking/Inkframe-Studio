@@ -276,7 +276,7 @@ on('POST', '/api/series/:id/jobs', ({ p, b }) => {
   // Asking again for work already waiting or running returns that task instead of a duplicate.
   const same = Jobs.list().find((j) => j.sid === p.id && j.kind === b.kind && ['queued', 'running'].includes(j.state) && j.key === JSON.stringify(args) && j.keep === !!b.keep);
   if (same) return same;
-  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot, place: args.place } : null }, (ctx) => w.run(p.id, args, ctx));
+  return Jobs.submit({ sid: p.id, kind: b.kind, lane: b.front && w.lane === 'text' ? 'front' : w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot, place: args.place } : null }, (ctx) => w.run(p.id, args, ctx));
 });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });

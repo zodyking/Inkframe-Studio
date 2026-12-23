@@ -117,8 +117,8 @@ export function JobsProvider({ children }) {
   };
 
   // Queue work and get a promise for its result. The task keeps running if the page closes.
-  const run = useCallback(async (kind, args, label, started) => {
-    const j = await api.post(`/series/${ctx.current.sid}/jobs`, { kind, args, label }); started?.(j);
+  const run = useCallback(async (kind, args, label, started, front) => {
+    const j = await api.post(`/series/${ctx.current.sid}/jobs`, { kind, args, label, front }); started?.(j);
     setJobs((s) => ({ ...s, [j.id]: s[j.id] || j }));
     return new Promise((ok, no) => {
       const ended = early.current[j.id];

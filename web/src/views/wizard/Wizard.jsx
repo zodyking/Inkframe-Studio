@@ -74,7 +74,7 @@ export default function Wizard() {
     setBusy(label);
     try { await fn(); return true; } catch (e) { if (!e.cancelled) toast(e.message, 'error', e.status === 412 ? { label: 'Settings', run: () => nav('settings') } : undefined); return false; } finally { setBusy(''); setTask(null); }
   };
-  const ask = (kind, args) => jobs.run(kind, args, undefined, (j) => setTask(j.id));
+  const ask = (kind, args) => jobs.run(kind, args, undefined, (j) => setTask(j.id), true);
   const forward = async () => { if (busy || cut) return; if (act.go && !(await run(act.wait || 'Saving', act.go))) return; show(STEPS[at + 1].id); };
   // Moving about by the panels saves the step too, but never starts AI work.
   const jump = async (id) => { if (busy || cut || id === step) return; if (act.save && !(await run('Saving', act.save))) return; show(id); };
