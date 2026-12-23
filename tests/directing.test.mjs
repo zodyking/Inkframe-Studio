@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { PNG } from 'pngjs';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-direct-'));
-process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
+process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = ''; process.env.INKFRAME_VOICEBOX = 'http://vb';
 const { Series, Entities, Assets, Secrets, Settings } = await import('../server/db.mjs');
 const { makeEpisode } = await import('../server/ai/episode.mjs');
 const director = await import('../server/ai/director.mjs');
@@ -75,13 +75,13 @@ test('the continuity check finds swapped sides, stale art and mixed models, and 
 
 // ---------- Saving like a studio ----------
 const talk = (n) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, shot: 'Medium close-up', move: 'Static', duration: 4, cast: cast(i % 2 ? 'b' : 'a'), dialogue: [{ id: `d${i}`, speaker: i % 2 ? 'b' : 'a', text: 'Some words to say here' }] }));
-test('a talk scene gets lines off camera: never the first, never two running, and the drawing is reused', () => {
-  const [s] = H.economize([{ id: 's', location: 'l', shots: talk(12) }]), off = s.shots.map((f) => !!f.off);
-  assert.equal(off.filter(Boolean).length, 4); assert.equal(off[0], false); assert.ok(!off.some((x, i) => x && off[i + 1]));
-  const first = s.shots.find((f) => f.off); assert.equal(first.shot, 'Over-the-shoulder'); assert.notEqual(first.on, first.dialogue[0].speaker);
-  assert.ok(s.shots.some((f) => f.bank)); assert.ok(s.shots.filter((f) => f.off).every((f) => f.move !== 'Static'), 'held drawings get a camera move');
+test('every character line is a speaking clip, and a turned-away set-up reuses its drawing', () => {
+  const list = talk(12); for (const i of [1, 5]) list[i] = H.lookAway({ shots: list }, list[i]);
+  const [s] = H.economize([{ id: 's', location: 'l', shots: list }]), first = s.shots[1]; assert.equal(s.shots.filter((f) => f.off).length, 2);
+  assert.equal(first.shot, 'Over-the-shoulder'); assert.notEqual(first.on, first.dialogue[0].speaker);
+  assert.equal(s.shots[5].bank, 't1');
   const jobs = planJobs(ep([s]));
-  assert.equal(jobs.filter((j) => j.kind === 'video').length, 8); assert.equal(jobs.filter((j) => j.kind === 'voice').length, 4);
+  assert.equal(jobs.filter((j) => j.kind === 'video').length, 12); assert.equal(jobs.filter((j) => j.kind === 'voice').length, 0);
   const line = C.shotPrompt(g, { series: { data: {} }, e: ep([s]), scene: s, frame: first }); assert.match(line, /mouth hidden|seen from behind/);
   assert.doesNotMatch(S.motionPrompt(g, { frame: first }), /mouth movement/);
 });
@@ -100,24 +100,26 @@ test('stock offers silent finished shots and brings their art along', () => {
 const calls = { image: [], video: [], speech: [], shots: 0 }; let fail = [];
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 const chat = (x) => json({ choices: [{ message: { content: JSON.stringify(x) } }] });
+// Voicebox, standing in.
+const wavOf = () => new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/wav' } });
+const voicebox = (path, body) => { if (path === '/v1/audio/speech') { calls.speech.push(body); return wavOf(); } return json({}); };
 globalThis.fetch = async (url, opt = {}) => {
   const u = String(url), body = opt.body ? JSON.parse(opt.body) : null;
   if (u.endsWith('/images/models')) return json({ data: ['new', 'old'].map((x, i) => ({ id: i ? 'google/gemini-3.1-flash-image' : 'google/gemini-9-flash-image', name: x, supported_parameters: { aspect_ratio: { values: ['16:9'] }, input_references: { max: 14 } } })) });
   if (u.endsWith('/videos/models')) return json({ data: [{ id: 'bytedance/seedance-2.0-mini', name: 'Mini', supported_durations: [4, 5, 6, 8, 10], supported_resolutions: ['720p'], supported_frame_images: ['first_frame', 'last_frame'], generate_audio: true, supported_aspect_ratios: ['16:9'] }] });
-  if (u.includes('output_modalities=speech')) return json({ data: [{ id: 'google/gemini-3.8-flash-tts', name: 'TTS', architecture: { output_modalities: ['speech'] }, supported_voices: ['Kore', 'Puck'] }] });
+  if (u.startsWith('http://vb/')) return voicebox(u.slice(9), body);
   if (u.includes('output_modalities=audio')) return json({ data: [] });
   if (u.endsWith('/images')) { calls.image.push(body); if (fail.includes(calls.image.length)) return json({ error: { message: 'busy' } }, 400); return json({ data: [{ b64_json: PNG.sync.write(new PNG({ width: 32, height: 18 })).toString('base64'), media_type: 'image/png' }], usage: { cost: 0.05 } }); }
   if (u.endsWith('/videos')) { calls.video.push(body); return json({ id: 'v', polling_url: 'https://x/poll' }); }
   if (u === 'https://x/poll') return json({ status: 'completed', urls: ['https://x/clip.mp4'], usage: { cost: 0.3 } });
   if (u.endsWith('.mp4')) return new Response(Buffer.from('mp4'), { headers: { 'content-type': 'video/mp4' } });
-  if (u.endsWith('/audio/speech')) { calls.speech.push(body); return new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/pcm' } }); }
   if (u.endsWith('/chat/completions')) {
     const all = JSON.stringify(body.messages);
     if (/sound director/.test(all)) return chat({ cues: [], key: ['s0.f0'] });
     if (/anime series director/.test(all)) {
       calls.shots++;
       const line = (who) => ({ shot: 'Medium', cast: ['Nami', 'Kai'], duration: 3, action: `${who} speaks`, dialogue: [{ speaker: who, text: 'Hold the line' }] });
-      return chat({ scenes: [{ location: 'Pier', time: 'Dusk', light: 'Golden hour', summary: 'Talk', shots: [{ shot: 'Extreme wide', action: 'The pier', cast: [], duration: 3 }, line('Nami'), line('Kai'), line('Nami'), line('Kai'), { shot: 'Full', move: 'Made up move', fx: ['Nope', 'Dust'], cast: ['Nami'], action: 'She runs', link: true, key: true, duration: 3 }] }] });
+      return chat({ scenes: [{ location: 'Pier', time: 'Dusk', light: 'Golden hour', summary: 'Talk', shots: [{ shot: 'Extreme wide', action: 'The pier', cast: [], duration: 3 }, { shot: 'Wide', cast: [], duration: 3, action: 'The sea', dialogue: [{ speaker: '', text: 'Nobody slept.' }] }, line('Nami'), line('Kai'), { ...line('Nami'), off: true }, { shot: 'Full', move: 'Made up move', fx: ['Nope', 'Dust'], cast: ['Nami'], action: 'She runs', link: true, key: true, duration: 3 }] }] });
     }
     return chat({ Nami: 'Low alto', Kai: 'Dry tenor' });
   }
@@ -139,11 +141,11 @@ test('one task takes a script to a finished episode, retries a failed drawing an
   fail = [];
   assert.equal(r.failed, 0, r.error);
   const d = Entities.get(e.id).data, shots = d.scenes[0].shots;
-  assert.deepEqual([...new Set(notes)], ['Shots', 'Sound cues', 'Key frames', 'Clips', 'Voices and sound']);
+  assert.deepEqual([...new Set(notes)], ['Shots', 'Sound cues', 'Key frames', 'Clips', 'Narrator and sound']);
   assert.ok(shots.every((f) => f.image)); assert.ok(d.scenes[0].plate, 'the set is drawn'); assert.ok(shots[0].key, 'key shots from the sound pass');
   assert.equal(shots.at(-1).move === 'Made up move', false); assert.deepEqual(shots.at(-1).fx, ['Dust']);
-  const off = shots.filter((f) => f.off); assert.equal(off.length, 1); assert.ok(!off[0].video && off[0].dialogue[0].audio, 'off camera: voice, no clip');
-  assert.ok(shots.filter((f) => f.dialogue?.length && !f.off).every((f) => f.video && f.spoken === f.video));
+  assert.deepEqual(calls.speech.map((b) => [b.input, b.voice]), [['Nobody slept.', 'kokoro:bm_george']], 'only the narrator is recorded');
+  assert.ok(shots.filter((f) => f.dialogue?.some((d) => d.speaker)).every((f) => f.video && f.spoken === f.video));
   // The shot before the one that runs on ends on its opening picture.
   assert.equal(calls.video.filter((b) => (b.frame_images || []).some((x) => x.frame_type === 'last_frame')).length, 1);
   const spent = [calls.image.length, calls.video.length, calls.speech.length, calls.shots];

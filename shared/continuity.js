@@ -74,7 +74,7 @@ export const carriedWords = (g, f) => [
 // A clip grows out of its picture. Drawn with the action already over, it has nothing left to do.
 export const OPENING = 'This is the opening frame of a moving shot: draw the instant the action begins, poses ready, the movement still ahead';
 
-// Somebody talks and the mouth stays out of sight, so the drawing can be held while the voice plays.
+// Somebody talks and the mouth stays out of sight.
 export function awayWords(g, f) {
   if (!f.off) return '';
   const who = (f.dialogue || []).find((d) => d.speaker && d.text)?.speaker, name = g[who]?.name;

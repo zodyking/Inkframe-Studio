@@ -1,6 +1,6 @@
 // How TV anime saves drawings and clips, applied to a shot list: talk from behind or over the listener's
 // reaction, moving the camera over held art, coming back to set-ups already drawn, and shots kept from other episodes.
-import { mediumOf, lineSeconds } from './director.js';
+import { mediumOf } from './director.js';
 import { formatOf } from './schema.js';
 import { setKey } from './continuity.js';
 import { moveOf } from './stage.js';
@@ -8,8 +8,6 @@ import { moveOf } from './stage.js';
 const spoken = (f) => (f.dialogue || []).filter((d) => d.text?.trim() && d.speaker && !['thought', 'caption', 'sfx'].includes(d.kind));
 const wide = (f) => ['Extreme wide', 'Wide'].includes(f.shot);
 const talkers = (scene) => [...new Set((scene.shots || []).flatMap((f) => (f.cast || []).map((c) => c.id)))];
-// About one speaking shot in three hides the mouth.
-export const OFF_SHARE = 1 / 3;
 
 // Turn a speaking shot so the mouth is not seen: over the shoulder onto a listener, or from behind when nobody listens.
 export function lookAway(scene, f) {
@@ -30,16 +28,6 @@ export function economize(scenes, { format = 'limited', speech = true } = {}) {
   const fmt = formatOf('anime', format), first = new Map(); let turn = 0;
   return (scenes || []).map((scene) => {
     let shots = [...(scene.shots || [])];
-    if (fmt.picture !== 'image' && speech) {
-      const talk = shots.map((f, i) => i).filter((i) => spoken(shots[i]).length);
-      let need = Math.floor(talk.length * OFF_SHARE) - talk.filter((i) => shots[i].off).length;
-      // Never a scene's first line, a key shot, a take that runs on, or two turned-away shots in a row.
-      for (let k = 1; k < talk.length && need > 0; k++) {
-        const i = talk[k], f = shots[i];
-        if (f.off || f.key || f.link || f.image || f.video || shots[i + 1]?.link || shots[talk[k - 1]].off || shots[talk[k + 1]]?.off) continue;
-        shots[i] = lookAway({ shots }, f); need--;
-      }
-    }
     // The same shoulder, the same listener: one drawing serves every time the talk comes back to it.
     const seen = {};
     shots = shots.map((f) => {
@@ -55,7 +43,7 @@ export function economize(scenes, { format = 'limited', speech = true } = {}) {
       if (first.has(k)) shots[0] = { ...open, bank: first.get(k) }; else first.set(k, open.id);
     }
     if (fmt.picture !== 'video') shots = shots.map((f) => {
-      const clip = fmt.picture === 'key' && (f.key || (speech && spoken(f).length && !f.off));
+      const clip = fmt.picture === 'key' && (f.key || (speech && spoken(f).length > 0));
       return clip || f.link || moveOf(f.move).id !== 'Static' || (+f.duration || 3) < 2 ? f : { ...f, move: DRIFT[turn++ % DRIFT.length] };
     });
     return { ...scene, shots };
@@ -86,12 +74,11 @@ export const fromStock = (x) => {
 
 // ---------- What it adds up to ----------
 export function savings(e) {
-  if (mediumOf(e) !== 'anime') return { away: 0, reused: 0, held: 0, seconds: 0 };
-  const fmt = formatOf('anime', e.data.format), out = { away: 0, reused: 0, held: 0, seconds: 0 };
+  if (mediumOf(e) !== 'anime') return { reused: 0, held: 0 };
+  const fmt = formatOf('anime', e.data.format), out = { reused: 0, held: 0 };
   for (const s of e.data.scenes || []) for (const f of s.shots || []) {
     if (f.bank) out.reused++;
-    if (f.off && spoken(f).length) { out.away++; out.seconds += Math.max(4, spoken(f).reduce((a, d) => a + lineSeconds(d), 0)); }
-    else if (fmt.picture === 'key' && !f.key && !spoken(f).length && moveOf(f.move).id !== 'Static') out.held++;
+    if (fmt.picture === 'key' && !f.key && !spoken(f).length && moveOf(f.move).id !== 'Static') out.held++;
   }
   return out;
 }

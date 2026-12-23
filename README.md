@@ -96,6 +96,7 @@ Inkframe Studio keeps the whole series in one place. Your characters, your world
 
 - **Direct by eye.** Move the cast, camera and light on a set, and pick lenses, angles and moves from live previews.
 - **Make a whole episode from its script** in the background: shots, key frames, clips and voices, with the savings TV studios use.
+- **Pick your narrator** from 46 voices or a recording of your own. Characters speak in their clips.
 - **Edit on a real timeline** with clips, dialogue, music, ambience and sound effects.
 - **Tell the director what to change** and it recuts the scene for you.
 - **See the estimated price first,** and set a spending limit for the episode.
@@ -112,10 +113,11 @@ The app is free. You pay only for the AI you use, through your ChatGPT plan or y
 
 <br>
 
-| | Writing | Images | Video | Voices | Music and sound |
+| | Writing | Images | Video | Narrator | Music and sound |
 |---|:---:|:---:|:---:|:---:|:---:|
 | ChatGPT (sign in with your plan) | ✓ | | | | |
-| OpenRouter (one key for everything) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| OpenRouter (one key for everything) | ✓ | ✓ | ✓ | | ✓ |
+| [Voicebox](https://github.com/jamiepine/voicebox) (free, runs on your PC) | | | | ✓ | |
 
 </details>
 

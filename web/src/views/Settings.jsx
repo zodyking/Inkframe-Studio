@@ -6,7 +6,7 @@ import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
 const CAN = { text: 'Connect ChatGPT or OpenRouter' };
-const CAP = { text: 'Text', image: 'Images', voice: 'Voice', video: 'Video', music: 'Music', sfx: 'Sound FX' };
+const CAP = { text: 'Text', image: 'Images', video: 'Video', music: 'Music', sfx: 'Sound FX' };
 
 export default function Settings() {
   const { settings, loadSettings } = useStudio();

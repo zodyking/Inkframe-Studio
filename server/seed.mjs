@@ -25,7 +25,7 @@ function addCrew(id, { harbor, nami }) {
       { id: uid(), name: 'Iron Belly', type: 'Passive', rank: 'B', description: 'Shrugs off blows and cold water that would drop anyone else.', visual: 'Impacts ripple off him like a drum' }],
     traits: ['Jolly', 'Loud', 'Fiercely protective', 'Terrible singer'], goals: 'See Nami grow up free of the Synod.', fears: 'Losing another crewmate to the sea', speech: 'Booming, hearty, laughs mid-sentence, calls everyone "kid"', catchphrases: ['Ha! Is that all?'],
     backstory: 'Pulled a nine-year-old Nami out of a wreck the night her mother vanished and never let her go back to the orphan docks.',
-    voiceDesc: 'Deep, booming baritone with a rolling laugh', voiceSample: 'Ha! Is that all? Kid, grab the rope, I\'ll handle the warden.',
+    voiceDesc: 'Deep, booming baritone with a rolling laugh',
     views: sheetViews(id, 'goro', 'Goro Akabane'),
   });
   const kaede = E('character', 'Kaede Akabane', {
@@ -38,7 +38,7 @@ function addCrew(id, { harbor, nami }) {
     abilities: [{ id: uid(), name: 'Twin Current', type: 'Offensive', rank: 'A', description: 'Two-sword style that moves like a riptide: one blade pulls, the other cuts.', visual: 'Crossing red-white streaks that spiral around her', limits: 'Tires fast on land' },
       { id: uid(), name: 'Riptide Step', type: 'Movement', rank: 'B', description: 'Crosses a deck in a blink by riding the roll of the waves.', visual: 'Her hair trails a long crimson ribbon behind her' }],
     traits: ['Cool-headed', 'Teasing', 'Loyal', 'Competitive'], goals: 'Beat her father in a real duel.', fears: 'Being the one who couldn\'t protect Nami', speech: 'Dry, teasing, short sentences', catchphrases: ['Too slow.'],
-    voiceDesc: 'Smooth low alto, unhurried, a smile in every line', voiceSample: 'Too slow. Step back, warden, she\'s with us.',
+    voiceDesc: 'Smooth low alto, unhurried, a smile in every line',
     views: sheetViews(id, 'kaede', 'Kaede Akabane'),
   });
   Entities.update(goro.id, { data: { ...goro.data, relations: [{ id: uid(), target: kaede.id, is: 'Father', detail: 'Taught her the blade' }, ...(nami ? [{ id: uid(), target: nami.id, is: 'Adoptive father', detail: 'Raised her as his own' }] : [])] } });
@@ -108,7 +108,7 @@ export function seed() {
     forms: [{ id: uid(), name: 'Drowned Choir', trigger: 'Holding the Last Memory', appearance: 'Hair turns translucent like sea-glass, eyes become white rings, water floats around her in slow spheres', effects: 'Borrows many memories at once', cost: 'Loses a year of memories', unlock: { manga: 12, anime: 10 } }],
     traits: ['Reckless', 'Warm', 'Curious', 'Stubborn'], goals: 'Find out why her mother\'s tideglass is blank.', fears: 'Forgetting her mother\'s voice', speech: 'Fast, casual, sailor slang; laughs at danger', catchphrases: ['Tide\'s turning!'],
     backstory: 'Raised by the salvage crews after her mother vanished at sea. She found a blank tideglass at nine and has carried it ever since.',
-    voiceDesc: 'Bright, slightly husky teen voice, quick delivery, warm laugh', voiceSample: 'Tide\'s turning! Everybody grab a rope!',
+    voiceDesc: 'Bright, slightly husky teen voice, quick delivery, warm laugh',
   });
   const kai = E('character', 'Kaito Venn', {
     epithet: 'Synod Warden', role: 'Rival', species: 'Human', gender: 'Male', age: '18', status: 'Alive', origin: reach.id, affiliation: [synod.id], standing: { [synod.id]: 'juniorward1' }, uniforms: [coat.id], dress: coat.id, occupation: 'Junior warden',

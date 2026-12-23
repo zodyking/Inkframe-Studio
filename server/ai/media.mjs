@@ -411,7 +411,7 @@ function linkBank(shots) {
   });
 }
 
-const THRIFT_RULE = ' SAVE LIKE TV ANIME: for about a third of speaking shots keep the mouth out of sight and set "off": true: over the speaker\'s shoulder onto the listener, the speaker from behind or in silhouette, the listener\'s reaction, or a view of the place while the voice carries on. Those are held drawings with a camera move and cost no clip. Never do it for a scene\'s first line or an emotional peak, and never twice running.';
+const THRIFT_RULE = ' SAVE LIKE TV ANIME: keep clips for speech and key action, and let held drawings with a camera move carry everything between. Now and then show a line from the listener\'s side: over the speaker\'s shoulder, or the speaker from behind, with "off": true. Never for a scene\'s first line or an emotional peak.';
 const cur0 = (e) => (e.data.scenes || []).length > 0;
 // Stock codes become the real art, then a new shot list gets the studio's savings. Revisions keep what was there.
 function finishShots(sid, e, scenes, stock, keep) {

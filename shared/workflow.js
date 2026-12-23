@@ -83,7 +83,7 @@ export function seriesSteps(series, byType) {
     return { progress: list.length ? parts / list.length : 0, done: list.length > 0 && done === list.length, note: list.length ? (done ? `${done} of ${list.length} finished` : count(list.length, one)) : 'Not started' };
   };
   const speaking = new Set(of('episode').flatMap((e) => (e.data.scenes || []).flatMap((s) => (s.shots || []).flatMap((f) => (f.dialogue || []).map((l) => l.speaker))).filter(Boolean)));
-  const voiced = cast.filter((c) => speaking.has(c.id) && (c.data.voiceId || c.data.voiceDesc)).length, voices = cast.filter((c) => speaking.has(c.id)).length;
+  const voiced = cast.filter((c) => speaking.has(c.id) && c.data.voiceDesc).length, voices = cast.filter((c) => speaking.has(c.id)).length;
   const rows = [
     { id: 'story', group: 'plan', progress: story / 4, note: ['Not started', 'Started', 'Started', 'Almost there', 'Ready'][story] },
     { id: 'characters', group: 'plan', progress: cast.length ? Math.max(0.15, drawn / cast.length) : 0, note: cast.length ? `${drawn} of ${cast.length} drawn` : 'Not started' },
@@ -91,7 +91,7 @@ export function seriesSteps(series, byType) {
     { id: 'codex', group: 'plan', optional: true, progress: codex ? 1 : 0, note: codex ? count(codex, 'entry', 'entries') : 'Optional' },
     { id: 'manga', group: 'make', ...units('chapter', 'chapter') },
     { id: 'anime', group: 'make', ...units('episode', 'episode') },
-    { id: 'voice', group: 'make', optional: true, progress: voices ? voiced / voices : 0, note: voices ? `${voiced} of ${voices} cast` : 'Optional' },
+    { id: 'voice', group: 'make', optional: true, progress: voices ? voiced / voices : 0, note: voices ? `${voiced} of ${voices} described` : 'Optional' },
   ];
   return rows.map(({ done, ...r }) => ({ ...r, view: r.id, status: (done ?? r.progress >= 1) ? 'done' : r.progress > 0 ? 'doing' : 'todo' }));
 }

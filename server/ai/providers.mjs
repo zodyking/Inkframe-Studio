@@ -4,7 +4,7 @@ import { pickSeconds, pickRes } from '../../shared/budget.js';
 
 // The two connections. caps decides which tasks can route to each.
 export const PROVIDERS = {
-  openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', caps: ['text', 'image', 'video', 'voice', 'music', 'sfx'], key: 'https://openrouter.ai/settings/keys' },
+  openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', caps: ['text', 'image', 'video', 'music', 'sfx'], key: 'https://openrouter.ai/settings/keys' },
   chatgpt: { name: 'ChatGPT', caps: ['text'], signin: true },
 };
 
@@ -36,7 +36,6 @@ export const TASKS = {
   imageShot: { label: 'Anime stills', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },
   video: { label: 'Anime clips', cap: 'video', group: 'Video', sub: 'Clips' },
   videoBulk: { label: 'Anime clips (bulk)', cap: 'video', like: 'video', group: 'Video', sub: 'Clips' },
-  voice: { label: 'Character voices', cap: 'voice', group: 'Audio', sub: 'Voice' },
   music: { label: 'Music', cap: 'music', group: 'Audio', sub: 'Score and effects' },
   sfx: { label: 'Sound effects', cap: 'sfx', group: 'Audio', sub: 'Score and effects' },
 };
@@ -61,7 +60,6 @@ const PRESETS = {
     check: { best: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash'), balanced: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash'), cheap: P(/^google\/gemini-[\d.]+-flash-lite$/, 'google/gemini-3.5-flash-lite') },
     image: { best: P(/^openai\/gpt-image/, 'openai/gpt-image-2'), balanced: P(/^google\/gemini.*flash-image/, 'google/gemini-3.1-flash-image'), cheap: P(/^google\/gemini.*image/, 'google/gemini-3.1-flash-lite-image') },
     video: { best: P(/seedance-[\d.]+$/, 'bytedance/seedance-2.5'), balanced: P(/seedance-[\d.]+-(mini|fast)$/, 'bytedance/seedance-2.0-mini'), cheap: P(/veo-[\d.]+-lite$/, 'google/veo-3.1-lite') },
-    voice: { best: P(/gemini-[\d.]+-flash-tts$/, 'google/gemini-3.8-flash-tts'), balanced: P(/gemini-[\d.]+-flash-tts$/, 'google/gemini-3.8-flash-tts'), cheap: P(/gemini-[\d.]+-flash-lite-tts$/, 'google/gemini-3.8-flash-lite-tts') },
     music: { best: P(/lyria-[\d.]+(-pro.*)?$/, 'google/lyria-4'), balanced: P(/lyria-[\d.]+(-pro.*)?$/, 'google/lyria-4'), cheap: P(/lyria-.*clip/, 'google/lyria-3-clip-preview') },
     sfx: { best: P(SOUND_MODEL, 'bytedance-seed/seed-audio-1-5'), balanced: P(SOUND_MODEL, 'bytedance-seed/seed-audio-1-5'), cheap: P(SOUND_MODEL, 'bytedance-seed/seed-audio-1-5') },
   },
@@ -113,9 +111,9 @@ export async function listModels(id, force, cap = 'text') {
   if (!p.caps?.includes(cap)) list = [];
   else if (p.signin) list = (await chatgpt.models()).map((m) => ({ id: m.slug, name: m.displayName }));
   else {
-    const path = { text: '/models', image: '/images/models', video: '/videos/models', voice: '/models?output_modalities=speech', sfx: '/models?output_modalities=speech', music: '/models?output_modalities=audio' }[cap];
+    const path = { text: '/models', image: '/images/models', video: '/videos/models', sfx: '/models?output_modalities=speech', music: '/models?output_modalities=audio' }[cap];
     const r = path ? await jfetch(`${p.base}${path}`, { headers: bearer(key) }) : { data: [] };
-    list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'music' || /lyria|music/i.test(m.id)) && (cap !== 'sfx' || SOUND_MODEL.test(m.id)) && (cap !== 'voice' || !SOUND_MODEL.test(m.id)) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
+    list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'music' || /lyria|music/i.test(m.id)) && (cap !== 'sfx' || SOUND_MODEL.test(m.id)) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
       .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, audio: m.generate_audio, takes: m.architecture?.input_modalities, voices: m.supported_voices }));
   }
   // Grouped by maker, newest first inside each maker.
@@ -368,37 +366,6 @@ async function orSpeech(key, model, { text, voice, direction, signal }) {
   if (!r.ok) { const b = await r.json().catch(() => ({})); throw Object.assign(new Error(b.error?.message || `Voice error ${r.status}`), { status: r.status }); }
   const type = r.headers.get('content-type') || '', buf = Buffer.from(await r.arrayBuffer());
   return /pcm|l16/i.test(type) ? { mime: 'audio/wav', buf: wav(buf, +type.match(/rate=(\d+)/)?.[1] || 24000) } : { mime: 'audio/mpeg', buf };
-}
-
-// ---------------- Voice ----------------
-export async function voices(provider) {
-  if (provider === 'openrouter') {
-    const rt = await route('voice', { provider });
-    return orVoices(rt && await modelInfo('openrouter', 'voice', rt.model));
-  }
-  return [];
-}
-const orVoices = (m) => (m?.voices || []).map((v) => (typeof v === 'string' ? { id: v, name: v } : { id: v.id || v.name, name: v.name || v.id }));
-
-// direction: delivery note e.g. "whispering, afraid"
-export async function speak({ text, provider, voiceId, direction, signal }) {
-  // A voice cast on a connection the app no longer has is recorded on the one it does.
-  if (!PROVIDERS[provider]?.caps.includes('voice')) provider = undefined;
-  let rt = provider ? { provider } : await route('voice');
-  if (!rt) throw Object.assign(new Error('Connect OpenRouter in Settings to record voices.'), { code: 'no_provider' });
-  if (!rt.model) rt = { ...rt, ...((await route('voice', { provider: rt.provider })) || {}) };
-  const key = keyOf(rt.provider);
-  const voice = pickVoice(orVoices(await modelInfo('openrouter', 'voice', rt.model)), voiceId);
-  const res = await orSpeech(key, rt.model, { text, voice, direction, signal }).catch((e) => tag(rt, e));
-  Usage.log({ task: 'voice', provider: rt.provider, model: rt.model, tin: text.length });
-  return { ...res, provider: rt.provider, model: rt.model };
-}
-
-// A voice cast on another service or model isn't on this list: give it one of the model's own, always the same
-// one, so characters keep separate voices.
-function pickVoice(known, id) {
-  if (!known.length || known.some((v) => v.id === id)) return id;
-  return known[[...String(id || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 0) % known.length].id;
 }
 
 function wav(pcm, rate) {

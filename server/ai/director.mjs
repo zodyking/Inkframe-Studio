@@ -4,7 +4,9 @@ import { formatOf } from '../../shared/schema.js';
 import { planJobs, frames, mediumOf, timeline, clipLines } from '../../shared/director.js';
 import { planOf, pickSeconds, usd } from '../../shared/budget.js';
 import { gridGroups, motionPrompt } from '../../shared/shots.js';
-import { chat, safeJSON, video, speak, sound } from './providers.mjs';
+import { chat, safeJSON, video, sound } from './providers.mjs';
+import { speak } from './voicebox.mjs';
+import { narratorOf } from '../../shared/narrator.js';
 import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
 import { mentionContext } from '../../shared/mentions.js';
 import { generateFor, generateGrid, drawPlate, attach, framePath, quick } from './media.mjs';
@@ -72,7 +74,7 @@ export async function run(sid, { id, only, emit, signal }) {
       if (signal?.aborted) return;
       if (err.code === 'grid') { noGrid++; return 'alone'; }
       failed += jobs.length; error ||= err.message; jobs.forEach((j) => emit({ type: 'job', id: j.id, state: 'error', error: err.message }));
-      if (err.code === 'no_provider') { blocked.add(kind); return; }
+      if (['no_provider', 'no_voicebox'].includes(err.code)) { blocked.add(kind); return; }
       streak = err.message === last ? streak + 1 : 1; last = err.message;
       // Same failure three times in a row (bad model, no credit, provider down): stop instead of burning the queue.
       if ((streak >= 3 && !ok) || streak >= 6) halt(err.message, err.code);
@@ -135,7 +137,7 @@ export async function run(sid, { id, only, emit, signal }) {
   };
   const audio = () => lanes(of('voice', 'music', 'sfx').map((j) => [j]), 3, (j) => unit([j], soundPrice(e, j), () => runSound(sid, Entities.get(id), j, signal)));
   await Promise.all([picture(), audio()]);
-  // Lines a clip couldn't carry (silent model, or longer than its longest clip) are recorded after all.
+  // Lines a clip couldn't carry (silent model, or longer than its longest clip) are read by the narrator.
   if (!only?.length && !stop) {
     const known = new Set(todo.map((j) => j.id)), late = planJobs(Entities.get(id)).filter((j) => j.kind === 'voice' && !j.done && !known.has(j.id));
     if (late.length) {
@@ -201,19 +203,13 @@ export async function makeClip(sid, { id, frame, frameId }, signal, task = 'vide
 // One picture or clip made by hand is looked at too, and only flagged: whether to try again is up to the user.
 export const looked = async (sid, b, kind, r, signal) => { const v = await look(sid, b, kind, { signal, lines: r.lines }); return { ...r, cost: (r.cost || 0) + (v?.cost || 0) }; };
 
-// Voice settings for a recorded line: the character's, or the narrator's when nobody on screen says it.
-export function voiceFor(sid, ch, direction) {
-  const v = (ch ? ch.data : Series.get(sid).data?.narrator) || {};
-  return { provider: v.voiceProvider && v.voiceProvider !== 'browser' ? v.voiceProvider : undefined, voiceId: v.voiceId, direction: [ch ? '' : v.voiceDesc, direction].filter(Boolean).join('. ') || undefined };
-}
 const lineOf = (f, j) => (j.lineId ? f?.dialogue?.find((l) => l.id === j.lineId) : f?.dialogue?.[j.line]);
 async function runSound(sid, e, j, signal) {
   if (j.kind === 'voice') {
     const f = framePath(e, j.path, j.frameId); const l = lineOf(f, j);
     if (!l?.text) return;
-    const ch = l.speaker ? Entities.get(l.speaker) : null;
-    const r = await speak({ text: l.text, ...voiceFor(sid, ch, l.direction), signal });
-    const a = Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${ch?.name || 'Narrator'}: ${l.text.slice(0, 40)}`, meta: { text: l.text, character: l.speaker, provider: r.provider, model: r.model } });
+    const r = await speak({ text: l.text, direction: l.direction, narrator: narratorOf(Series.get(sid)), signal });
+    const a = Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `Narrator: ${l.text.slice(0, 40)}`, meta: { text: l.text, provider: r.provider, model: r.model } });
     return patchEntity(e.id, (d, cur) => { const x = lineOf(framePath({ ...cur, data: d }, j.path, j.frameId), j); if (x) x.audio = a.id; });
   }
   if (j.kind === 'music' || j.kind === 'sfx') {

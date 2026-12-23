@@ -193,7 +193,7 @@ function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, 
     </div>
   );
 }
-export const FIX = { stale: 'Redraw', maker: 'Redraw', reshoot: 'Reshoot', line: 'Switch sides', jump: 'Run on', prompt: 'Use set-up', art: 'Design', picture: 'Redraw', clip: 'Reshoot', voices: 'One shot each', small: 'Move closer', open: 'Add opening', react: 'Show listener' };
+export const FIX = { stale: 'Redraw', maker: 'Redraw', reshoot: 'Reshoot', line: 'Switch sides', jump: 'Run on', prompt: 'Use set-up', art: 'Design', picture: 'Redraw', clip: 'Reshoot', voices: 'One shot each', long: 'Split', small: 'Move closer', open: 'Add opening', react: 'Show listener' };
 
 // ---------- Dock ----------
 function Setups({ f, model, set, insert }) {
@@ -263,10 +263,10 @@ function Action({ e, scene, f, set, run, series }) {
         <div><label className="f">Seconds</label><input className="inp" type="number" min="0.25" step="0.25" value={f.duration ?? 3} onChange={(ev) => set({ duration: +ev.target.value })} /></div>
         {fmt.picture === 'key' && <label className="row small" style={{ gap: 8, height: 38, cursor: 'pointer' }}><input type="checkbox" checked={!!f.key || talks} disabled={talks} onChange={(ev) => set({ key: ev.target.checked })} />{talks ? 'Animated, someone speaks' : 'Animate this shot'}</label>}
       </div>
-      {speaks && <label className="row small tog"><input type="checkbox" checked={!!f.off} onChange={(ev) => set(ev.target.checked ? away() : { off: undefined })} />Mouth out of sight <span className="mute">no clip needed</span></label>}
+      {speaks && <label className="row small tog"><input type="checkbox" checked={!!f.off} onChange={(ev) => set(ev.target.checked ? away() : { off: undefined })} />Mouth out of sight</label>}
       {f.bank && <span className="row small"><span className="chip">Reuses an earlier drawing</span><a className="wl" onClick={() => set({ bank: undefined })}>Draw its own</a></span>}
       <CastEditor cast={f.cast || []} carried={before.carried} onChange={(v) => set({ cast: v, ...(f.on && f.on !== 'all' && !v.some((c) => c.id === f.on) ? { on: undefined } : {}) })} />
-      <DialogueEditor lines={f.dialogue || []} cast={f.cast || []} medium="anime" onVoice={(id, audio) => run([{ op: 'set_line', id, set: { audio } }])} onChange={(v) => set({ dialogue: v })} />
+      <DialogueEditor lines={f.dialogue || []} cast={f.cast || []} medium="anime" reads={(l) => !clipLines(e, f, { retake: true }).includes(l)} onVoice={(id, audio) => run([{ op: 'set_line', id, set: { audio } }])} onChange={(v) => set({ dialogue: v })} />
       <div><a className="wl small" onClick={() => setOpen(!open)}>{open ? 'Hide prompt' : 'Show prompt'}</a>
         {open && <><AutoText className="ta mono" style={{ marginTop: 8 }} value={f.prompt ?? prompt} onChange={(v) => set({ prompt: v === prompt ? undefined : v })} />
           <div className="meter">{f.prompt !== undefined && <a className="wl" onClick={() => set({ prompt: undefined })}>Reset</a>}<a className="wl" onClick={() => { navigator.clipboard.writeText(f.prompt ?? prompt); toast('Prompt copied'); }}><Copy size={11} /> Copy</a></div></>}

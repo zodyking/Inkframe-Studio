@@ -13,6 +13,20 @@ const made = (f) => !!(f.video || f.image);
 
 // A voice passed back and forth in one clip ends up in the wrong mouth. Two quick lines are the exception.
 export const crowded = (f) => !f.off && speakers(f).length > 1 && (lines(f).length > 2 || speechSeconds(lines(f)) > 5);
+// More talk than one clip can hold. Broken at the end of a sentence, it goes on in the next shot.
+const LONG = 9;
+export const endless = (f) => speechSeconds(lines(f)) > LONG && breaks(f).length > 1;
+function pieces(d) {
+  if (d.audio || speechSeconds([d]) <= LONG) return [d];
+  const out = [];
+  for (const s of d.text.match(/[^.!?…。！？]+(?:[.!?…。！？]+["'”’」]*|$)\s*/g) || [d.text]) { const last = out.at(-1); if (last && speechSeconds([{ text: last + s }]) <= LONG) out[out.length - 1] += s; else out.push(s); }
+  return out.map((text, i) => ({ ...d, text: text.trim(), ...(i ? { id: uid() } : {}) }));
+}
+function breaks(f) {
+  const turns = [];
+  for (const d of (f.dialogue || []).flatMap(pieces)) { const last = turns.at(-1); if (!last || (d.speaker && last.who && d.speaker !== last.who) || speechSeconds(lines({ dialogue: [...last.l, d] })) > LONG) turns.push({ who: d.speaker || last?.who, l: [d] }); else { last.who ||= d.speaker; last.l.push(d); } }
+  return turns;
+}
 // The mouth is too small to read or animate.
 export const tooFar = (f) => !f.off && !f.key && FAR.has(f.shot) && lines(f).some((d) => here(f, d.speaker));
 
@@ -26,17 +40,16 @@ export const nearer = (f) => { const who = lines(f).find((d) => here(f, d.speake
 
 // One shot per turn. The first keeps the shot's id, framing and action; the answers get their own close shot.
 export function splitTurns(f, name = () => '') {
-  const turns = [];
-  for (const d of f.dialogue || []) { const last = turns.at(-1); if (!last || (d.speaker && last.who && d.speaker !== last.who)) turns.push({ who: d.speaker, l: [d] }); else { last.who ||= d.speaker; last.l.push(d); } }
+  const turns = breaks(f);
   if (turns.length < 2) return [f];
   const { at, ...first } = f, base = { location: f.location, time: f.time, mood: f.mood, light: f.light };
-  return fitDurations([{ shots: turns.map(({ who, l }, i) => { const dialogue = l.map(({ at, ...d }) => d); return i ? { id: uid(), ...Object.fromEntries(Object.entries(base).filter(([, v]) => v)), ...close(f, who), cast: (f.cast || []).map(({ holds, ...c }) => c), action: name(who) ? `${name(who)} answers` : '', duration: 2, dialogue } : { ...first, duration: Math.min(+f.duration || 3, 3), dialogue }; }) }])[0].shots;
+  return fitDurations([{ shots: turns.map(({ who, l }, i) => { const dialogue = l.map(({ at, ...d }) => d); return i ? { id: uid(), ...Object.fromEntries(Object.entries(base).filter(([, v]) => v)), ...close(f, who), cast: (f.cast || []).map(({ holds, ...c }) => c), action: name(who) ? `${name(who)} ${turns[i - 1].who === who ? 'goes on' : 'answers'}` : '', duration: 2, dialogue } : { ...first, duration: Math.min(+f.duration || 3, 3), dialogue }; }) }])[0].shots;
 }
 
 // Runs over a freshly written shot list, before anything has been drawn.
 export function polish(scenes, { format = 'limited', speech = true, name } = {}) {
   if (formatOf('anime', format).picture === 'image' || !speech) return scenes;
-  return (scenes || []).map((scene) => ({ ...scene, shots: (scene.shots || []).flatMap((f) => (crowded(f) && !made(f) ? splitTurns(f, name) : [f])).flatMap((f, i, all) => {
+  return (scenes || []).map((scene) => ({ ...scene, shots: (scene.shots || []).flatMap((f) => ((crowded(f) || endless(f)) && !made(f) ? splitTurns(f, name) : [f])).flatMap((f, i, all) => {
     if (!tooFar(f) || made(f)) return [f];
     // The opening view stays, silent and brief, and the line moves in closer.
     if (f.shot !== 'Full' && (i === 0 || (i === 1 && !shows(all[0])))) return [{ ...f, dialogue: [], duration: 2.5 }, { ...f, ...clean(nearer(f)), id: uid(), link: undefined, view: undefined, bank: undefined, cast: (f.cast || []).map(({ holds, ...c }) => c) }];
@@ -52,6 +65,7 @@ export function reviewScene(e, scene, si, name = () => '') {
   for (const f of shots) {
     if (!talks || f.video) continue;
     if (crowded(f)) out.push({ shot: f, kind: 'voices', text: `${speakers(f).length} people talk in one clip`, fix: { ops: [{ op: 'split_turns', shot: f.id, names: Object.fromEntries(speakers(f).map((id) => [id, name(id)])) }] } });
+    else if (endless(f)) out.push({ shot: f, kind: 'long', text: 'Too much to say in one clip', fix: { ops: [{ op: 'split_turns', shot: f.id, names: Object.fromEntries(speakers(f).map((id) => [id, name(id)])) }] } });
     else if (tooFar(f)) out.push({ shot: f, kind: 'small', text: 'Too far away to see who is talking', fix: { ops: [{ op: 'set_shot', shot: f.id, set: nearer(f) }, ...(opens(shots) && !opens(shots.map((x) => (x === f ? { ...x, ...nearer(x) } : x))) ? [opener(si)] : [])] } });
   }
   if (!opens(shots)) out.push({ shot: shots[0], kind: 'open', text: 'Opens without showing where we are', fix: { ops: [opener(si)] } });

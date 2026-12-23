@@ -20,7 +20,7 @@ import { FIX } from './Direct.jsx';
 import './editor.css';
 import './direct.css';
 
-const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Voices'];
+const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Sound'];
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
 export default function Shoot({ e }) {
@@ -99,10 +99,8 @@ function AutoCard({ e, jobs, est, live, busy, start }) {
       <div className="auto-save">
         <label className="row small"><input type="checkbox" disabled={!!busy} checked={plan.thrift} onChange={(ev) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, plan: { ...(cur.data.plan || {}), thrift: ev.target.checked } } }))} />Studio savings</label>
         {shots.length > 0 && <>
-          <span title="Lines spoken with the mouth out of sight"><VolumeX size={14} />{plural(s.away, 'shot')} speaking off camera</span>
           <span title="Shots that use a drawing already made"><Recycle size={14} />{plural(s.reused, 'reused drawing')}</span>
           <span title="Drawings brought to life by the camera"><Move size={14} />{plural(s.held, 'camera-only shot')}</span>
-          {est?.clip?.rate && fmt.picture !== 'image' && s.seconds > 0 && <b>Saves about {usd(s.seconds * est.clip.rate)}</b>}
           {plan.thrift && thrifty && <button className="btn sm" disabled={!!busy} onClick={() => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, scenes: thrifty } }))}>Apply to these shots</button>}
           {talks > 0 && <span className="mute">{plural(talks, 'speaking clip')}</span>}</>}
       </div>

@@ -1,111 +1,105 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Mic, Play, Sparkles, Wand2, AudioLines, Square } from 'lucide-react';
-import { useStudio, useConnected } from '../lib/store.jsx';
+import { useMemo, useRef, useState } from 'react';
+import { Mic, Play, Download, Square, Upload, Check, Wand2 } from 'lucide-react';
+import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { AutoText, Spinner, useAsync } from '../ui/kit.jsx';
+import { AutoText, Confirm, Spinner, useAsync } from '../ui/kit.jsx';
 import { portraitOf } from './Record.jsx';
-import { useJobs } from '../lib/jobs.jsx';
+import { useJobs, progressOf, useTick, LIVE } from '../lib/jobs.jsx';
+import { useNarrator, loadNarrator } from '../lib/narrator.js';
+import { VOICES, MODELS, narratorOf } from '@shared/narrator.js';
 import { clipLines, spokenIn } from '@shared/director.js';
 
-// The narrator isn't a record: their voice is kept with the series.
-const NARRATOR = 'narrator';
+const gb = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
+const SAMPLE = 'Long ago, before the towers rose, the sea sang to us.';
+let player; const play = (id) => { player?.pause(); player = new Audio(assetUrl(id)); player.play(); };
 
-const speakBrowser = (text, voiceName) => {
-  const u = new SpeechSynthesisUtterance(text);
-  const v = speechSynthesis.getVoices().find((x) => x.name === voiceName); if (v) u.voice = v;
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
-};
-
+// The narrator is the only voice recorded here. Characters are described, and speak in their clips.
 export default function Voice() {
-  const { byType, ents, series } = useStudio();
-  const chars = byType.character || [];
-  const narrator = { id: NARRATOR, name: 'Narrator', data: series?.data?.narrator || {} };
-  const [cid, setCid] = useState(chars[0]?.id);
-  const c = cid === NARRATOR ? narrator : ents[cid] || chars[0];
-  const lines = useMemo(() => {
-    const out = [];
-    for (const ep of byType.episode || []) (ep.data.scenes || []).forEach((s, si) => s.shots.forEach((f, fi) => (f.dialogue || []).forEach((d, di) => !['caption', 'sfx'].includes(d.kind) && d.text && out.push({ ep, si, fi, di, d, who: d.speaker || NARRATOR, clip: spokenIn(f) && !!d.speaker && !d.audio, later: clipLines(ep, f).includes(d) }))));
-    return out;
-  }, [byType.episode]);
-  const counts = useMemo(() => { const m = {}; for (const l of lines) { m[l.who] ||= [0, 0]; m[l.who][0]++; if (l.d.audio || l.clip) m[l.who][1]++; } return m; }, [lines]);
-  if (!chars.length) return <div className="page"><div className="empty"><div className="ico"><Mic size={28} /></div><h3>No cast yet</h3><p>Create characters to cast their voices.</p></div></div>;
+  const { byType, setField } = useStudio(), chars = byType.character || [];
   return (
-    <div className="page" style={{ maxWidth: 1400 }}>
+    <div className="page" style={{ maxWidth: 1100 }}>
       <div className="page-h"><h1>Voices</h1></div>
-      <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: 20, alignItems: 'start' }}>
-        <div className="card" style={{ padding: 8 }}>
-          {[...chars, narrator].map((x) => { const p = x.id === NARRATOR ? null : portraitOf(x), n = counts[x.id]; return (
-            <div key={x.id} className={'node row' + (x.id === c?.id ? ' on' : '')} style={{ padding: 8, borderRadius: 10, cursor: 'pointer', background: x.id === c?.id ? 'var(--panel2)' : 'none' }} onClick={() => setCid(x.id)}>
-              <div style={{ width: 34, height: 34, borderRadius: 10, overflow: 'hidden', background: 'var(--bg2)', flex: 'none' }}>{p && <img src={assetUrl(p)} style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top' }} alt="" />}{x.id === NARRATOR && <Mic size={16} style={{ margin: 9 }} />}</div>
-              <div className="sp"><b style={{ display: 'block' }}>{x.name}</b><span className="small mute">{x.data.voiceId || x.data.voiceDesc ? 'Cast' : 'No voice'}{n ? ` · ${n[1]}/${n[0]} lines` : ''}</span></div>
-              <span className={'dotc' + (x.data.voiceId || x.data.voiceDesc ? ' on' : '')} />
+      <div className="col" style={{ gap: 20 }}>
+        <Narrator />
+        {chars.length > 0 && <section className="card pad">
+          <h2 style={{ fontSize: 20, marginBottom: 6 }}>Characters</h2>
+          {chars.map((c) => { const p = portraitOf(c); return (
+            <div key={c.id} className="voice-c">
+              <span className="pic">{p && <img src={assetUrl(p)} alt="" />}</span><b className="ell">{c.name}</b>
+              <AutoText value={c.data.voiceDesc} onChange={(v) => setField(c.id, 'voiceDesc', v)} placeholder="Bright, husky teen voice, quick delivery, warm laugh" aria-label={`${c.name}'s voice`} />
             </div>); })}
-        </div>
-        {c && <CastPanel key={c.id} c={c} lines={lines.filter((l) => l.who === c.id)} />}
+        </section>}
       </div>
     </div>
   );
 }
 
-function CastPanel({ c, lines }) {
-  const jobs = useJobs();
-  const { setField: setChar, saveSeries, sid, settings, update, toast, nav } = useStudio();
-  const narrates = c.id === NARRATOR, who = narrates ? undefined : c.id;
-  const setField = (id, k, v) => (narrates ? saveSeries({ data: { narrator: { ...c.data, [k]: v } } }) : setChar(id, k, v));
-  const textOn = useConnected('text');
-  const provs = Object.entries(settings?.providers || {}).filter(([, p]) => p.connected && p.caps.includes('voice')).map(([id, p]) => ({ id, name: p.name }));
-  const saved = c.data.voiceProvider, provider = saved === 'browser' || provs.some((p) => p.id === saved) ? saved : provs[0]?.id || 'browser';
-  const [voices, setVoices] = useState([]);
-  const [busy, run] = useAsync();
-  const [gen, setGen] = useState(null);
-  useEffect(() => {
-    if (provider === 'browser') { const load = () => setVoices(speechSynthesis.getVoices().map((v) => ({ id: v.name, name: v.name, tags: v.lang }))); load(); speechSynthesis.onvoiceschanged = load; return; }
-    api.get(`/voices/${provider}`).then(setVoices).catch(() => setVoices([]));
-  }, [provider]);
-  const sample = c.data.voiceSample || c.data.catchphrases?.[0] || (narrates ? 'Long ago, the sea sang to us.' : `My name is ${c.name}.`);
-  const audition = () => provider === 'browser' ? speakBrowser(sample, c.data.voiceId) : run(async () => { const a = await jobs.run('voice', { text: sample, character: who, provider }); new Audio(assetUrl(a.id)).play(); });
-  const suggest = () => run(async () => {
-    const list = voices.slice(0, 80).map((v) => `${v.id} | ${v.name} | ${v.tags || ''}`).join('\n');
-    const r = await api.post(`/series/${sid}/quick`, { prompt: `Pick the best voice for this anime ${narrates ? 'narrator' : 'character'}. Reply with only the voice id.\nCharacter: ${c.name}, ${c.data.gender || ''}, age ${c.data.age || '?'}. Personality: ${(c.data.traits || []).join(', ')}. Voice: ${c.data.voiceDesc || ''}\nVoices (id | name | tags):\n${list}` });
-    const v = voices.find((x) => r.text.includes(x.id)); if (v) { setField(c.id, 'voiceId', v.id); toast(`Cast ${v.name}`); } else toast('No clear match. Pick one manually.', 'warn');
-  });
-  const lineGen = async (l) => {
-    setGen(l.d.id || l.di);
-    try {
-      const a = await jobs.run('voice', { text: l.d.text, character: who, direction: l.d.direction });
-      update(l.ep.id, (ep) => { const d = structuredClone(ep.data); d.scenes[l.si].shots[l.fi].dialogue[l.di].audio = a.id; return { ...ep, data: d }; });
-      return a;
-    } catch (e) { toast(e.message, 'error'); } finally { setGen(null); }
-  };
-  const missing = lines.filter((l) => !l.d.audio && !l.clip && !l.later);
+function Narrator() {
+  const { series, saveSeries, sid, toast } = useStudio(), jobs = useJobs(), state = useNarrator();
+  const n = narratorOf(series), saved = series?.data?.narrator || {};
+  const set = (patch) => saveSeries({ data: { narrator: { ...saved, ...patch } } });
+  const [busy, run] = useAsync(), [ask, setAsk] = useState(false), [line, setLine] = useState(SAMPLE), inp = useRef();
+  const setting = Object.values(jobs.jobs).find((j) => j.kind === 'voicebox' && LIVE(j)), trying = Object.values(jobs.jobs).find((j) => j.kind === 'voice' && LIVE(j));
+  useTick(!!setting);
+  const setup = async () => { try { await jobs.run('voicebox', {}); toast('The narrator is ready'); } catch (e) { if (!e.cancelled) toast(e.message, 'error'); } loadNarrator(); };
+  const listen = () => run(async () => { const a = await jobs.run('voice', { text: line.trim() || SAMPLE }); play(a.id); loadNarrator(); });
+  const add = (file) => run(async () => { const a = await api.upload(sid, file); set({ voiceId: 'own', own: { asset: a.id, text: '' } }); });
+  const groups = useMemo(() => Object.entries(VOICES.reduce((m, v) => { (m[v.lang] ||= []).push(v); return m; }, {})), []);
+  const own = saved.voiceId === 'own', size = state && !state.models.includes(own ? 'luxtts' : n.model) ? MODELS[own ? 'luxtts' : n.model] : 0;
+  const waiting = own && !n.own;
+  if (!state) return <section className="card pad"><Spinner /></section>;
   return (
-    <div className="col" style={{ gap: 18 }}>
-      <div className="card pad">
-        <div className="row" style={{ marginBottom: 14 }}><AudioLines size={18} className="ai" /><h3 className="sp" style={{ fontSize: 20 }}>{c.name}</h3></div>
-        <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr' }}>
-          <div style={{ gridColumn: '1/-1' }}><label className="f">Voice direction</label><AutoText value={c.data.voiceDesc} onChange={(v) => setField(c.id, 'voiceDesc', v)} placeholder="Bright, husky teen voice, quick delivery, warm laugh" /></div>
-          <div><label className="f">Provider</label><select className="sel" value={provider} onChange={(e) => { if (narrates) saveSeries({ data: { narrator: { ...c.data, voiceProvider: e.target.value, voiceId: '' } } }); else { setField(c.id, 'voiceProvider', e.target.value); setField(c.id, 'voiceId', ''); } }}>{provs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}<option value="browser">Device voices (preview)</option></select></div>
-          <div><label className="f">Voice</label><div className="row"><select className="sel" value={c.data.voiceId || ''} onChange={(e) => setField(c.id, 'voiceId', e.target.value)}><option value="">Choose…</option>{voices.map((v) => <option key={v.id} value={v.id}>{v.name}{v.tags ? ` — ${v.tags}` : ''}</option>)}</select>
-            {textOn && voices.length > 0 && <button className="btn icon ai-btn" title="Cast with AI" disabled={busy} onClick={suggest}><Sparkles size={15} /></button>}</div></div>
-          <div style={{ gridColumn: '1/-1' }}><label className="f">Audition line</label><div className="row"><input className="inp" value={c.data.voiceSample || ''} placeholder={sample} onChange={(e) => setField(c.id, 'voiceSample', e.target.value)} /><button className="btn pri" disabled={busy} onClick={audition}>{busy ? <Spinner /> : <Play size={15} />}Audition</button></div></div>
-        </div>
-        {!provs.length && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => nav('settings')}>Connect OpenRouter</button>}
-      </div>
-      <div className="card pad">
-        <div className="row" style={{ marginBottom: 10 }}><b className="sp">Lines · {lines.length}</b>
-          {missing.length > 0 && provider !== 'browser' && <button className="btn sm ai-btn" disabled={!!gen} onClick={async () => { for (const l of missing) await lineGen(l); }}><Wand2 size={14} />Record {missing.length} missing</button>}</div>
-        {!lines.length && <p className="mute small" style={{ margin: 0 }}>No lines yet</p>}
-        {lines.map((l) => (
-          <div key={`${l.ep.id}${l.si}${l.fi}${l.di}`} className="row" style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
-            <span className="chip" style={{ flex: 'none' }}>Ep {l.ep.data.number} · {l.si + 1}.{l.fi + 1}</span>
-            <div className="sp"><div>{l.d.text}</div>{l.d.direction && <div className="small mute">{l.d.direction}</div>}</div>
-            {!l.d.audio && (l.clip || l.later) && <span className="chip">{l.clip ? 'In clip' : 'Clip will speak'}</span>}
-            {l.d.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(l.d.audio)).play()}><Play size={13} /></button>}
-            {provider === 'browser' ? <button className="btn sm icon" onClick={() => speakBrowser(l.d.text, c.data.voiceId)}><Play size={13} /></button>
-              : <button className="btn sm ai-btn" disabled={!!gen} onClick={() => lineGen(l)}>{gen === (l.d.id || l.di) ? <Spinner /> : <Mic size={13} />}{l.d.audio ? 'Retake' : 'Record'}</button>}
+    <section className="card pad col" style={{ gap: 16 }}>
+      <div className="row"><Mic size={18} className="ai" /><h2 className="sp" style={{ fontSize: 20 }}>Narrator</h2>{state.ready && <span className="chip"><Check size={12} />Runs on this PC</span>}</div>
+      {setting ? <div className="row"><div className="gen-bar sp"><i style={{ width: `${Math.max(2, progressOf(setting) * 100)}%` }} /></div><span className="small">{setting.note || 'Waiting'}</span><button className="btn sm" onClick={() => jobs.cancel(setting.id)}><Square size={13} />Stop</button></div>
+        : !state.ready ? <div className="row wrap">{state.supported ? <><button className="btn pri" onClick={setup}><Download size={16} />Set up narrator · {gb(Math.round(state.size / 1e6))}</button><span className="mute small">Free, runs on this PC</span></> : <span className="mute">The narrator needs the Windows app.</span>}</div>
+        : <>
+          <div className="grid2" style={{ gridTemplateColumns: '1.4fr 1fr', gap: 16 }}>
+            <div><label className="f" htmlFor="nv">Voice</label><select id="nv" className="sel" value={own ? 'own' : n.voiceId} onChange={(ev) => set({ voiceId: ev.target.value })}>
+              {groups.map(([g, l]) => <optgroup key={g} label={g}>{l.map((v) => <option key={v.id} value={v.id}>{v.name} · {v.note}</option>)}</optgroup>)}
+              <optgroup label="Yours"><option value="own">From a recording · English</option></optgroup></select></div>
+            <div><label className="f" htmlFor="np">Pace · {Math.round(n.pace * 100)}%</label><input id="np" type="range" min="0.7" max="1.3" step="0.05" value={n.pace} onChange={(ev) => set({ pace: +ev.target.value })} style={{ width: '100%', height: 38 }} /></div>
           </div>
-        ))}
-      </div>
+          {own && <div className="col" style={{ gap: 8 }}>
+            <div className="row wrap"><input ref={inp} type="file" accept=".wav,.mp3,.flac,.ogg,audio/wav,audio/mpeg,audio/flac,audio/ogg" hidden onChange={(ev) => { if (ev.target.files[0]) add(ev.target.files[0]); ev.target.value = ''; }} />
+              <button className="btn sm" onClick={() => inp.current.click()}><Upload size={14} />{saved.own?.asset ? 'Replace recording' : 'Add recording'}</button>
+              {saved.own?.asset && <button className="btn sm icon" aria-label="Play recording" onClick={() => play(saved.own.asset)}><Play size={13} /></button>}
+              <span className="mute small">3 to 30 seconds of a voice you may use</span></div>
+            {saved.own?.asset && <div><label className="f">Words in the recording</label><AutoText value={saved.own.text} onChange={(v) => set({ own: { ...saved.own, text: v } })} /></div>}
+          </div>}
+          <div><label className="f">Try it</label><div className="row"><input className="inp" value={line} maxLength={300} onChange={(ev) => setLine(ev.target.value)} /><button className="btn pri" disabled={busy || waiting} onClick={listen}>{busy ? <Spinner /> : <Play size={15} />}Listen{size ? ` · ${gb(size)}` : ''}</button></div>
+            {busy && trying?.note && <span className="mute small">{trying.note}</span>}</div>
+          <Lines ready={!waiting} />
+        </>}
+      <div className="row small mute"><a className="wl" href="https://github.com/jamiepine/voicebox" target="_blank" rel="noreferrer">Voicebox {state.version}</a>{state.ready && !setting && <a className="wl" onClick={() => setAsk(true)}>Remove</a>}</div>
+      {ask && <Confirm title="Remove the narrator from this PC?" body="Recorded lines stay. You can set it up again." ok="Remove" onOk={async () => { try { await api.del('/voicebox'); } catch (e) { toast(e.message, 'error'); } loadNarrator(); }} onClose={() => setAsk(false)} />}
+    </section>
+  );
+}
+
+// Everything the narrator reads: lines without a speaker, and lines no clip speaks.
+function Lines({ ready }) {
+  const { byType, ents, update, toast } = useStudio(), jobs = useJobs(), [gen, setGen] = useState(null), stop = useRef(false);
+  const lines = useMemo(() => (byType.episode || []).flatMap((ep) => (ep.data.scenes || []).flatMap((s, si) => (s.shots || []).flatMap((f, fi) => { const clip = clipLines(ep, f); return (f.dialogue || []).filter((d) => d.text?.trim() && !['caption', 'sfx'].includes(d.kind) && !clip.includes(d) && !(spokenIn(f) && d.speaker && !d.audio)).map((d) => ({ ep, f, d, at: `${si + 1}.${fi + 1}` })); }))), [byType.episode]);
+  const missing = lines.filter((l) => !l.d.audio);
+  const record = async (l) => {
+    setGen(l.d);
+    try { const a = await jobs.run('voice', { text: l.d.text, direction: l.d.direction });
+      update(l.ep.id, (ep) => ({ ...ep, data: { ...ep.data, scenes: ep.data.scenes.map((s) => ({ ...s, shots: (s.shots || []).map((f) => (f.id === l.f.id ? { ...f, dialogue: f.dialogue.map((d) => (d === l.d || (d.id && d.id === l.d.id) ? { ...d, audio: a.id } : d)) } : f)) })) } })); return true;
+    } catch (e) { if (!e.cancelled) toast(e.message, 'error'); } finally { setGen(null); }
+  };
+  const all = async () => { stop.current = false; for (const l of missing) if (stop.current || !(await record(l))) break; };
+  if (!lines.length) return null;
+  return (
+    <div>
+      <div className="row" style={{ marginBottom: 6 }}><b className="sp">Lines · {lines.length}</b>{missing.length > 1 && <button className="btn sm ai-btn" disabled={!!gen || !ready} onClick={all}><Wand2 size={14} />Record {missing.length}</button>}</div>
+      {lines.map((l) => (
+        <div key={`${l.ep.id}${l.f.id}${l.d.id || l.d.text}`} className="voice-l">
+          <span className="chip">Ep {l.ep.data.number} · {l.at}</span>
+          <div className="sp">{l.d.speaker && ents[l.d.speaker] && <span className="mute small">{ents[l.d.speaker].name} </span>}{l.d.text}</div>
+          {l.d.audio && <button className="btn sm icon" aria-label="Play" onClick={() => play(l.d.audio)}><Play size={13} /></button>}
+          <button className="btn sm ai-btn" disabled={!!gen || !ready} onClick={() => record(l)}>{gen === l.d ? <Spinner /> : <Mic size={13} />}{l.d.audio ? 'Retake' : 'Record'}</button>
+        </div>))}
     </div>
   );
 }

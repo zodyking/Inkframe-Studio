@@ -68,13 +68,11 @@ export function frames(e) {
 }
 
 // ---------- Who speaks where ----------
-// Characters speak inside the clip of their shot; a line without a speaker is the narrator's and is recorded on its own.
-// f.spoken is the clip that carries the shot's lines, so a silent or imported clip still gets recorded voices.
+// Characters speak inside the clip of their shot. The narrator reads everything else: lines without a speaker, and
+// lines no clip can carry. f.spoken is the clip that carries the shot's lines, so a silent or imported clip is read over.
 export function clipLines(e, f, { retake } = {}) {
   const p = e.data.plan || {};
   if (mediumOf(e) !== 'anime') return [];
-  // The mouth isn't seen: no clip has to speak it, a recorded voice plays over the picture.
-  if (f.off && !spokenIn(f)) return [];
   if (!spokenIn(f) || retake) {
     if (formatOf('anime', e.data.format).picture === 'image' || p.sound === false || p.speech === false) return [];
     if (f.video && !retake) return [];

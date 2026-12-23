@@ -11,6 +11,7 @@ import { RefField } from '../ui/fields.jsx';
 import { OutfitSelect } from './Uniforms.jsx';
 import { portraitOf } from './Record.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { useNarrator } from '../lib/narrator.js';
 import { JobBar } from '../ui/Tasks.jsx';
 
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -77,16 +78,16 @@ export function CastEditor({ cast, onChange, carried }) {
 }
 
 const KINDS = ['speech', 'thought', 'caption', 'sfx'];
-export function DialogueEditor({ lines, cast, medium, onChange, onVoice }) {
+export function DialogueEditor({ lines, cast, medium, onChange, onVoice, reads }) {
   const jobs = useJobs();
   const { ents, byType, sid, toast } = useStudio();
-  const voiceOn = useConnected('voice');
+  const narrator = useNarrator();
   const [busy, setBusy] = useState(null);
   const speakers = cast.length ? cast.map((c) => ents[c.id]).filter(Boolean) : byType.character || [];
   const setL = (i, k, v) => onChange(lines.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const voice = async (i) => {
     const l = lines[i]; setBusy(i);
-    try { const a = await jobs.run('voice', { text: l.text, character: l.speaker, direction: l.direction }); if (onVoice && l.id) onVoice(l.id, a.id); else setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
+    try { const a = await jobs.run('voice', { text: l.text, direction: l.direction }); if (onVoice && l.id) onVoice(l.id, a.id); else setL(i, 'audio', a.id); new Audio(assetUrl(a.id)).play(); }
     catch (e) { toast(e.message, 'error'); } finally { setBusy(null); }
   };
   return (
@@ -104,7 +105,7 @@ export function DialogueEditor({ lines, cast, medium, onChange, onVoice }) {
             {medium === 'anime' && <div className="row" style={{ marginTop: 6 }}>
               <input className="inp" value={l.direction || ''} onChange={(ev) => setL(i, 'direction', ev.target.value)} placeholder="Delivery — e.g. whispering, afraid" />
               {l.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(l.audio)).play()} title="Play"><Play size={13} /></button>}
-              {voiceOn && l.text && <button className="btn sm ai-btn" disabled={busy === i} onClick={() => voice(i)} title="Generate voice">{busy === i ? <Spinner /> : <Mic size={13} />}</button>}
+              {narrator?.ready && l.text && reads?.(l) && <button className="btn sm ai-btn" disabled={busy === i} onClick={() => voice(i)} title="Read by the narrator" aria-label="Read by the narrator">{busy === i ? <Spinner /> : <Mic size={13} />}</button>}
             </div>}
           </div>
         ))}

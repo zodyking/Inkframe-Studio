@@ -9,7 +9,7 @@ import { writeProfile } from './ai/profile.mjs';
 import { writeCast } from './ai/cast.mjs';
 import { finishDressed } from './ai/dress.mjs';
 import { drawSheet } from './ai/sheets.mjs';
-import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
+import { PROVIDERS, TASKS, status, listModels, route, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, drawPlate, buildImageJob, draft, quick, attach } from './ai/media.mjs';
@@ -21,6 +21,8 @@ import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
+import * as voicebox from './ai/voicebox.mjs';
+import { narratorOf } from '../shared/narrator.js';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
 import { cutout } from '../shared/workflow.js';
@@ -104,7 +106,8 @@ on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/route/:task', ({ p }) => route(p.task));
 on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
 on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
-on('GET', '/api/voices/:provider', ({ p }) => voices(p.provider));
+on('GET', '/api/voicebox', () => voicebox.status());
+on('DELETE', '/api/voicebox', () => voicebox.remove());
 
 // --- AI
 on('GET', '/api/series/:id/chat', ({ p }) => Chats.get(p.id));
@@ -147,11 +150,10 @@ const WORK = {
     return r;
   } },
   voice: { lane: 'audio', run: async (sid, b, x) => {
-    const ch = b.character && Entities.get(b.character);
-    const v = director.voiceFor(sid, ch || null, b.direction);
-    const r = await speak({ text: b.text, ...v, provider: b.provider || v.provider, voiceId: b.voiceId || v.voiceId, signal: x.signal });
-    return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${ch?.name || 'Narrator'}: ${b.text.slice(0, 40)}`, meta: { text: b.text, character: b.character, provider: r.provider, model: r.model } });
+    const r = await voicebox.speak({ text: b.text, direction: b.direction, narrator: narratorOf(Series.get(sid)), signal: x.signal, note: (n) => x.step({ note: `Downloading voice, ${Math.round(n / 1e6)} MB` }) });
+    return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `Narrator: ${b.text.slice(0, 40)}`, meta: { text: b.text, provider: r.provider, model: r.model } });
   } },
+  voicebox: { lane: 'audio', run: (sid, b, x) => voicebox.setup({ signal: x.signal, step: x.step }) },
   sound: { lane: 'audio', run: async (sid, b, x) => {
     const { sound } = await import('./ai/providers.mjs');
     const r = await sound({ kind: b.kind, prompt: b.prompt, seconds: b.seconds, signal: x.signal });
@@ -183,7 +185,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Narrator', voicebox: 'Narrator setup', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -307,4 +309,4 @@ server.listen(PORT, '127.0.0.1', () => {
   }
 });
 // Desktop shell closes our stdin to ask us to exit.
-if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => process.exit(0)); process.stdin.resume(); }
+if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); voicebox.stop().finally(() => process.exit(0)); }); process.stdin.resume(); }

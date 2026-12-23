@@ -1,4 +1,4 @@
-// One background run from a script to a finished episode: shots, sound cues, key frames, clips, voices.
+// One background run from a script to a finished episode: shots, sound cues, key frames, clips, narrator.
 // Every step is saved as it lands and only does what is missing, so a stopped run picks up where it left off.
 import { Entities, Series } from '../db.mjs';
 import { planJobs, builtFrom, writtenFrom, approve, fitDurations, frames } from '../../shared/director.js';
@@ -7,7 +7,7 @@ import { hasSummary, hasStory } from '../../shared/story.js';
 import { draft } from './media.mjs';
 import * as director from './director.mjs';
 
-export const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Voices and sound'];
+export const PHASES = ['Script', 'Shots', 'Sound cues', 'Key frames', 'Clips', 'Narrator and sound'];
 const patch = (id, fn) => { const e = Entities.get(id); if (!e) throw new Error('That episode was deleted'); Entities.update(id, { data: fn(structuredClone(e.data), e) }, { source: 'ai' }); };
 
 // until: 'shots' | 'frames' | undefined. step(patch): progress for the task tray.
@@ -70,7 +70,7 @@ export async function makeEpisode(sid, { id, until, signal, step = () => {} }) {
     const drawn = new Set(frames(get()).filter((x) => x.f.image).map((x) => x.f.id));
     await produce('Clips', jobs('video').filter((j) => drawn.has(j.frameId)));
     // Planned again, so lines a clip could not carry are recorded too.
-    await produce('Voices and sound', jobs('voice', 'music', 'sfx'));
+    await produce('Narrator and sound', jobs('voice', 'music', 'sfx'));
   }
   sum.failed = jobs(...pics, ...rest).length;
   step({ total, done: total, failed: 0, current: '' });
