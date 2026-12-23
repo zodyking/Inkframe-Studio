@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
+import { guarded } from '../lib/guard.jsx';
 import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 import { SignalBoard } from '../ui/Showpiece.jsx';
 
@@ -15,10 +16,11 @@ export default function Settings() {
   if (!settings) return <div className="page"><Spinner /></div>;
   return (
     <div className="page" style={{ maxWidth: 1100 }}>
-      <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['conn', 'Connections'], ['usage', 'Usage']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
+      <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['conn', 'Connections'], ['safety', 'Protection'], ['usage', 'Usage']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
       <SignalBoard settings={settings} onSource={() => setTab('conn')} onJob={(g) => { localStorage.setItem('ink.aiGroups', JSON.stringify([g])); setPick(g); setTab('ai'); }} />
       {tab === 'ai' && <Defaults key={pick} settings={settings} reload={loadSettings} />}
       {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div></div>}
+      {tab === 'safety' && <Protection />}
       {tab === 'usage' && <Usage rows={settings.usage} />}
     </div>
   );
@@ -142,6 +144,24 @@ function Provider({ id, p, chatgpt, reload }) {
             : <a className="btn sm ghost" href={p.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={12} /></a>}
         </div>
       )}
+    </div>
+  );
+}
+
+// What Windows has to confirm. Turning one off needs a confirmation too.
+function Protection() {
+  const { toast } = useStudio(), [g, setG] = useState(null);
+  useEffect(() => { api.get('/guard').then(setG).catch((e) => toast(e.message, 'error')); }, []);
+  if (!g) return <Spinner />;
+  const set = (patch) => guarded('change', 'Protection', (way) => api.put('/guard', patch, way)).then(setG).catch((e) => !e.cancelled && toast(e.message, 'error'));
+  return (
+    <div className="sec">
+      <div className="sec-h"><h3>Ask for Windows sign-in</h3></div>
+      {!g.can && <p className="dim">Available in the Windows app.</p>}
+      <div className="card" style={{ padding: 0 }}>
+        {[['open', 'Opening a series'], ['remove', 'Deleting']].map(([k, l]) => <label key={k} className="sw-row"><b className="sp">{l}</b><input type="checkbox" disabled={!g.can} checked={g[k]} onChange={(e) => set({ [k]: e.target.checked })} /></label>)}
+        <label className="sw-row"><b className="sp">Confirm with</b><select className="sel" style={{ width: 260 }} disabled={!g.can} value={g.way} onChange={(e) => set({ way: e.target.value })}><option value="hello">PIN, face, fingerprint or password</option><option value="password">Always the password</option></select></label>
+      </div>
     </div>
   );
 }

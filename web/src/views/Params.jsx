@@ -75,7 +75,7 @@ function ParamModal({ param, ch, onClose }) {
   };
   return (
     <Modal title={param ? 'Edit parameter' : 'New parameter'} icon={<SlidersHorizontal size={18} />} onClose={onClose}
-      footer={<>{param && <button className="btn ghost danger" onClick={() => { remove(param.id); onClose(); }}><Trash2 size={14} />Delete</button>}<span className="sp" />
+      footer={<>{param && <button className="btn ghost danger" onClick={async () => { if (await remove(param.id)) onClose(); }}><Trash2 size={14} />Delete</button>}<span className="sp" />
         <button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!ok} onClick={save}><Check size={15} />Save</button></>}>
       <div className="stack">
         <div><label className="f">Name</label><input className="inp" autoFocus value={name} onChange={(ev) => setName(ev.target.value)} placeholder="e.g. Chakra nature" onKeyDown={(ev) => ev.key === 'Enter' && ok && save()} /></div>

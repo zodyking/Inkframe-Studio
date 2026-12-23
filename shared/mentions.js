@@ -2,6 +2,7 @@
 // The writers then get that record's facts as extra context wherever its name appears.
 import { TYPES, isEmpty, revealed } from './schema.js';
 import { entityBlock } from './compile.js';
+import { CJK, COMMON, TITLES } from './rename.js';
 
 // type: a record type; sub: a list field on character/item records.
 export const COMMANDS = [
@@ -88,4 +89,84 @@ export function mentionContext(texts, g, { skip = [], point, max = 12 } = {}) {
     else if (!skipped.has(m.e.id)) { skipped.add(m.e.id); blocks.push(entityBlock(m.e, g, { focus: m.e.type === 'uniform' ? 'all' : 'story', point })); }
   }
   return blocks.length ? `REFERENCED IN THE DIRECTION:\n${blocks.join('\n\n')}` : '';
+}
+
+// ---------- Names shown in the text ----------
+const parts = (s) => s.trim().split(/\s+/).filter(Boolean);
+const low = (s) => s.toLowerCase();
+// "Will you come?" and "a mask" are not about Will or Mask.
+const NOT_BEFORE = /(?:^|[^\p{L}])(?:an?|the|his|her|their|its|my|your|our|this|that|every|each|no)\s+$/iu;
+const NOT_AFTER = /^\s+(?:i|you|he|she|it|we|they|me|him|us|them|this|that|these|those|the|an?|my|your|his|her|our|their|be|not|of)(?![\p{L}])/iu;
+
+// (text) => [{ from, to, m }] in reading order: every name in it, with what it names.
+// Looser than findMentions: first names and aliases count, and ordinary words that happen to be names don't.
+export function marker(g) {
+  const all = mentionables(g), rules = new Map(); // lower-case name -> [mentionable]
+  const add = (name, m) => { const k = low(parts(name).join(' ')); if (k.length > 1) rules.set(k, [...(rules.get(k) || []), m]); };
+  for (const m of all) add(m.name, m);
+  const people = all.filter((m) => m.cmd === 'character'), taken = new Set(rules.keys()), extra = new Map();
+  const alias = (name, m) => { const k = low(parts(name).join(' ')); if (k.length > 1 && !taken.has(k)) extra.set(k, extra.has(k) && extra.get(k) !== m ? null : m); };
+  for (const m of people) for (const a of [].concat(m.e.data?.aliases || [])) if (typeof a === 'string') alias(a, m);
+  // "Goro" is enough for Goro Akabane, but a name several people or a clan carry points at nobody.
+  const seen = new Map();
+  for (const m of people) for (const w of new Set(parts(low(m.name)))) seen.set(w, (seen.get(w) || 0) + 1);
+  for (const m of all) if (['faction', 'location', 'lore'].includes(m.cmd)) for (const w of parts(low(m.name))) seen.set(w, 9);
+  for (const m of people) if (parts(m.name).length > 1) for (const w of parts(m.name)) if (seen.get(low(w)) === 1 && w.length >= (CJK.test(w) ? 2 : 3) && !TITLES.has(low(w)) && /^[\p{L}'’-]+$/u.test(w)) alias(w, m);
+  for (const m of all) if (/^the\s+\S+\s+\S/i.test(m.name)) alias(m.name.replace(/^the\s+/i, ''), m);
+  for (const [k, m] of extra) if (m) rules.set(k, [m]);
+  if (!rules.size) return () => [];
+
+  // Looked up by first word, so a big cast costs no more than a small one. Names without word borders are searched for as they are.
+  const L = '\\p{L}\\p{N}', first = new Map(), loose = [];
+  for (const n of [...rules.keys()].sort((a, b) => b.length - a.length)) {
+    const w = n.match(/^[\p{L}\p{N}]+/u)?.[0], body = parts(n).map(esc).join('\\s+');
+    if (!w || CJK.test(n)) loose.push(`${CJK.test(n[0]) ? '' : `(?<![${L}])`}${body}${CJK.test(n.at(-1)) ? '' : `(?![${L}])`}`);
+    else first.set(w, [...(first.get(w) || []), new RegExp(`${body}(?![${L}])`, 'iuy')]);
+  }
+  const any = loose.length && new RegExp(loose.join('|'), 'giu');
+  const find = (text) => {
+    const out = []; let end = 0;
+    for (const w of text.matchAll(/[\p{L}\p{N}]+/gu)) {
+      if (w.index < end) continue;
+      for (const re of first.get(low(w[0])) || []) { re.lastIndex = w.index; const r = re.exec(text); if (r) { out.push(r); end = w.index + r[0].length; break; } }
+    }
+    if (any) for (const r of text.matchAll(any)) if (!out.some((o) => o.index < r.index + r[0].length && r.index < o.index + o[0].length)) out.push(r);
+    return out.sort((a, b) => a.index - b.index);
+  };
+  const read = (text) => {
+    const out = []; let who = null;
+    for (const r of find(text)) {
+      const hit = r[0], k = low(parts(hit).join(' ')), list = rules.get(k); if (!list) continue;
+      if (!/\s/.test(hit) && !CJK.test(hit)) {
+        if (hit === low(hit) && !list.some((m) => m.name === hit)) continue;
+        if (COMMON.has(k) && (NOT_BEFORE.test(text.slice(0, r.index)) || NOT_AFTER.test(text.slice(r.index + hit.length)))) continue;
+      }
+      // Several people can own a move or an outfit of the same name: it belongs to whoever was named last.
+      const m = list.find((x) => x.it && x.e.id === who) || list[0];
+      if (m.cmd === 'character') who = m.e.id;
+      out.push({ from: r.index, to: r.index + hit.length, m });
+    }
+    return out;
+  };
+  const cache = new Map();
+  return (text) => {
+    const t = String(text || ''); if (!t) return [];
+    let hits = cache.get(t);
+    if (!hits) { if (cache.size > 4000) cache.clear(); cache.set(t, hits = read(t)); }
+    return hits;
+  };
+}
+
+// Who and what a text holds, and where. segs: [{ text, ids }] in order; ids: records it belongs to, such as a speaker.
+// Returns [{ key, m, n, at: [0..1] }], people first, then places, then the rest, each by how often they come up.
+export function presence(segs, mark, g) {
+  const total = segs.reduce((a, s) => a + (s.text?.length || 0) + 1, 0), found = new Map(); let pos = 0;
+  const put = (key, m, at) => { const f = found.get(key) || { key, m, n: 0, at: [] }; f.n++; f.at.push(at / total); found.set(key, f); };
+  for (const s of segs) {
+    for (const id of s.ids || []) { const e = g[id], c = e && COMMANDS.find((x) => x.type === e.type); if (c) put(id, { key: id, cmd: c.id, name: e.name, e }, pos); }
+    for (const h of mark(s.text)) put(h.m.key, h.m, pos + h.from);
+    pos += (s.text?.length || 0) + 1;
+  }
+  const rank = (f) => (f.m.cmd === 'character' ? 0 : f.m.cmd === 'location' ? 1 : 2);
+  return [...found.values()].sort((a, b) => rank(a) - rank(b) || b.n - a.n || a.at[0] - b.at[0]);
 }

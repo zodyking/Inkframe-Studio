@@ -65,7 +65,7 @@ function ChapterStages({ e }) {
 }
 
 function Storyboard({ id, state }) {
-  const { ents, update, nav, remove } = useStudio();
+  const { ents, update, nav, remove, discard } = useStudio();
   const e = ents[id];
   const [pi, setPi] = useState(0);
   const [fi, setFi] = useState(0);
@@ -109,7 +109,7 @@ function Storyboard({ id, state }) {
           {page && <><button className="btn sm" onClick={lay.open}><LayoutGrid size={14} />Layout</button>
             <button className="btn sm icon" onClick={() => move(-1)} title="Move page up"><ArrowUp size={14} /></button>
             <button className="btn sm icon" onClick={() => move(1)} title="Move page down"><ArrowDown size={14} /></button>
-            <button className="btn sm icon ghost danger" title="Delete page" onClick={() => { setPages((ps) => ps.filter((_, i) => i !== pi)); setPi(Math.max(0, pi - 1)); }}><Trash2 size={14} /></button></>}
+            <button className="btn sm icon ghost danger" title="Delete page" onClick={() => discard(page, `page ${pi + 1}`, () => { setPages((ps) => ps.filter((x) => x.id !== page.id)); setPi(Math.max(0, pi - 1)); })}><Trash2 size={14} /></button></>}
         </div>
         {lay.anchor && <Menu anchor={lay.anchor} onClose={lay.close} width={300}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, padding: 6 }}>{Object.keys(PAGE_LAYOUTS).map((k) => <div key={k} className="mthumb" style={{ background: '#e9e5dc' }} onClick={() => { setLayout(k); lay.close(); }}><PageMini page={{ layout: k }} /></div>)}</div></Menu>}
         {!page ? (
@@ -132,7 +132,7 @@ function Storyboard({ id, state }) {
         {frame ? <><div className="row" style={{ marginBottom: 12 }}><b className="sp">Panel {fi + 1}</b><span className="small mute">Page {pi + 1}</span></div>
           <FrameInspector e={e} path={`p${pi}.f${fi}`} frame={frame} medium="manga" onChange={setFrame} /></> : <p className="dim">Select a panel.</p>}
       </div>
-      {confirm && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(id); nav('manga'); }} onClose={() => setConfirm(false)} />}
+      {confirm && <Confirm title={`Delete ${e.name}?`} body="Its pages and pictures go too. This can't be undone." onOk={async () => { if (await remove(id, 'sure')) nav('manga'); }} onClose={() => setConfirm(false)} />}
     </div>
   );
 }

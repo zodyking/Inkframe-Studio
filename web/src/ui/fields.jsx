@@ -175,7 +175,7 @@ function ListField({ f, value, onChange, entity }) {
   const [open, setOpen] = useState(() => new Set());
   const toggle = (id) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const set = (i, k, v) => onChange(value.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
-  const { ents } = useStudio();
+  const { ents, discard } = useStudio();
   const title = (it) => it.name || it.rule || it.fact || (it.target && ents[it.target]?.name) || 'Untitled';
   const sub = f.of.find((s) => s.t === 'select');
   return (
@@ -192,7 +192,7 @@ function ListField({ f, value, onChange, entity }) {
               <span onClick={(e) => e.stopPropagation()} className="row">
                 {i > 0 && <button className="btn ghost sm icon" title="Move up" onClick={() => { const n = [...value]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; onChange(n); }}><ArrowUp size={14} /></button>}
                 <button className="btn ghost sm icon" title="Duplicate" onClick={() => onChange([...value.slice(0, i + 1), { ...structuredClone(it), id: uid(), name: it.name ? it.name + ' (copy)' : it.name }, ...value.slice(i + 1)])}><Copy size={14} /></button>
-                <button className="btn ghost sm icon danger" title="Remove" onClick={() => onChange(value.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
+                <button className="btn ghost sm icon danger" title="Remove" onClick={() => discard(it, title(it), () => onChange(value.filter((_, j) => j !== i)))}><Trash2 size={14} /></button>
               </span>
             </div>
             {isOpen && (
@@ -220,7 +220,7 @@ const keyed = async (src, name) => {
 export function Images({ f, value, onChange, entity, part }) {
   const jobs = useJobs();
   if (f.slots) value = value.map((v) => (OLD_SLOTS[v.slot] ? { ...v, slot: OLD_SLOTS[v.slot] } : v));
-  const { sid, toast, refresh, update, ents } = useStudio();
+  const { sid, toast, refresh, update, ents, discard } = useStudio();
   const canGen = useConnected('image');
   const canWrite = useConnected('text');
   const [busyHere, setBusy] = useState(null);
@@ -368,7 +368,7 @@ export function Images({ f, value, onChange, entity, part }) {
             <div className="acts">
               <button className="btn sm icon" title="Upload" onClick={() => pickFile(slot)}><Upload size={14} /></button>
               {canGenHere && <button className="btn sm ai-btn" onClick={() => start(slot, !!v)}><Sparkles size={14} />{v ? 'Redo' : 'Generate'}</button>}
-              {v && <button className="btn sm icon danger" title="Clear" onClick={() => onChange(value.filter((x) => x.slot !== slot))}><X size={14} /></button>}
+              {v && <button className="btn sm icon danger" title="Delete" onClick={() => discard([v], `${slot} view`, () => onChange(value.filter((x) => x.slot !== slot)))}><X size={14} /></button>}
             </div>
             {busy === slot && <div className="busy col"><Spinner />{liveJob && <JobBar job={liveJob} style={{ width: '60%' }} />}</div>}
           </div>
@@ -385,7 +385,7 @@ export function Images({ f, value, onChange, entity, part }) {
       {value.map((v, i) => (
         <div key={i} className="slot" style={{ aspectRatio: f.k === 'image' ? '3/4' : '4/3' }}>
           <img src={assetUrl(v.asset)} alt="" onClick={() => setLb(assetUrl(v.asset))} />
-          <div className="acts"><button className="btn sm icon danger" onClick={() => onChange(value.filter((_, j) => j !== i))}><Trash2 size={14} /></button></div>
+          <div className="acts"><button className="btn sm icon danger" title="Delete" onClick={() => discard([v], f.source ? 'likeness photo' : 'picture', () => onChange(value.filter((_, j) => j !== i)))}><Trash2 size={14} /></button></div>
         </div>
       ))}
       <div className={'slot blank' + (drag === '__g' ? ' drag' : '')} style={{ aspectRatio: f.k === 'image' ? '3/4' : '4/3' }} {...drop(null)}>

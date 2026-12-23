@@ -30,7 +30,7 @@ export function Gallery({ v, set }) {
 }
 
 export function Recordings({ v, set }) {
-  const { sid, toast } = useStudio(), jobs = useJobs(), state = useNarrator(), file = useRef(), rec = useRef(), [live, setLive] = useState(null), [busy, run] = useAsync(), [hearing, setHearing] = useState('');
+  const { sid, toast, discard } = useStudio(), jobs = useJobs(), state = useNarrator(), file = useRef(), rec = useRef(), [live, setLive] = useState(null), [busy, run] = useAsync(), [hearing, setHearing] = useState('');
   const cur = useRef(); cur.current = v;
   const hear = async (asset) => { setHearing(asset); try { const r = await jobs.run('hear', { asset, lang: v.lang }); set({ samples: cur.current.samples.map((s) => (s.asset === asset ? { ...s, text: r.text } : s)) }); } catch (e) { if (!e.cancelled) toast(e.message, 'error'); } finally { setHearing(''); loadNarrator(); } };
   const add = (blob, name) => run(async () => { const a = await api.upload(sid, await toWav(blob, name)); set({ samples: [...cur.current.samples, { asset: a.id, text: '' }] }); if (state?.ready) hear(a.id); });
@@ -46,7 +46,7 @@ export function Recordings({ v, set }) {
           <button className="btn icon sm" aria-label="Play recording" onClick={async () => { try { const o = await openTake(s.asset, fetchAsset(s.asset)); playTake(s.asset, o.buffer); } catch (e) { toast(e.message, 'error'); } }}><Play size={13} /></button>
           <AutoText value={s.text} placeholder={hearing === s.asset ? 'Listening…' : 'Words in this recording'} aria-label="Words in this recording" onChange={(text) => set({ samples: v.samples.map((x, n) => (n === i ? { ...x, text } : x)) })} />
           {state?.ready && <button className="btn sm ai-btn" disabled={!!hearing} onClick={() => hear(s.asset)}>{hearing === s.asset ? <Spinner /> : <Ear size={13} />}Write down</button>}
-          <button className="btn ghost icon sm" aria-label="Remove recording" onClick={() => set({ samples: v.samples.filter((_, n) => n !== i) })}><X size={13} /></button>
+          <button className="btn ghost icon sm" aria-label="Remove recording" onClick={() => discard([s], 'recording', () => set({ samples: cur.current.samples.filter((x) => x.asset !== s.asset) }))}><X size={13} /></button>
         </div>))}
     </section>
   );

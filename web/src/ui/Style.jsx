@@ -3,7 +3,7 @@
 import './style.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Images, Maximize2, SquareSplitHorizontal, Trash2, Upload, Wand2, X } from 'lucide-react';
-import { SLOTS, PRESETS, STYLE_KEYS, addTake, chooseTake, dropTake, isCurrent, presetFields, presetOf, sampleOf, styleSig } from '@shared/style.js';
+import { SLOTS, PRESETS, STYLE_KEYS, addTake, chooseTake, dropTake, isCurrent, presetFields, presetOf, sampleOf, styleSig, takesOf } from '@shared/style.js';
 import { api, assetUrl } from '../lib/api.js';
 import { copyWithImage } from '../lib/copyprompt.js';
 import { useConnected, useStudio } from '../lib/store.jsx';
@@ -39,7 +39,7 @@ export function StyleDemo({ slot = 'anime', className = '' }) {
 function Stage({ slot, setSlot, art }) {
   const { series, sid, saved, saveSeries, toast } = useStudio(), { cancel } = useJobs(), can = useConnected('image'), [, go] = useAsync();
   const [split, setSplit] = useState(null), [big, setBig] = useState(null), [price, setPrice] = useState(null), file = useRef();
-  const { take, current, busy, draw, add } = art, d = series.data, takes = d.styleArt?.[slot]?.takes || [], off = !!d.styleArt?.off;
+  const { take, current, busy, draw, add } = art, d = series.data, takes = takesOf(d, slot), off = !!d.styleArt?.off;
   useEffect(() => { if (can) api.get('/style-price').then((r) => setPrice(r.each ?? null)).catch(() => {}); }, [can]);
   useEffect(() => { setSplit(null); }, [slot, take?.asset]);
   // A picture made elsewhere can be pasted straight in.
