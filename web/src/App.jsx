@@ -7,6 +7,7 @@ import { TypeIcon } from './ui/icons.jsx';
 import { TYPES, CODEX } from '@shared/schema.js';
 import Assistant from './ui/Assistant.jsx';
 import Tasks from './ui/Tasks.jsx';
+import { ReaderBar, ReadPage } from './ui/Reader.jsx';
 import { Ring } from './ui/Flow.jsx';
 import { seriesSteps } from '@shared/workflow.js';
 import { JobsProvider } from './lib/jobs.jsx';
@@ -136,6 +137,7 @@ function Shell() {
           {view === 'story' ? <StoryCrumbs /> : <Crumbs full={full} />}
           <span className="sp" />
           <Tasks />
+          <ReadPage />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
         <div ref={place} className={'body' + (fixed ? ' fixed' : '')}><Boundary key={view === 'story' || view === 'voice' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary>{!fixed && <Footer />}</div>
@@ -143,6 +145,7 @@ function Shell() {
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       <Boundary><DraftHost key={route.sid} /></Boundary>
+      <Boundary><ReaderBar /></Boundary>
       {palette && <Palette onClose={() => setPalette(false)} />}
       <Toasts />
     </div>

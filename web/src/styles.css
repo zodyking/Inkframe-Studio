@@ -283,7 +283,7 @@ label.f { display: block; font-size: 13px; color: var(--dim); margin-bottom: 5px
 .msg.user { align-self: flex-end; background: var(--user-bg); border: 1px solid var(--user-line); border-bottom-right-radius: 4px; }
 .msg.assistant { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .msg .steps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-.msg .foot { display: flex; gap: 6px; margin-top: 8px; }
+.msg-f { display: flex; gap: 6px; margin-top: 8px; }
 .compose { padding: 12px 14px 14px; }
 .compose .box { background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; padding: 8px; }
 .compose .box:focus-within { border-color: var(--acc2); }
