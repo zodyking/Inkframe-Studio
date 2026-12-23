@@ -10,7 +10,7 @@ export const UNNAMED = 'Untitled series';
 export const stepAt = (id) => Math.max(0, STEPS.findIndex((s) => s.id === id));
 
 // Recorded once in the default narrator's voice, so a first series is guided before any voice is downloaded.
-// After changing a line, run the Narrator workflow and copy its "guide" files into web/public/guide.
+// After changing a line, run the Narrator workflow with part "guide": it saves them to web/public/guide.
 export const LINES = {
   hello: "Welcome. I'm your narrator. Answer a few questions, and together we'll build a series: its story, its look, its world, and the people in it.",
   idea: "Every series starts with one idea. What's yours? One sentence is enough.",

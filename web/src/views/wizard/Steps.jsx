@@ -28,7 +28,7 @@ function Volume({ series, name, line, big }) {
   const { st } = big || {}, cast = (st?.byType.character || []).map(cutout).filter(Boolean).slice(0, 3), t = name || 'Your series';
   return <div className={`vol wz-vol c${hue(series.id)}${big ? ' big' : ''}`}><span className="book"><span className="book-f"><b className={t.length > 16 ? 'long' : ''}>{t}</b>{cast.length ? <Troupe ids={cast} /> : <Mark />}{line && <small>{line}</small>}<em>1</em></span></span></div>;
 }
-const Stage = ({ series, children, busy }) => <aside className={`wz-stage c${hue(series.id)}${busy ? ' busy' : ''}`}><div className="rays" />{children}</aside>;
+const Stage = ({ series, children, busy }) => <aside className={`wz-stage c${hue(series.id)}${busy ? ' working' : ''}`}><div className="rays" />{children}</aside>;
 const Chips = ({ label, all, value, set, one }) => <div className="wz-row"><label className="f">{label}</label><div className="wz-chips">{[...all, ...value.filter((v) => !all.includes(v))].map((g) => { const on = value.includes(g); return <button key={g} type="button" className={'wz-chip' + (on ? ' on' : '')} aria-pressed={on} onClick={() => set(on ? value.filter((x) => x !== g) : one ? [g] : [...value, g])}>{g}</button>; })}</div></div>;
 
 // ---------- Welcome ----------
@@ -68,23 +68,24 @@ function takePitch(pitch, { st, series, note, idea }) {
     ...(pitch.story && !n.beats?.mine ? { beats: pitch.story } : {}),
   }));
 }
-export function Idea({ st, series, w, note, notes, jobs, ai, busy, setAct }) {
-  const d = series.data, idea = w.idea ?? d.logline ?? '', has = !!text(idea), stale = has && w.pitch?.of !== text(idea);
+export function Idea({ st, series, w, note, notes, ask, ai, run, busy, setAct }) {
+  const d = series.data, idea = w.idea ?? d.logline ?? '', has = !!text(idea), [failed, setFailed] = useState(''), stale = has && w.pitch?.of !== text(idea);
   const set = (k, v) => st.saveSeries({ data: { [k]: v } });
   const save = () => { if (has && (!d.logline || (!ai && d.logline !== text(idea)))) set('logline', text(idea)); };
-  const go = async () => {
-    save();
-    if (!ai || !stale) return;
+  const think = async () => {
     await st.saved();
-    const { pitch } = await jobs.run('pitch', { idea: text(idea) });
+    const { pitch } = await ask('pitch', { idea: text(idea) }).catch((e) => { setFailed(text(idea)); throw e; });
     takePitch(pitch, { st, series, note, idea: text(notes.current.idea ?? idea) });
   };
-  useAct(setAct, { go, save, empty: !has, wait: ai && stale ? 'Thinking it over' : undefined }, [has, ai, stale]);
+  // An AI that is down never holds anyone here: after one failure Continue goes on without it.
+  const without = failed && failed === text(idea);
+  const go = async () => { save(); if (ai && stale && !without) await think(); else if (without && !d.logline) set('logline', text(idea)); };
+  useAct(setAct, { go, save, empty: !has, wait: ai && stale && !without ? 'Thinking it over' : undefined, label: without && stale ? 'Go on without AI' : undefined }, [has, ai, stale, without]);
   const tones = text(d.tone) ? d.tone.split(/,\s*/) : [];
   return <div className="wz-two">
     <div className="wz-q">
       <div className="wz-idea"><AutoText className="ta" autoFocus value={idea} onChange={(v) => note({ idea: v })} placeholder={IDEAS[0]} aria-label="Your idea" />
-        <button className="btn sm" onClick={() => { const rest = IDEAS.filter((x) => x !== idea); note({ idea: rest[Math.floor(Math.random() * rest.length)] }); }}><Dices size={15} />Surprise me</button></div>
+        <button className="btn sm" onClick={() => { const rest = IDEAS.filter((x) => x !== idea); note({ idea: rest[Math.floor(Math.random() * rest.length)] }); }}><Dices size={15} />Surprise me</button>{without && stale && <button className="btn sm" disabled={!!busy} onClick={() => run('Thinking it over', think)}><RefreshCw size={14} />Try again</button>}</div>
       <Chips label="Genre" all={GENRES} value={d.genre || []} set={(v) => set('genre', v)} />
       <Chips label="Mood" all={MOODS} value={tones} set={(v) => set('tone', v.join(', '))} />
       <Chips label="For" all={AUDIENCES} value={d.audience ? [d.audience] : []} set={(v) => set('audience', v[0] || '')} one />
@@ -94,10 +95,10 @@ export function Idea({ st, series, w, note, notes, jobs, ai, busy, setAct }) {
 }
 
 // ---------- Title ----------
-export function Title({ st, series, w, note, jobs, ai, run, busy, setAct }) {
+export function Title({ st, series, w, note, ask, ai, run, busy, setAct }) {
   const d = series.data, titles = w.pitch?.titles || [], name = named(series);
   const set = (v) => st.saveSeries({ name: v || UNNAMED });
-  const more = () => run('Finding names', async () => { await st.saved(); const { pitch } = await jobs.run('pitch', { only: 'titles', avoid: [...titles, ...(w.tried || [])] }); note((n) => ({ pitch: { ...n.pitch, titles: pitch.titles }, tried: [...(n.tried || []), ...titles].slice(-40) })); });
+  const more = () => run('Finding names', async () => { await st.saved(); const { pitch } = await ask('pitch', { only: 'titles', avoid: [...titles, ...(w.tried || [])] }); note((n) => ({ pitch: { ...n.pitch, titles: pitch.titles }, tried: [...(n.tried || []), ...titles].slice(-40) })); });
   useAct(setAct, { empty: !text(name) }, [!text(name)]);
   return <div className="wz-two">
     <div className="wz-q">
@@ -119,7 +120,7 @@ export function Look({ series, setAct }) {
 
 // ---------- World ----------
 const terrain = (w) => ({ ...DEFAULTS, ...(w.plan?.map || {}), shape: w.world?.shape || 'continents', climate: w.world?.climate || 'temperate', style: w.world?.style || 'anime', seed: w.world?.seed || 7 });
-export function World({ st, series, w, note, notes, jobs, ai, run, busy, setAct, tell }) {
+export function World({ st, series, w, note, notes, ask, ai, run, busy, setAct, tell }) {
   const { ents, byType, create, update, saved } = st, v = w.world || {}, set = (p) => note((n) => ({ world: { ...n.world, mine: true, ...p } }));
   const world = v.id && ents[v.id], locs = (byType.location || []).filter((l) => world && inWorld(l, world.id, ents)), proc = terrain(w), sig = JSON.stringify(proc);
   // Land that is already on the map stays where it was saved, so the plan alone decides the borders shown here.
@@ -132,7 +133,7 @@ export function World({ st, series, w, note, notes, jobs, ai, run, busy, setAct,
   };
   const draw = () => run('Drawing nations', async () => {
     const e = await ensure(), n = notes.current.world; await saved(e.id);
-    const plan = await jobs.run('worldplan', { world: e.id, prompt: `${text(n.about) || text(series.data.logline)} The map is "${proc.shape}" with a ${proc.climate} climate.`, nations: n.nations || 4, places: 2 });
+    const plan = await ask('worldplan', { world: e.id, prompt: `${text(n.about) || text(series.data.logline)} The map is "${proc.shape}" with a ${proc.climate} climate.`, nations: n.nations || 4, places: 2 });
     note({ plan: { world: plan.world, map: plan.map, regions: plan.regions } }); tell('world-made');
   });
   const any = !!(text(v.name) || text(v.about) || w.plan || world), key = JSON.stringify([sig, v.name, v.about, v.era, w.plan?.regions.map((r) => r.name)]);
@@ -152,7 +153,7 @@ export function World({ st, series, w, note, notes, jobs, ai, run, busy, setAct,
       {pickOne('shape', 'Land', WORLD_SHAPES, SHAPES, proc.shape)}{pickOne('climate', 'Climate', WORLD_CLIMATES, CLIMATES, proc.climate)}{pickOne('style', 'Map style', Object.keys(STYLES), STYLES, proc.style)}
       {ai && <div className="row wrap wz-nations"><Stepper label="Nations" value={v.nations || 4} set={(nations) => note((n) => ({ world: { ...n.world, nations } }))} min={1} max={8} /><button className={'btn' + (w.plan ? '' : ' dark')} disabled={!!busy} onClick={draw}>{busy === 'Drawing nations' ? <Spinner /> : <Sparkles size={15} />}{w.plan ? 'Draw others' : 'Fill with nations'}</button></div>}
     </div>
-    <div className={'wz-map' + (busy === 'Drawing nations' ? ' busy' : '')}><div className="mapwrap"><ProcMap p={proc} />
+    <div className={'wz-map' + (busy === 'Drawing nations' ? ' working' : '')}><div className="mapwrap"><ProcMap p={proc} />
       {regs.length > 0 && <><RegionLayer uid="wz" regions={regs.map((r) => ({ id: r.id, name: r.name, data: { area: r.area, color: r.color } }))} proc={proc} />
         {regs.map((r, i) => <div key={r.id} className="rlabel" title={r.summary} style={{ left: r.pin.x * 100 + '%', top: r.pin.y * 100 + '%', '--c': r.color, '--i': i }}>{r.name}</div>)}
         {regs.flatMap((r) => r.places).map((p, i) => <div key={i} className="pin" title={p.summary} style={{ left: p.pin.x * 100 + '%', top: p.pin.y * 100 + '%', '--i': i }}><span className="tag">{p.name}</span><span className="dot" /></div>)}</>}
@@ -165,7 +166,7 @@ const TINT = { Protagonist: '#ffd23f', Deuteragonist: '#f29e38', Antagonist: '#c
 const ROLES = fieldOf('character', 'role').opts, SEX = fieldOf('character', 'gender').opts;
 const Bust = () => <svg className="wz-bust" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c-13 0-21 9-21 22 0 8 3 15 8 20l-1 8c-14 3-25 9-28 22v14h84V86c-3-13-14-19-28-22l-1-8c5-5 8-12 8-20 0-13-8-22-21-22z" /></svg>;
 const blank = (role) => ({ key: rand(), role, name: '', gender: '', age: '', concept: '' });
-export function Cast({ st, w, note, notes, jobs, ai, run, busy, setAct }) {
+export function Cast({ st, w, note, notes, jobs, ask, ai, run, busy, setAct }) {
   const { ents, create, remove, sid } = st, [price, setPrice] = useState({}), live = Object.values(jobs.jobs).some((j) => j.kind === 'profile' && ['queued', 'running'].includes(j.state));
   useTick(live, 1000);
   useEffect(() => { api.get('/sheet-price').then(setPrice).catch(() => {}); if (!notes.current.cast?.length) note({ cast: FIRST_ROLES.slice(0, 3).map(blank) }); }, []);
@@ -181,7 +182,7 @@ export function Cast({ st, w, note, notes, jobs, ai, run, busy, setAct }) {
   };
   // Moving on writes them; only looking around keeps the cards as they are.
   useAct(setAct, { go: () => make(ai), empty: !fresh.length && !cast.some((c) => c.id), wait: 'Bringing them in', label: fresh.length ? `Create ${fresh.length > 1 ? `these ${fresh.length}` : text(fresh[0].name).split(' ')[0] || 'character'}` : undefined }, [fresh.length, cast.length, text(fresh[0]?.name), ai]);
-  const others = () => run('Finding people', async () => { await st.saved(); const old = cast.filter((c) => c.auto).map((c) => c.name); const { pitch } = await jobs.run('pitch', { only: 'cast', avoid: old }); note((n) => ({ cast: [...n.cast.filter((c) => c.id || (!c.auto && (text(c.name) || text(c.concept)))), ...pitch.cast.map((c) => ({ ...c, key: rand(), auto: true }))].slice(0, MAX_CAST) })); });
+  const others = () => run('Finding people', async () => { await st.saved(); const old = cast.filter((c) => c.auto).map((c) => c.name); const { pitch } = await ask('pitch', { only: 'cast', avoid: old }); note((n) => ({ cast: [...n.cast.filter((c) => c.id || (!c.auto && (text(c.name) || text(c.concept)))), ...pitch.cast.map((c) => ({ ...c, key: rand(), auto: true }))].slice(0, MAX_CAST) })); });
   const cost = price.each ? `About $${(price.each * Math.max(1, fresh.length)).toFixed(2)}` : '';
   return <div className="wz-cast">
     <div className="wz-cards">{cast.map((c, i) => {
@@ -205,14 +206,14 @@ export function Cast({ st, w, note, notes, jobs, ai, run, busy, setAct }) {
 }
 
 // ---------- Story ----------
-export function Story({ st, series, w, note, jobs, ai, run, busy, setAct, tell }) {
+export function Story({ st, series, w, note, ask, ai, run, busy, setAct, tell }) {
   const b = w.beats || {}, d = series.data, arcs = arcsOf(series), has = !!beatsText(b), told = !!text(d.story) && arcs.length > 0;
   const set = (k, v) => note((n) => ({ beats: { ...n.beats, mine: true, [k]: v } }));
   // Without a written story, the three boxes are the story.
   const save = () => { if (has && (!text(d.story) || d.story === w.own)) { const own = beatsText(b); st.saveSeries({ data: { story: own } }); note({ own }); } };
-  const write = () => run('Writing your story', async () => { await st.saved(); const r = await jobs.run('story', { instruction: beatsText(b, true) }); st.saveSeries({ data: r.patch }); note({ own: undefined }); tell('story-made', arcs.length ? '' : r.patch.story.split(/(?<=[.!?])\s/).slice(0, 2).join(' ')); });
+  const write = () => run('Writing your story', async () => { await st.saved(); const r = await ask('story', { instruction: beatsText(b, true) }); st.saveSeries({ data: r.patch }); note({ own: undefined }); tell('story-made', arcs.length ? '' : r.patch.story.split(/(?<=[.!?])\s/).slice(0, 2).join(' ')); });
   useAct(setAct, { go: save, save, empty: !has && !told }, [has, told]);
-  return <div className={'wz-story' + (told ? ' told' : '') + (busy === 'Writing your story' ? ' busy' : '')}>
+  return <div className={'wz-story' + (told ? ' told' : '') + (busy === 'Writing your story' ? ' working' : '')}>
     <div className="wz-beats">{BEATS.map(([k, l], i) => <section key={k} style={{ '--i': i }}><label htmlFor={`wz-${k}`}>{l}</label><textarea id={`wz-${k}`} value={b[k] || ''} onChange={(e) => set(k, e.target.value)} placeholder={['An ordinary morning, and the one thing that is wrong with it', 'The secret that turns every ally into a question', 'What it cost, and who is still standing'][i]} /></section>)}</div>
     {ai && <div className="wz-write"><button className={'btn lg' + (told ? '' : ' dark')} disabled={!!busy} onClick={write}>{busy === 'Writing your story' ? <Spinner /> : <Wand2 size={17} />}{told ? 'Write it again' : 'Write the whole story'}</button></div>}
     {told && <><ol className="wz-arcs">{arcs.map((a, i) => <li key={a.id} style={{ '--i': i }}><i>{i + 1}</i><b>{a.name}</b><p>{a.summary}</p></li>)}</ol>

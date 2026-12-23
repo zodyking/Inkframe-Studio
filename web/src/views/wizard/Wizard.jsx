@@ -2,7 +2,7 @@
 // so leaving at any point loses nothing.
 import './wizard.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Square, Volume2, VolumeX } from 'lucide-react';
 import { LINES, STEPS, UNNAMED, stepAt } from '@shared/wizard.js';
 import { useStudio, useConnected } from '../../lib/store.jsx';
 import { useJobs } from '../../lib/jobs.jsx';
@@ -49,6 +49,7 @@ export default function Wizard() {
   const st = useStudio(), { series, nav, toast, settings } = st, jobs = useJobs(), guide = useGuide(), ai = useConnected('text');
   const [w, note, notes] = useNotes();
   const [step, setStep] = useState(() => STEPS[stepAt(w.step || 'hello')].id), [cut, setCut] = useState(0), [line, setLine] = useState(step), [busy, setBusy] = useState('');
+  const [task, setTask] = useState(null); // the AI task being waited for, so it can be stopped
   const next = useRef(), far = stepAt(w.far || 'hello'), at = stepAt(step), main = useRef();
   // Each step says how Continue works: { go, label, empty, wait }.
   const [act, setAct] = useState({});
@@ -71,8 +72,9 @@ export default function Wizard() {
   const run = async (label, fn) => {
     if (busy) return false;
     setBusy(label);
-    try { await fn(); return true; } catch (e) { if (!e.cancelled) toast(e.message, 'error', e.status === 412 ? { label: 'Settings', run: () => nav('settings') } : undefined); return false; } finally { setBusy(''); }
+    try { await fn(); return true; } catch (e) { if (!e.cancelled) toast(e.message, 'error', e.status === 412 ? { label: 'Settings', run: () => nav('settings') } : undefined); return false; } finally { setBusy(''); setTask(null); }
   };
+  const ask = (kind, args) => jobs.run(kind, args, undefined, (j) => setTask(j.id));
   const forward = async () => { if (busy || cut) return; if (act.go && !(await run(act.wait || 'Saving', act.go))) return; show(STEPS[at + 1].id); };
   // Moving about by the panels saves the step too, but never starts AI work.
   const jump = async (id) => { if (busy || cut || id === step) return; if (act.save && !(await run('Saving', act.save))) return; show(id); };
@@ -81,7 +83,7 @@ export default function Wizard() {
   next.current = forward;
   useEffect(() => { const k = (e) => { if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing) return; const t = e.target, typing = t.matches?.('textarea,select,button,a,[contenteditable=true]'); if (!typing || (t.matches('textarea') && (e.ctrlKey || e.metaKey))) { e.preventDefault(); if (stepAt(step) < STEPS.length - 1) next.current(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [step]);
 
-  const View = VIEW[step], p = { st, series, w, note, notes, jobs, ai, settings, guide, tell, busy, run, setAct, forward, finish };
+  const View = VIEW[step], p = { st, ask, series, w, note, notes, jobs, ai, settings, guide, tell, busy, run, setAct, forward, finish };
   const full = step === 'hello' || step === 'ready';
   return (
     <div className={`wz s-${step}`}>
@@ -96,7 +98,7 @@ export default function Wizard() {
         <View key={step} {...p} say={full && <><Orb guide={guide} onClick={() => (guide.key ? guide.stop() : guide.say(line))} /><Line guide={guide} id={line} /></>} />
       </div>
       {!full && <footer className="wz-f">
-        <button className="btn ghost lg" onClick={() => jump(STEPS[at - 1].id)} disabled={!!busy}><ArrowLeft size={17} />Back</button>
+        {busy && task ? <button className="btn ghost lg" onClick={() => jobs.cancel(task)}><Square size={15} />Stop</button> : <button className="btn ghost lg" onClick={() => jump(STEPS[at - 1].id)} disabled={!!busy}><ArrowLeft size={17} />Back</button>}
         <ol className="wz-p">{STEPS.slice(1, -1).map((s, i) => { const n = i + 1, been = n <= far; return <li key={s.id} className={n === at ? 'on' : n < at || been ? 'been' : ''}><button disabled={!been && n !== at} onClick={() => jump(s.id)} aria-current={n === at ? 'step' : undefined}><i>{n < far && n !== at ? <Check size={13} strokeWidth={3} /> : n}</i><span>{s.label}</span></button></li>; })}</ol>
         <button className={'btn lg wz-go ' + (act.empty ? '' : 'pri')} onClick={forward} disabled={!!busy || act.off}>{busy ? <><Spinner />{busy}</> : <>{act.empty ? 'Skip' : act.label || 'Continue'}<ArrowRight size={17} /></>}</button>
       </footer>}
