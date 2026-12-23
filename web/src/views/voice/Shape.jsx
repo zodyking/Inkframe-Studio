@@ -64,7 +64,7 @@ export function ToneWheel({ t, set }) {
   const p = TONES.map((name, i) => { const [x, y] = dir(i), d = dist(on[name] || 0); return [C + x * d, C + y * d]; });
   return (
     <svg ref={el} className="wheel" viewBox="0 0 300 300" onPointerDown={down}>
-      {[3, 2, 1].map((n) => <circle key={n} cx={C} cy={C} r={dist(n)} className="ring" />)}
+      {[3, 2, 1].map((n) => <circle key={n} cx={C} cy={C} r={dist(n)} className="vring" />)}
       {TONES.map((name, i) => { const [x, y] = dir(i); return <line key={name} x1={C + x * 16} y1={C + y * 16} x2={C + x * R} y2={C + y * R} className="spoke" />; })}
       <polygon points={p.join(' ')} className="blob" />
       {TONES.map((name, i) => { const [x, y] = dir(i), n = on[name] || 0, lx = C + x * (R + 17), ly = C + y * (R + 17);

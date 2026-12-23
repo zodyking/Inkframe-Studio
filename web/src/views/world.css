@@ -12,7 +12,7 @@
 .wd-steps button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .wd-steps button:disabled { opacity: .5; cursor: default; }
 .wd-steps small { font-size: 12px; font-weight: 500; color: var(--mute); font-variant-numeric: tabular-nums; }
-.wd-steps .done svg, .okc { color: var(--ok); }
+.wd-steps .done svg { color: var(--ok); }
 .wd-steps .now, .wd-steps .now:hover:not(:disabled) { background: var(--hi); color: var(--hi-ink); }
 .wd-steps .now small { color: inherit; }
 
