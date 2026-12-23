@@ -50,7 +50,7 @@ export function aloudVoice(series, { exact, card, hz } = {}) {
   const v = narratorVoice(series), own = speakable(v) && (exact || keepsUp(v, card));
   if (own) return { ...request(v), quick: false };
   const note = v.src === 'preset' ? VOICES.find((x) => x.id === v.preset)?.note || '' : '', gender = hz ? (hz < 165 ? 'Male' : 'Female') : v.traits.gender;
-  const t = { ...(v.src === 'design' ? v.traits : { ...traitsOf({ data: { voiceDesc: note } }), ...(v.src === 'own' ? { gender, age: 'Adult', pitch: hz ? pitchAt(hz, { gender, age: 'Adult' }) : v.traits.pitch } : {}), pace: 'Natural', accent: '' }), lang: LANGS[v.lang] };
+  const t = { ...(v.src === 'design' ? v.traits : { ...traitsOf({ data: { voiceDesc: note } }), ...(v.src === 'own' ? { gender, age: 'Adult', pitch: hz ? pitchAt(hz, { gender, age: 'Adult' }) : v.traits.pitch } : {}), pace: 'Natural', accent: v.was ? v.traits.accent : '' }), lang: LANGS[v.lang] };
   const { hz: _, ...near } = quickRequest(t, v.name); // tuning each piece by itself would make the voice drift
   return { ...near, pace: v.src === 'design' ? near.pace : v.pace, fx: v.fx, quick: true };
 }

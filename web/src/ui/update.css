@@ -1,0 +1,6 @@
+.btn.up-tg { position: relative; overflow: hidden; }
+.btn.up-tg:disabled { opacity: 1; }
+.up-tg i { position: absolute; left: 0; bottom: 0; height: 3px; background: #171a1b; transition: width .6s linear; }
+.up-card { gap: 14px; padding: 18px; }
+.up-over { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--bg); animation: fade .15s; }
+.up-over h2 { margin: 0; font: 700 24px/1.2 var(--display); }

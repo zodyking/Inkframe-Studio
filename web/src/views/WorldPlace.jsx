@@ -86,7 +86,7 @@ export function Place({ l, world, map, geo, regions, fresh, tab, setTab, onTool,
       </Menu>}
       {merge.anchor && <Picker anchor={merge.anchor} onClose={merge.close} placeholder="Merge into" items={regions.filter((r) => r.id !== l.id && !isInside(r, l.id, ents)).map((r) => ({ id: r.id, label: r.name, icon: <span className="swatch" style={{ background: colorOf(r) }} /> }))} onPick={(i) => onMerge(i.id)} />}
       <div className="pl-tabs" role="tablist">{[['about', 'About'], ['scenes', `Scenes${scenes.length ? ` ${scenes.length}` : ''}`]].map(([k, v]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{v}</button>)}</div>
-      <div className="pl-body" ref={page}>
+      <div className="pl-body" data-form="" ref={page}>
         {tab === 'scenes' ? <Scenes l={l} /> : <>
           <Field f={F('summary')} value={l.data.summary} onChange={set('summary')} entity={l} />
           {GROUPS.map(([g, keys]) => { const on = open.has(g), n = keys.filter((k) => !isEmpty(l.data[k])).length; return (

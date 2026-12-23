@@ -6,6 +6,7 @@ import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Spinner, ThemeToggle } from '../ui/kit.jsx';
 import Footer from '../ui/Footer.jsx';
+import { UpdateButton } from '../ui/Update.jsx';
 
 // Each series keeps one cover color.
 export const hue = (id) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
@@ -61,7 +62,7 @@ export default function Library() {
   const now = list?.find((s) => s.id === at) || list?.[0];
   return (
     <div className="lib">
-      <header className="lib-h"><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" />
+      <header className="lib-h"><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
         <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ThemeToggle /></header>
       <input ref={file} type="file" accept=".inkframe,application/json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) imp(f); }} />
       {!list ? <div className="lib-b"><Spinner /></div> : !now ? (

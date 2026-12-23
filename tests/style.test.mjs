@@ -10,6 +10,7 @@ const root = mkdtempSync(join(tmpdir(), 'ink-style-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
 const { Series, Entities, Assets, Settings, Secrets } = await import('../server/db.mjs');
 const { buildImageJob, drawSample, generateFor } = await import('../server/ai/media.mjs');
+const { Wipe } = await import('../server/db.mjs');
 const S = await import('../shared/style.js');
 const { nextUp } = await import('../shared/workflow.js');
 
@@ -83,4 +84,13 @@ test('takes: newest first, capped, and removing the one in use falls back to the
 
 test('a starting point is recognised until its words are edited', () => {
   for (const p of S.PRESETS) { const d = S.presetFields(p); assert.equal(S.presetOf(d), p); assert.equal(S.presetOf({ ...d, artStyle: 'mine' }), undefined); }
+});
+
+test('deleting the sample on the Media page hands over to the next one', () => {
+  const a = pic(), b = pic(), of = S.styleSig(data(), 'anime');
+  set({ styleArt: S.addTake(S.addTake({}, 'anime', { asset: a, of }), 'anime', { asset: b, of }) });
+  Wipe.everywhere(sid, [b]);
+  assert.equal(S.styleRef(data(), 'anime').asset, a); assert.equal(S.takesOf(data(), 'anime').length, 1);
+  Wipe.everywhere(sid, [a]);
+  assert.equal(S.sampleOf(data(), 'anime'), null); assert.equal(S.styleRef(data(), 'anime'), null);
 });

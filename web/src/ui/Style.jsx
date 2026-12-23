@@ -3,7 +3,7 @@
 import './style.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Images, Maximize2, SquareSplitHorizontal, Trash2, Upload, Wand2, X } from 'lucide-react';
-import { SLOTS, PRESETS, STYLE_KEYS, addTake, chooseTake, dropTake, isCurrent, presetFields, presetOf, sampleOf, styleSig } from '@shared/style.js';
+import { SLOTS, PRESETS, STYLE_KEYS, addTake, chooseTake, dropTake, isCurrent, presetFields, presetOf, sampleOf, styleSig, takesOf } from '@shared/style.js';
 import { api, assetUrl } from '../lib/api.js';
 import { copyWithImage } from '../lib/copyprompt.js';
 import { useConnected, useStudio } from '../lib/store.jsx';
@@ -39,7 +39,7 @@ export function StyleDemo({ slot = 'anime', className = '' }) {
 function Stage({ slot, setSlot, art }) {
   const { series, sid, saved, saveSeries, toast } = useStudio(), { cancel } = useJobs(), can = useConnected('image'), [, go] = useAsync();
   const [split, setSplit] = useState(null), [big, setBig] = useState(null), [price, setPrice] = useState(null), file = useRef();
-  const { take, current, busy, draw, add } = art, d = series.data, takes = d.styleArt?.[slot]?.takes || [], off = !!d.styleArt?.off;
+  const { take, current, busy, draw, add } = art, d = series.data, takes = takesOf(d, slot), off = !!d.styleArt?.off;
   useEffect(() => { if (can) api.get('/style-price').then((r) => setPrice(r.each ?? null)).catch(() => {}); }, [can]);
   useEffect(() => { setSplit(null); }, [slot, take?.asset]);
   // A picture made elsewhere can be pasted straight in.
@@ -75,8 +75,8 @@ function Stage({ slot, setSlot, art }) {
       {stale && !busy && <div className="banner warn"><AlertTriangle size={15} /><span className="sp">Style changed since this was drawn</span><button className="btn sm" onClick={() => setArt(chooseTake(d, slot, take.asset))}>Keep</button></div>}
       <div className="sty-acts">
         {can && <button className={'btn' + (current ? '' : ' pri')} disabled={!!busy} onClick={draw}><Wand2 size={15} />{take ? 'Redraw' : 'Draw sample'}{price ? <small>${price.toFixed(price < 0.1 ? 3 : 2)}</small> : null}</button>}
-        <button className={'btn' + (can || current ? '' : ' pri')} onClick={copy}><Copy size={15} />Copy prompt</button>
-        <button className="btn" onClick={() => file.current.click()}><Upload size={15} />Add picture</button>
+        <button className={'btn' + (can || current ? '' : ' pri')} onClick={copy}>{!can && <Copy size={15} />}Copy prompt</button>
+        <button className="btn" onClick={() => file.current.click()}>{!can && <Upload size={15} />}Add picture</button>
         <input ref={file} type="file" hidden accept={READS.join()} onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) add(f); }} />
       </div>
       {takes.length > 1 && <div className="sty-takes" role="group" aria-label="Samples">{takes.map((t, i) => <span key={t.asset} className={t.asset === take.asset ? 'on' : ''}>

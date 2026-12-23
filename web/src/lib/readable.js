@@ -15,6 +15,8 @@ export const usePage = () => useSyncExternalStore((f) => { subs.add(f); return (
 const INLINE = new Set(['A', 'SPAN', 'B', 'STRONG', 'EM', 'I', 'U', 'S', 'SMALL', 'SUB', 'SUP', 'CODE', 'MARK', 'Q', 'TIME']);
 const QUIET = 'button:not(.bt-spk),svg,img,figure,select,table,.chip,.was,.nm-back,.empty,.print-sheet,[aria-hidden="true"],[data-quiet]';
 const HEAD = { H1: 1, H2: 2, H3: 3, H4: 4, H5: 5, H6: 6, LABEL: 7, DT: 8 }, BODY = 9;
+// checkVisibility() calls "display: contents" hidden, though its children show.
+const hidden = (n) => { const c = getComputedStyle(n); return c.display === 'none' || c.visibility === 'hidden'; };
 const PAUSE = (level) => (level <= 6 ? 0.5 : level < BODY ? 0.15 : 0.35);
 
 // Paragraph by paragraph: { text, pause, level, parts: [{ node, at }] } so a place in the text can be found on the page again.
@@ -27,15 +29,17 @@ export function collect(root) {
     if (n.nodeType !== 1) return;
     if (n.tagName === 'BR') { if (cur) cur.text += ' '; return; }
     const field = n.tagName === 'TEXTAREA' || (n.tagName === 'INPUT' && n.matches('.st-title,.pl-name'));
-    if ((n.tagName === 'INPUT' && !field) || n.matches(QUIET) || n.checkVisibility?.() === false) return;
+    if ((n.tagName === 'INPUT' && !field) || n.matches(QUIET) || hidden(n)) return;
     if (field) { flush(); if (n.value.trim()) { const l = n.tagName === 'INPUT' ? 1 : BODY; n.value.split(/\n+/).forEach((text) => out.push({ text, level: l, parts: [], el: n })); } return; }
     if (n.matches('.bt-spk')) { flush(); if (!n.matches('.unset')) { add(n.textContent, 8, n.firstChild); flush(); } return; }
     if (INLINE.has(n.tagName)) { n.childNodes.forEach((c) => walk(c, level)); return; }
     flush(); const l = HEAD[n.tagName] || level; n.childNodes.forEach((c) => walk(c, l)); flush();
   };
   walk(root, BODY); flush();
+  // A form is its written fields; the rest is buttons and pictures. A lone letter stands in for a missing portrait.
+  const form = root.dataset.form !== undefined, list = out.filter((b) => b.el || b.level < BODY || (!form && b.text.trim().length > 1));
   // A heading with nothing to read under it (a row of pictures, an empty field) stays silent.
-  const kept = []; for (const b of out.reverse()) if (b.level >= BODY || (kept.length && kept.at(-1).level > b.level)) kept.push(b);
+  const kept = []; for (const b of list.reverse()) if (b.level >= BODY || (kept.length && kept.at(-1).level > b.level)) kept.push(b);
   return kept.reverse().map((b) => ({ ...b, pause: PAUSE(b.level) }));
 }
 export function rangeOf(b, from, to) {

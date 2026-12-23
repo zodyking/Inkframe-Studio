@@ -37,7 +37,9 @@ test('server: refuses before setup, then speaks once and remembers', async () =>
     const s = Series.create('Read', {});
     await assert.rejects(aloud(s.id, { text: 'Hello.' }), (e) => e.code === 'no_voicebox' && e.status === 409);
     await V.fetchModel('kokoro'); assert.equal(readerVoice(s.id).preset, 'kokoro:bm_george');
-    const a = await aloud(s.id, { text: 'Hello.' }), b = await aloud(s.id, { text: 'Hello.' }); assert.equal(a, b); assert.equal(lines.length, 1); assert.equal(lines[0].text, 'Hello.');
+    const a = await aloud(s.id, { text: 'Hello.' }), b = await aloud(s.id, { text: 'Hello.' }); assert.equal(a, b); assert.equal(lines.length, 1); assert.equal(lines[0].text, '[Hello](/həlˈQ/).', 'George is British');
+    Series.update(s.id, { data: { ...Series.get(s.id).data, narrator: { voiceId: 'v:x' }, voices: [{ id: 'x', name: 'X', src: 'design', traits: { gender: 'Male', accent: 'Scottish', pace: 'Slow' } }] } });
+    const c = await aloud(s.id, { text: 'Hello.' }); assert.match(lines[1].text, /^\[Hello\]\(\/h.*oː\/\)/); assert.ok(c.length > a.length * 1.25, 'a slow narrator reads slowly'); lines.length = 1;
     const ac = new AbortController(); ac.abort(); await assert.rejects(async () => aloud(s.id, { text: 'Gone.' }, ac.signal)); assert.equal(lines.length, 1);
     await assert.rejects(aloud(s.id, { text: ' ' }), /Nothing/);
   } finally { globalThis.fetch = real; }

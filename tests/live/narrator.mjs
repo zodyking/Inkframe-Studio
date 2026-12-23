@@ -1,5 +1,5 @@
 // Sets up the real narrator from nothing and records a line with it. Downloads about 1 GB, so it is run by hand or
-// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|languages|own|expressive|design|laughs|guide|pitches> [output folder]
+// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|accents|languages|own|expressive|design|laughs|guide|pitches> [output folder]
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 
 // A space in the path, like the real one.
 const root = mkdtempSync(join(tmpdir(), 'ink narrator-')); process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'InkFrame Studio'); process.env.INKFRAME_LEGACY = '';
+const { presetFx } = await import('../../shared/sfx.js');
 const V = await import('../../server/ai/voicebox.mjs'), { VOICES, SAMPLES } = await import('../../shared/narrator.js'), S = await import('../../shared/voices.js'), { pitchOf, readWav } = await import('../../shared/wave.js'), { Series, Assets } = await import('../../server/db.mjs');
 const [part = 'presets', out] = process.argv.slice(2); if (out) mkdirSync(out, { recursive: true });
 const t0 = Date.now(), log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(0)}s`, ...a);
@@ -40,6 +41,11 @@ const all = []; const add = async (...a) => { all.push(await record(...a)); retu
 if (part === 'presets') {
   const george = await add('george', {}), slow = await add('george-slow', { pace: 0.8 }); assert.ok(seconds(slow) > seconds(george) * 1.1, 'pace');
   await add('emma', { voiceId: 'kokoro:bf_emma' });
+} else if (part === 'accents') {
+  // Words spelled out in sounds have to reach the engine as sounds: heard as the same words, and not as American.
+  const plain = S.cleanRequest({ model: 'kokoro', preset: 'kokoro:am_michael', lang: 'en' }), flat = await add('plain', plain);
+  for (const accent of ['British RP', 'Scottish', 'Irish', 'Australian', 'Southern American', 'Indian', 'French', 'German', 'Russian']) await add(accent, S.cleanRequest(S.quickRequest({ ...S.NEUTRAL, accent }, 'a')));
+  assert.notDeepEqual(await add('same-voice', { ...plain, accent: 'Scottish' }), flat, 'the accent changes the sound');
 } else if (part === 'languages') {
   for (const [id, lang] of [['jm_kumo', 'ja'], ['jf_alpha', 'ja'], ['ef_dora', 'es'], ['ff_siwis', 'fr'], ['if_sara', 'it'], ['pf_dora', 'pt'], ['hf_alpha', 'hi'], ['zf_xiaoxiao', 'zh']]) {
     const voice = VOICES.find((v) => v.id === `kokoro:${id}`); await add(id, { voiceId: voice.id }, SAMPLES[voice.lang], lang).catch((e) => { log(id, 'FAILED', e.message); all.push({ name: id, ok: false }); });
@@ -51,7 +57,7 @@ else if (part === 'design') {
   for (const [n, t] of Object.entries({ oni, girl })) { await add(`${n}-quick`, S.cleanRequest(S.quickRequest(t, n))); const got = all.at(-1).hz, want = S.hzOf(t); if (Math.abs(12 * Math.log2(got / want)) > 3) { log(n, `asked ${want} Hz, got ${Math.round(got)}`); all.at(-1).ok = false; } }
   for (const [n, t] of Object.entries({ oni, girl })) await add(n, S.request(S.cleanVoice({ id: n, src: 'design', traits: t, seed: 7 })));
   assert.ok(all.at(-1).hz > all.at(-2).hz * 1.4, 'designed voices differ');
-  await add('oni-room', S.request(S.cleanVoice({ id: 'x', src: 'preset', preset: 'kokoro:bm_george', fx: S.FX_PRESETS.find(([k]) => k === 'Inner thought')[1] })));
+  await add('oni-room', S.request(S.cleanVoice({ id: 'x', src: 'preset', preset: 'kokoro:bm_george', fx: presetFx('Inner thought') })));
 } else if (part === 'guide') {
   // The new series wizard's lines, shipped with the app in web/public/guide.
   for (const [id, line] of Object.entries((await import('../../shared/wizard.js')).LINES)) await add(id, {}, line);

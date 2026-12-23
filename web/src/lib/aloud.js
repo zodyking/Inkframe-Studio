@@ -94,6 +94,7 @@ async function speak(who, text, { key = 'text', title = '', bar = true, onPiece 
     const system = !st?.ready; let voice = null;
     if (system) { voice = await systemVoice(who.series); if (gone()) return 'stopped'; }
     set({ setup: system, voice: system ? 'system' : 'narrator' });
+    if (!system) localStorage.setItem('ink.aloud.used', 'true');
     if (system && !voice) throw new Error('Set up the narrator to hear this.');
     if (!system) api.get(`/series/${who.sid}/aloud${S.exact ? '?exact=1' : ''}`).then((v) => !gone() && set({ quick: v.quick, slow: v.slow })).catch(() => {});
     for (let i = 0; i < list.length;) {
@@ -134,10 +135,15 @@ async function prepare(who, text) {
 // Starting the engine takes a while, so it can be asked to get ready before anyone presses play.
 const warm = (who) => { if (S.phase !== 'idle' || Date.now() - warmed < 8 * 60e3) return; warmed = Date.now(); prepare(who, 'Ready.').catch(() => {}); };
 
+// Someone who has listened before finds the engine running when they open the first page to read in a session. It
+// needs about half a minute to start, and stops by itself when nobody uses it.
+let early = false;
+const expect = (who) => { if (early || !pref('used', false)) return; early = true; warm(who); };
+
 export function useAloud() {
   const { sid, series } = useStudio(), s = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => S);
   const calls = useMemo(() => { const who = { sid, series }; return {
-    speak: (text, o) => (series ? speak(who, text, o) : Promise.resolve('error')), prepare: (text) => (series ? prepare(who, text).catch(() => {}) : Promise.resolve()), warm: () => series && warm(who),
+    speak: (text, o) => (series ? speak(who, text, o) : Promise.resolve('error')), prepare: (text) => (series ? prepare(who, text).catch(() => {}) : Promise.resolve()), warm: () => series && warm(who), expect: () => series && expect(who),
     stop, pause, resume, skip, setAuto: (v) => keepPref('auto', !!v), setExact: (v) => keepPref('exact', !!v), setRate: (v) => keepPref('rate', v),
   }; }, [sid, series]);
   return { ...s, ...calls };

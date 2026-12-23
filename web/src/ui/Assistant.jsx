@@ -76,8 +76,8 @@ export default function Assistant({ director }) {
             {m.content}
             {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
             {m.steps?.filter((s) => !HIDDEN.has(s.name)).length > 0 && <div className="steps">{m.steps.filter((s) => !HIDDEN.has(s.name)).map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
-            {m.role === 'assistant' && !m.error && (m.content || m.changes?.length > 0) && <div className="foot">{m.content && <ReadButton text={m.content} id={`chat${i}`} title={director ? 'Director' : 'Assistant'} />}{!m.changes?.length ? null : m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
-            {m.error && m.code === 'no_provider' && <div className="foot"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
+            {m.role === 'assistant' && !m.error && (m.content || m.changes?.length > 0) && <div className="msg-f">{m.content && <ReadButton text={m.content} id={`chat${i}`} title={director ? 'Director' : 'Assistant'} />}{!m.changes?.length ? null : m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
+            {m.error && m.code === 'no_provider' && <div className="msg-f"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
           </div>
         ))}
         {busy && <div className="msg assistant"><div className="row"><Spinner /><span className="dim">{steps.length ? `${VERB[steps.at(-1).name] || 'Working'}…` : 'Thinking…'}</span></div>

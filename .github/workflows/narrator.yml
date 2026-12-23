@@ -3,7 +3,7 @@ permissions:
   contents: read
 on:
   pull_request:
-    paths: [server/ai/voicebox.mjs, shared/voices.js, shared/wave.js, tests/live/narrator.mjs, shared/wizard.js, .github/workflows/narrator.yml]
+    paths: [server/ai/voicebox.mjs, server/ai/sounds.mjs, shared/voices.js, shared/accents.js, shared/sfx.js, shared/wave.js, tests/live/narrator.mjs, shared/wizard.js, .github/workflows/narrator.yml]
   workflow_dispatch:
     inputs:
       part: { description: 'One part only. "guide" also saves the wizard''s recordings to this branch', required: false, type: string }
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["presets", "languages", "own", "expressive", "design", "laughs", "guide"]') }}
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["presets", "accents", "languages", "own", "expressive", "design", "laughs", "guide"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

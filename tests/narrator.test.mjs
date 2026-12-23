@@ -5,6 +5,9 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pitchOf, readWav, stretch, writeWav } from '../shared/wave.js';
+import { EFFECTS, FX_PRESETS, dress, effect, presetFx, strength } from '../shared/sfx.js';
+import { SOUNDS } from '../shared/accents.js';
+import { inAccent } from '../server/ai/sounds.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-voice-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = ''; process.env.INKFRAME_RETRY_MS = '1';
@@ -51,7 +54,7 @@ test('nothing speaks until the narrator is set up, and the error says where', as
 test('lines are read one at a time in the chosen voice and pace; delivery only goes where it is understood', async () => {
   const r = await Promise.all([V.speak({ text: 'One', direction: 'softly', voice: of({ voiceId: 'kokoro:bf_emma', pace: 0.8 }) }), V.speak({ text: 'Two', voice: of() })]);
   assert.equal(r[0].mime, 'audio/wav'); assert.equal(r[0].cost, 0); assert.equal(most, 1);
-  assert.deepEqual(seen.speech.map((b) => [b.text, b.profile.preset_voice_id, b.language, b.instruct]), [['One', 'bf_emma', 'en', undefined], ['Two', 'bm_george', 'en', undefined]]);
+  assert.deepEqual(seen.speech.map((b) => [b.text, b.profile.preset_voice_id, b.language, b.instruct]), [['One', 'bf_emma', 'en', undefined], ['[Two](/tˈuː/)', 'bm_george', 'en', undefined]]);
   assert.ok(Math.abs(readWav(r[0].buf).data.length - 30000) < 10, 'slower is longer'); assert.equal(r[1].buf.length, tone.length);
   await V.speak({ text: 'Three', direction: 'softly', voice: of({ voiceId: 'qwen_custom_voice:Ryan' }) });
   assert.equal(seen.downloads.at(-1), 'qwen-custom-voice-1.7B', 'fetched on first use'); assert.equal(seen.speech.at(-1).instruct, 'softly'); assert.ok(V.status().models.includes('qwen-custom-voice-1.7B'));
@@ -66,18 +69,34 @@ test('a recording becomes one saved voice, and a failed download says why withou
 test('a designed voice is spoken from its description, shaped afterwards, and a crash is said plainly', async () => {
   const v = S.cleanVoice({ id: 'a', name: 'Oni', src: 'design', traits: { gender: 'Male', age: 'Elderly', pitch: 'Very low', accent: 'Kansai', tone: ['Very gravelly'], pace: 'Slow' }, seed: 42, style: 'Solemn', fx: [{ type: 'reverb', params: { room_size: 9 } }, { type: 'nope' }] });
   await V.speak({ text: 'Hark', direction: 'whisper', voice: S.request(v) });
-  const b = seen.speech.at(-1); assert.equal(b.seed, 42); assert.equal(b.instruct, 'whisper. Solemn'); assert.equal(b.profile.voice_type, 'designed'); assert.match(b.profile.design_prompt, /an elderly man, very low pitch \(deep bass\), Kansai accent, slow pace, very gravelly tone/); assert.ok(b.profile.gone, 'descriptions are not hoarded');
-  assert.deepEqual(seen.effects.at(-1).map((x) => [x.type, x.params.room_size]), [['reverb', 1]]);
-  const s = Series.create('T', {}), take = Assets.add(s.id, { kind: 'audio', mime: 'audio/wav', buf: tone, name: 't' }).id, was = seen.imports, fx = [S.effect('gain', { gain_db: 3 })];
-  await V.reshape({ asset: take, fx }); await V.reshape({ asset: take, fx }); assert.equal(seen.imports, was + 1, 'turning a knob does not send the sound again');
+  const b = seen.speech.at(-1); assert.equal(b.seed, 42); assert.equal(b.instruct, 'whisper. Solemn'); assert.equal(b.profile.voice_type, 'designed'); assert.match(b.profile.design_prompt, /accent in every word\. An elderly man, very low pitch \(deep bass\)\. very gravelly tone\..*Kansai accent/); assert.doesNotMatch(b.profile.design_prompt, /pace/); assert.ok(b.profile.gone, 'descriptions are not hoarded');
+  assert.equal(readWav((await V.speak({ text: 'Hark', voice: { ...S.request(v), fx: [] } })).buf).data.length, Math.ceil(24000 / 0.78), 'slow is what the app makes it, not a wish in the description');
   crash = 'CUDA out of memory'; const err = console.error; console.error = () => {}; await assert.rejects(V.speak({ text: 'x', voice: of() }), /ran out of memory/); console.error = err; crash = '';
-  // Heard at once: a ready-made voice moved to the pitch asked for.
-  await V.speak({ text: 'x', voice: S.cleanRequest(S.quickRequest({ ...v.traits, pitch: 'Low' }, 'a')) }); assert.equal(seen.effects.at(-1)[0].type, 'pitch_shift'); assert.equal(seen.effects.at(-1)[0].params.semitones, -4.5);
+  // Heard at once: a ready-made voice that says the accent's own sounds, moved to the pitch asked for.
+  const low = await V.speak({ text: 'The water', voice: S.cleanRequest(S.quickRequest({ ...v.traits, pitch: 'Low', accent: 'Scottish' }, 'a')) }); assert.ok(Math.abs(pitchOf(readWav(low.buf)).mid - 92) < 6);
+  assert.match(seen.speech.at(-1).text, /\[water\]\(\/wˈɔt.*r\/\)/); assert.equal(seen.speech.at(-1).profile.preset_voice_id[0], 'b');
 });
 test('pace changes the length and not the pitch, and pitch is measured from the sound', () => {
   for (const hz of [82, 140, 230, 330]) assert.ok(Math.abs(pitchOf(sine(hz)).mid - hz) < hz * 0.02, `${hz}`);
   for (const k of [0.6, 1.4]) { const x = stretch(sine(150, 2), k); assert.ok(Math.abs(x.data.length - 48000 / k) < 2); assert.ok(Math.abs(pitchOf(x).mid - 150) < 4); let m = 0; for (const y of x.data) m = Math.max(m, Math.abs(y)); assert.ok(m < 0.8 && m > 0.4); }
   assert.equal(pitchOf({ rate: 24000, data: new Float32Array(24000) }).mid, 0);
+});
+test('an accent changes how words sound, and only for a voice that can take it on', () => {
+  const said = new Map(Object.keys(SOUNDS).map((k) => [k, inAccent("Long ago, before the towers rose, the sea sang to us. Nobody remembers Akira's thirty burning words.", k)]));
+  assert.equal(new Set(said.values()).size, said.size, 'no two accents are the same'); for (const x of said.values()) assert.equal(x.replace(/\[([^\]]+)\]\(\/[^/]+\/\)/g, '$1'), "Long ago, before the towers rose, the sea sang to us. Nobody remembers Akira's thirty burning words.", 'every word is still there');
+  assert.ok(Object.values(SOUNDS).every((a) => !a.voices || [...a.voices.m, ...a.voices.f].every((id) => VOICES.some((v) => v.id === `kokoro:${id}`))));
+  assert.equal(inAccent('Tea at 9, Zorblax', 'Kansai'), 'Tea at 9, Zorblax'); assert.match(inAccent('Tea at 9, Zorblax', 'German'), / 9, Zorblax$/);
+  const ask = (v) => S.request({ src: 'preset', ...v }); assert.equal(ask({ preset: 'kokoro:bm_george' }).accent, 'British RP', 'a British voice sounds British'); assert.equal(ask({ preset: 'kokoro:am_michael', accent: 'Irish' }).accent, 'Irish');
+  assert.equal(ask({ preset: 'kokoro:jf_alpha', accent: 'Irish' }).accent, undefined, 'only in English'); assert.equal(ask({ preset: 'qwen_custom_voice:Ryan', accent: 'Irish' }).accent, undefined); assert.equal(S.request({ src: 'own', accent: 'Irish' }).accent, undefined);
+  assert.deepEqual(S.PACES.map((pace) => S.request({ src: 'design', traits: { pace } }).pace), S.RATES); assert.deepEqual(S.RATES.map(S.paceAt), S.PACES);
+});
+test('effects do what they say, keep the voice as loud as it was, and can be weakened', () => {
+  const v = sine(140, 2), hz = (fx) => pitchOf(dress(v, { fx })).mid, loud = (x) => Math.sqrt(x.data.slice(4800, 43200).reduce((a, y) => a + y * y, 0) / 38400);
+  for (const n of [-7, -3, 4, 8]) assert.ok(Math.abs(12 * Math.log2(hz([effect('pitch_shift', { semitones: n })]) / 140) - n) < 0.4, `${n}`);
+  assert.ok(Math.abs(hz([effect('size', { semitones: -4 })]) - 140) < 4, 'a bigger body at the same pitch'); assert.ok(Math.abs(hz([effect('monotone', { hz: 200 })]) - 200) < 5);
+  for (const [name, fx] of Object.values(FX_PRESETS).flat()) { const x = dress(v, { fx }); assert.ok(x.data.every((y) => Number.isFinite(y) && Math.abs(y) <= 1), name); assert.ok(x.data.length >= v.data.length); if (!/Behind|Underwater|Phone|Radio|Walkie|Mega|Intercom|Old/.test(name)) assert.ok(Math.abs(20 * Math.log10(loud(x) / loud(v))) < 7, `${name} ${loud(x) / loud(v)}`); assert.deepEqual(strength(fx, 1), S.cleanFx(fx), name); }
+  assert.deepEqual(dress(v, { fx: strength([effect('drive'), effect('ring')], 0) }).data.slice(5000, 5005).map((x) => Math.round(x * 100)), v.data.slice(5000, 5005).map((x) => Math.round(x * 100)), 'no strength, no effect');
+  assert.ok(dress(v, { fx: [effect('gain', { gain_db: -12 })] }).data.every((y, i) => Math.abs(y - v.data[i] * 0.2512) < 1e-3)); assert.equal(presetFx('Demon')[0].type, 'pitch_shift'); assert.ok(Object.values(EFFECTS).every((x) => x.params.every((p) => p.def >= p.min && p.def <= p.max)));
 });
 test('older narrator choices still speak, and a studio voice can take over', () => {
   const n = (narrator, voices) => S.narratorVoice({ data: { narrator, voices } });

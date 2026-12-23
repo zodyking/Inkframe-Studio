@@ -20,20 +20,22 @@ const mono = (d, slot) => slot === 'manga' && isMono(styleWords(d, 'manga')[0]);
 export const styleSig = (d = {}, slot = 'anime') => JSON.stringify([...styleWords(d, slot), slot === 'manga' && !mono(d, slot) ? d.coloring : '', d.lineWork, d.negative].map(text));
 
 // ---------- Sample pictures ----------
-export const sampleOf = (d, slot = 'anime') => (d?.styleArt?.[slot]?.asset ? d.styleArt[slot] : null);
+// Pictures deleted on the Media page vanish from here too; the newest one left takes over.
+export const takesOf = (d, slot = 'anime') => (d?.styleArt?.[slot]?.takes || []).filter((x) => x?.asset);
+export const sampleOf = (d, slot = 'anime') => (d?.styleArt?.[slot]?.asset ? d.styleArt[slot] : takesOf(d, slot)[0] || null);
 // A sample drawn from words that have changed since no longer matches the prompt, so it is not sent.
 export const isCurrent = (d, slot = 'anime') => { const s = sampleOf(d, slot); return !!s && s.of === styleSig(d, slot); };
 export const staleSlots = (d) => (d?.styleArt?.off ? [] : Object.keys(SLOTS).filter((k) => sampleOf(d, k) && !isCurrent(d, k)));
 const MAX_TAKES = 8;
 // All of these return a new styleArt.
 export function addTake(art = {}, slot, take) {
-  const takes = [take, ...(art[slot]?.takes || []).filter((x) => x.asset !== take.asset)].slice(0, MAX_TAKES);
+  const takes = [take, ...(art[slot]?.takes || []).filter((x) => x?.asset && x.asset !== take.asset)].slice(0, MAX_TAKES);
   return { ...art, [slot]: { asset: take.asset, of: take.of, takes } };
 }
 // Picking a take, or keeping one after the words changed, is the author saying that it fits.
 export const chooseTake = (d, slot, asset) => ({ ...d.styleArt, [slot]: { ...d.styleArt[slot], asset, of: styleSig(d, slot) } });
 export function dropTake(art, slot, asset) {
-  const { [slot]: cur, ...rest } = art, takes = (cur?.takes || []).filter((x) => x.asset !== asset);
+  const { [slot]: cur, ...rest } = art, takes = (cur?.takes || []).filter((x) => x?.asset && x.asset !== asset);
   if (!takes.length) return rest;
   return { ...rest, [slot]: cur.asset === asset ? { asset: takes[0].asset, of: takes[0].of, takes } : { ...cur, takes } };
 }
@@ -43,8 +45,8 @@ const ONLY_LOOK = 'Take nothing it shows: its figure, setting, pose, light and c
 export function styleRef(d, slot = 'anime') {
   if (!d?.styleArt || d.styleArt.off) return null;
   const other = slot === 'anime' ? 'manga' : 'anime';
-  if (isCurrent(d, slot)) return { asset: d.styleArt[slot].asset, style: true, note: `the art style sample of this series. Match exactly how it is drawn: line weight, shading, color treatment, texture and finish. ${ONLY_LOOK}` };
-  if (isCurrent(d, other)) return { asset: d.styleArt[other].asset, style: true, note: `the art style sample of this series in another medium. Match only its line quality, shapes and level of detail; ${mono(d, slot) ? 'this picture is black and white' : 'colors, shading and finish come from the text'}. ${ONLY_LOOK}` };
+  if (isCurrent(d, slot)) return { asset: sampleOf(d, slot).asset, style: true, note: `the art style sample of this series. Match exactly how it is drawn: line weight, shading, color treatment, texture and finish. ${ONLY_LOOK}` };
+  if (isCurrent(d, other)) return { asset: sampleOf(d, other).asset, style: true, note: `the art style sample of this series in another medium. Match only its line quality, shapes and level of detail; ${mono(d, slot) ? 'this picture is black and white' : 'colors, shading and finish come from the text'}. ${ONLY_LOOK}` };
   return null;
 }
 // Adds the sample to a picture job, last, so that people and places come first where a model takes few references.
