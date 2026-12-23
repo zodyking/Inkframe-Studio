@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import './voice.css';
-import { Mic, Play, Wand2, Plus, Cpu, Copy, Trash2, Share, Lock, LockOpen, Search, Sparkles, Library, User } from 'lucide-react';
+import { Mic, Play, Wand2, Plus, Cpu, Copy, Trash2, Share, Check, Pencil, Search, Sparkles, Library, User } from 'lucide-react';
 import { useStudio } from '../../lib/store.jsx';
 import { api, assetUrl } from '../../lib/api.js';
 import { AutoText, Confirm, Menu, Picker, Spinner, useMenu } from '../../ui/kit.jsx';
@@ -8,10 +8,11 @@ import { portraitOf } from '../Record.jsx';
 import { useJobs, LIVE } from '../../lib/jobs.jsx';
 import { useNarrator } from '../../lib/narrator.js';
 import { fetchAsset, openTake, playTake, stopTake } from '../../lib/voiceplay.js';
-import { ACCENTS, DESIGNER, ENGINES, LANGS, NEUTRAL, PACES, brief, cleanVoice, codeOf, describe, fieldFor, isNarrator, langOfPreset, narratorVoice, pitchAt, speakable, traitsOf, voicesOf } from '@shared/voices.js';
+import { ACCENTS, DESIGNER, ENGINES, LANGS, NEUTRAL, PACES, RATES, accents, bornWith, brief, cleanVoice, codeOf, describe, fieldFor, isNarrator, langOfPreset, narratorVoice, paceAt, paceOf, pitchAt, speakable, traitsOf, voicesOf } from '@shared/voices.js';
 import { OWN_MODEL, VOICES, naturalOf } from '@shared/narrator.js';
 import { speakerName } from '@shared/filler.js';
 import { clipLines, spokenIn } from '@shared/director.js';
+import { SOUNDS } from '@shared/accents.js';
 import { GenderPick, Orb, ToneWheel, VoiceMap } from './Shape.jsx';
 import { EnginePick, Gallery, LangPick, Recordings } from './Sources.jsx';
 import Effects from './Effects.jsx';
@@ -23,7 +24,7 @@ const SRC = [['design', 'Design'], ['preset', 'Ready-made'], ['own', 'Recording'
 // A ready-made voice, placed on the map by what its note says.
 const presetTraits = (v) => { const p = VOICES.find((x) => x.id === v.preset); const t = { ...traitsOf({ data: { voiceDesc: p?.note || '' } }), note: '' }, hz = naturalOf(v.preset); return hz ? { ...t, pitch: pitchAt(hz, t) } : t; };
 const shapeOf = (v) => (v.src === 'preset' ? presetTraits(v) : v.traits);
-const line = (v) => (v.src === 'design' ? brief(v.traits) : v.src === 'own' ? `${v.was ? 'Locked in' : 'Recording'} · ${LANGS[v.lang]}` : `${VOICES.find((x) => x.id === v.preset).name} · ${VOICES.find((x) => x.id === v.preset).note}`);
+const line = (v) => (v.src === 'design' ? brief(v.traits) : v.src === 'own' ? v.was ? brief(v.traits) : `Recording · ${LANGS[v.lang]}` : `${VOICES.find((x) => x.id === v.preset).name} · ${VOICES.find((x) => x.id === v.preset).note}`);
 
 // Every voice of the series: the narrator and voices made here speak through Voicebox, characters speak in their clips.
 export default function Voice({ id }) {
@@ -46,7 +47,7 @@ export default function Voice({ id }) {
         <div className="vs-list">
           <h4>Studio</h4>
           {voices.filter((x) => hit(x.name)).map((x) => <button key={x.id} className={'vs-i' + (x.id === v?.id ? ' on' : '')} onClick={() => open(x.id)}><Orb t={shapeOf(x)} size={38} /><span><b>{x.name}</b><small>{line(x)}</small></span>{isNarrator(series, x) && <Mic size={14} aria-label="Narrator" />}</button>)}
-          {chars.length > 0 && <div className="row"><h4 className="sp">Characters</h4>{blank.length > 0 && <button className="btn ai-btn sm" disabled={writing} onClick={() => write({})}>{writing ? <Spinner /> : <Wand2 size={13} />}Write {blank.length}</button>}</div>}
+          {chars.length > 0 && <div className="row"><h4 className="sp">Characters</h4>{blank.length > 0 && <button className="btn ai-btn sm" disabled={writing} title="The AI fills in the voices that are missing something" onClick={() => write({})}>{writing ? <Spinner /> : <Wand2 size={13} />}Fill in {blank.length}</button>}</div>}
           {chars.filter((x) => hit(x.name)).map((x) => { const p = portraitOf(x), t = traitsOf(x); return <button key={x.id} className={'vs-i' + (x.id === c?.id ? ' on' : '')} onClick={() => open(x.id)}><i className="vs-pic">{p ? <img src={assetUrl(p)} alt="" /> : <Orb t={t} size={38} />}</i><span><b>{x.name}</b><small>{brief(t)}</small></span></button>; })}
         </div>
       </aside>
@@ -69,11 +70,18 @@ function Stage({ c, v, chars, voices, make, put, open, write, writing, store, ra
   const others = useMemo(() => [...chars.filter((x) => x.id !== c?.id).map((x) => ({ id: x.id, name: x.name, pic: portraitOf(x), t: traitsOf(x) })), ...voices.filter((x) => x.id !== v?.id && x.src === 'design').map((x) => ({ id: x.id, name: x.name, t: x.traits }))], [chars, voices, c, v]);
   const design = !!c || v.src === 'design', mine = series.data.fxPresets || [], sentence = describe(c ? t : { ...t, lang: '' });
   const swap = (src) => set({ src, was: undefined, model: src === 'design' ? DESIGNER : src === 'own' ? OWN_MODEL : VOICES.find((x) => x.id === v.preset).model, lang: src === 'preset' ? codeOf(langOfPreset(v.preset)) : v.lang });
-  const lock = async (take) => { try { const s = await openTake(take.id, fetchAsset(take.id)), n = s.buffer.duration; if (n < 2 || n > 30) throw new Error('Lock in a take of 2 to 30 seconds.'); set({ src: 'own', samples: [{ asset: take.id, text: take.text }], model: OWN_MODEL, was: { model: v.model, samples: v.samples } }); toast('Every line now copies this take', 'ok'); } catch (e) { toast(e.message, 'error'); } };
+  const lock = async (take) => { try { const s = await openTake(take.id, fetchAsset(take.id)), n = s.buffer.duration; if (n < 2 || n > 30) throw new Error('Keep a take of 2 to 30 seconds.'); set({ src: 'own', samples: [{ asset: take.id, text: take.text }], model: OWN_MODEL, pace: take.raw ? paceOf(v) : v.pace, was: { model: v.model, samples: v.samples } }); toast('Every line now copies this take', 'ok'); } catch (e) { toast(e.message, 'error'); } };
   const share = async () => { try { const r = await fetch('/api/voicebox/export', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(v) }); if (!r.ok) throw new Error((await r.json()).error); const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob()); a.download = `${v.name}.voicebox.zip`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } catch (e) { toast(e.message, 'error'); } };
   // Its recordings and tries go with it.
   const drop = async () => { const { [v.id]: tries = [], ...voiceTakes } = series.data.voiceTakes || {}; if (await discard([v, tries.map((x) => ({ asset: x.id }))], v.name, () => store(raw().filter((x) => x.id !== v.id), { voiceTakes, ...(narrator ? { narrator: {} } : {}) }))) open(''); };
   const saveFx = (fx, m) => { if (m) return saveSeries({ data: { fxPresets: mine.filter((x) => x !== m) } }); const name = `Mine ${mine.length + 1}`; saveSeries({ data: { fxPresets: [...mine, { name, fx: structuredClone(fx) }] } }); };
+  const setPace = (p) => (c ? traits({ pace: p }) : design ? set({ pace: 1, traits: { ...v.traits, pace: p } }) : set({ pace: RATES[PACES.indexOf(p)] }));
+  const reopen = () => set({ src: 'design', model: v.was.model, samples: v.was.samples || [], was: undefined, pace: 1, traits: { ...v.traits, pace: paceAt(v.pace) } });
+  const kept = v?.was && v.samples[0], hearKept = async () => { try { playTake(kept.asset, (await openTake(kept.asset, fetchAsset(kept.asset))).buffer); } catch (e) { toast(e.message, 'error'); } };
+  // Only accents this voice can really take on. The video AI and the Designer are told any accent in words.
+  const ready = v?.src === 'preset', JA = design && t.lang === 'Japanese', groups = Object.entries(ACCENTS).filter(([g]) => (c ? true : g === 'Japanese' ? JA : !JA && g !== 'Character')).map(([g, l]) => [g, ready ? l.filter((x) => SOUNDS[x]) : l]);
+  const speaksAccent = c || (design ? ['English', 'Japanese', ''].includes(t.lang) : accents(v)), accentNow = ready ? v.accent : t.accent, pickAccent = (x) => (ready ? set({ accent: x }) : traits({ accent: x }));
+  const AccentField = <div><label className="f">Accent</label><button className="sel vs-acc" onClick={accent.open}><span className={'ell' + (accentNow ? '' : ' mute')}>{accentNow || (ready && bornWith(v.preset)) || 'Neutral'}</span></button></div>;
   const stored = v && raw().some((x) => x.id === v.id);
   return (
     <main className="vs-main">
@@ -88,29 +96,33 @@ function Stage({ c, v, chars, voices, make, put, open, write, writing, store, ra
               {v.src === 'own' && state?.ready && speakable(v) && <button className="btn icon" aria-label="Export for Voicebox" title="Export for Voicebox" onClick={share}><Share size={15} /></button>}
               {stored && <button className="btn icon danger" aria-label="Delete voice" title="Delete voice" onClick={() => setAsk(true)}><Trash2 size={15} /></button>}</>}
         </header>
-        {v && <div className="row wrap">{!v.was && <div className="seg">{SRC.map(([k, l]) => <button key={k} className={v.src === k && tab === 'voice' ? 'on' : ''} onClick={() => { setTab('voice'); if (v.src !== k) swap(k); }}>{l}</button>)}</div>}
-          {v.was && <><span className="chip"><Lock size={12} />Locked in</span><button className="btn sm" onClick={() => set({ src: 'design', model: v.was.model, samples: v.was.samples || [], was: undefined })}><LockOpen size={13} />Unlock</button></>}
-          {narrator && <div className="seg"><button className={tab === 'lines' ? 'on' : ''} onClick={() => setTab(tab === 'lines' ? 'voice' : 'lines')}>Lines to read</button></div>}</div>}
-        {tab === 'lines' && narrator ? <Lines ready={!!state?.ready && speakable(v)} /> : <>
+        {v && <div className="vs-tabs" role="tablist">{[['voice', 'Voice'], ['fx', 'Sound effects', v.look?.[0] || (v.fx.length ? 'On' : '')], ...(narrator ? [['lines', 'Lines to read']] : [])].map(([k, l, n]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{n && <em>{n}</em>}</button>)}</div>}
+        {tab === 'fx' && v ? <Effects v={v} set={set} mine={mine} onSave={saveFx} /> : null}
+        {tab === 'lines' && narrator ? <Lines ready={!!state?.ready && speakable(v)} /> : tab === 'fx' && v ? null : <>
+          {v && !v.was && <div className="seg vs-src">{SRC.map(([k, l]) => <button key={k} className={v.src === k ? 'on' : ''} onClick={() => { if (v.src !== k) swap(k); }}>{l}</button>)}</div>}
+          {kept && <section className="vcard vs-kept"><button className="btn icon play" aria-label="Play the kept take" onClick={hearKept}><Play size={16} /></button><div className="sp"><b><Check size={15} />Voice kept</b><p>{kept.text}</p></div><button className="btn" onClick={reopen}><Pencil size={14} />Edit voice</button></section>}
           {design && <div className="vs-design">
-            <section className="vcard"><div className="vcard-h"><h3 className="sp">Pitch and age</h3><GenderPick t={t} set={traits} /></div><VoiceMap t={t} set={traits} others={others} onOpen={open} /></section>
-            <section className="vcard"><div className="vcard-h"><h3 className="sp">Tone</h3>{t.tone.length > 0 && <button className="btn ghost sm" onClick={() => traits({ tone: [] })}>Clear</button>}</div><ToneWheel t={t} set={traits} /></section>
             <section className="vcard vs-more">
-              <div><label className="f">Pace</label><div className="pace" role="radiogroup" aria-label="Pace">{PACES.map((p) => <button key={p} role="radio" aria-checked={p === t.pace} className={p === t.pace ? 'on' : ''} title={p} onClick={() => traits({ pace: p })}><i /></button>)}<b>{t.pace}</b></div></div>
-              <div><label className="f">Accent</label><button className="sel vs-acc" onClick={accent.open}><span className={'ell' + (t.accent ? '' : ' mute')}>{t.accent || 'Neutral'}</span></button></div>
+              {speaksAccent && AccentField}
               <div><label className="f">Language</label>{c ? <select className="sel" aria-label="Language" value={t.lang} onChange={(e) => traits({ lang: e.target.value })}><option value="">Same as the episode</option>{Object.values(LANGS).map((l) => <option key={l}>{l}</option>)}</select> : <LangPick v={v} set={({ lang }) => traits({ lang: LANGS[lang] })} />}</div>
               <div className="wide"><label className="f">Manner</label><AutoText value={c ? written : t.note} placeholder="Trails off when nervous, laughs through the nose" aria-label="Manner" onChange={(note) => traits({ note })} /></div>
-              <div className="wide heard-as"><b>{c ? 'What the video AI hears' : 'What the engine hears'}</b><p>{sentence}</p></div>
+              {c && <div className="wide heard-as"><b>What the video AI hears</b><p>{sentence}</p></div>}
             </section>
+            <section className="vcard"><div className="vcard-h"><h3 className="sp">Pitch and age</h3><GenderPick t={t} set={traits} /></div><VoiceMap t={t} set={traits} others={others} onOpen={open} /></section>
+            <section className="vcard"><div className="vcard-h"><h3 className="sp">Tone</h3>{t.tone.length > 0 && <button className="btn ghost sm" onClick={() => traits({ tone: [] })}>Clear</button>}</div><ToneWheel t={t} set={traits} /></section>
           </div>}
-          {v?.src === 'preset' && <><Gallery v={v} set={set} /><section className="vcard vs-more"><div><label className="f">Speaks</label><LangPick v={v} set={set} /></div>{ENGINES[v.model].act && <div className="wide"><label className="f">Always sounds</label><input className="inp" value={v.style} placeholder="Tired, half whispering" onChange={(e) => set({ style: e.target.value })} /></div>}</section></>}
-          {v?.src === 'own' && <>{!v.was && <Recordings v={v} set={set} />}<section className="vcard vs-more"><div><label className="f">Speaks</label><LangPick v={v} set={set} /></div></section></>}
-          {v && <EnginePick v={v} set={set} />}
-          {v && <Effects v={v} set={set} mine={mine} onSave={saveFx} />}
+          {v && !design && <section className="vcard vs-more">
+            {accents(v) ? AccentField : v.src === 'own' && <div><label className="f">Accent</label><span className="vs-fix">From the recording</span></div>}
+            <div><label className="f">Language</label><LangPick v={v} set={set} /></div>
+            <EnginePick v={v} set={set} />
+            {ENGINES[v.model].act && <div className="wide"><label className="f">Always sounds</label><input className="inp" value={v.style} placeholder="Tired, half whispering" onChange={(e) => set({ style: e.target.value })} /></div>}
+          </section>}
+          {v?.src === 'preset' && <Gallery v={v} set={set} />}
+          {v?.src === 'own' && !v.was && <Recordings v={v} set={set} />}
         </>}
       </div>
-      {tab === 'voice' && <Takes subject={{ id: c?.id || v.id, t: c ? t : v.traits, v, c, set }} onLock={lock} />}
-      {accent.anchor && <Picker anchor={accent.anchor} onClose={accent.close} limit={90} placeholder="Find or type an accent" items={[{ id: '', label: 'Neutral' }, ...Object.entries(ACCENTS).flatMap(([group, l]) => l.map((x) => ({ id: x, label: x, group })))]} selected={[t.accent]} onPick={(x) => traits({ accent: x.id })} onCreate={(x) => traits({ accent: x })} />}
+      {tab !== 'lines' && <Takes subject={{ id: c?.id || v.id, t: c ? t : v.traits, v, c, set }} onLock={lock} onPace={setPace} />}
+      {accent.anchor && <Picker anchor={accent.anchor} onClose={accent.close} limit={90} placeholder={ready ? 'Find an accent' : 'Find or type an accent'} items={[{ id: '', label: ready && bornWith(v.preset) ? 'As it is' : 'Neutral' }, ...groups.flatMap(([group, l]) => l.map((x) => ({ id: x, label: x, group })))]} selected={[accentNow]} onPick={(x) => pickAccent(x.id)} onCreate={ready ? undefined : pickAccent} />}
       {ask && <Confirm title={`Delete ${v.name}?`} body={narrator ? 'The narrator goes back to George. Recorded lines stay.' : 'Recorded lines stay.'} onOk={drop} onClose={() => setAsk(false)} />}
     </main>
   );

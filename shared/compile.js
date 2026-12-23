@@ -10,6 +10,7 @@ import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uni
 import { traitFacts } from './kin.js';
 import { placeArt } from './world.js';
 import { extraLines, extraLabel } from './filler.js';
+import { styleWords } from './style.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -187,11 +188,7 @@ export function reletter(g, frame, prompt) {
 
 export function framePrompt(g, { series, frame, medium = 'manga', point, color, staging = [] }) {
   const s = series?.data || {};
-  const style = medium === 'manga' && color
-    ? ['full color webtoon panel, clean lineart, soft cel shading', s.artStyle, s.coloring]
-    : medium === 'manga'
-    ? [s.mangaStyle || 'black and white manga, screentone shading, clean inked lineart', s.artStyle]
-    : [s.animeStyle || 'anime key visual, cel shading, cinematic lighting', s.artStyle, s.coloring];
+  const style = styleWords(s, medium, { webtoon: color });
   const loc = frame.location && g[frame.location];
   const locFacts = loc ? entityFacts(loc, g, { focus: 'visual', point }).map(([, v]) => v) : [];
   const named = (frame.cast || []).filter((c) => g[c.id]).map((c) => g[c.id].name);

@@ -1,6 +1,6 @@
-import { useRef } from 'react';
-import { X, Plus, ArrowLeft, ArrowRight, Power } from 'lucide-react';
-import { EFFECTS, FX_PRESETS, effect } from '@shared/voices.js';
+import { useRef, useState } from 'react';
+import { X, Plus, ArrowLeft, ArrowRight, Power, Ban, Phone, Radio, RadioTower, Megaphone, Speaker, Disc3, DoorOpen, DoorClosed, Building2, Church, Mountain, Waves, Flame, PawPrint, Footprints, Bird, Ghost, Eye, Sun, Bot, Cpu, Brain, History, Moon, Volume1, Shirt, HardHat, Fan, SlidersHorizontal, Star } from 'lucide-react';
+import { EFFECTS, FX_PRESETS, effect, presetFx, strength } from '@shared/sfx.js';
 import { Menu, useMenu } from '../../ui/kit.jsx';
 
 const show = (v, p) => `${p.step >= 1 ? Math.round(v) : p.step >= 0.1 ? +v.toFixed(1) : v.toFixed(2)}${p.unit}`;
@@ -29,7 +29,7 @@ export function Knob({ p, value, onChange, big }) {
 const LO = EFFECTS.highpass.params[0], HI = EFFECTS.lowpass.params[0], W = 420, H = 96, fx = (hz) => (Math.log(hz / 20) / Math.log(1000)) * W, hz = (x) => 20 * 1000 ** (Math.min(W, Math.max(0, x)) / W);
 function Curve({ list, put }) {
   const el = useRef(), hold = useRef(), lo = list.find((x) => x.type === 'highpass' && x.enabled)?.params.cutoff_frequency_hz || 20, hi = list.find((x) => x.type === 'lowpass' && x.enabled)?.params.cutoff_frequency_hz || 20000;
-  const gain = (f) => (lo > 20 ? 1 / Math.sqrt(1 + (lo / f) ** 2) : 1) * (hi < 20000 ? 1 / Math.sqrt(1 + (f / hi) ** 2) : 1), y = (g) => 16 - Math.max(-34, 20 * Math.log10(g)) * 2.1;
+  const gain = (f) => (lo > 20 ? 1 / (1 + (lo / f) ** 4) : 1) * (hi < 20000 ? 1 / (1 + (f / hi) ** 4) : 1), y = (g) => 16 - Math.max(-34, 20 * Math.log10(g)) * 2.1;
   const line = Array.from({ length: 85 }, (_, i) => `${i * 5} ${y(gain(hz(i * 5))).toFixed(1)}`).join('L');
   const move = (e) => { if (!hold.current) return; const r = el.current.getBoundingClientRect(), f = Math.round(hz(((e.clientX - r.left) / r.width) * W)); if (hold.current === 'highpass') put('highpass', f <= 24 ? null : { cutoff_frequency_hz: Math.min(LO.max, f, hi / 1.5) }); else put('lowpass', f >= 18500 ? null : { cutoff_frequency_hz: Math.max(HI.min, f, lo * 1.5) }); };
   return (
@@ -41,21 +41,36 @@ function Curve({ list, put }) {
   );
 }
 
-const PACE = { k: 'pace', label: 'Pace', min: 0.5, max: 2, step: 0.01, def: 1, unit: '×' }, MAIN = ['pitch_shift', 'gain'];
+const MAIN = ['pitch_shift', 'size', 'gain'], ICON = { Phone, Radio, 'Walkie-talkie': RadioTower, Megaphone, Intercom: Speaker, 'Old recording': Disc3, 'Small room': DoorOpen, Hall: Building2, Cathedral: Church, Cave: Mountain, 'Behind a door': DoorClosed, Underwater: Waves, Demon: Flame, Monster: PawPrint, Giant: Footprints, 'Tiny creature': Bird, Ghost, Possessed: Eye, Deity: Sun, Robot: Bot, Android: Cpu, 'Inner thought': Brain, Memory: History, Dream: Moon, Whisper: Volume1, 'Cloth mask': Shirt, Helmet: HardHat, 'Gas mask': Fan };
 export default function Effects({ v, set, mine, onSave }) {
-  const menu = useMenu(), list = v.fx, save = (fx) => set({ fx });
+  const [name, much = 1] = v.look || [], list = v.fx, [fine, setFine] = useState(!v.look && list.length > 0);
+  const base = name && (presetFx(name) || mine.find((m) => m.name === name)?.fx), pick = (n, fx, k = 1) => set({ fx: strength(fx, k), look: [n, k] });
+  const tile = (n, fx, Icon, m) => <div key={n + !!m} className={'fx-t' + (n === name ? ' on' : '')}><button aria-pressed={n === name} onClick={() => pick(n, fx)}><Icon size={19} /><span>{n}</span></button>{m && <button className="fx-x" aria-label={`Remove ${n}`} onClick={() => onSave(null, m)}><X size={12} /></button>}</div>;
+  return (<>
+    <section className="vcard">
+      <div className="row fx-bar"><b>{name || (list.length ? 'Your own mix' : 'No effect')}</b>
+        {base && <label className="fx-much"><span>Strength</span><input type="range" min="0.2" max="1.5" step="0.05" value={much} onChange={(e) => pick(name, base, +e.target.value)} /><i>{Math.round(much * 100)}%</i></label>}<span className="sp" />
+        {list.length > 0 && <button className="btn ghost sm" onClick={() => onSave(list)}><Star size={13} />Save</button>}
+        <button className={'btn sm' + (fine ? ' on' : '')} aria-expanded={fine} onClick={() => setFine(!fine)}><SlidersHorizontal size={14} />Fine-tune</button></div>
+      {fine && <Rack list={list} save={(fx) => set({ fx, look: undefined })} />}
+    </section>
+    <section className="vcard">
+      {Object.entries({ ...(mine.length ? { Saved: mine.map((m) => [m.name, m.fx, m]) } : {}), ...FX_PRESETS }).map(([group, l], i) => <div key={group} className="fx-g"><h4>{group}</h4><div>{i === 0 && <div className={'fx-t' + (list.length ? '' : ' on')}><button aria-pressed={!list.length} onClick={() => set({ fx: [], look: undefined })}><Ban size={19} /><span>None</span></button></div>}{l.map(([n, fx, m]) => tile(n, fx, m ? Star : ICON[n], m))}</div></div>)}
+    </section>
+  </>);
+}
+
+function Rack({ list, save }) {
+  const menu = useMenu();
   // params null takes the effect out. Pitch goes first in the chain, and volume last.
   const put = (type, params) => { const i = list.findIndex((x) => x.type === type); if (!params) return i >= 0 && save(list.filter((_, n) => n !== i)); if (i >= 0) return save(list.map((x, n) => (n === i ? { ...x, enabled: true, params: { ...x.params, ...params } } : x))); save(type === 'gain' ? [...list, effect(type, params)] : [effect(type, params), ...list]); };
   const one = (type) => list.find((x) => x.type === type)?.params[EFFECTS[type].params[0].k] ?? 0;
-  const rest = list.map((x, i) => [x, i]).filter(([x]) => !['pitch_shift', 'gain', 'highpass', 'lowpass'].includes(x.type)), edit = (i, x) => save(list.map((y, n) => (n === i ? x : y)));
+  const rest = list.map((x, i) => [x, i]).filter(([x]) => ![...MAIN, 'highpass', 'lowpass'].includes(x.type)), edit = (i, x) => save(list.map((y, n) => (n === i ? x : y)));
   const swap = (i, d) => { const j = rest[rest.findIndex(([, n]) => n === i) + d]?.[1]; if (j == null) return; const l = [...list]; [l[i], l[j]] = [l[j], l[i]]; save(l); };
-  return (
-    <section className="vcard">
-      <div className="vcard-h"><h3>Sound</h3><div className="fx-pre">{[...FX_PRESETS, ...mine.map((m) => [m.name, m.fx, m])].map(([name, fx, m]) => <span key={name + !!m} className={'chip click' + (JSON.stringify(fx) === JSON.stringify(list) ? ' acc' : '')} onClick={() => save(structuredClone(fx))}>{name}{m && <button aria-label={`Remove ${name}`} onClick={(e) => { e.stopPropagation(); onSave(null, m); }}><X size={12} /></button>}</span>)}</div>
-        {list.length > 0 && <><button className="btn ghost sm" onClick={() => onSave(list)}>Save</button><button className="btn ghost sm" onClick={() => save([])}>Clear</button></>}</div>
+  return (<>
       <div className="fx-main">
         <Knob big p={{ ...EFFECTS.pitch_shift.params[0], label: 'Pitch' }} value={one('pitch_shift')} onChange={(n) => put('pitch_shift', n ? { semitones: n } : null)} />
-        <Knob big p={PACE} value={v.pace} onChange={(pace) => set({ pace })} />
+        <Knob big p={{ ...EFFECTS.size.params[0], label: 'Body size', def: 0 }} value={one('size')} onChange={(n) => put('size', n ? { semitones: n } : null)} />
         <Knob big p={{ ...EFFECTS.gain.params[0], label: 'Volume', min: -20, max: 20 }} value={one('gain')} onChange={(n) => put('gain', n ? { gain_db: n } : null)} />
         <Curve list={list} put={put} />
       </div>
@@ -70,6 +85,5 @@ export default function Effects({ v, set, mine, onSave }) {
         <button className="fx add" onClick={menu.open}><Plus size={16} />Effect</button>
         {menu.anchor && <Menu anchor={menu.anchor} onClose={menu.close} width={180}>{Object.entries(EFFECTS).filter(([k]) => ![...MAIN, 'highpass', 'lowpass'].includes(k)).map(([k, e]) => <button key={k} onClick={() => { save([...list, effect(k)]); menu.close(); }}>{e.name}</button>)}</Menu>}
       </div>
-    </section>
-  );
+  </>);
 }

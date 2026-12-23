@@ -52,15 +52,15 @@ export function Recordings({ v, set }) {
   );
 }
 
-// Which engine speaks this voice, for voices that leave a choice.
+// Which engine speaks this voice, for voices that leave a choice. One line until it is wanted.
+const enginesOf = (v) => Object.entries(ENGINES).filter(([, e]) => e.use === v.src && (v.src === 'own' || e.engine === ENGINES[v.model].engine));
 export function EnginePick({ v, set }) {
-  const state = useNarrator(), kind = ENGINES[v.model], list = Object.entries(ENGINES).filter(([, e]) => e.use === v.src && (v.src === 'own' || e.engine === kind.engine));
+  const state = useNarrator(), [open, setOpen] = useState(false), list = enginesOf(v);
   if (list.length < 2) return null;
-  return (
-    <section className="vcard"><div className="vcard-h"><h3>Engine</h3></div>
-      <div className="vgal eng">{list.map(([id, e]) => <button key={id} className={'vpick' + (id === v.model ? ' on' : '')} aria-pressed={id === v.model} onClick={() => set({ model: id })}><span><b>{e.name}</b><small>{e.note}</small></span><Speed n={e.speed} /><em>{state?.models?.includes(id) ? <Check size={13} /> : <><Download size={11} />{gb(MODELS[id])}</>}</em></button>)}</div>
-    </section>
-  );
+  return (<>
+    <div><label className="f">Engine</label><button className="sel vs-acc" aria-expanded={open} onClick={() => setOpen(!open)}><span className="ell">{ENGINES[v.model].name}</span></button></div>
+    {open && <div className="vgal eng wide">{list.map(([id, e]) => <button key={id} className={'vpick' + (id === v.model ? ' on' : '')} aria-pressed={id === v.model} onClick={() => { set({ model: id }); setOpen(false); }}><span><b>{e.name}</b><small>{e.note}</small></span><Speed n={e.speed} /><em>{state?.models?.includes(id) ? <Check size={13} /> : <><Download size={11} />{gb(MODELS[id])}</>}</em></button>)}</div>}
+  </>);
 }
 export const Speed = ({ n }) => <span className="spd" title={`Speed ${n} of 5`}>{[1, 2, 3, 4, 5].map((i) => <i key={i} className={i <= n ? 'on' : ''} />)}</span>;
 export const LangPick = ({ v, set }) => <select className="sel" aria-label="Language" value={v.lang} onChange={(e) => set({ lang: e.target.value })}>{ENGINES[v.model].langs.map((l) => <option key={l} value={l}>{LANGS[l]}</option>)}</select>;

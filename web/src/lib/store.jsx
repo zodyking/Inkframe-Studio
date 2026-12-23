@@ -141,7 +141,7 @@ export function StudioProvider({ children }) {
     try { await api.put(`/series/${n.id}`, { name: n.name, data: n.data }); } catch (e) { toast(e.message, 'error'); } finally { sending.current = false; }
   }, [toast]);
   const saveSeries = useCallback((patch) => {
-    setSeries((s) => { if (s?.id !== route.sid) return s; const n = { ...s, ...patch, data: { ...s.data, ...(patch.data || {}) } }; dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
+    setSeries((s) => { if (s?.id !== route.sid) return s; const p = typeof patch === 'function' ? patch(s) : patch, n = { ...s, ...p, data: { ...s.data, ...(p.data || {}) } }; dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
   }, [flushSeries, route.sid]);
   // Resolves once everything typed is on the server, so AI work starts from what is on screen.
   const settle = useCallback(async (id) => {

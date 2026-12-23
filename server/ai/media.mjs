@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Entities, Series, Assets, uid } from '../db.mjs';
 import { COLOR_SHAPE } from '../../shared/palette.js';
 import { TYPES, fieldsOf, normalizeData, lenOf, isEmpty } from '../../shared/schema.js';
@@ -26,6 +27,7 @@ import { MOVE_NAMES, LIGHTS, EFFECTS, SPEEDS, LENSES, moveOf, lightOf, effectsOf
 import { economize, stockOf, fromStock } from '../../shared/thrift.js';
 import { polish } from '../../shared/grammar.js';
 import { flagged, remedy } from '../../shared/takes.js';
+import { samplePrompt, withStyle, styleSig, addTake, SLOTS } from '../../shared/style.js';
 import { cutGrid } from './grid.mjs';
 import { guideRef, gridGuideRef } from './guide.mjs';
 import { learn, imageKey, engineFor, keepEngine } from './costs.mjs';
@@ -66,7 +68,7 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
-  let prompt, refs = [], aspect = '1:1', transparent = false;
+  let prompt, refs = [], aspect = '1:1', transparent = false, sketch, look = 'anime';
   if (frame) {
     const f = framePath(e, frame, frameId); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
@@ -74,7 +76,8 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
     const fmt = formatOf(medium, e.data.format);
     prompt = shotPrompt(g, { series, e, scene, frame: f, color: !!fmt.color });
     refs = labelledRefs(g, [whole], medium === 'anime' && scene ? carried(e, scene, f) : { point: pointOf(e) });
-    if (guide && whole.placed) refs.push(guideRef(whole, peopleIn(g, whole), (id) => g[id].name));
+    if (guide && whole.placed) sketch = guideRef(whole, peopleIn(g, whole), (id) => g[id].name);
+    if (medium === 'manga' && !fmt.color) look = 'manga';
     aspect = frameAspect(e, f);
   } else if (slot === 'Emblem') {
     ({ prompt, refs, aspect, transparent } = emblemJob(e, g, series, { brief, notes, strict }));
@@ -91,13 +94,16 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
     refs = mockupRefs(g, e, { scene: spot });
     aspect = '16:9';
   } else {
-    const look = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
+    const facts = entityBlock(e, g, { focus: 'visual' }).split('\n').slice(1).join(', ');
     const kind = e.type === 'creature' ? `creature design of ${e.name}, one full-body creature, three-quarter view, plain background` : e.type === 'power' ? `effect art of the technique ${e.name}: the energy and its effect only, no recognizable character` : `concept art of ${e.name}`;
-    prompt = [kind, s.artStyle || 'anime background art, painterly', look].join('\n');
+    prompt = [kind, s.artStyle || 'anime background art, painterly', facts].join('\n');
     aspect = e.type === 'world' ? '16:9' : '1:1';
   }
   if (extra) prompt += `\n${extra}`;
   if (notes && !['character', 'item', 'uniform'].includes(e.type)) prompt += `\n${designNotes(notes)}`;
+  // An emblem is a flat mark, not a drawing in the series style.
+  if (slot !== 'Emblem') ({ prompt, refs } = withStyle({ prompt, refs }, s, look));
+  if (sketch) refs.push(sketch);
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
@@ -126,7 +132,8 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   const raw = shots.map(({ path, frameId }) => framePath(e, path, frameId)), anime = medium === 'anime';
   const list = raw.map((f) => settle(e, sceneOf(e, f), f)), sigs = anime ? raw.map((f) => pictureSig(e, sceneOf(e, f), f)) : [];
   const prompt = gridPrompt(g, { series, list, medium, color: !!formatOf(medium, e.data.format).color, point: pointOf(e), opens: (i) => animated(e, raw[i]) });
-  const refs = labelledRefs(g, list, anime ? carried(e, sceneOf(e, raw[0]), raw[0]) : { point: pointOf(e) });
+  const color = !!formatOf(medium, e.data.format).color;
+  const { refs } = withStyle({ prompt: '', refs: labelledRefs(g, list, anime ? carried(e, sceneOf(e, raw[0]), raw[0]) : { point: pointOf(e) }) }, series.data, anime || color ? 'anime' : 'manga');
   if (anime && list.some((f) => f.placed)) refs.push(gridGuideRef(list, (f) => peopleIn(g, f), (x) => g[x].name));
   const rt = anime ? await engineFor(e, 'image') : null;
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(refs), aspect, resolution: '2K', signal });
@@ -141,13 +148,30 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   return { ok: true, cost: r.cost };
 }
 
+// ---------- The style sample ----------
+const SCENE = new URL('../sample/style-scene.webp', import.meta.url);
+let scenePic;
+export const styleScene = () => (scenePic ||= { mime: 'image/webp', buf: readFileSync(SCENE) });
+// The bundled scene redrawn in the series style. The result carries everything the open page needs to show it.
+export async function drawSample(sid, { slot = 'anime' }, signal) {
+  if (!Object.hasOwn(SLOTS, slot)) throw new Error('Unknown style sample');
+  const series = Series.get(sid), of = styleSig(series.data, slot), prompt = optimizePrompt(samplePrompt(series, slot)).text;
+  const r = await image({ task: 'imageStyle', prompt, refs: refData([{ mime: styleScene().mime, b64: styleScene().buf.toString('base64') }]), aspect: '1:1', signal });
+  learn(imageKey(r.model), 1, r.cost);
+  const cur = Series.get(sid); if (!cur) throw new Error('This series was deleted');
+  const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: `${SLOTS[slot].label} style sample`, meta: { prompt, provider: r.provider, model: r.model, style: slot } });
+  const take = { asset: asset.id, of };
+  Series.update(sid, { data: { ...cur.data, styleArt: addTake(cur.data.styleArt, slot, take) } });
+  return { ok: true, slot, take, cost: r.cost };
+}
+
 // Draw the empty set a scene plays on.
 // empty: the last one had somebody in it.
 export async function drawPlate(sid, { id, scene, empty }, signal) {
   const g = graphOf(sid), e = g[id], s = e?.data.scenes?.find((x) => x.id === scene);
   if (!s) throw new Error('That scene was deleted');
   const look = e.data.scenes.find((x) => x.plate && x.id !== scene)?.plate, loc = refImages(g, { location: s.location, time: s.time, summary: s.summary })[0];
-  const refs = [loc && { asset: loc, note: `the setting, ${g[s.location].name}. Keep its architecture and palette` }, look && { asset: look, note: 'another set of this episode. Match only how it is drawn, never its place or light' }].filter(Boolean);
+  const { refs } = withStyle({ prompt: '', refs: [loc && { asset: loc, note: `the setting, ${g[s.location].name}. Keep its architecture and palette` }, look && { asset: look, note: 'another set of this episode. Match only how it is drawn, never its place or light' }].filter(Boolean) }, Series.get(sid).data, 'anime');
   const prompt = optimizePrompt(platePrompt(g, { series: Series.get(sid), e, scene: s })).text + (empty ? '\nMost important in this take: a deserted place, only architecture, ground, objects and sky' : ''), rt = await engineFor(e, 'image');
   const r = await image({ task: 'imageShot', ...(rt || {}), prompt, refs: refData(refs), aspect: '16:9', signal });
   learn(imageKey(r.model), 1, r.cost);

@@ -5,12 +5,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, ArrowUp, ArrowDown, Wand2, FileText, ChevronRight, Folder, FolderOpen, FolderPlus, FilePlus2, BookOpen, Clapperboard, Feather, Lightbulb, Palette as Brush, Milestone, StickyNote, AlignLeft, ScrollText, Search, X, MoreHorizontal, Pencil, FolderInput, AlertTriangle, Sparkles, Copy, Check, LibraryBig } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { useReadable } from '../lib/readable.js';
 import { AutoText, Confirm, Menu, Picker, useMenu } from '../ui/kit.jsx';
 import { DraftSlot, Label, TextAi } from '../ui/Draft.jsx';
 import { SmartText } from '../ui/SmartText.jsx';
 import { RichText, ScriptText, SCENE_ICONS } from '../ui/RichText.jsx';
 import { Tags, RefField } from '../ui/fields.jsx';
 import { StepBar } from '../ui/Flow.jsx';
+import { StylePicker } from '../ui/Style.jsx';
 import { InText, NameLayer } from '../ui/Mentions.jsx';
 import { castOrder } from '@shared/casting.js';
 import { arcsOf, arcOf, hasStory, hasSummary, siblings, unitName, gist, castFor } from '@shared/story.js';
@@ -235,9 +237,10 @@ function PlanWaiting() {
 // ---------- Pages ----------
 // title: heading text, or { value, set, ph } when it can be renamed. side: details column. top: who and what is in the text.
 function Page({ over, title, side, top, children }) {
+  const page = useReadable(typeof title === 'string' ? title : title.value || title.ph);
   return (
     <NameLayer className="st-scroll">{top}<div className="st-page">
-      <div className="st-doc">
+      <div className="st-doc" ref={page}>
         {over && <div className="st-over">{over}</div>}
         {typeof title === 'string' ? <h1 className="st-title">{title}</h1> : <input className="st-title" value={title.value} onChange={(e) => title.set(e.target.value)} placeholder={title.ph} aria-label="Title" autoFocus={title.focus} onFocus={(e) => title.focus && e.target.select()} />}
         {children}
@@ -285,13 +288,7 @@ function PremiseDoc() {
     {line('audience', 'Audience', 'Shonen')}{line('tone', 'Tone', 'Wistful, bright, with sudden dread')}
   </div></Page>;
 }
-function LookDoc() {
-  const { line } = useSeriesField();
-  return <Page title="Art style"><div className="grid2 two st-form">
-    {line('artStyle', 'Style', 'Line weight, shading, proportions')}{line('coloring', 'Color script', 'Teal, coral and pearl')}{line('negative', 'Never draw', 'text, watermark')}
-    {line('mangaStyle', 'Manga finish', 'Black and white, screentones')}{line('animeStyle', 'Anime finish', 'Cel shading, cinematic lighting')}
-  </div></Page>;
-}
+const LookDoc = () => <div className="st-scroll"><div className="st-look"><h1 className="st-title">Art style</h1><StylePicker /></div></div>;
 
 function ArcDoc({ a }) {
   const { series, saveSeries, byType, nav } = useStudio(), newUnit = useNewUnit(), arcs = arcsOf(series), i = arcs.indexOf(a), api = useRef(), segs = useMemo(() => paras(a.summary), [a.summary]);

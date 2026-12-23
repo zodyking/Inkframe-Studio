@@ -23,6 +23,7 @@ import { dutyUniform, undecided, ranksOf, rankName, uniformsOfGroup } from '@sha
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { useReadable } from '../lib/readable.js';
 import { JobBar } from '../ui/Tasks.jsx';
 import { autoRelations } from '@shared/bonds.js';
 import { WikiAuto, WikiRelations, relationsOf } from '../ui/Relations.jsx';
@@ -49,7 +50,7 @@ export default function Record({ id }) {
   const [hist, setHist] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [draft, setDraft] = useState(null); // character name being typed
-  const more = useMenu();
+  const more = useMenu(), form = useReadable(e?.name);
   if (!e) return <div className="empty"><h3>Not found</h3><p>This record was deleted.</p></div>;
   const T = TYPES[e.type];
   const setMode2 = (m) => { setMode(m); localStorage.setItem('ink.mode', m); };
@@ -91,7 +92,7 @@ export default function Record({ id }) {
         <>
           {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.tab || s.label}{countOf(e, s, ents)}</button>)}</div>
-          {sec.id !== 'uniforms' && <div className="sec">
+          {sec.id !== 'uniforms' && <div className="sec" data-form="" ref={form}>
             <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} /></div>
             {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : sec.id === 'traits' ? <GroupTraits e={e} /> : <div className={sec.fields.length === 1 || sec.id === 'outfits' ? '' : 'grid2'}>
               {sec.id === 'outfits' && <Wardrobe e={e} />}
@@ -318,7 +319,7 @@ function Section({ s, d, skip, shown, H, onPic, after: tail }) {
 
 function Wiki({ e, onEdit }) {
   const [point, setPoint] = useState('');
-  const [zoom, setZoom] = useState(null);
+  const [zoom, setZoom] = useState(null), page = useReadable(e.name);
   const pt = point ? { track: point[0] === 'm' ? 'manga' : 'anime', at: +point.slice(1) } : null;
   const { byType, ents, series } = useStudio();
   const T = TYPES[e.type];
@@ -367,7 +368,7 @@ function Wiki({ e, onEdit }) {
             {debutA && <tr><th>Anime</th><td>Episode {debutA.data.number}: <Ref id={debutA.id} /></td></tr>}</>}
         </tbody></table>
       </aside>
-      <article>
+      <article ref={page}>
         <div className="row wiki-tools" style={{ marginBottom: 12 }}>
           <Eye size={14} className="mute" />
           <select className="sel" style={{ width: 'auto', height: 30, padding: '2px 28px 2px 10px', fontSize: 12 }} value={point} onChange={(ev) => setPoint(ev.target.value)}>

@@ -16,7 +16,7 @@ import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
-import { generateFor, drawPlate, buildImageJob, draft, quick, attach } from './ai/media.mjs';
+import { generateFor, drawPlate, drawSample, styleScene, buildImageJob, draft, quick, attach } from './ai/media.mjs';
 import { writeStory, planUnits, writeSummary, writeText } from './ai/story.mjs';
 import { textSpec } from '../shared/expand.js';
 import { TYPES, fieldOf } from '../shared/schema.js';
@@ -27,12 +27,14 @@ import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
 import * as voicebox from './ai/voicebox.mjs';
+import { aloud, readerVoice } from './ai/aloud.mjs';
 import { cleanRequest, cleanVoice, narratorVoice, request, voicesOf } from '../shared/voices.js';
 import { MODELS } from '../shared/narrator.js';
 import { writeVoices } from './ai/voices.mjs';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
 import { cutout } from '../shared/workflow.js';
+import { samplePrompt } from '../shared/style.js';
 import { LINKS } from '../shared/links.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
@@ -138,6 +140,9 @@ on('GET', '/api/providers/:id/models', ({ p, q }) => listModels(p.id, q.get('ref
 on('POST', '/api/providers/:id/test', async ({ p }) => { const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
 on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/place-price', () => sheetRate('imageWorld'));
+on('GET', '/api/style-price', () => sheetRate('imageStyle'));
+on('GET', '/api/style-scene', ({ res }) => { const p = styleScene(); res.writeHead(200, { 'content-type': p.mime, 'content-length': p.buf.length, 'cache-control': 'private, max-age=86400' }); res.end(p.buf); });
+on('GET', '/api/series/:id/style-prompt', ({ p, q }) => ({ prompt: samplePrompt(Series.get(p.id), q.get('slot') || 'anime') }));
 on('GET', '/api/route/:task', ({ p }) => route(p.task));
 on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
 on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
@@ -147,9 +152,14 @@ on('GET', '/api/voicebox/engines', () => voicebox.engines());
 on('DELETE', '/api/voicebox/engines/:id', ({ p }) => voicebox.removeModel(p.id));
 on('DELETE', '/api/voicebox/card', () => voicebox.dropCard());
 const wav = (res, buf, mime = 'audio/wav') => { res.writeHead(200, { 'content-type': mime, 'content-length': buf.length, 'cache-control': 'no-store' }); res.end(buf); };
-on('POST', '/api/voicebox/shape', async ({ b, res }) => { wav(res, await voicebox.reshape(b)); });
 on('POST', '/api/voicebox/export', async ({ b, res }) => { wav(res, await voicebox.exportVoice(request(cleanVoice(b))), 'application/zip'); });
 on('POST', '/api/series/:id/voicebox/import', async ({ p, req }) => voicebox.importVoice(p.id, await body(req, true)));
+// The narrator reading the page. Turning the page off stops the voice being made.
+on('GET', '/api/series/:id/aloud', ({ p, q }) => readerVoice(p.id, q.get('exact') === '1'));
+on('POST', '/api/series/:id/aloud', async ({ p, b, res }) => {
+  const ac = new AbortController(); res.on('close', () => ac.abort());
+  const buf = await aloud(p.id, b, ac.signal).catch((e) => { if (!ac.signal.aborted) throw e; }); if (buf && !ac.signal.aborted) wav(res, buf);
+});
 // Tries that were thrown away. A take that became a voice's recording stays.
 on('DELETE', '/api/series/:id/takes/:asset', ({ p }) => {
   const a = Assets.get(p.asset), s = Series.get(p.id);
@@ -188,6 +198,7 @@ on('POST', '/api/series/:id/world/read-answer', ({ b }) => parseRead(b));
 // --- Background AI tasks. Every slow AI call runs through the queue so pages never wait on it.
 const WORK = {
   image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Emblem') return drawEmblem(sid, b, x.signal); if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); let r = await generateFor(sid, b, x.signal); if (b.frame) { r = await director.looked(sid, b, 'image', r, x.signal); spend(b.id, r.cost); } return r; } },
+  style: { lane: 'image', run: (sid, b, x) => drawSample(sid, b, x.signal) },
   plate: { lane: 'image', run: async (sid, b, x) => { const r = await drawPlate(sid, b, x.signal); spend(b.id, r.cost); return r; } },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
@@ -246,7 +257,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -333,7 +344,8 @@ on('POST', '/api/import', async ({ req }) => {
   for (const e of b.entities) emap[e.id] = Entities.create(s.id, e.type, e.name, {}).id;
   const remap = (v) => (typeof v === 'string' ? emap[v] || amap[v] || v : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [emap[k] || k, remap(x)])) : v);
   for (const e of b.entities) Entities.update(emap[e.id], { data: remap(e.data) }, { source: 'import' });
-  return mine(s);
+  // The series record points at characters, pictures and recordings too.
+  return mine(Series.update(s.id, { data: remap(b.series.data) }));
 });
 
 const server = createServer(async (req, res) => {

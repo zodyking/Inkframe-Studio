@@ -5,6 +5,7 @@ import { TYPES, fieldOf, isEmpty } from '@shared/schema.js';
 import { VIEWS, TIMES, artOf, blanksOf, isInside, scriptScene } from '@shared/world.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs, LIVE } from '../lib/jobs.jsx';
+import { useReadable } from '../lib/readable.js';
 import { api, assetUrl } from '../lib/api.js';
 import { copyPrompt } from '../lib/copyprompt.js';
 import { isRegion, colorOf } from '../lib/regions.js';
@@ -39,7 +40,7 @@ export function Place({ l, world, map, geo, regions, fresh, tab, setTab, onTool,
   const [open, setOpen] = useState(() => new Set(JSON.parse(localStorage.getItem('ink.placeopen') || '["Life"]'))), [big, setBig] = useState('');
   useEffect(() => { if (fresh) { name.current?.focus(); name.current?.select(); } }, [fresh]);
   useEffect(() => localStorage.setItem('ink.placeopen', JSON.stringify([...open])), [open]);
-  const here = (id) => id === l.id || isInside(ents[id], l.id, ents), art = artOf(l), scenes = l.data.scenes || [];
+  const page = useReadable(l.name), here = (id) => id === l.id || isInside(ents[id], l.id, ents), art = artOf(l), scenes = l.data.scenes || [];
   const people = (byType.character || []).filter((c) => c.data.origin && here(c.data.origin)), factions = (byType.faction || []).filter((f) => (f.data.base && here(f.data.base)) || (f.data.territory || []).includes(l.id));
   const set = (k) => (v) => setField(l.id, k, v), writing = Object.values(jobs.jobs).some((j) => LIVE(j) && j.kind === 'places' && j.sid === sid && (JSON.parse(j.key).ids || [l.id]).includes(l.id));
   const write = async () => { try { await saved(l.id); await api.post(`/series/${sid}/jobs`, { kind: 'places', args: { world: world.id, ids: [l.id], scenes: true } }); } catch (e) { toast(e.message, 'error'); } };
@@ -85,7 +86,7 @@ export function Place({ l, world, map, geo, regions, fresh, tab, setTab, onTool,
       </Menu>}
       {merge.anchor && <Picker anchor={merge.anchor} onClose={merge.close} placeholder="Merge into" items={regions.filter((r) => r.id !== l.id && !isInside(r, l.id, ents)).map((r) => ({ id: r.id, label: r.name, icon: <span className="swatch" style={{ background: colorOf(r) }} /> }))} onPick={(i) => onMerge(i.id)} />}
       <div className="pl-tabs" role="tablist">{[['about', 'About'], ['scenes', `Scenes${scenes.length ? ` ${scenes.length}` : ''}`]].map(([k, v]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{v}</button>)}</div>
-      <div className="pl-body">
+      <div className="pl-body" data-form="" ref={page}>
         {tab === 'scenes' ? <Scenes l={l} /> : <>
           <Field f={F('summary')} value={l.data.summary} onChange={set('summary')} entity={l} />
           {GROUPS.map(([g, keys]) => { const on = open.has(g), n = keys.filter((k) => !isEmpty(l.data[k])).length; return (

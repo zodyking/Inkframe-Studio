@@ -1,0 +1,18 @@
+name: Read aloud
+permissions:
+  contents: read
+on:
+  pull_request:
+    paths: [server/ai/aloud.mjs, shared/aloud.js, tests/live/aloud.mjs, .github/workflows/aloud.yml]
+  workflow_dispatch:
+# The real narrator reading a page on real Windows: how soon it starts and whether it keeps up.
+jobs:
+  aloud:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci --omit=dev
+      - run: node tests/live/aloud.mjs

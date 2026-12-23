@@ -217,7 +217,7 @@ test('characters speak in their clips with one voice description; only the narra
   const talk = calls.video.filter((b) => /Hold the line/.test(b.prompt));
   assert.equal(talk.length, 2); assert.equal(calls.video.length, 3);
   for (const b of talk) { assert.match(b.prompt, /Nami's voice, the same in every clip: The voice of .*low pitch.*Kansai accent.*Low, dry alto/); assert.match(b.prompt, /Nami says: \{Hold the line\}/); assert.equal(b.generate_audio, true); }
-  assert.deepEqual(calls.speech.map((b) => [b.text, b.voice]), [['Long ago', 'kokoro:bf_emma']]);
+  assert.deepEqual(calls.speech.map((b) => [b.text, b.voice]), [['[Long](/lˈɒŋ/) [ago](/əɡˈQ/)', 'kokoro:bf_emma']]);
   const now = Entities.get(e.id), shots = now.data.scenes[0].shots;
   assert.ok(shots[1].spoken === shots[1].video && shots[1].duration >= 4);
   assert.ok(planJobs(now).every((j) => j.done));
