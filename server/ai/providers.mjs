@@ -30,6 +30,7 @@ export const TASKS = {
   names: { label: 'Name ideas', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
   say: { label: 'Pronunciation', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
   image: { label: 'All images', cap: 'image', group: 'Images', sub: 'Defaults' },
+  imageStyle: { label: 'Art style sample', cap: 'image', like: 'image', group: 'Images', sub: 'Defaults' },
   imageChar: { label: 'Character art', cap: 'image', like: 'image', group: 'Images', sub: 'Characters' },
   imageItem: { label: 'Items and outfits', cap: 'image', like: 'image', group: 'Images', sub: 'Characters' },
   imageWorld: { label: 'Locations and maps', cap: 'image', like: 'image', group: 'Images', sub: 'World' },

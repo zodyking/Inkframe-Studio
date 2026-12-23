@@ -11,6 +11,7 @@ import { SmartText } from '../ui/SmartText.jsx';
 import { RichText, ScriptText, SCENE_ICONS } from '../ui/RichText.jsx';
 import { Tags, RefField } from '../ui/fields.jsx';
 import { StepBar } from '../ui/Flow.jsx';
+import { StylePicker } from '../ui/Style.jsx';
 import { StoryMap } from '../ui/Showpiece.jsx';
 import { arcsOf, arcOf, hasStory, hasSummary, siblings, unitName, gist, castFor } from '@shared/story.js';
 import { unitWord, unitSteps, viewOf } from '@shared/workflow.js';
@@ -280,13 +281,7 @@ function PremiseDoc() {
     {line('audience', 'Audience', 'Shonen')}{line('tone', 'Tone', 'Wistful, bright, with sudden dread')}
   </div></Page>;
 }
-function LookDoc() {
-  const { line } = useSeriesField();
-  return <Page title="Art style" map=""><div className="grid2 two st-form">
-    {line('artStyle', 'Style', 'Line weight, shading, proportions')}{line('coloring', 'Color script', 'Teal, coral and pearl')}{line('negative', 'Never draw', 'text, watermark')}
-    {line('mangaStyle', 'Manga finish', 'Black and white, screentones')}{line('animeStyle', 'Anime finish', 'Cel shading, cinematic lighting')}
-  </div></Page>;
-}
+const LookDoc = () => <div className="st-scroll"><div className="st-look"><h1 className="st-title">Art style</h1><StylePicker /></div></div>;
 
 function ArcDoc({ a }) {
   const { series, saveSeries, byType, nav } = useStudio(), newUnit = useNewUnit(), arcs = arcsOf(series), i = arcs.indexOf(a);

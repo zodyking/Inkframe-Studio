@@ -94,7 +94,7 @@ function Shell() {
   if (!route.sid) return <><Library /><Toasts /></>;
   if (!series) return <div className="lib" />;
   const { view, id } = route;
-  if (view === 'start') return <><Boundary><Wizard key={route.sid} /></Boundary><Toasts /></>;
+  if (view === 'start') return <><Boundary><Wizard key={route.sid} /></Boundary><Boundary><DraftHost key={route.sid + '-w'} /></Boundary><Toasts /></>;
   const rec = id && ents[id];
   let body;
   if (view === 'characters') body = id ? <Record key={id} id={id} /> : <Collection types={['character']} />;
