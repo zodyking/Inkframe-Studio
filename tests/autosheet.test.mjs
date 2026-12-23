@@ -25,8 +25,8 @@ const srv = createServer((req, res) => {
   const parts = []; req.on('data', (c) => parts.push(c)); req.on('end', () => {
     const body = Buffer.concat(parts).toString();
     res.setHeader('content-type', 'application/json');
-    if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: req.url.startsWith('/img') ? 'gpt-image-2' : 'local' }] }));
-    if (req.url.includes('/images/')) {
+    if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: req.url.includes('/images/') ? 'openai/gpt-image-2' : 'local' }] }));
+    if (req.url.endsWith('/images')) {
       drawn.push(body);
       if (!reply) { res.statusCode = 400; return res.end('{"error":{"message":"out of credit"}}'); }
       return res.end(JSON.stringify({ data: [{ b64_json: reply.toString('base64') }] }));
@@ -41,9 +41,10 @@ const srv = createServer((req, res) => {
 });
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${srv.address().port}`;
-Settings.set('providers', { custom: { enabled: true, base: `${base}/v1` }, openai: { base: `${base}/img` } });
-const text = { mode: 'balanced', write: { provider: 'custom', model: 'local' } };
-Settings.set('routing', text);
+Settings.set('providers', { openrouter: { base: `${base}/v1` } }); Secrets.set('key:openrouter', 'test');
+const text = { mode: 'balanced', write: { provider: 'openrouter', model: 'local' } };
+// ChatGPT sign-in can't draw, so a series that leaves art to it has no image service.
+Settings.set('routing', { ...text, imageChar: { provider: 'chatgpt' } });
 test.after(() => srv.close());
 const sid = Series.create('T').id;
 const ctx = { step() {} };
@@ -56,8 +57,7 @@ test('without an image service the text is still written and the prompt is offer
 });
 
 test('a new character is drawn from its written look and split into six trimmed views', async () => {
-  Secrets.set('key:openai', 'test');
-  Settings.set('routing', { ...text, imageChar: { provider: 'openai', model: 'gpt-image-2' } });
+  Settings.set('routing', { ...text, imageChar: { provider: 'openrouter', model: 'openai/gpt-image-2' } });
   const id = make(), steps = [];
   const r = await writeProfile(sid, { id, sheet: true }, { step: (s) => steps.push(s) });
   assert.deepEqual([r.failed, r.uncut, r.copy], [0, [], false]);

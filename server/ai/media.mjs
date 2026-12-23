@@ -2,7 +2,7 @@ import { Entities, Series, Assets, uid } from '../db.mjs';
 import { COLOR_SHAPE } from '../../shared/palette.js';
 import { TYPES, fieldsOf, normalizeData, lenOf, isEmpty } from '../../shared/schema.js';
 import { entityBlock, sceneContext, framePrompt, reletter, optimizePrompt } from '../../shared/compile.js';
-import { chat, image, safeJSON, route, PROVIDERS, tuning } from './providers.mjs';
+import { chat, image, safeJSON, route, tuning } from './providers.mjs';
 import { overlong, fitPatch } from '../../shared/fit.js';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor, frames, frameAspect } from '../../shared/director.js';
@@ -149,7 +149,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     task = 'records';
     rt = await route(task);
     shown = visionData(artFor(e, sec));
-    seen = !!rt && PROVIDERS[rt.provider]?.kind !== 'chatgpt' && shown.length > 0;
+    seen = !!rt && rt.provider !== 'chatgpt' && shown.length > 0;
     const L = (k, f) => { const n = lenOf(e.type, k, f); return n ? ` (${n})` : ''; };
     const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${(x.k === 'is' ? relationWords(e.data.gender) : x.opts).join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
     const spec = sec.fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((x) => x.t !== 'images' && x.t !== 'unlock' && !x.manual).map((x) => sub(f, x)).join(', ')}}]${e.data[f.k]?.length ? '' : L(f.k, f)}` : `"${f.k}": ${f.t === 'tags' ? `[strings]${L(f.k, f)}` : f.parts ? COLOR_SHAPE : f.t === 'colors' ? `[{"hex":"#rrggbb","name":""}]${L(f.k, f)}` : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}, or empty` : f.opts ? `one of ${f.opts.join('|')}` : `string${L(f.k, f)}`}`).join(',\n');

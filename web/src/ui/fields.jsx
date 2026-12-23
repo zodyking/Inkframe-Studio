@@ -268,7 +268,7 @@ export function Images({ f, value, onChange, entity, part }) {
   const gen = async (slot, brief, notes, outfit) => {
     const body = { id: entity.id, slot, brief: brief || undefined, notes: notes || undefined, part, outfit: outfit || undefined };
     if (!canGen) {
-      // No image provider (e.g. ChatGPT sign-in): hand the prompt over for use in ChatGPT.
+      // ChatGPT sign-in can't draw: hand the prompt over for use in ChatGPT.
       try { toast(await copyPrompt(sid, body, entity.data, value)); } catch (e) { toast(e.message, 'error'); }
       return;
     }

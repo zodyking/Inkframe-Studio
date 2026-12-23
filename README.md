@@ -82,9 +82,9 @@ Inkframe Studio keeps the whole series in one place. Your characters, your world
 
 <br>
 
-<img src="docs/promo/ai.webp" alt="Bring the AI you already use. Sign in, paste a key, or run it on your own PC." width="100%">
+<img src="docs/promo/ai.webp" alt="Bring the AI you already use. Sign in with ChatGPT, or paste one OpenRouter key." width="100%">
 
-The app is free. You pay only the AI service you choose, or nothing at all with models on your own PC.
+The app is free. You pay only for the AI you use, through your ChatGPT plan or your OpenRouter account.
 
 <details>
 <summary><b>What each service can do</b></summary>
@@ -94,16 +94,7 @@ The app is free. You pay only the AI service you choose, or nothing at all with 
 | | Writing | Images | Video | Voices | Music and sound |
 |---|:---:|:---:|:---:|:---:|:---:|
 | ChatGPT (sign in with your plan) | ✓ | | | | |
-| OpenRouter (one key for almost everything) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Claude (Anthropic API key) | ✓ | | | | |
-| OpenAI | ✓ | ✓ | | ✓ | |
-| Google Gemini | ✓ | ✓ | | ✓ | |
-| ElevenLabs | | | | ✓ | ✓ |
-| fal | | ✓ | ✓ | | ✓ |
-| Ollama, LM Studio or any OpenAI-compatible server | ✓ | | | | |
-| ComfyUI | | ✓ | | | |
-
-OpenRouter makes music but not sound effects.
+| OpenRouter (one key for everything) | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 </details>
 
@@ -125,7 +116,7 @@ No. Describe what you want and direct the result. If you do draw, upload your ow
 <details>
 <summary><b>Can I try it without paying for AI?</b></summary>
 <br>
-Yes. Open the built-in sample series and look around. You can write, plan and edit without any AI connected, or connect free models that run on your own PC.
+Yes. Open the built-in sample series and look around. You can write, plan and edit without any AI connected.
 </details>
 
 <details>
@@ -181,7 +172,5 @@ Everything you make (records, images, audio, video, settings and keys) lives in 
 <br>
 
 ChatGPT sign-in uses OpenAI's Sign-in with ChatGPT DevKit (`server/vendor/chatgpt-devkit`), licensed for **noncommercial use only**. Remove that folder before any commercial release; the rest of the app keeps working.
-
-Claude connects with an API key only: Anthropic's "Sign in with Claude" is login-only and doesn't let apps use a Claude plan.
 
 </details>

@@ -94,7 +94,7 @@ test('clip prompts describe motion, not the drawing', () => {
 });
 
 // ---------- A whole episode against a stand-in OpenRouter ----------
-const calls = { image: [], video: [], speech: [], music: [], text: [] };
+const calls = { image: [], video: [], speech: [], music: [], text: [], sfx: [] };
 let gridOk = true, tooBig = false;
 const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
 globalThis.fetch = async (url, opt = {}) => {
@@ -103,7 +103,7 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.endsWith('/videos/models')) return json({ data: [
     { id: 'bytedance/seedance-2.0-mini', name: 'Seedance Mini', supported_durations: [4, 5, 6, 8, 10, 12, 15], supported_resolutions: ['480p', '720p'], supported_frame_images: ['first_frame', 'last_frame'], generate_audio: true, supported_aspect_ratios: ['16:9'] },
     { id: 'google/veo-3.1-lite', name: 'Veo Lite', supported_durations: [4, 6, 8], supported_resolutions: ['720p', '1080p'], supported_frame_images: ['first_frame'], generate_audio: true, supported_aspect_ratios: ['16:9'] }] });
-  if (u.includes('output_modalities=speech')) return json({ data: [{ id: 'google/gemini-3.8-flash-tts', name: 'TTS', architecture: { output_modalities: ['speech'] }, supported_voices: ['Kore', 'Puck'] }] });
+  if (u.includes('output_modalities=speech')) return json({ data: [{ id: 'google/gemini-3.8-flash-tts', name: 'TTS', architecture: { output_modalities: ['speech'] }, supported_voices: ['Kore', 'Puck'] }, { id: 'bytedance-seed/seed-audio-1-5', name: 'Seed Audio', architecture: { output_modalities: ['speech'] }, supported_voices: ['Tim'] }] });
   if (u.includes('output_modalities=audio')) return json({ data: [{ id: 'google/lyria-4', name: 'Lyria 4', architecture: { output_modalities: ['audio'] } }, { id: 'openai/gpt-audio', name: 'x' }] });
   if (u.endsWith('/images')) {
     calls.image.push(body);
@@ -114,7 +114,7 @@ globalThis.fetch = async (url, opt = {}) => {
   if (u.endsWith('/videos')) { calls.video.push(body); return json({ id: 'v', polling_url: 'https://x/poll' }); }
   if (u === 'https://x/poll') return json({ status: 'completed', urls: ['https://x/clip.mp4'], usage: { cost: 0.3 } });
   if (u.endsWith('.mp4')) return new Response(Buffer.from('mp4'), { headers: { 'content-type': 'video/mp4' } });
-  if (u.endsWith('/audio/speech')) { calls.speech.push(body); return body.response_format === 'pcm' ? new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/pcm' } }) : json({ error: { message: 'format' } }, 400); }
+  if (u.endsWith('/audio/speech')) { if (/seed-audio/.test(body.model)) { calls.sfx.push(body); return new Response('ID3thud', { headers: { 'content-type': 'audio/mpeg' } }); } calls.speech.push(body); return body.response_format === 'pcm' ? new Response(Buffer.alloc(480), { headers: { 'content-type': 'audio/pcm' } }) : json({ error: { message: 'format' } }, 400); }
   if (u.endsWith('/chat/completions') && !body.modalities) { calls.text.push(body); return json({ choices: [{ message: { content: '{"Nami":"Low, dry alto"}' } }] }); }
   if (u.endsWith('/chat/completions')) { calls.music.push(body); return new Response(`data: {"choices":[{"delta":{"audio":{"data":"${Buffer.from('ID3music').toString('base64')}"}}}]}\n\ndata: {"choices":[],"usage":{"cost":0.1}}\n\ndata: [DONE]\n`); }
   return json({}, 404);
@@ -140,18 +140,18 @@ test('a full run draws grids, reuses set-ups, animates key shots and voices line
   const seen = [];
   const r = await director.run(s.id, { id: e.id, emit: (ev) => ev.state === 'running' && seen.push(ev.id) });
   assert.equal(r.stopped, '');
-  // Only the sound effect fails: nothing connected makes those.
-  assert.deepEqual([r.ok, r.failed], [8 + 2 + 4 + 1, 1]);
+  assert.deepEqual([r.ok, r.failed], [8 + 2 + 4 + 2, 0]);
+  assert.equal(calls.sfx.length, 1); assert.match(calls.sfx[0].input, /sound effect.*: thud/); assert.ok(!('voice' in calls.sfx[0]));
   assert.deepEqual(calls.image.map((b) => b.resolution || '1K'), ['2K', '1K', '1K']);
   assert.match(calls.image[0].prompt, /2 by 2 grid/); assert.match(calls.image[0].prompt, /Reference image 1: Nami's design/);
   assert.match(calls.image[1].prompt, /an earlier shot of this scene/);
   assert.equal(calls.video.length, 2);
   assert.deepEqual([calls.video[0].duration, calls.video[0].resolution, calls.video[0].generate_audio], [4, '720p', true]);
-  assert.equal(calls.speech[0].voice, 'Kore');
+  assert.ok(['Kore', 'Puck'].includes(calls.speech[0].voice));
   assert.equal(calls.music[0].model, 'google/lyria-4');
   const d = Entities.get(e.id).data;
   assert.ok(d.scenes[0].shots.every((f) => f.image)); assert.equal(d.scenes[0].shots[3].image, d.scenes[0].shots[2].image);
-  assert.ok(d.scenes[0].shots[0].video && d.scenes[0].shots[4].video); assert.ok(d.cues[0].audio);
+  assert.ok(d.scenes[0].shots[0].video && d.scenes[0].shots[4].video); assert.ok(d.cues.every((c) => c.audio));
   assert.ok(seen.indexOf('vid:s0.f0') > seen.indexOf('img:s0.f7'), 'clips wait for every still');
   const bill = 0.1 + 2 * 0.067 + 2 * 0.3 + 0.1;
   assert.ok(spentOn(e.id) >= bill && spentOn(e.id) < bill + 0.01);

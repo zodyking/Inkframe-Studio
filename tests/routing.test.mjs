@@ -69,3 +69,22 @@ test('a saved :batch pick is never sent; lists group by maker', async () => {
   const list = await P.listModels('openrouter', true, 'text');
   assert.deepEqual(list.map((m) => m.maker), [...list.map((m) => m.maker)].sort());
 });
+
+test('settings and voices saved for a removed connection move to the ones left', async () => {
+  assert.deepEqual(Object.keys(P.PROVIDERS).sort(), ['chatgpt', 'openrouter']);
+  const old = { mode: 'balanced', write: { provider: 'anthropic', model: 'claude-opus-5-5', temperature: '0.7' }, image: { provider: 'fal', model: 'x' }, quick: { provider: 'ollama' } };
+  assert.deepEqual(P.cleanRouting(old), { mode: 'balanced', write: { temperature: '0.7' } });
+  Settings.set('routing', old);
+  assert.deepEqual(await P.route('scriptScenes'), { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', mode: 'balanced' });
+  assert.equal(P.tuning('write').temperature, 0.7);
+  assert.equal((await P.route('imageChar')).provider, 'openrouter');
+  const stub = globalThis.fetch, spoken = [];
+  globalThis.fetch = async (url, opt = {}) => {
+    if (String(url).includes('output_modalities=speech')) return Response.json({ data: [{ id: 'google/gemini-3.8-flash-tts', name: 'TTS', supported_voices: ['Kore', 'Puck', 'Leda', 'Orus'] }] });
+    if (String(url).endsWith('/audio/speech')) { spoken.push(JSON.parse(opt.body).voice); return new Response(Buffer.alloc(8), { headers: { 'content-type': 'audio/pcm' } }); }
+    return stub(url, opt);
+  };
+  for (const [provider, voiceId] of [['gemini', 'Puck'], ['elevenlabs', 'abcA'], ['elevenlabs', 'abcB'], ['elevenlabs', 'abcA']]) assert.equal((await P.speak({ text: 'hi', provider, voiceId })).provider, 'openrouter');
+  globalThis.fetch = stub;
+  assert.equal(spoken[0], 'Puck'); assert.notEqual(spoken[1], spoken[2]); assert.equal(spoken[1], spoken[3]);
+});

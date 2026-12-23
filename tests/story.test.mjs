@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-story-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
-const { Series, Entities, Settings } = await import('../server/db.mjs');
+const { Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
 const { draft } = await import('../server/ai/media.mjs');
 const { writeStory, planUnits, writeSummary } = await import('../server/ai/story.mjs');
 const { stageState, writtenFrom, approve } = await import('../shared/director.js');
@@ -22,8 +22,9 @@ const srv = createServer((req, res) => { let b = ''; req.on('data', (c) => (b +=
 }); });
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 after(() => srv.close());
-Settings.set('providers', { custom: { enabled: true, base: `http://127.0.0.1:${srv.address().port}/v1` } });
-Settings.set('routing', { mode: 'balanced', write: { provider: 'custom', model: 'local' } });
+Settings.set('providers', { openrouter: { base: `http://127.0.0.1:${srv.address().port}/v1` } });
+Secrets.set('key:openrouter', 'test');
+Settings.set('routing', { mode: 'balanced', write: { provider: 'openrouter', model: 'local' } });
 
 const s = Series.create('T', { logline: 'keep me', audience: 'Seinen', story: 'STORY-BODY', arcs: [{ id: 'a1', name: 'Rise', summary: 'up' }, { id: 'a2', name: 'Fall', summary: 'down' }] });
 const mk = (type, name, data) => Entities.create(s.id, type, name, data);

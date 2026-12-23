@@ -3,7 +3,7 @@ import { Entities, Settings } from '../db.mjs';
 import { planJobs, frames, mediumOf, lineSeconds, frameAspect, clipLines, speechSeconds } from '../../shared/director.js';
 import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds } from '../../shared/budget.js';
 import { gridGroups, wordless } from '../../shared/shots.js';
-import { route, listModels, PROVIDERS } from './providers.mjs';
+import { route, listModels, cleanRouting } from './providers.mjs';
 
 // ---------- Rates ----------
 const rateKey = (...x) => x.join('|');
@@ -24,8 +24,7 @@ export const imageRate = (model, res = '1K') => learned(imageKey(model, res)) ??
 export async function sheetRate() {
   const rt = await route('imageChar');
   if (!rt) return {};
-  const maker = { gemini: 'google' }[rt.provider] || rt.provider;
-  return { model: rt.model, each: PROVIDERS[rt.provider].local ? 0 : imageRate(rt.model) ?? imagePrice(`${maker}/${rt.model}`) };
+  return { model: rt.model, each: imageRate(rt.model) };
 }
 
 // ---------- Money spent on a chapter or episode ----------
@@ -38,18 +37,17 @@ export const aspectOf = (e) => (x) => frameAspect(e, x.f);
 
 // Clip settings for an episode: its own model, else the one pinned in Settings, else the quality level's.
 export async function clipPlan(e, task = 'videoBulk') {
-  const plan = planOf(e), pins = Settings.get('routing', {});
+  const plan = planOf(e), pins = cleanRouting(Settings.get('routing', {}));
   const rt = await route(task);
   if (!rt) return null;
-  const list = rt.provider === 'openrouter' ? await listModels('openrouter', false, 'video').catch(() => []) : [];
+  const list = await listModels('openrouter', false, 'video').catch(() => []);
   const pinned = (task === 'videoBulk' && pins.videoBulk?.provider) || pins.video?.provider;
   let m = list.find((x) => x.id === plan.model);
   if (!m && !pinned) m = pickClipModel(plan.tier, list);
   m ||= list.find((x) => x.id === rt.model) || { id: rt.model };
-  const res = rt.provider === 'openrouter' ? pickRes(plan.res, m.resolutions) || plan.res : '';
+  const res = pickRes(plan.res, m.resolutions) || plan.res;
   const sound = plan.sound && m.audio !== false;
-  // fal's clip models here are silent, so their lines are recorded separately.
-  return { provider: rt.provider, model: m.id, name: m.short || m.name || m.id, res, sound, speaks: rt.provider === 'openrouter' && sound && plan.speech, durations: m.durations, rate: learned(clipKey(m.id, res, sound)) ?? videoPrice(m, { res, sound }), list };
+  return { provider: rt.provider, model: m.id, name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, durations: m.durations, rate: learned(clipKey(m.id, res, sound)) ?? videoPrice(m, { res, sound }), list };
 }
 
 // Seconds to buy for one shot: long enough for its lines when the clip speaks them.
@@ -64,19 +62,16 @@ export async function picturePlan(e) {
   const plan = planOf(e), rt = await route(imageTaskOf(e));
   if (!rt) return null;
   const one = imageRate(rt.model), four = imageRate(rt.model, '2K');
-  let big = rt.provider === 'gemini' && /gemini-(3|4)|nano-banana-2/.test(rt.model);
-  if (rt.provider === 'openrouter') {
-    const info = (await listModels('openrouter', false, 'image').catch(() => [])).find((m) => m.id === rt.model);
-    big = !!info?.params?.resolution?.values?.includes?.('2K');
-  }
+  const info = (await listModels('openrouter', false, 'image').catch(() => [])).find((m) => m.id === rt.model);
+  const big = !!info?.params?.resolution?.values?.includes?.('2K');
   // Manga lettering is drawn into the art, so only panels without words can share a drawing.
   const canGrid = big && frames(e).filter((x) => wordless(e, x.f)).length > 2 && (one == null || four == null || four < one * 3);
   return { ...rt, one, four, canGrid, grid: plan.grid && canGrid };
 }
 
-// Voices bill by length on the default speech model; music by the song. Close enough to plan with.
-const VOICE_SECOND = 0.00025, SONG = 0.1, EFFECT = 0.02;
-export const soundPrice = (e, j) => (j.kind === 'music' ? SONG : j.kind === 'sfx' ? EFFECT : lineSeconds(frames(e).find((x) => x.path === j.path)?.f.dialogue?.[j.line] || {}) * VOICE_SECOND);
+// Voices and effects bill by length on the default models; music by the song. Close enough to plan with.
+const VOICE_SECOND = 0.00025, SONG = 0.1, EFFECT_SECOND = 0.0025;
+export const soundPrice = (e, j) => (j.kind === 'music' ? SONG : j.kind === 'sfx' ? EFFECT_SECOND * ((e.data.cues || []).find((c) => c.id === j.cue)?.duration || 3) : lineSeconds(frames(e).find((x) => x.path === j.path)?.f.dialogue?.[j.line] || {}) * VOICE_SECOND);
 
 // Everything still to make for a chapter or episode, priced.
 export async function estimate(series, e) {
