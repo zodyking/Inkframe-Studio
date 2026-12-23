@@ -47,7 +47,7 @@ export function StepBar({ e, stage, go, children, next, plain }) {
   const steps = unitSteps(e), i = steps.findIndex((s) => s.id === stage), cur = steps[i], after = steps[i + 1];
   const fmt = formatOf(medium, e.data.format);
   const setData = (fn) => update(e.id, (x) => ({ ...x, data: { ...x.data, ...fn(x) } }));
-  const signOff = ['script', 'board'].includes(stage) && ['draft', 'edited'].includes(cur?.status);
+  const signOff = (stage === 'script' || (stage === 'board' && medium === 'manga')) && ['draft', 'edited'].includes(cur?.status);
   const empty = ['summary', 'script', 'board'].includes(stage) && cur?.status === 'todo';
   const done = isFinished(e);
   const forward = () => { if (signOff) setData((x) => ({ stages: approve(x, stage) })); go(after); };

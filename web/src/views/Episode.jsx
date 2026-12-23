@@ -1,8 +1,8 @@
-// An episode's pages: Direct sets up the shots, Shoot makes them, Edit cuts them together.
+// An episode's pages: Storyboard sets up and draws the shots, Shoot makes them, Edit cuts them together.
 import { useStudio } from '../lib/store.jsx';
 import { currentStep } from '@shared/workflow.js';
 import { ToStory } from './Story.jsx';
-import Direct from './Direct.jsx';
+import Storyboard from './Storyboard.jsx';
 import Shoot from './Shoot.jsx';
 import Editor from './Editor.jsx';
 
@@ -15,7 +15,7 @@ export const hasDirector = (mode) => mode === 'board' || mode === 'edit';
 
 export function EpisodeWorkspace({ e }) {
   const { route } = useStudio(), mode = animeMode(e, route.sub);
-  if (mode === 'board') return <Direct key={e.id} e={e} />;
+  if (mode === 'board') return <Storyboard key={e.id} e={e} />;
   if (mode === 'production') return <Shoot key={e.id} e={e} />;
   if (mode === 'edit') return <Editor key={e.id} e={e} />;
   // Summary and script open on the Story page.
