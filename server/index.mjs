@@ -129,6 +129,7 @@ on('GET', '/api/guard', () => guard.settings());
 on('PUT', '/api/guard', ({ b, req }) => guard.change(b, wayOf(req)));
 on('GET', '/api/update', () => update.status());
 on('POST', '/api/update/check', async () => { await update.check(); return update.status(); });
+on('POST', '/api/update/look', () => update.look());
 on('POST', '/api/update/install', () => update.install());
 on('POST', '/api/update/restart', ({ b }) => update.restart(b.force === true));
 on('POST', '/api/update/seen', () => (update.seen(), { ok: true }));

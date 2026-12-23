@@ -9,9 +9,10 @@ import { join } from 'node:path';
 const root = mkdtempSync(join(tmpdir(), 'ink-up-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = ''; process.env.INKFRAME_UPDATER = '1';
 const exe = randomBytes(300000), sha = createHash('sha256').update(exe).digest('hex');
-let releases = [], send = exe, cut = false;
+let releases = [], send = exe, cut = false, api = 200, spare = null, looks = 0;
 const web = createServer((q, r) => {
-  if (q.url === '/feed') return r.end(JSON.stringify(releases));
+  if (q.url === '/feed') { looks++; r.statusCode = api; return r.end(JSON.stringify(api === 200 ? releases : { message: 'rate limited' })); }
+  if (q.url === '/update.json') { r.statusCode = spare ? 200 : 404; return r.end(JSON.stringify(spare)); }
   if (cut) { r.writeHead(200, { 'content-length': exe.length }); r.write(exe.subarray(0, 1000)); return setTimeout(() => r.destroy(), 20); }
   r.end(send);
 });
@@ -63,6 +64,23 @@ test('nothing to do on the newest version', async () => {
   releases = [release(up.VERSION)]; await up.check();
   assert.equal(up.status().latest, null);
   assert.equal((await up.install()).state, 'idle');
+});
+
+test('a refused check uses the release file, and a failed one says so and keeps what was known', async () => {
+  api = 403; spare = [release('98.0.0')]; await up.check();
+  assert.equal(up.status().latest.version, '98.0.0'); assert.equal(up.status().problem, '');
+  const { checked } = up.status();
+  const err = console.error; console.error = () => {};
+  spare = null; await assert.rejects(up.check(), /403/); console.error = err;
+  assert.match(up.status().problem, /403/); assert.equal(up.status().checked, checked); assert.equal(up.status().latest.version, '98.0.0');
+  api = 200; await up.check(); assert.equal(up.status().problem, '');
+});
+
+test('coming back to the window looks again, but not twice in a minute', async () => {
+  const n = looks; await up.look(); assert.equal(looks, n);
+  const now = Date.now; Date.now = () => now() + 61e3;
+  try { await up.look(); } finally { Date.now = now; }
+  assert.equal(looks, n + 1);
 });
 
 test('running work holds the restart back, and the shell is asked only once it is clear', async () => {

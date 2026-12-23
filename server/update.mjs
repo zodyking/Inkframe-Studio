@@ -6,10 +6,12 @@ import { join } from 'node:path';
 import { Settings, STATE } from './db.mjs';
 import { Jobs } from './jobs.mjs';
 
-const REPO = 'zodyking/inkframe-studio', EXE = 'InkframeStudio.exe', EVERY = 3 * 3600e3, STALL = 60e3;
+const REPO = 'zodyking/inkframe-studio', EXE = 'InkframeStudio.exe', EVERY = 10 * 60e3, AGAIN = 60e3, RETRY = 3 * 60e3, STALL = 60e3; // GitHub allows 60 looks an hour from one address
 const FEED = process.env.INKFRAME_UPDATE_FEED || `https://api.github.com/repos/${REPO}/releases?per_page=20`; // the setting is for tests
 export const OFFICIAL = `https://github.com/${REPO}/releases/download/`;
 const FROM = process.env.INKFRAME_UPDATE_FEED ? new URL(FEED).origin : OFFICIAL;
+// The same facts as a plain file with every release, for when GitHub's API turns this address away.
+const SPARE = process.env.INKFRAME_UPDATE_FEED ? new URL('/update.json', FEED).href : `https://github.com/${REPO}/releases/latest/download/update.json`;
 export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const DIR = join(STATE, 'update');
 const can = !!process.env.INKFRAME_UPDATER;
@@ -33,25 +35,37 @@ export function pick(releases, from = FROM) {
   return best;
 }
 
-const s = { state: 'idle', latest: null, done: 0, error: '', checked: 0 };
+const s = { state: 'idle', latest: null, done: 0, error: '', checked: 0, tried: 0, problem: '' };
 let staged = null, checking = null;
 let updated = process.env.INKFRAME_UPDATED ? VERSION : '', failed = process.env.INKFRAME_UPDATE_FAILED || '';
 if (failed) Settings.set('update', { bad: failed });
 // Downloads that were used, or never finished.
 if (can) rmSync(DIR, { recursive: true, force: true });
 
-const offline = (e) => Object.assign(new Error(e.why || 'GitHub could not be reached.'), { status: 502 });
+async function releases(url) {
+  const r = await fetch(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'InkframeStudio' }, signal: AbortSignal.timeout(15e3) })
+    .catch(() => { throw new Error('GitHub could not be reached.'); });
+  if (!r.ok) throw new Error(`GitHub answered with an error (${r.status}).`);
+  return r.json();
+}
 
 export function check() {
   return (checking ||= (async () => {
+    s.tried = Date.now();
     try {
-      const r = await fetch(FEED, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'InkframeStudio' }, signal: AbortSignal.timeout(20e3) });
-      if (!r.ok) throw { why: [403, 429].includes(r.status) ? 'GitHub is busy. Try again in an hour.' : `GitHub answered ${r.status}.` };
-      const best = pick(await r.json());
+      const best = pick(await releases(FEED).catch((e) => releases(SPARE).catch(() => { throw e; })));
       s.latest = best && newer(best.version, VERSION) ? best : null;
-      s.checked = Date.now();
-    } catch (e) { throw offline(e); } finally { checking = null; }
+      s.checked = Date.now(); s.problem = '';
+    } catch (e) {
+      s.problem = e.message; console.error('Update check failed:', e.message);
+      throw Object.assign(new Error(e.message), { status: 502 });
+    } finally { checking = null; }
   })());
+}
+// Someone is looking at the app: look too, unless that was just done.
+export async function look() {
+  if (can && Date.now() - s.tried > AGAIN) await check().catch(() => {});
+  return status();
 }
 
 // What a restart now would cut short.
@@ -62,7 +76,7 @@ export function holding() {
   return { tasks: all.filter((j) => ['queued', 'running'].includes(j.state)).length, drafts: all.filter((j) => j.keep && j.state === 'done').length, exports: watch.exports.size, saving: requests };
 }
 
-export const status = () => ({ can, version: VERSION, state: s.state, latest: s.latest && { version: s.latest.version, size: s.latest.size }, done: s.done, error: s.error, checked: s.checked, updated, failed, bad: Settings.get('update', {}).bad || '', holding: holding() });
+export const status = () => ({ can, version: VERSION, state: s.state, latest: s.latest && { version: s.latest.version, size: s.latest.size }, done: s.done, error: s.error, checked: s.checked, problem: s.problem, updated, failed, bad: Settings.get('update', {}).bad || '', holding: holding() });
 export function seen() { updated = failed = ''; }
 
 const sum = (file) => new Promise((ok, no) => { const h = createHash('sha256'); createReadStream(file).on('data', (d) => h.update(d)).on('error', no).on('end', () => ok(h.digest('hex'))); });
@@ -139,6 +153,7 @@ export async function restart(force) {
 
 export function start() {
   if (!can) return;
-  const look = () => check().catch(() => {});
-  setTimeout(look, 3000).unref(); setInterval(look, EVERY).unref();
+  look();
+  // After a failed look, the next one comes sooner.
+  setInterval(() => { if (Date.now() - s.tried >= (s.problem ? RETRY : EVERY)) look(); }, 15e3).unref();
 }
