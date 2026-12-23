@@ -2,9 +2,11 @@ name: Build
 permissions:
   contents: write
 on:
-  push: { branches: [main] }
+  push: { branches: [main], paths-ignore: ['**.md', 'docs/**'] }
   pull_request:
   workflow_dispatch:
+# One release at a time, so each gets its own number.
+concurrency: { group: "build-${{ github.event_name == 'push' && 'main' || github.run_id }}" }
 jobs:
   # The password check talks to Windows itself, so it is tested on Windows.
   guard:
@@ -30,6 +32,7 @@ jobs:
         with: { name: windows-dialog, path: desktop/dialog.png }
   windows:
     runs-on: ubuntu-latest
+    outputs: { version: "${{ steps.number.outputs.version }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -37,14 +40,54 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version: '1.24' }
       - run: npm ci && npm test
+      - name: Number the release
+        id: number
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/tags"
+            V=$(node desktop/number.mjs "$V" < "$RUNNER_TEMP/tags")
+            npm version "$V" --no-git-tag-version --allow-same-version
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: sh desktop/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: InkframeStudio-windows-x64, path: dist/InkframeStudio.exe }
+      # The same app under a higher number, for the update test.
+      - run: |
+          sed -i '0,/"version": "[^"]*"/s//"version": "99.0.0"/' package.json
+          cd desktop && go run pack.go && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H=windowsgui" -o ../dist/next.exe .
+      - uses: actions/upload-artifact@v4
+        with: { name: next, path: dist/next.exe, retention-days: 1 }
+  # The finished app updates itself on real Windows. A release that can't would strand everyone on it.
+  update:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { path: exe, merge-multiple: true }
+      - run: node tests/live/update.mjs exe/InkframeStudio.exe exe/next.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: update-shots, path: shots, if-no-files-found: ignore, retention-days: 14 }
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [guard, windows, update]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: InkframeStudio-windows-x64, path: dist }
       - name: Publish release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          TAG="v$(node -p "require('./package.json').version")"
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Inkframe Studio $TAG" --notes "Windows 10/11 x64. Portable: download and run." --latest
+          gh release create "$TAG" --title "Inkframe Studio $TAG" --notes "Windows 10/11 x64. Portable: download and run." --target "$GITHUB_SHA" --latest || gh release view "$TAG"
           gh release upload "$TAG" dist/InkframeStudio.exe --clobber
         env:
+          TAG: "v${{ needs.windows.outputs.version }}"
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}

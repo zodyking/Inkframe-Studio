@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import * as guard from './guard.mjs';
+import * as update from './update.mjs';
 import { Series, Entities, Assets, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
 import { writeCast } from './ai/cast.mjs';
@@ -123,6 +124,11 @@ on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('ro
 on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); return { ok: true }; });
 on('GET', '/api/guard', () => guard.settings());
 on('PUT', '/api/guard', ({ b, req }) => guard.change(b, wayOf(req)));
+on('GET', '/api/update', () => update.status());
+on('POST', '/api/update/check', async () => { await update.check(); return update.status(); });
+on('POST', '/api/update/install', () => update.install());
+on('POST', '/api/update/restart', ({ b }) => update.restart(b.force === true));
+on('POST', '/api/update/seen', () => (update.seen(), { ok: true }));
 on('PUT', '/api/providers/:id', ({ p, b }) => {
   if (!PROVIDERS[p.id]) throw Object.assign(new Error('Unknown provider'), { status: 404 });
   if ('key' in b) Secrets.set('key:' + p.id, (b.key || '').trim());
@@ -285,7 +291,7 @@ on('DELETE', '/api/jobs', () => (Jobs.clear(), { ok: true }));
 const clean = (s) => String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Untitled';
 const free = (dir, name) => { const ext = extname(name), stem = name.slice(0, name.length - ext.length); let path = join(dir, name); for (let i = 2; existsSync(path); i++) path = join(dir, `${stem} (${i})${ext}`); return path; };
 // Long videos arrive in pieces while they render: open=1 starts a file, at=<byte> writes, end=1 finishes, drop=1 discards.
-const rendering = new Map();
+const rendering = new Map(); update.watch.exports = rendering;
 on('POST', '/api/series/:id/renders', async ({ p, q, req }) => {
   const r = q.get('file') && rendering.get(q.get('file'));
   if (q.get('file') && !r) throw Object.assign(new Error('That export is no longer open'), { status: 410 });
@@ -354,6 +360,9 @@ const server = createServer(async (req, res) => {
     for (const [m, re, h] of routes) {
       const match = req.method === m && url.pathname.match(re);
       if (!match) continue;
+      // Saves, chats and uploads in progress hold back an update's restart.
+      const work = m !== 'GET' && !url.pathname.startsWith('/api/update/');
+      if (work) update.watch.begin();
       try {
         // A locked series can be opened or deleted, and nothing else.
         const sid = url.pathname.match(/^\/api\/series\/([^/]+)/)?.[1] || (url.pathname.startsWith('/api/entities/') && Entities.get(match.groups.id)?.seriesId);
@@ -361,7 +370,7 @@ const server = createServer(async (req, res) => {
         const b = ['POST', 'PUT'].includes(m) && !/assets$|import$|renders$/.test(url.pathname) ? await body(req) : {};
         const out = await h({ p: match.groups || {}, q: url.searchParams, b, req, res });
         if (!res.headersSent && out !== undefined) send(res, 200, out ?? null);
-      } catch (e) { if (!res.headersSent) fail(res, e); else res.end(); }
+      } catch (e) { if (!res.headersSent) fail(res, e); else res.end(); } finally { if (work) update.watch.end(); }
       return;
     }
     return send(res, 404, { error: 'not found' });
@@ -380,6 +389,7 @@ try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`);
 try { linkAllRelations(); wordRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }
 
 server.listen(PORT, '127.0.0.1', () => {
+  update.start();
   const url = `http://127.0.0.1:${server.address().port}/?t=${TOKEN}`;
   console.log(`INKFRAME_URL ${url}`);
   console.log(`Data: ${VAULT}`);
@@ -391,5 +401,5 @@ server.listen(PORT, '127.0.0.1', () => {
 // Desktop shell closes our stdin to ask us to exit.
 if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); voicebox.stop().finally(() => process.exit(0)); }); 
   let said = '';
-  process.stdin.on('data', (d) => { said += d; let i; while ((i = said.indexOf('\n')) >= 0) { guard.answer(said.slice(0, i)); said = said.slice(i + 1); } });
+  process.stdin.on('data', (d) => { said += d; let i; while ((i = said.indexOf('\n')) >= 0) { guard.answer(said.slice(0, i)); update.answer(said.slice(0, i)); said = said.slice(i + 1); } });
 }
