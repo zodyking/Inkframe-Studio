@@ -3,6 +3,7 @@
 // installed in Windows and no text or audio leaves the PC. It starts for the first line and stops when idle.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { createWriteStream, existsSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, rmSync, renameSync, readdirSync, statSync, statfsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
@@ -56,7 +57,7 @@ export async function stop() {
 }
 const rest = () => { clearTimeout(idle); idle = setTimeout(stop, 10 * 60e3); idle.unref(); };
 
-async function call(path, { json, form, signal, raw } = {}) {
+export async function call(path, { json, form, signal, raw } = {}) {
   const { base } = await up();
   const r = await fetch(base + path, { method: json || form ? 'POST' : 'GET', signal, ...(json ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) } : form ? { body: form } : {}) });
   if (r.ok) return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
@@ -66,7 +67,7 @@ async function call(path, { json, form, signal, raw } = {}) {
 
 // ---------- Voices to download ----------
 const folder = (d) => { try { return readdirSync(d, { recursive: true, withFileTypes: true }).reduce((a, x) => { try { return a + (x.isFile() ? statSync(join(x.parentPath, x.name)).size : 0); } catch { return a; } }, 0); } catch { return 0; } };
-async function fetchModel(model, { signal, note = () => {} } = {}) {
+export async function fetchModel(model, { signal, note = () => {} } = {}) {
   const of = async () => (await call('/models/status', { signal })).models?.find((m) => m.model_name === model);
   if ((await of())?.downloaded) return keep(model);
   const had = folder(join(DIR, 'models'));
@@ -88,7 +89,7 @@ async function download(file, { signal, note }) {
   for await (const part of r.body) {
     if (bad) throw bad;
     hash.update(part); n += part.length; note(n);
-    if (!out.write(part)) await new Promise((ok) => { out.once('drain', ok); out.once('error', ok); });
+    if (!out.write(part)) await once(out, 'drain');
   }
   await new Promise((ok, no) => { out.once('error', no); out.end(ok); });
   if (hash.digest('hex') !== RELEASE.sha256) throw fail('The Voicebox download was damaged. Try again.');
@@ -154,7 +155,7 @@ async function say({ text, direction, narrator, signal, note }) {
   await up(); clearTimeout(idle);
   try {
     const voice = narrator.own ? await ownVoice(narrator.own, signal) : narrator.voiceId;
-    const ask = () => call('/v1/audio/speech', { raw: true, signal, json: { model: 'tts-1', voice, input: text, response_format: 'wav', speed: narrator.pace, ...(direction && /^qwen/.test(narrator.model) ? { instructions: direction.slice(0, 500) } : {}) } });
+    const ask = () => call('/v1/audio/speech', { raw: true, signal, json: { model: narrator.own ? narrator.model : 'tts-1', voice, input: text, response_format: 'wav', speed: narrator.pace, ...(direction && /^qwen/.test(narrator.model) ? { instructions: direction.slice(0, 500) } : {}) } });
     const buf = await ask().catch(async (e) => { if (e.code !== 'model_not_downloaded') throw e; await fetchModel(narrator.model, { signal, note }); return ask(); });
     Usage.log({ task: 'voice', provider: 'voicebox', model: narrator.model, tin: text.length });
     return { mime: 'audio/wav', buf, provider: 'voicebox', model: narrator.model, cost: 0 };
