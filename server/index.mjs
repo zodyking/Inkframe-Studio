@@ -119,7 +119,6 @@ on('GET', '/api/voicebox/engines', () => voicebox.engines());
 on('DELETE', '/api/voicebox/engines/:id', ({ p }) => voicebox.removeModel(p.id));
 on('DELETE', '/api/voicebox/card', () => voicebox.dropCard());
 const wav = (res, buf, mime = 'audio/wav') => { res.writeHead(200, { 'content-type': mime, 'content-length': buf.length, 'cache-control': 'no-store' }); res.end(buf); };
-on('POST', '/api/voicebox/shape', async ({ b, res }) => { wav(res, await voicebox.reshape(b)); });
 on('POST', '/api/voicebox/export', async ({ b, res }) => { wav(res, await voicebox.exportVoice(request(cleanVoice(b))), 'application/zip'); });
 on('POST', '/api/series/:id/voicebox/import', async ({ p, req }) => voicebox.importVoice(p.id, await body(req, true)));
 // Tries that were thrown away. A take that became a voice's recording stays.

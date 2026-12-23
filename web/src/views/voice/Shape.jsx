@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AGES, GENDERS, PITCHES, TONES, toneList, toneMap, hzOf } from '@shared/voices.js';
+import { AGES, GENDERS, PACES, PITCHES, TONES, toneList, toneMap, hzOf } from '@shared/voices.js';
 import { assetUrl } from '../../lib/api.js';
 import { usePlaying } from '../../lib/voiceplay.js';
 
@@ -76,4 +76,5 @@ export function ToneWheel({ t, set }) {
     </svg>
   );
 }
+export const PacePick = ({ value, onPick }) => <div className="pace" role="radiogroup" aria-label="Pace"><span>Pace</span>{PACES.map((p) => <button key={p} role="radio" aria-checked={p === value} aria-label={p} className={p === value ? 'on' : ''} title={p} onClick={() => onPick(p)}><i /></button>)}<b>{value}</b></div>;
 export const GenderPick = ({ t, set }) => <div className="seg gender">{GENDERS.map((g) => <button key={g} className={t.gender === g ? 'on' : ''} onClick={() => set({ gender: g })}><i style={{ background: HUE[g] }} />{g}</button>)}</div>;

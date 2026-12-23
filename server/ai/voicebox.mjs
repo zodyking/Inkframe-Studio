@@ -2,15 +2,17 @@
 // Its official release is downloaded once, on request, checked and unpacked next to the app's own files. Nothing is
 // installed in Windows and no text or audio leaves the PC. It starts for the first line and stops when idle.
 import { execFile, spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { createWriteStream, existsSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, rmSync, renameSync, readdirSync, statSync, statfsSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { STATE, Assets, Usage } from '../db.mjs';
 import { MODELS } from '../../shared/narrator.js';
-import { ENGINES, cleanFx, effect } from '../../shared/voices.js';
-import { pitchOf, readWav, semitones, stretch, writeWav } from '../../shared/wave.js';
+import { ENGINES } from '../../shared/voices.js';
+import { pitchOf, readWav, semitones, writeWav } from '../../shared/wave.js';
+import { dress, tune } from '../../shared/sfx.js';
+import { inAccent } from './sounds.mjs';
 
 export const RELEASE = {
   version: '0.7.3', size: 566636544, sha256: '4fff9ef1ce67c432088da2c2c6ace84a95955b6718cdb0202147322e0c9ae339',
@@ -69,7 +71,7 @@ async function boot() {
 const up = () => (live ||= boot().catch((e) => { live = null; throw e; }));
 export const start = async () => { await up(); rest(); };
 export async function stop() {
-  clearTimeout(idle); const was = live; live = null; kept = null;
+  clearTimeout(idle); const was = live; live = null;
   const s = await was?.catch(() => null); if (!s?.child) return;
   const gone = new Promise((r) => { s.child.once('exit', r); });
   await fetch(`${s.base}/shutdown`, { method: 'POST', signal: AbortSignal.timeout(5000) }).catch(() => s.child.kill());
@@ -253,7 +255,7 @@ async function generate(v, text, direction, { signal, note = () => {} }) {
   const p = await profile(v, signal);
   try {
     const instruct = e.act ? [direction, v.style].filter(Boolean).join('. ').slice(0, 500) : '';
-    const ask = () => call('/generate', { signal, json: { profile_id: p.id, text: text.slice(0, 20000), language: v.lang, engine: e.engine, ...(e.size ? { model_size: e.size } : {}), seed: v.seed ?? 7, ...(instruct ? { instruct } : {}), effects_chain: [], normalize: true, require_downloaded: true } });
+    const ask = () => call('/generate', { signal, json: { profile_id: p.id, text: text.slice(0, 20000), max_chunk_chars: v.accent ? 5000 : 800, language: v.lang, engine: e.engine, ...(e.size ? { model_size: e.size } : {}), seed: v.seed ?? 7, ...(instruct ? { instruct } : {}), effects_chain: [], normalize: true, require_downloaded: true } });
     const job = await ask().catch(async (err) => { if (err.status !== 409) throw err; await load(); return ask(); });
     if (!job?.id) throw fail('Voicebox did not take the line. Try again.');
     try {
@@ -270,21 +272,6 @@ async function generate(v, text, direction, { signal, note = () => {} }) {
   } finally { if (p.once) await call(`/profiles/${p.id}`, { method: 'DELETE' }).catch(() => {}); }
 }
 
-// Effects and pace go on afterwards, so a knob can be turned without speaking the line again.
-let kept = null; // { key, id }: the take being shaped
-async function shape(buf, { fx, pace = 1, key }, signal) {
-  const chain = cleanFx(fx).filter((x) => x.enabled);
-  if (chain.length) {
-    if (!key || kept?.key !== key) {
-      const was = kept; kept = null; if (was) call(`/history/${was.id}`, { method: 'DELETE' }).catch(() => {});
-      const form = new FormData(); upload(form, { mime: 'audio/wav' }, buf, 'take');
-      kept = { key: key || randomUUID(), id: (await call('/generate/import', { form, signal })).id };
-    }
-    buf = await call(`/effects/preview/${kept.id}`, { json: { effects_chain: chain }, raw: true, signal });
-  }
-  return Math.abs(pace - 1) < 0.005 ? buf : Buffer.from(writeWav(stretch(readWav(buf), pace)));
-}
-
 // One thing at a time: a second line would only fight the first for the processor.
 let turn = Promise.resolve();
 const next = (fn) => { const mine = turn.then(async () => { await up(); clearTimeout(idle); try { return await fn(); } finally { rest(); } }); turn = mine.catch(() => {}); return mine; };
@@ -293,17 +280,17 @@ export const speak = ({ text, direction = '', voice, signal, note }) => {
   if (signal?.aborted) throw fail('Cancelled');
   return next(async () => {
     if (signal?.aborted) throw fail('Cancelled');
-    let raw = await generate(voice, text, direction, { signal, note });
+    const line = voice.accent && voice.lang === 'en' && voice.model === 'kokoro' ? inAccent(text, voice.accent) : text;
+    let sound = readWav(await generate(voice, line, direction, { signal, note }));
     if (voice.hz) { // tuned to the pitch that was asked for, as far as it still sounds like a person
-      const mid = pitchOf(readWav(raw)).mid, by = mid ? Math.round(Math.max(-5, Math.min(6, semitones(mid, voice.hz))) * 2) / 2 : 0;
-      if (by) raw = await shape(raw, { fx: [effect('pitch_shift', { semitones: by })] }, signal);
+      const mid = pitchOf(sound).mid, by = mid ? Math.max(-6, Math.min(7, semitones(mid, voice.hz))) : 0;
+      if (Math.abs(by) > 0.3) sound = tune(sound, by);
     }
-    const buf = await shape(raw, voice, signal);
+    const buf = Buffer.from(writeWav(dress(sound, voice)));
     Usage.log({ task: 'voice', provider: 'voicebox', model: voice.model, tin: text.length });
     return { mime: 'audio/wav', buf, provider: 'voicebox', model: voice.model, cost: 0 };
   });
 };
-export const reshape = ({ asset, fx, pace }) => { const b = Assets.bytes(asset); if (!b) throw fail('That take is gone.'); return next(() => shape(b, { fx, pace, key: asset })); };
 // Writes down what is said in a recording.
 export const hear = ({ asset, lang, signal, note = () => {} }) => next(async () => {
   const a = Assets.get(asset); if (!a) throw fail('That recording is gone.');
