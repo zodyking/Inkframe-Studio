@@ -16,7 +16,7 @@ import * as director from './director.mjs';
 import { estimateFor } from './costs.mjs';
 import { planOf } from '../../shared/budget.js';
 import { approve, builtFrom, writtenFrom, planJobs, jobSummary, stageState, fitDurations } from '../../shared/director.js';
-import { hasStory, arcsOf, arcText, gist, titled, inOrder } from '../../shared/story.js';
+import { bible, hasStory, arcsOf, arcText, gist, titled, inOrder } from '../../shared/story.js';
 import { writeStory, planUnits, writeSummary } from './story.mjs';
 import { FORMATS } from '../../shared/schema.js';
 import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
@@ -148,11 +148,16 @@ ${cutDigest(e, graph)}`;
 
 export async function runAgent({ seriesId, messages, focus, emit, signal }) {
   const series = Series.get(seriesId);
+  if (!series) throw new Error('This series no longer exists. Open another one from All series.');
   const graph = Object.fromEntries(Entities.all(seriesId).map((e) => [e.id, e]));
   const open = focus?.id && graph[focus.id];
   const editing = open?.type === 'episode' && focus?.stage === 'edit';
   const system = `You are the built-in assistant of Inkframe Studio, an anime & manga production studio. You operate the app for the user through tools: you can read, create and edit every record (characters, worlds, locations, factions, items, lore, manga chapters, anime episodes, the series bible), navigate the UI and generate artwork.
+OPEN SERIES: "${series.name}". The user has it open right now, and everything below and every tool works on it.
+${bible(series)}
 Rules:
+- This chat belongs to the open series, so every message is about it, even when its name, characters or setting differ from what the user mentions or from a work you know. Never say that no series or the wrong series is open, and never ask which one is meant. If an earlier reply here said so, it was mistaken.
+- What you cannot find with search is simply not in this series yet: say that and offer to create it.
 - "this character/location/chapter" or "it" means the open record below. A named thing means search for it first; use the best match. If nothing matches and intent is to make it, create it.
 - Write specific, canon-consistent content grounded in the records. Size values to the field: picks, labels, traits, likes, dislikes, fears, goals, speech style, species, occupation are one or two words, catchphrases two to five; only summaries, descriptions and backstory get sentences. In relations, "is" says what the record's own character is to target: on Lily, the daughter of Mark, {target: Mark, is: "Daughter"}. The other character's side is written automatically, so set only one. Respect "Hard rules" of the world and the power system.
 - Story-specific traits the schema lacks go in Smart Parameters (set_param); reuse an existing parameter and its options before making a new one.
@@ -163,10 +168,9 @@ Rules:
 - The story goes from the top down: story script and arcs, then a summary for each chapter and episode, then scripts. Write a missing summary before its script, and keep both true to the story script.
 - Chapters follow script → storyboard → production → delivery; episodes follow script → editor (the cut is scenes/shots, edited in the video editor, exported from there). Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
 - Never invent ids. Keep replies short: say what you changed, no markdown headings.
-Series: ${series?.name} — ${series?.data?.logline || ''}
 ${storyDigest(series, graph)}User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}${focus?.stage ? `, ${focus.stage} stage` : ''}
-${editing ? editorBrief(open, graph, focus) + `\nEPISODE [${open.id}] ${open.name}: ${open.data.synopsis || ''}` : open ? `OPEN RECORD [${open.id}]:\n${!TYPES[open.type] ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : 'No record open.'}
-INDEX:\n${indexOf(seriesId)}
+${editing ? editorBrief(open, graph, focus) + `\nEPISODE [${open.id}] ${open.name}: ${open.data.synopsis || ''}` : open ? `OPEN RECORD [${open.id}]:\n${!TYPES[open.type] ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : `No single record is open, only the series "${series.name}".`}
+INDEX of "${series.name}":\n${indexOf(seriesId)}
 SCHEMA:\n${schemaDigest()}`;
 
   const convo = messages.map((m) => ({ role: m.role, content: m.content, images: m.images }));
