@@ -26,6 +26,25 @@ Inkframe Studio keeps the whole series in one place. Your characters, your world
 
 <br>
 
+## Take the tour
+
+<img src="docs/promo/tour.webp" alt="A slideshow of the app: direct every shot by eye, change the light in one click, make the episode with one button, lay out every manga page, see your cast to scale, and always know what is next." width="100%">
+
+<div align="center">
+
+<a href="docs/promo/tour/direct.webp"><img src="docs/promo/tour/direct-small.webp" width="15%" alt="Direct every shot by eye"></a>
+<a href="docs/promo/tour/light.webp"><img src="docs/promo/tour/light-small.webp" width="15%" alt="Change the light in one click"></a>
+<a href="docs/promo/tour/shoot.webp"><img src="docs/promo/tour/shoot-small.webp" width="15%" alt="One button makes the episode"></a>
+<a href="docs/promo/tour/board.webp"><img src="docs/promo/tour/board-small.webp" width="15%" alt="Lay out every manga page"></a>
+<a href="docs/promo/tour/cast.webp"><img src="docs/promo/tour/cast-small.webp" width="15%" alt="See your cast to scale"></a>
+<a href="docs/promo/tour/home.webp"><img src="docs/promo/tour/home-small.webp" width="15%" alt="Always know what is next"></a>
+
+<sub>Pick a slide to see it full size.</sub>
+
+</div>
+
+<br>
+
 <img src="docs/promo/story.webp" alt="Your whole story in one place. Every arc, chapter, episode and script. Type / to add anything." width="100%">
 
 - **File it like a writer.** Arcs, chapters, episodes, summaries, scripts and notes sit in one tree of folders.
