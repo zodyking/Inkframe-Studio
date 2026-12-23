@@ -4,6 +4,7 @@
 import { STAGES, CODEX } from './schema.js';
 import { hasStory, hasSummary } from './story.js';
 import { stageState, planJobs, boardOf, frames } from './director.js';
+import { staleSlots } from './style.js';
 
 const LABELS = { episode: { production: 'Shoot', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
 // Where a step lives, when it isn't a page of its own.
@@ -112,6 +113,7 @@ export function nextUp(series, byType) {
   const units = [...[...open('chapter'), ...open('episode')].filter(begun).sort((a, b) => b.updated - a.updated), ...fresh('chapter'), ...fresh('episode')];
   if (!d.logline) out.push({ label: 'Write the premise', view: 'story', id: 'premise' });
   if (!d.artStyle) out.push({ label: 'Choose the art style', view: 'story', id: 'look' });
+  else if (staleSlots(d).length) out.push({ label: 'Update the style sample', view: 'story', id: 'look' });
   if (!cast.length) out.push({ label: 'Create your first character', view: 'characters' });
   if (!hasStory(series)) out.push({ label: 'Write the story script', view: 'story', id: 'script' });
   // Cast without reference art look different in every picture, so they come before the pictures.

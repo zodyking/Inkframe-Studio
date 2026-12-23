@@ -157,7 +157,7 @@ test('one task takes a script to a finished episode, retries a failed drawing an
   assert.deepEqual([...new Set(notes)], ['Storyboard', 'Sound cues', 'Pictures', 'Clips', 'Narrator and sound']);
   assert.ok(shots.every((f) => f.image)); assert.ok(d.scenes[0].plate, 'the set is drawn'); assert.ok(shots[0].key, 'key shots from the sound pass');
   assert.equal(shots.at(-1).move === 'Made up move', false); assert.deepEqual(shots.at(-1).fx, ['Dust']);
-  assert.deepEqual(calls.speech.map((b) => [b.text, b.voice]), [['Nobody slept.', 'kokoro:bm_george']], 'only the narrator is recorded');
+  assert.deepEqual(calls.speech.map((b) => [b.text, b.voice]), [['[Nobody](/nˈQbədi/) slept.', 'kokoro:bm_george']], 'only the narrator is recorded');
   assert.ok(shots.filter((f) => f.dialogue?.some((d) => d.speaker)).every((f) => f.video && f.spoken === f.video));
   // The shot before the one that runs on ends on its opening picture.
   assert.equal(calls.video.filter((b) => (b.frame_images || []).some((x) => x.frame_type === 'last_frame')).length, 1);

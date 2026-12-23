@@ -5,6 +5,7 @@ import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
 import { dressed, wearing, uniformPic } from './uniforms.js';
 import { SIZES, seen, moveOf, SPEEDS, effectsOf } from './stage.js';
+import { styleWords } from './style.js';
 import { describe, traitsOf } from './voices.js';
 import { peopleIn, stagingLines, carriedWords, OPENING } from './continuity.js';
 
@@ -68,9 +69,7 @@ export function gridGroups(e, paths, aspectOf) {
 
 export function gridPrompt(g, { series, list, medium, color, point, opens = () => false }) {
   const s = series?.data || {};
-  const style = medium === 'manga'
-    ? (color ? ['full color webtoon panel, clean lineart, soft cel shading', s.artStyle, s.coloring] : [s.mangaStyle || 'black and white manga, screentone shading, clean inked lineart', s.artStyle])
-    : [s.animeStyle || 'anime key visual, cel shading, cinematic lighting', s.artStyle, s.coloring];
+  const style = styleWords(s, medium, { webtoon: color });
   const anime = medium === 'anime';
   const cast = [...new Map(list.flatMap((f) => dressed(g, f, point)).map((c) => [`${c.id}|${c.outfit || ''}|${c.form || ''}`, c])).values()];
   const places = [...new Set(list.map((f) => f.location))].filter((id) => g[id]).map((id) => {

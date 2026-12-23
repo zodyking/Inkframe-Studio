@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react';
 import { assetUrl } from './api.js';
 import { pitchOf, writeWav } from '@shared/wave.js';
+import { dress } from '@shared/sfx.js';
 
 // Playing one take at a time, with its loudness on tap for the voice orb and its position for the waveform.
-let ctx, tap, node; const subs = new Set();
+let ctx, tap, node, ended; const subs = new Set();
 export const now = { key: null, at: 0, dur: 0, level: 0 };
 const tell = () => subs.forEach((f) => f());
-export const stopTake = () => { const n = node; node = null; if (n) { n.onended = null; try { n.stop(); } catch {} } now.key = null; now.level = 0; tell(); };
-export async function playTake(key, buffer, from = 0) {
+// Whoever started the sound hears whether it played to its end or was cut off.
+export const stopTake = (done = false) => { const n = node, say = ended; node = null; ended = null; if (n) { n.onended = null; try { n.stop(); } catch {} } now.key = null; now.level = 0; tell(); say?.(done === true); };
+export async function playTake(key, buffer, from = 0, onEnd) {
   stopTake(); ctx ||= new AudioContext(); if (ctx.state === 'suspended') await ctx.resume();
   if (!tap) { tap = ctx.createAnalyser(); tap.fftSize = 512; tap.connect(ctx.destination); }
-  const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(tap); node = n; n.onended = () => { if (node === n) stopTake(); };
+  const n = ctx.createBufferSource(); n.buffer = buffer; n.connect(tap); node = n; n.onended = () => { if (node === n) stopTake(true); }; ended = onEnd;
   const start = ctx.currentTime - from, bins = new Float32Array(512); n.start(0, from); Object.assign(now, { key, at: from, dur: buffer.duration });
   const step = () => { if (node !== n) return; tap.getFloatTimeDomainData(bins); let s = 0; for (const x of bins) s += x * x; now.level = now.level * 0.7 + Math.min(1, Math.sqrt(s / 512) * 5) * 0.3; now.at = ctx.currentTime - start; tell(); requestAnimationFrame(step); };
   step();
@@ -22,13 +24,19 @@ const opened = new Map(); let decoder;
 export async function decodeSound(data) { decoder ||= new OfflineAudioContext(1, 1, 24000); return decoder.decodeAudioData(data); }
 export async function openTake(key, load) {
   if (opened.has(key)) return opened.get(key);
-  const buffer = await decodeSound(await load()), data = buffer.getChannelData(0), n = 160, size = data.length / n;
+  const got = await load(), buffer = got instanceof AudioBuffer ? got : await decodeSound(got), data = buffer.getChannelData(0), n = 160, size = data.length / n;
   const peaks = Array.from({ length: n }, (_, i) => { let m = 0; for (let j = Math.floor(i * size); j < (i + 1) * size; j += 2) m = Math.max(m, Math.abs(data[j] || 0)); return m; });
   const r = { buffer, peaks, pitch: pitchOf({ rate: buffer.sampleRate, data }) };
   opened.set(key, r); if (opened.size > 40) opened.delete(opened.keys().next().value);
   return r;
 }
 export const fetchAsset = (id) => () => fetch(assetUrl(id)).then((r) => { if (!r.ok) throw new Error('That take is gone.'); return r.arrayBuffer(); });
+
+// A take with its pace and effects, worked out right here.
+export const dressed = (id, fx, pace) => async () => {
+  const { buffer } = await openTake(id, fetchAsset(id)), d = dress({ rate: buffer.sampleRate, data: buffer.getChannelData(0) }, { fx, pace }), out = new AudioBuffer({ length: Math.max(1, d.data.length), sampleRate: d.rate, numberOfChannels: 1 });
+  out.copyToChannel(d.data, 0); return out;
+};
 
 // Any sound file or microphone recording as a clean mono WAV. Voicebox takes 2 to 30 seconds, silence cut off both ends.
 export async function toWav(blob, name = 'Recording') {

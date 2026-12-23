@@ -4,8 +4,9 @@ import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen } f
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { useJobs } from '../lib/jobs.jsx';
-import { fileToDataUrl, Spinner } from './kit.jsx';
+import { fileToDataUrl, Spinner, Confirm } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
+import { ReadButton } from './Reader.jsx';
 import { viewFor } from './fields.jsx';
 
 const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', research_records: 'Started web research', web_search: 'Searched the web', web_read: 'Read a page', save_web_image: 'Saved a picture', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', write_story: 'Wrote the story', plan_story_units: 'Planned', write_summary: 'Summarized', spot_audio: 'Spotted audio', run_director: 'Produced', make_episode: 'Started the episode', production_status: 'Checked status', approve_stage: 'Approved' };
@@ -22,13 +23,14 @@ function suggestions(e, view) {
 }
 
 export default function Assistant({ director }) {
-  const { sid, route, series, ents, setAssistant, refresh, saved, nav, toast } = useStudio();
+  const { sid, route, series, ents, setAssistant, refresh, saved, nav, toast, remove } = useStudio();
   const on = useConnected('text'), q = useJobs();
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [imgs, setImgs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState([]);
+  const [doomed, setDoomed] = useState([]); // records it was asked to delete, for the user to confirm
   const end = useRef(), inp = useRef(), file = useRef(), stop = useRef(null);
   const open = route.id && ents[route.id];
   useEffect(() => { api.get(`/series/${sid}/chat`).then(setMsgs).catch(() => {}); }, [sid]);
@@ -47,6 +49,7 @@ export default function Assistant({ director }) {
       await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: director ? { view: route.view, id: route.id, stage: 'edit', playhead: director.playhead(), selection: director.selection() } : { view: route.view, id: route.id, stage: route.sub } }, (ev) => {
         if (ev.type === 'editor') director?.onEditor(ev);
         if (ev.type === 'make') { q.run('episode', { id: ev.id, ...(ev.until ? { until: ev.until } : {}) }).catch((err) => !err.cancelled && toast(err.message, 'error')); nav('anime', ev.id, 'production'); }
+        if (ev.type === 'delete') setDoomed((d) => [...d.filter((x) => x.id !== ev.id), ev]);
         if (ev.type === 'tool') setSteps((s) => [...s, ev]);
         if (ev.type === 'changed') { changed = true; refresh(ev.id).catch(() => {}); }
         if (ev.type === 'navigate' && !(director && ev.id === route.id)) { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id, ev.sub); else if (ev.view) nav(ev.view); }
@@ -73,8 +76,8 @@ export default function Assistant({ director }) {
             {m.content}
             {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
             {m.steps?.filter((s) => !HIDDEN.has(s.name)).length > 0 && <div className="steps">{m.steps.filter((s) => !HIDDEN.has(s.name)).map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
-            {m.changes?.length > 0 && <div className="foot">{m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
-            {m.error && m.code === 'no_provider' && <div className="foot"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
+            {m.role === 'assistant' && !m.error && (m.content || m.changes?.length > 0) && <div className="msg-f">{m.content && <ReadButton text={m.content} id={`chat${i}`} title={director ? 'Director' : 'Assistant'} />}{!m.changes?.length ? null : m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
+            {m.error && m.code === 'no_provider' && <div className="msg-f"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
           </div>
         ))}
         {busy && <div className="msg assistant"><div className="row"><Spinner /><span className="dim">{steps.length ? `${VERB[steps.at(-1).name] || 'Working'}…` : 'Thinking…'}</span></div>
@@ -98,6 +101,7 @@ export default function Assistant({ director }) {
           </div>
         )}
       </div>
+      {!busy && doomed[0] && <Confirm key={doomed[0].id} title={`Delete ${doomed[0].name}?`} body="Its pictures and old versions go too. This can't be undone." onOk={() => remove(doomed[0].id, 'sure')} onClose={() => setDoomed((d) => d.slice(1))} />}
     </aside>
   );
 }

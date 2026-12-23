@@ -3,7 +3,7 @@ permissions:
   contents: read
 on:
   pull_request:
-    paths: [server/ai/voicebox.mjs, shared/voices.js, shared/wave.js, tests/live/narrator.mjs, .github/workflows/narrator.yml]
+    paths: [server/ai/voicebox.mjs, server/ai/sounds.mjs, shared/voices.js, shared/accents.js, shared/sfx.js, shared/wave.js, tests/live/narrator.mjs, .github/workflows/narrator.yml]
   workflow_dispatch:
 # The real Voicebox on real Windows: download, unpack, start, speak, remove.
 jobs:
@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { part: [presets, languages, own, expressive, design, laughs] }
+      matrix: { part: [presets, accents, languages, own, expressive, design, laughs] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

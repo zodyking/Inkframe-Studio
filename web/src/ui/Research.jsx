@@ -70,7 +70,7 @@ export function ResearchBars() {
 }
 
 export function Crest({ value, onChange, entity }) {
-  const { sid, toast, refresh, saved } = useStudio();
+  const { sid, toast, refresh, saved, discard } = useStudio();
   const jobs = useJobs(), canGen = useConnected('image'), canRead = useConnected('text');
   const [ask, setAsk] = useState(null), [zoom, setZoom] = useState(null), [drag, setDrag] = useState(false), [busy, setBusy] = useState(false);
   const file = useRef();
@@ -101,7 +101,7 @@ export function Crest({ value, onChange, entity }) {
         <button type="button" className="btn sm" onClick={() => file.current.click()}><Upload size={14} />Upload</button>
         {canRead && <button type="button" className="btn sm" disabled={!!live || busy} onClick={find}><Globe size={14} />Find online</button>}
         <button type="button" className="btn sm ai-btn" disabled={!!live || busy} onClick={() => setAsk('')}><Sparkles size={14} />{pic ? 'Redraw' : 'Generate'}</button>
-        {pic && <button type="button" className="btn sm ghost" onClick={() => onChange([])}><X size={14} />Remove</button>}
+        {pic && <button type="button" className="btn sm ghost" onClick={() => discard(value, 'emblem', () => onChange([]))}><X size={14} />Remove</button>}
       </div>
       <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { take(e.target.files[0]); e.target.value = ''; }} />
       {ask !== null && <Modal title={`${entity.name} emblem`} icon={<Sparkles size={16} />} onClose={() => setAsk(null)} footer={<><button className="btn ghost" onClick={() => setAsk(null)}>Cancel</button><button className="btn pri" onClick={draw}><Sparkles size={14} />{canGen ? 'Generate' : 'Copy prompt'}</button></>}>

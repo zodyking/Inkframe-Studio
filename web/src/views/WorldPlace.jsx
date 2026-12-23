@@ -5,6 +5,7 @@ import { TYPES, fieldOf, isEmpty } from '@shared/schema.js';
 import { VIEWS, TIMES, artOf, blanksOf, isInside, scriptScene } from '@shared/world.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs, LIVE } from '../lib/jobs.jsx';
+import { useReadable } from '../lib/readable.js';
 import { api, assetUrl } from '../lib/api.js';
 import { copyPrompt } from '../lib/copyprompt.js';
 import { isRegion, colorOf } from '../lib/regions.js';
@@ -39,7 +40,7 @@ export function Place({ l, world, map, geo, regions, fresh, tab, setTab, onTool,
   const [open, setOpen] = useState(() => new Set(JSON.parse(localStorage.getItem('ink.placeopen') || '["Life"]'))), [big, setBig] = useState('');
   useEffect(() => { if (fresh) { name.current?.focus(); name.current?.select(); } }, [fresh]);
   useEffect(() => localStorage.setItem('ink.placeopen', JSON.stringify([...open])), [open]);
-  const here = (id) => id === l.id || isInside(ents[id], l.id, ents), art = artOf(l), scenes = l.data.scenes || [];
+  const page = useReadable(l.name), here = (id) => id === l.id || isInside(ents[id], l.id, ents), art = artOf(l), scenes = l.data.scenes || [];
   const people = (byType.character || []).filter((c) => c.data.origin && here(c.data.origin)), factions = (byType.faction || []).filter((f) => (f.data.base && here(f.data.base)) || (f.data.territory || []).includes(l.id));
   const set = (k) => (v) => setField(l.id, k, v), writing = Object.values(jobs.jobs).some((j) => LIVE(j) && j.kind === 'places' && j.sid === sid && (JSON.parse(j.key).ids || [l.id]).includes(l.id));
   const write = async () => { try { await saved(l.id); await api.post(`/series/${sid}/jobs`, { kind: 'places', args: { world: world.id, ids: [l.id], scenes: true } }); } catch (e) { toast(e.message, 'error'); } };
@@ -85,7 +86,7 @@ export function Place({ l, world, map, geo, regions, fresh, tab, setTab, onTool,
       </Menu>}
       {merge.anchor && <Picker anchor={merge.anchor} onClose={merge.close} placeholder="Merge into" items={regions.filter((r) => r.id !== l.id && !isInside(r, l.id, ents)).map((r) => ({ id: r.id, label: r.name, icon: <span className="swatch" style={{ background: colorOf(r) }} /> }))} onPick={(i) => onMerge(i.id)} />}
       <div className="pl-tabs" role="tablist">{[['about', 'About'], ['scenes', `Scenes${scenes.length ? ` ${scenes.length}` : ''}`]].map(([k, v]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{v}</button>)}</div>
-      <div className="pl-body">
+      <div className="pl-body" data-form="" ref={page}>
         {tab === 'scenes' ? <Scenes l={l} /> : <>
           <Field f={F('summary')} value={l.data.summary} onChange={set('summary')} entity={l} />
           {GROUPS.map(([g, keys]) => { const on = open.has(g), n = keys.filter((k) => !isEmpty(l.data[k])).length; return (
@@ -115,10 +116,10 @@ function Scenes({ l }) {
 
 // edit: with its text fields open, as in the place panel; otherwise a card on the board.
 export function SceneCard({ l, s, edit, onOpen }) {
-  const { update, sid, toast } = useStudio(), dr = useDraw(l), story = useMenu(), more = useMenu(), file = useRef(), [big, setBig] = useState('');
+  const { update, sid, toast, discard } = useStudio(), dr = useDraw(l), story = useMenu(), more = useMenu(), file = useRef(), [big, setBig] = useState('');
   const takes = (s.image || []).filter((x) => x?.asset), art = takes[0]?.asset, busy = dr.live(s);
   const put = (patch) => update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: (e.data.scenes || []).map((x) => (x.id === s.id ? { ...x, ...(typeof patch === 'function' ? patch(x) : patch) } : x)) } }));
-  const drop = () => { const was = l.data.scenes, i = was.findIndex((x) => x.id === s.id); update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: e.data.scenes.filter((x) => x.id !== s.id) } })); toast(`Deleted ${s.name || 'scene'}`, 'info', { label: 'Undo', run: () => update(l.id, (e) => { const n = [...(e.data.scenes || [])]; n.splice(i, 0, s); return { ...e, data: { ...e.data, scenes: n } }; }) }); };
+  const drop = () => { if (takes.length) return discard(s, s.name || 'scene', () => update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: e.data.scenes.filter((x) => x.id !== s.id) } }))); const was = l.data.scenes, i = was.findIndex((x) => x.id === s.id); update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: e.data.scenes.filter((x) => x.id !== s.id) } })); toast(`Deleted ${s.name || 'scene'}`, 'info', { label: 'Undo', run: () => update(l.id, (e) => { const n = [...(e.data.scenes || [])]; n.splice(i, 0, s); return { ...e, data: { ...e.data, scenes: n } }; }) }); };
   const upload = async (f) => { try { const a = await api.upload(sid, f); put((x) => ({ image: [{ asset: a.id }, ...(x.image || [])].slice(0, 8) })); } catch (e) { toast(e.message, 'error'); } };
   return (
     <article className={'sc-card' + (edit ? ' edit' : '')}>
@@ -134,7 +135,7 @@ export function SceneCard({ l, s, edit, onOpen }) {
           <div className="pl-two"><select className="sel" aria-label="View" value={s.view || 'Establishing'} onChange={(e) => put({ view: e.target.value })}>{VIEWS.map((v) => <option key={v.id}>{v.id}</option>)}</select><select className="sel" aria-label="Time" value={s.time || 'Day'} onChange={(e) => put({ time: e.target.value })}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
           <AutoText value={s.look} onChange={(v) => put({ look: v })} placeholder="What we see" aria-label="What we see" />
           <AutoText value={s.hook} onChange={(v) => put({ hook: v })} placeholder="What can happen here" aria-label="What can happen here" />
-        </> : <button className="sc-t" onClick={onOpen}><b>{s.name || 'Untitled'}</b>{(s.hook || s.look) && <span>{s.hook || s.look}</span>}</button>}
+        </> : <button className="sc-say" onClick={onOpen}><b>{s.name || 'Untitled'}</b>{(s.hook || s.look) && <span>{s.hook || s.look}</span>}</button>}
         <div className="row">
           <button className={'btn sm' + (art ? '' : ' ai-btn')} disabled={busy} onClick={() => dr.draw(s)}>{dr.can ? <Sparkles size={14} /> : <Copy size={14} />}{dr.can ? (art ? 'Redraw' : 'Draw') : 'Copy prompt'}</button>
           <button className="btn sm" onClick={story.open}><BookPlus size={14} />Use in story</button><span className="sp" />
