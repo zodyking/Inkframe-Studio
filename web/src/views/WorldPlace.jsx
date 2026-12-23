@@ -116,10 +116,10 @@ function Scenes({ l }) {
 
 // edit: with its text fields open, as in the place panel; otherwise a card on the board.
 export function SceneCard({ l, s, edit, onOpen }) {
-  const { update, sid, toast } = useStudio(), dr = useDraw(l), story = useMenu(), more = useMenu(), file = useRef(), [big, setBig] = useState('');
+  const { update, sid, toast, discard } = useStudio(), dr = useDraw(l), story = useMenu(), more = useMenu(), file = useRef(), [big, setBig] = useState('');
   const takes = (s.image || []).filter((x) => x?.asset), art = takes[0]?.asset, busy = dr.live(s);
   const put = (patch) => update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: (e.data.scenes || []).map((x) => (x.id === s.id ? { ...x, ...(typeof patch === 'function' ? patch(x) : patch) } : x)) } }));
-  const drop = () => { const was = l.data.scenes, i = was.findIndex((x) => x.id === s.id); update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: e.data.scenes.filter((x) => x.id !== s.id) } })); toast(`Deleted ${s.name || 'scene'}`, 'info', { label: 'Undo', run: () => update(l.id, (e) => { const n = [...(e.data.scenes || [])]; n.splice(i, 0, s); return { ...e, data: { ...e.data, scenes: n } }; }) }); };
+  const drop = () => { if (takes.length) return discard(s, s.name || 'scene', () => update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: e.data.scenes.filter((x) => x.id !== s.id) } }))); const was = l.data.scenes, i = was.findIndex((x) => x.id === s.id); update(l.id, (e) => ({ ...e, data: { ...e.data, scenes: e.data.scenes.filter((x) => x.id !== s.id) } })); toast(`Deleted ${s.name || 'scene'}`, 'info', { label: 'Undo', run: () => update(l.id, (e) => { const n = [...(e.data.scenes || [])]; n.splice(i, 0, s); return { ...e, data: { ...e.data, scenes: n } }; }) }); };
   const upload = async (f) => { try { const a = await api.upload(sid, f); put((x) => ({ image: [{ asset: a.id }, ...(x.image || [])].slice(0, 8) })); } catch (e) { toast(e.message, 'error'); } };
   return (
     <article className={'sc-card' + (edit ? ' edit' : '')}>
@@ -135,7 +135,7 @@ export function SceneCard({ l, s, edit, onOpen }) {
           <div className="pl-two"><select className="sel" aria-label="View" value={s.view || 'Establishing'} onChange={(e) => put({ view: e.target.value })}>{VIEWS.map((v) => <option key={v.id}>{v.id}</option>)}</select><select className="sel" aria-label="Time" value={s.time || 'Day'} onChange={(e) => put({ time: e.target.value })}>{TIMES.map((t) => <option key={t}>{t}</option>)}</select></div>
           <AutoText value={s.look} onChange={(v) => put({ look: v })} placeholder="What we see" aria-label="What we see" />
           <AutoText value={s.hook} onChange={(v) => put({ hook: v })} placeholder="What can happen here" aria-label="What can happen here" />
-        </> : <button className="sc-t" onClick={onOpen}><b>{s.name || 'Untitled'}</b>{(s.hook || s.look) && <span>{s.hook || s.look}</span>}</button>}
+        </> : <button className="sc-say" onClick={onOpen}><b>{s.name || 'Untitled'}</b>{(s.hook || s.look) && <span>{s.hook || s.look}</span>}</button>}
         <div className="row">
           <button className={'btn sm' + (art ? '' : ' ai-btn')} disabled={busy} onClick={() => dr.draw(s)}>{dr.can ? <Sparkles size={14} /> : <Copy size={14} />}{dr.can ? (art ? 'Redraw' : 'Draw') : 'Copy prompt'}</button>
           <button className="btn sm" onClick={story.open}><BookPlus size={14} />Use in story</button><span className="sp" />

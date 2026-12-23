@@ -6,6 +6,28 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
+  # The password check talks to Windows itself, so it is tested on Windows.
+  guard:
+    runs-on: windows-latest
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: desktop/go.sum }
+      - shell: pwsh
+        run: |
+          $pass = 'Ink-' + [guid]::NewGuid().ToString('N').Substring(0, 9)
+          net user inktest $pass /add
+          net user inkblank /add
+          Set-Content payload.zip x
+          $env:INK_TEST_USER = 'inktest'; $env:INK_TEST_PASS = $pass; $env:INK_TEST_BLANK = 'inkblank'
+          $mine = 'ink-' + [guid]::NewGuid().ToString('N').Substring(0, 9)
+          net user $env:USERNAME $mine
+          $env:INK_TEST_MINE = $mine; $env:INK_TEST_SHOT = "$pwd\dialog.png"
+          go test -v .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-dialog, path: desktop/dialog.png }
   windows:
     runs-on: ubuntu-latest
     steps:

@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useCal
 import { api } from './api.js';
 import { carryMedia, onlyMedia } from '@shared/editor.js';
 import { mergeFields } from '@shared/merge.js';
+import { filesIn } from '@shared/refs.js';
+import { guarded } from './guard.jsx';
 
 const Ctx = createContext(null);
 export const useStudio = () => useContext(Ctx);
@@ -42,13 +44,18 @@ export function StudioProvider({ children }) {
   const take = useCallback((list) => setEnts((s) => Object.fromEntries(list.map((e) => { if (s[e.id] && (pending.current[e.id] || saving.current[e.id])) { missed.current[e.id] = true; return [e.id, s[e.id]]; } synced.current[e.id] = e.data; return [e.id, e]; }))), []);
   const adopt = (n) => setSeries((s) => (s?.id === n.id && (dirty.current || sending.current) ? s : n));
   const load = useCallback(async (sid) => {
-    const r = await api.get(`/series/${sid}`);
+    const get = () => api.get(`/series/${sid}`);
+    const r = await get().catch(async (e) => {
+      if (e.status !== 423) throw e;
+      await guarded('open', e.data.name || 'series', (way) => api.post(`/series/${sid}/open`, {}, way));
+      return get();
+    });
     if (!isOpen(sid)) return;
     if (!r.series) { location.hash = ''; return; }
     adopt(r.series);
     take(r.entities);
   }, []);
-  useEffect(() => { if (route.sid && route.sid !== series?.id) load(route.sid).catch((e) => { if (isOpen(route.sid)) { toast(e.message, 'error'); location.hash = ''; } }); if (!route.sid) setSeries(null); }, [route.sid]);
+  useEffect(() => { if (route.sid && route.sid !== series?.id) load(route.sid).catch((e) => { if (isOpen(route.sid)) { if (!e.cancelled) toast(e.message, 'error'); location.hash = ''; } }); if (!route.sid) setSeries(null); }, [route.sid]);
 
   // swap: take the place of this address instead of adding a step to go back to.
   const nav = useCallback((view, id, sub, swap) => {
@@ -111,12 +118,19 @@ export function StudioProvider({ children }) {
     setEnts((s) => ({ ...s, ...Object.fromEntries((e.linked || []).filter((x) => !pending.current[x.id]).map((x) => [x.id, x])), [e.id]: e }));
     return e;
   }, [route.sid]);
-  const remove = useCallback(async (id, quiet) => {
+  // Deletes a record for good, with its old versions and the files only it used. True once it is gone.
+  // how: 'sure' after asking "Delete?" here, 'undo' to take back something just made, which wipes nothing.
+  const remove = useCallback(async (id, how) => {
     const e = live.current[id];
-    await api.del(`/entities/${id}`);
+    try {
+      if (how === 'undo') await api.post(`/entities/${id}/unmake`);
+      else await guarded('remove', e?.name || 'record', (way) => api.del(`/entities/${id}`, way), how === 'sure');
+    } catch (err) { if (!err.cancelled) toast(err.message, 'error'); return false; }
+    clearTimeout(timers.current[id]); delete pending.current[id];
     setEnts((s) => { const n = { ...s }; delete n[id]; return n; });
-    if (!quiet) toast(`Deleted ${e?.name || 'record'}`, 'info', { label: 'Undo', run: async () => { const h = await api.get(`/entities/${id}/history`); await api.post('/undo', { changes: [{ id, deleted: true, hist: h[0]?.id }] }); load(route.sid); } });
-  }, [route.sid, toast, load]);
+    if (how !== 'undo') toast(`Deleted ${e?.name || 'record'}`);
+    return true;
+  }, [toast]);
   const refresh = useCallback(async () => {
     if (isOpen(route.sid)) await load(route.sid);
   }, [route.sid, load]);
@@ -138,6 +152,22 @@ export function StudioProvider({ children }) {
     }
   }, [flush, flushSeries]);
   const saved = useCallback(async (id) => { await renaming.current; await settle(id); }, [settle]);
+  // Takes `value` out of a page with `change`, and wipes the files it showed that nothing else uses.
+  // Something without files is only an edit, so nobody is asked.
+  const discard = useCallback(async (value, name, change) => {
+    const ids = filesIn(value), sid = route.sid;
+    if (!ids.length) { change(); return true; }
+    try {
+      const { pass } = await guarded('remove', name, (way) => api.post(`/series/${sid}/assets/pass`, { ids, name }, way));
+      change();
+      await new Promise((ok) => setTimeout(ok, 60)); // the edit reaches the store with the next render
+      for (const k of Object.keys(pending.current)) await settle(k);
+      await settle();
+      await api.post(`/series/${sid}/assets/wipe`, { pass });
+      toast(`Deleted ${name}`);
+      return true;
+    } catch (e) { if (!e.cancelled) toast(e.message, 'error'); return false; }
+  }, [route.sid, settle, toast]);
   // A character's new name shows at once; the server then changes every mention of the old one.
   const rename = useCallback((id, name) => {
     const was = live.current[id]?.name;
@@ -167,7 +197,7 @@ export function StudioProvider({ children }) {
     return m;
   }, [ents]);
 
-  const value = { route, nav, series: series?.id === route.sid ? series : null, ents, byType, update, rename, setField, create, remove, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
+  const value = { route, nav, series: series?.id === route.sid ? series : null, ents, byType, update, rename, setField, create, remove, discard, refresh, saveSeries, saved, toast, toasts, setToasts, assistant, setAssistant, settings, loadSettings, sid: route.sid };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

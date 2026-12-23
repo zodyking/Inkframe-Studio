@@ -4,7 +4,8 @@ import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
+import * as guard from './guard.mjs';
+import { Series, Entities, Assets, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
 import { writeCast } from './ai/cast.mjs';
 import { finishDressed } from './ai/dress.mjs';
@@ -41,7 +42,7 @@ const PORT = Number(process.env.PORT || 0) || (process.env.INKFRAME_DESKTOP ? 0 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
-const fail = (res, e) => send(res, e.status && e.status < 600 ? (e.status >= 500 ? 502 : e.status === 401 ? 424 : e.status) : e.code === 'no_provider' ? 412 : 500, { error: e.message, code: e.code });
+const fail = (res, e) => send(res, e.status && e.status < 600 ? (e.status >= 500 ? 502 : e.status === 401 ? 424 : e.status) : e.code === 'no_provider' ? 412 : 500, { error: e.message, code: e.code, why: e.why });
 async function body(req, raw) {
   const chunks = []; let n = 0;
   for await (const c of req) { n += c.length; if (n > 300 * 1024 * 1024) throw Object.assign(new Error('Too large'), { status: 413 }); chunks.push(c); }
@@ -54,23 +55,34 @@ const authed = (req) => {
 };
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));
 
+const nameOf = (x) => String(x?.name || 'this').replace(/\s+/g, ' ').slice(0, 80);
+const wayOf = (req) => req.headers['x-guard-way'];
+// A series made here a moment ago has nothing to ask about.
+const mine = (s) => { guard.unlock(s.id); return s; };
+
+Wipe.onSound = voicebox.forget;
+voicebox.tidy();
+
 const routes = [];
 const on = (m, p, h) => routes.push([m, new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), h]);
 
 // --- Library
 // Each series comes with full-body cutouts of its cast for the cover, and how much has been made.
 on('GET', '/api/series', () => Series.list().map((s) => ({ ...s, cast: Entities.byType(s.id, 'character').map(cutout).filter(Boolean).slice(0, 5) })));
-on('POST', '/api/series', async ({ b }) => b.sample ? seed() : Series.create(b.name || 'Untitled series', b.data || {}));
+on('POST', '/api/series', async ({ b }) => mine(b.sample ? await seed() : Series.create(b.name || 'Untitled series', b.data || {})));
+on('POST', '/api/series/:id/open', async ({ p, req }) => { if (guard.locked(p.id)) { await guard.check('open', `Open ${nameOf(Series.get(p.id))}`, wayOf(req)); guard.unlock(p.id); } return { ok: true }; });
 on('GET', '/api/series/:id', ({ p }) => ({ series: Series.get(p.id), entities: Entities.all(p.id) }));
 on('PUT', '/api/series/:id', ({ p, b }) => Series.update(p.id, b));
-on('DELETE', '/api/series/:id', ({ p }) => (Series.remove(p.id), { ok: true }));
+on('DELETE', '/api/series/:id', async ({ p, req }) => { await guard.check('remove', `Delete ${nameOf(Series.get(p.id))}`, wayOf(req)); Wipe.series(p.id); return { ok: true }; });
 
 // --- Records
 on('POST', '/api/series/:id/entities', ({ p, b }) => Entities.create(p.id, b.type, b.name, b.data));
 on('GET', '/api/entities/:id', ({ p, res }) => Entities.get(p.id) || (send(res, 404, { error: 'missing' }), undefined));
 on('PUT', '/api/entities/:id', ({ p, b, res }) => { const r = Entities.update(p.id, b, { expect: b.expect }); if (r.error === 'conflict') { send(res, 409, r); return; } return r; });
 on('POST', '/api/entities/:id/rename', ({ p, b, res }) => { const r = Entities.update(p.id, { name: String(b.name || '') }); if (r.error) { send(res, 404, { error: 'missing' }); return; } return r; });
-on('DELETE', '/api/entities/:id', ({ p }) => (Entities.remove(p.id), { ok: true }));
+on('DELETE', '/api/entities/:id', async ({ p, req }) => { await guard.check('remove', `Delete ${nameOf(Entities.get(p.id))}`, wayOf(req)); return { ok: true, files: Wipe.record(p.id) }; });
+// Undoing something just made. Nothing is wiped, so Windows is not asked.
+on('POST', '/api/entities/:id/unmake', ({ p }) => (Entities.remove(p.id), { ok: true }));
 on('GET', '/api/entities/:id/history', ({ p }) => Entities.history(p.id));
 on('POST', '/api/entities/:id/restore/:hid', ({ p }) => Entities.restore(p.id, +p.hid));
 on('GET', '/api/series/:id/search', ({ p, q }) => search(p.id, q.get('q') || '', q.get('type') || undefined));
@@ -82,6 +94,14 @@ on('POST', '/api/series/:id/assets', async ({ p, req }) => {
   if (!/^(image|audio|video)\//.test(mime)) throw Object.assign(new Error('Unsupported file type'), { status: 415 });
   return Assets.add(p.id, { kind: mime.split('/')[0], mime, buf, name: decodeURIComponent(req.headers['x-name'] || '') });
 });
+// Deleting files takes two steps when a page is still editing the record: Windows says yes, the page lets go of them, then they are wiped.
+const several = (ids, name) => (name ? `Delete ${nameOf({ name })}` : `Delete ${ids.length} file${ids.length === 1 ? '' : 's'}`);
+const listed = (b) => (Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === 'string') : []);
+on('POST', '/api/series/:id/assets/pass', async ({ b, req }) => { const ids = listed(b); await guard.check('remove', several(ids, b.name), wayOf(req)); return { pass: guard.pass(ids) }; });
+on('POST', '/api/series/:id/assets/wipe', ({ p, b }) => { const ids = guard.spendPass(b.pass), own = new Set(Assets.list(p.id).map((a) => a.id)); return { gone: Wipe.unused(ids.filter((x) => own.has(x))) }; });
+on('POST', '/api/series/:id/assets/remove', async ({ p, b, req }) => { const ids = listed(b); await guard.check('remove', several(ids), wayOf(req)); return { gone: Wipe.everywhere(p.id, ids) }; });
+on('GET', '/api/series/:id/leftovers', ({ p }) => Wipe.leftovers(p.id));
+on('POST', '/api/series/:id/leftovers', async ({ p, b, req }) => { const ids = listed(b); await guard.check('remove', several(ids), wayOf(req)); return { gone: Wipe.clean(p.id, ids, !!b.records) }; });
 on('GET', '/api/series/:id/assets', ({ p, q }) => Assets.list(p.id, q.get('kind')));
 on('GET', '/api/assets/:id', ({ p, req, res }) => {
   const a = Assets.get(p.id); if (!a) return send(res, 404, { error: 'missing' });
@@ -89,10 +109,10 @@ on('GET', '/api/assets/:id', ({ p, req, res }) => {
   if (range && size) {
     const s = Math.min(+range[1] || 0, size - 1), e = Math.min(range[2] ? +range[2] : size - 1, size - 1);
     if (e < s) { res.writeHead(416, { 'content-range': `bytes */${size}` }); return res.end(); }
-    res.writeHead(206, { 'content-type': a.mime, 'content-range': `bytes ${s}-${e}/${size}`, 'accept-ranges': 'bytes', 'content-length': e - s + 1 });
+    res.writeHead(206, { 'content-type': a.mime, 'cache-control': 'no-store', 'content-range': `bytes ${s}-${e}/${size}`, 'accept-ranges': 'bytes', 'content-length': e - s + 1 });
     return Assets.stream(a.id, s, e).pipe(res);
   }
-  res.writeHead(200, { 'content-type': a.mime, 'content-length': size, 'cache-control': 'private, max-age=31536000, immutable', 'accept-ranges': 'bytes' });
+  res.writeHead(200, { 'content-type': a.mime, 'content-length': size, 'cache-control': 'no-store', 'accept-ranges': 'bytes' });
   if (!size) return res.end();
   Assets.stream(a.id, 0, size - 1).pipe(res);
 });
@@ -100,6 +120,8 @@ on('GET', '/api/assets/:id', ({ p, req, res }) => {
 // --- Settings & providers
 on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), usage: Usage.summary() }));
 on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); return { ok: true }; });
+on('GET', '/api/guard', () => guard.settings());
+on('PUT', '/api/guard', ({ b, req }) => guard.change(b, wayOf(req)));
 on('PUT', '/api/providers/:id', ({ p, b }) => {
   if (!PROVIDERS[p.id]) throw Object.assign(new Error('Unknown provider'), { status: 404 });
   if ('key' in b) Secrets.set('key:' + p.id, (b.key || '').trim());
@@ -132,7 +154,7 @@ on('POST', '/api/series/:id/aloud', async ({ p, b, res }) => {
 // Tries that were thrown away. A take that became a voice's recording stays.
 on('DELETE', '/api/series/:id/takes/:asset', ({ p }) => {
   const a = Assets.get(p.asset), s = Series.get(p.id);
-  if (a?.meta?.take && a.series_id === p.id && !voicesOf(s).some((v) => v.samples.some((x) => x.asset === a.id))) Assets.remove(a.id);
+  if (a?.meta?.take && a.series_id === p.id && !voicesOf(s).some((v) => v.samples.some((x) => x.asset === a.id))) Wipe.unused([a.id]);
   return { ok: true };
 });
 
@@ -312,7 +334,7 @@ on('POST', '/api/import', async ({ req }) => {
   for (const e of b.entities) emap[e.id] = Entities.create(s.id, e.type, e.name, {}).id;
   const remap = (v) => (typeof v === 'string' ? emap[v] || amap[v] || v : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [emap[k] || k, remap(x)])) : v);
   for (const e of b.entities) Entities.update(emap[e.id], { data: remap(e.data) }, { source: 'import' });
-  return s;
+  return mine(s);
 });
 
 const server = createServer(async (req, res) => {
@@ -328,6 +350,9 @@ const server = createServer(async (req, res) => {
       const match = req.method === m && url.pathname.match(re);
       if (!match) continue;
       try {
+        // A locked series can be opened or deleted, and nothing else.
+        const sid = url.pathname.match(/^\/api\/series\/([^/]+)/)?.[1] || (url.pathname.startsWith('/api/entities/') && Entities.get(match.groups.id)?.seriesId);
+        if (sid && guard.locked(sid) && !(m === 'DELETE' && url.pathname === `/api/series/${sid}`) && !url.pathname.endsWith('/open')) return send(res, 423, { error: 'This series is locked.', code: 'locked', name: Series.get(sid)?.name });
         const b = ['POST', 'PUT'].includes(m) && !/assets$|import$|renders$/.test(url.pathname) ? await body(req) : {};
         const out = await h({ p: match.groups || {}, q: url.searchParams, b, req, res });
         if (!res.headersSent && out !== undefined) send(res, 200, out ?? null);
@@ -359,4 +384,7 @@ server.listen(PORT, '127.0.0.1', () => {
   }
 });
 // Desktop shell closes our stdin to ask us to exit.
-if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); voicebox.stop().finally(() => process.exit(0)); }); process.stdin.resume(); }
+if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); voicebox.stop().finally(() => process.exit(0)); }); 
+  let said = '';
+  process.stdin.on('data', (d) => { said += d; let i; while ((i = said.indexOf('\n')) >= 0) { guard.answer(said.slice(0, i)); said = said.slice(i + 1); } });
+}

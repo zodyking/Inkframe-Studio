@@ -1,14 +1,13 @@
 // The picture section at the top of a page. Each one is drawn from what the page holds and opens it.
 import './showpiece.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight, Play, Pause, Check, Sparkles, PenLine, Image as ImageIcon, Clapperboard, AudioLines } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Play, Pause, Sparkles, PenLine, Image as ImageIcon, Clapperboard, AudioLines } from 'lucide-react';
 import { PAGE_LAYOUTS, TYPES } from '@shared/schema.js';
 import { signatureHex } from '@shared/palette.js';
 import { castOrder } from '@shared/casting.js';
-import { arcsOf, arcOf, unitName, inOrder, hasDefaultName } from '@shared/story.js';
-import { arcName } from '@shared/files.js';
+import { arcOf, unitName, inOrder, hasDefaultName } from '@shared/story.js';
 import { boardOf } from '@shared/director.js';
-import { nextFor, isFinished, currentStep, cutout } from '@shared/workflow.js';
+import { nextFor, isFinished, cutout } from '@shared/workflow.js';
 import { plainLine } from '@shared/rich.js';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
@@ -26,7 +25,7 @@ const dye = (e) => signatureHex(e.data) || DYES[hash(e.id) % DYES.length];
 const inkOn = (hex) => { const n = parseInt(hex.slice(1, 7), 16); return ((n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) > 150 ? '#171a1b' : '#ffffff'; };
 
 // A row wider than its stage: moves by its buttons, a sideways swipe or the keyboard, never by itself.
-function Row({ className, children, label }) {
+export function Row({ className, children, label }) {
   const ref = useRef(), [ends, setEnds] = useState([true, true]);
   const look = () => { const b = ref.current; if (b) setEnds((e) => { const n = [b.scrollLeft < 4, b.scrollLeft + b.clientWidth > b.scrollWidth - 4]; return n[0] === e[0] && n[1] === e[1] ? e : n; }); };
   useEffect(() => { look(); const o = new ResizeObserver(look); o.observe(ref.current); return () => o.disconnect(); });
@@ -155,38 +154,6 @@ export function AnimeScreen({ list }) {
 // Before there is anything to show: the same stages, waiting.
 export const BlankBook = ({ title, children }) => <section className="sp-stage unit manga"><div className="unit-t"><h2>{title}</h2><div className="row wrap">{children}</div></div><div className="book3"><span className="leaf l"><Leaf p={{ layout: '3' }} /></span><span className="leaf r"><Leaf p={{ layout: '5' }} /></span></div></section>;
 export const BlankScreen = ({ title, children }) => <section className="sp-stage unit anime bare"><div className="unit-t"><h2>{title}</h2><div className="row wrap">{children}</div></div><div className="screen"><Leader /></div></section>;
-
-// ---------- Story ----------
-const GAP = 104, PAD = 62, LINE = { chapter: 92, episode: 142 };
-// The whole series as a line map: arcs are the districts, chapters run on one line and episodes on the other.
-export function StoryMap({ here, blank }) {
-  const { series, byType, nav } = useStudio(), arcs = arcsOf(series), box = useRef(), [room, setRoom] = useState(0);
-  useEffect(() => { const o = new ResizeObserver(([r]) => setRoom(r.contentRect.width)); o.observe(box.current); return () => o.disconnect(); }, [!arcs.length]);
-  const units = { chapter: inOrder(byType.chapter || []), episode: inOrder(byType.episode || []) }, any = units.chapter.length + units.episode.length;
-  const zones = [...arcs.map((a, i) => ({ id: a.id, name: arcName(a, i) })), { id: '', name: 'No arc yet' }].map((z) => ({ ...z, chapter: units.chapter.filter((e) => (arcOf(series, e)?.id || '') === z.id), episode: units.episode.filter((e) => (arcOf(series, e)?.id || '') === z.id) })).filter((z) => z.id || z.chapter.length || z.episode.length);
-  const wide = (z, k = 1) => (Math.max(1, z.chapter.length, z.episode.length) * GAP + PAD) * k, k = Math.max(1, room / zones.reduce((a, z) => a + wide(z), 0));
-  const pos = {}; let x = 0;
-  for (const z of zones) { z.x = x; z.w = wide(z, k); for (const t of ['chapter', 'episode']) z[t].forEach((e, i) => { pos[e.id] = [x + (PAD / 2 + GAP * (i + 0.5)) * k, LINE[t]]; }); x += z.w; }
-  if (!zones.length) return <section ref={box} className="sp-stage map blank"><svg className="lines" viewBox="0 0 900 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path className="chapter" d="M-10 92H910" /><path className="episode" d="M-10 142H910" />{[90, 210, 330, 570, 690, 810].map((c, i) => <g key={c}><circle className="chapter" cx={c} cy="92" r="9" />{i % 2 > 0 && <circle className="episode" cx={c} cy="142" r="9" />}</g>)}</svg><div className="map-t"><b>Map out the story</b><div className="row">{blank}</div></div></section>;
-  const track = (t) => { const p = units[t].map((e) => pos[e.id]); if (p.length < 2) return null; return <polyline className={t} points={[...p].sort((a, b) => a[0] - b[0]).map((q) => q.join()).join(' ')} />; };
-  return (
-    <section ref={box} className="sp-stage map" aria-label="Story map">
-      <Row label="Arcs, chapters and episodes">
-        <div className="map-w" style={{ width: x }}>
-          {zones.map((z, i) => <div key={z.id || 'none'} className={'zone' + (i % 2 ? ' odd' : '') + (here === z.id && z.id ? ' on' : '')} style={{ left: z.x, width: z.w }}>{z.id ? <button onClick={() => nav('story', z.id)} title={z.name}>{z.name}</button> : <span>{z.name}</span>}</div>)}
-          <svg className="lines" width={x} height="200" aria-hidden="true">
-            {units.episode.flatMap((e) => arr(e.data.adapts).filter((c) => pos[c]).map((c) => <path key={e.id + c} className="link" d={`M${pos[c][0]} ${pos[c][1]}L${pos[e.id][0]} ${pos[e.id][1]}`} />))}
-            {any > 0 && track('chapter')}{any > 0 && track('episode')}
-          </svg>
-          {[...units.chapter, ...units.episode].map((e) => { const done = isFinished(e), step = currentStep(e); return (
-            <button key={e.id} className={`stop ${e.type}${done ? ' done' : step.id !== 'summary' ? ' now' : ''}`} style={{ left: pos[e.id][0], top: pos[e.id][1] }} onClick={() => nav('story', e.id, 'summary')} title={`${unitName(e)}${hasDefaultName(e) ? '' : `: ${e.name}`} · ${done ? 'Finished' : step.label}`}>
-              <i>{done && <Check size={11} strokeWidth={4} />}</i><span>{hasDefaultName(e) ? unitName(e) : `${e.data.number ?? ''} ${e.name}`}</span></button>); })}
-        </div>
-      </Row>
-      <div className="map-k"><span className="chapter">Manga</span><span className="episode">Anime</span></div>
-    </section>
-  );
-}
 
 // ---------- Media ----------
 // The newest files, laid out like prints on a light table. Sound lies there as records.

@@ -10,6 +10,7 @@ import { randomUUID, randomBytes, createCipheriv, createDecipheriv, createHash }
 import { homedir } from 'node:os';
 import { normalizeData, fieldsOf, kindFromName, isId } from '../shared/schema.js';
 import { renamer, renameIn, renameOwn, renameUnit } from '../shared/rename.js';
+import { idsIn, without } from '../shared/refs.js';
 import { Jobs } from './jobs.mjs';
 import { mirrorRelations, partnerOf, roleOf, genderOf, worded } from '../shared/relations.js';
 
@@ -52,7 +53,7 @@ const LEGACY = [...new Set([
 
 export const db = new DatabaseSync(VAULT);
 db.exec(`
-PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON;
+PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v BLOB);
 CREATE TABLE IF NOT EXISTS series(id TEXT PRIMARY KEY, name BLOB, data BLOB, created INTEGER, updated INTEGER);
 CREATE TABLE IF NOT EXISTS entities(id TEXT PRIMARY KEY, series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE, type TEXT NOT NULL, name BLOB, data BLOB, created INTEGER, updated INTEGER);
@@ -64,6 +65,7 @@ CREATE INDEX IF NOT EXISTS asset_series ON assets(series_id, kind);
 CREATE TABLE IF NOT EXISTS asset_chunks(asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE, n INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(asset_id, n));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value BLOB);
 CREATE TABLE IF NOT EXISTS chats(series_id TEXT PRIMARY KEY, messages BLOB, updated INTEGER);
+CREATE TABLE IF NOT EXISTS gone(id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, task TEXT, provider TEXT, model TEXT, tin INTEGER, tout INTEGER, cost REAL);
 `);
 
@@ -156,7 +158,7 @@ export const Entities = {
     const last = db.prepare('SELECT at, source FROM history WHERE entity_id=? ORDER BY at DESC LIMIT 1').get(id);
     // snapshot at most once per 2 minutes of user typing, always for AI edits
     if (source !== 'user' || !last || now() - last.at > 120000 || last.source !== 'user') snap(id, cur.name, cur.data, source);
-    let data = patch.data ? patch.data : cur.data;
+    let data = patch.data ? unwiped(patch.data) : cur.data;
     const name = String(patch.name ?? cur.name).trim() || cur.name;
     const fn = cur.type === 'character' && name !== cur.name && this.renamer(cur, name);
     if (fn) data = renameOwn(data, fn);
@@ -204,8 +206,9 @@ export const Entities = {
   },
   // Put back a whole record (undo of a delete).
   put(e) {
-    db.prepare('INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?)').run(e.id, e.seriesId, e.type, E(e.name), E(e.data), e.created, now());
+    db.prepare('INSERT OR REPLACE INTO entities VALUES(?,?,?,?,?,?,?)').run(e.id, e.seriesId, e.type, E(e.name), E(unwiped(e.data)), e.created, now());
   },
+  // Takes a record out but keeps a copy to bring back: undoing something that was just made. Wipe.record deletes for good.
   remove(id) {
     const cur = this.get(id); if (!cur) return;
     snap(id, cur.name, { __deleted: cur }, 'delete');
@@ -324,6 +327,77 @@ export const Assets = {
         yield c.subarray(Math.max(0, start - o), Math.min(c.length, end - o + 1));
       }
     })(), { objectMode: false });
+  },
+};
+
+// --- Deleting for good. Freed space is overwritten with zeros (secure_delete), then given back to the disk.
+const gone = new Set(db.prepare('SELECT id FROM gone').all().map((r) => r.id));
+// Undo and old versions may still name a file that was wiped.
+const unwiped = (data) => (gone.size ? without(data, gone) : data);
+function shrink(full) {
+  try {
+    if (db.prepare('PRAGMA auto_vacuum').get().auto_vacuum === 2) db.exec('PRAGMA incremental_vacuum');
+    else if (full) db.exec('PRAGMA auto_vacuum=INCREMENTAL; VACUUM'); // vaults from before this could not give space back
+  } catch (e) { console.error('Could not shrink the vault:', e.message); }
+}
+// Every id in use by any record or series.
+function inUse() {
+  const out = new Set();
+  for (const t of ['entities', 'series']) for (const r of db.prepare(`SELECT data FROM ${t}`).all()) idsIn(J(r.data), out);
+  return out;
+}
+const ORPHANS = 'FROM history WHERE entity_id NOT IN (SELECT id FROM entities)';
+const FRESH = 10 * 60e3; // a picture may be drawn before the page that asked for it saves it
+export const Wipe = {
+  onSound() {}, // the voice engine has copies of its own
+  files(ids) {
+    const mark = db.prepare('INSERT OR IGNORE INTO gone VALUES(?)');
+    let n = 0, sound = false;
+    tx(() => { for (const id of new Set(ids)) { const a = db.prepare('SELECT kind FROM assets WHERE id=?').get(id); if (a) { Assets.remove(id); mark.run(id); n++; sound ||= a.kind === 'audio'; } } });
+    if (sound) this.onSound();
+    for (const id of ids) gone.add(id);
+    return n;
+  },
+  // Only those nothing uses any more.
+  unused(ids) {
+    const used = inUse(), n = this.files(ids.filter((id) => !used.has(id)));
+    shrink(); return n;
+  },
+  // A record with its old versions, and every file only it used, now or before.
+  record(id) {
+    const cur = Entities.get(id); if (!cur) return 0;
+    const ids = idsIn(cur.data);
+    for (const h of db.prepare('SELECT data FROM history WHERE entity_id=?').all(id)) idsIn(J(h.data), ids);
+    tx(() => { db.prepare('DELETE FROM history WHERE entity_id=?').run(id); db.prepare('DELETE FROM entities WHERE id=?').run(id); Series.touch(cur.seriesId); });
+    return this.unused(Assets.list(cur.seriesId).map((a) => a.id).filter((x) => ids.has(x)));
+  },
+  series(id) {
+    for (const j of Jobs.list()) if (j.sid === id) { Jobs.cancel(j.id); Jobs.close(j.id); }
+    tx(() => { db.prepare('DELETE FROM history WHERE entity_id IN (SELECT id FROM entities WHERE series_id=?)').run(id); Series.remove(id); });
+    shrink(true);
+    this.onSound();
+  },
+  // Files picked on the Media page leave everything that shows them. Returns how many there were.
+  everywhere(sid, ids) {
+    const out = new Set(Assets.list(sid).map((a) => a.id).filter((x) => ids.includes(x)));
+    const n = this.files([...out]);
+    for (const e of Entities.all(sid)) if (without(e.data, out) !== e.data) Entities.update(e.id, { data: e.data }, { source: 'wipe' });
+    const s = Series.get(sid), data = s && without(s.data, out);
+    if (s && data !== s.data) Series.update(sid, { data });
+    shrink(); return n;
+  },
+  // What earlier deletes and edits left behind in this series, or in one that is gone.
+  leftovers(sid) {
+    const used = inUse();
+    // Work under way, and drafts waiting to be read.
+    for (const j of Jobs.list()) if (j.keep || ['queued', 'running'].includes(j.state)) idsIn([j.key, j.result], used);
+    const files = db.prepare('SELECT * FROM assets WHERE (series_id=? OR series_id IS NULL OR series_id NOT IN (SELECT id FROM series)) AND created < ? ORDER BY created DESC').all(sid, now() - FRESH).filter((r) => !used.has(r.id)).map((r) => { const { series_id, meta, ...a } = rowA(r); return { ...a, model: meta.model }; });
+    return { files, records: db.prepare(`SELECT COUNT(DISTINCT entity_id) n ${ORPHANS}`).get().n };
+  },
+  clean(sid, ids, records) {
+    const ok = this.leftovers(sid).files.map((a) => a.id).filter((x) => ids.includes(x)), n = this.files(ok);
+    if (records) db.exec(`DELETE ${ORPHANS}`);
+    shrink(true); return n;
   },
 };
 

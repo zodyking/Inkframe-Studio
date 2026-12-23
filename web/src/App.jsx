@@ -17,6 +17,7 @@ import Footer from './ui/Footer.jsx';
 import Home, { Assets } from './views/Home.jsx';
 import Library from './views/Library.jsx';
 import Launch from './ui/Launch.jsx';
+import { GuardHost } from './lib/guard.jsx';
 import { Story, StoryCrumbs } from './views/Story.jsx';
 import Collection from './views/Collection.jsx';
 import Record, { RecoverRecord } from './views/Record.jsx';
@@ -151,4 +152,4 @@ function Shell() {
   );
 }
 
-export default function App() { return <><StudioProvider><JobsProvider><Shell /></JobsProvider></StudioProvider><Launch /></>; }
+export default function App() { return <><StudioProvider><JobsProvider><Shell /></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }
