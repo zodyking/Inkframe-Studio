@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, ArrowUp, ArrowDown, Wand2, FileText, ChevronRight, Folder, FolderOpen, FolderPlus, FilePlus2, BookOpen, Clapperboard, Feather, Lightbulb, Palette as Brush, Milestone, StickyNote, AlignLeft, ScrollText, Search, X, MoreHorizontal, Pencil, FolderInput, AlertTriangle, Sparkles, Copy, Check, LibraryBig } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { useReadable } from '../lib/readable.js';
 import { AutoText, Confirm, Menu, Picker, useMenu } from '../ui/kit.jsx';
 import { DraftSlot, Label, TextAi } from '../ui/Draft.jsx';
 import { SmartText } from '../ui/SmartText.jsx';
@@ -234,9 +235,10 @@ function PlanWaiting() {
 // ---------- Pages ----------
 // title: heading text, or { value, set, ph } when it can be renamed. side: details column.
 function Page({ over, title, side, map, children }) {
+  const page = useReadable(typeof title === 'string' ? title : title.value || title.ph);
   return (
     <div className="st-scroll">{map !== undefined && <div className="st-map"><StoryMap here={map} blank={<><PlanButton type="chapter" pri /><PlanButton type="episode" /></>} /></div>}<div className="st-page">
-      <div className="st-doc">
+      <div className="st-doc" ref={page}>
         {over && <div className="st-over">{over}</div>}
         {typeof title === 'string' ? <h1 className="st-title">{title}</h1> : <input className="st-title" value={title.value} onChange={(e) => title.set(e.target.value)} placeholder={title.ph} aria-label="Title" autoFocus={title.focus} onFocus={(e) => title.focus && e.target.select()} />}
         {children}

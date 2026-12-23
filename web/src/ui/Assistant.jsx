@@ -6,6 +6,7 @@ import { api } from '../lib/api.js';
 import { useJobs } from '../lib/jobs.jsx';
 import { fileToDataUrl, Spinner } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
+import { ReadButton } from './Reader.jsx';
 import { viewFor } from './fields.jsx';
 
 const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', research_records: 'Started web research', web_search: 'Searched the web', web_read: 'Read a page', save_web_image: 'Saved a picture', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', write_story: 'Wrote the story', plan_story_units: 'Planned', write_summary: 'Summarized', spot_audio: 'Spotted audio', run_director: 'Produced', make_episode: 'Started the episode', production_status: 'Checked status', approve_stage: 'Approved' };
@@ -73,7 +74,7 @@ export default function Assistant({ director }) {
             {m.content}
             {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
             {m.steps?.filter((s) => !HIDDEN.has(s.name)).length > 0 && <div className="steps">{m.steps.filter((s) => !HIDDEN.has(s.name)).map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
-            {m.changes?.length > 0 && <div className="foot">{m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
+            {m.role === 'assistant' && !m.error && (m.content || m.changes?.length > 0) && <div className="foot">{m.content && <ReadButton text={m.content} id={`chat${i}`} title={director ? 'Director' : 'Assistant'} />}{!m.changes?.length ? null : m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
             {m.error && m.code === 'no_provider' && <div className="foot"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
           </div>
         ))}

@@ -26,6 +26,7 @@ import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
 import * as voicebox from './ai/voicebox.mjs';
+import { aloud, readerVoice } from './ai/aloud.mjs';
 import { cleanRequest, cleanVoice, narratorVoice, request, voicesOf } from '../shared/voices.js';
 import { MODELS } from '../shared/narrator.js';
 import { writeVoices } from './ai/voices.mjs';
@@ -127,6 +128,12 @@ const wav = (res, buf, mime = 'audio/wav') => { res.writeHead(200, { 'content-ty
 on('POST', '/api/voicebox/shape', async ({ b, res }) => { wav(res, await voicebox.reshape(b)); });
 on('POST', '/api/voicebox/export', async ({ b, res }) => { wav(res, await voicebox.exportVoice(request(cleanVoice(b))), 'application/zip'); });
 on('POST', '/api/series/:id/voicebox/import', async ({ p, req }) => voicebox.importVoice(p.id, await body(req, true)));
+// The narrator reading the page. Turning the page off stops the voice being made.
+on('GET', '/api/series/:id/aloud', ({ p, q }) => readerVoice(p.id, q.get('exact') === '1'));
+on('POST', '/api/series/:id/aloud', async ({ p, b, res }) => {
+  const ac = new AbortController(); res.on('close', () => ac.abort());
+  const buf = await aloud(p.id, b, ac.signal).catch((e) => { if (!ac.signal.aborted) throw e; }); if (buf && !ac.signal.aborted) wav(res, buf);
+});
 // Tries that were thrown away. A take that became a voice's recording stays.
 on('DELETE', '/api/series/:id/takes/:asset', ({ p }) => {
   const a = Assets.get(p.asset), s = Series.get(p.id);
