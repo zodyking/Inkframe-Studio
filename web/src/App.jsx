@@ -106,6 +106,7 @@ function Shell() {
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
   const full = (view === 'manga' || view === 'anime') && id;
+  const fixed = full || view === 'story'; // fills the window and scrolls inside
   const editing = view === 'anime' && rec && hasDirector(animeMode(rec, route.sub));
   const compact = mini || full || narrow;
   const steps = Object.fromEntries(seriesSteps(series, byType).map((s) => [s.id, s]));
@@ -136,7 +137,8 @@ function Shell() {
           <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
-        <div ref={place} className={'body' + (full || view === 'story' ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary>{!(full || view === 'story') && <Footer />}</div>
+        <div ref={place} className={'body' + (fixed ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary>{!fixed && <Footer />}</div>
+        {fixed && !full && <Footer slim />}
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       <Boundary><DraftHost key={route.sid} /></Boundary>

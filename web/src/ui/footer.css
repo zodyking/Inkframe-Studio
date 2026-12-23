@@ -9,6 +9,8 @@
 .foot-star .lucide { transition: transform .35s cubic-bezier(.3, 1.6, .5, 1), fill .15s; }
 .foot-star:hover { background: var(--hi); border-color: var(--hi2); color: var(--hi-ink); }
 .foot-star:hover .lucide { transform: rotate(72deg) scale(1.15); fill: currentColor; }
+.foot.slim { width: 100%; max-width: none; padding: 0 16px; height: 40px; font-size: 13px; flex-wrap: nowrap; }
+.foot.slim img { width: 18px; height: 18px; } .foot.slim .foot-star { height: 28px; border-color: transparent; }
 .lib > .foot { margin-top: 0; }
 @media (max-width: 1100px) { .foot { width: calc(100% - 48px); } }
 @media (max-width: 720px) { .foot nav { margin-left: 0; } }
