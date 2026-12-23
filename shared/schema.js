@@ -136,7 +136,7 @@ export const TYPES = {
       { id: 'bonds', label: 'Relationships', fields: [
         { k: 'relations', label: 'Relationships', t: 'list', story: 1, of: [
           { k: 'target', label: 'Character', t: 'ref', ref: 'character' },
-          { k: 'is', label: 'Is', t: 'select', opts: RELATION_KINDS }, // what this character is to the other
+          { k: 'is', label: 'Is', t: 'select', opts: RELATION_KINDS }, // what this character is to the other; the user's own words are in series.data.relationTypes
           { k: 'they', label: 'Other side', t: 'text', manual: 1 }, // the other side's words, for relationships of the user's own
           { k: 'detail', label: 'Detail', t: 'text' }, unlock ] },
       ] },
@@ -393,7 +393,7 @@ export function normalizeData(type, data) {
     if (c === undefined) delete out[f.k]; else out[f.k] = c;
   }
   if (type === 'character' && out.palette) out.palette = assignParts(out.palette, out);
-  if (type === 'character') for (const k of ['uniforms', 'passed', 'traitsOff']) if (k in out) out[k] = arr(out[k]).map(idOf).filter(Boolean);
+  if (type === 'character') for (const k of ['uniforms', 'passed', 'traitsOff', 'autoOff']) if (k in out) out[k] = arr(out[k]).map(idOf).filter(Boolean);
   if (type === 'character' && out.relations) out.relations = normalizeRelations(out.relations, out.gender);
   if (type === 'character' && 'standing' in out && (!out.standing || typeof out.standing !== 'object' || Array.isArray(out.standing))) out.standing = {};
   if (type === 'character' && 'params' in out && (!out.params || typeof out.params !== 'object' || Array.isArray(out.params))) out.params = {};

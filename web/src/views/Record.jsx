@@ -22,7 +22,8 @@ import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
-import { WikiRelations, relationsOf } from '../ui/Relations.jsx';
+import { autoRelations } from '@shared/bonds.js';
+import { WikiAuto, WikiRelations, relationsOf } from '../ui/Relations.jsx';
 import { missingSections, nameTaken } from '@shared/profile.js';
 import { hasArt } from '@shared/charprompt.js';
 
@@ -275,10 +276,10 @@ function Entries({ f, items, onPic }) {
   })}</div>;
 }
 
-function Section({ s, d, skip, shown, H, onPic }) {
+function Section({ s, d, skip, shown, H, onPic, after: tail }) {
   const has = (f) => !skip.has(f.k) && f.t !== 'images' && f.t !== 'unlock' && !isEmpty(f.t === 'list' ? shown(d[f.k]) : d[f.k]);
   const fields = s.fields.filter(has);
-  if (!fields.length) return null;
+  if (!fields.length && !tail) return null;
   const short = fields.filter((f) => SHORT.includes(f.t) && !f.quote);
   const firstShort = fields.indexOf(short[0]);
   const longs = fields.filter((f) => f.t === 'long');
@@ -299,6 +300,7 @@ function Section({ s, d, skip, shown, H, onPic }) {
       {before.map(block)}
       {short.length > 0 && <dl>{short.map((f) => <div key={f.k}><dt>{f.label}</dt><dd><Value f={f} v={d[f.k]} /></dd></div>)}</dl>}
       {after.map(block)}
+      {tail}
     </section>
   );
 }
@@ -325,15 +327,16 @@ function Wiki({ e, onEdit }) {
   const ranks = isChar ? ranksOf(e, ents).filter((r) => r.group) : [];
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const debutM = app.ch[0], debutA = app.ep[0];
+  const auto = isChar && autoRelations(e, ents, pt || undefined).length > 0 && <WikiAuto e={e} point={pt || undefined} chip={unlockText} />;
   const H = ({ children, t }) => <h2 className="row">{children}<span className="sp" /><button className="btn ghost sm" onClick={() => onEdit(t)}><PencilLine size={13} />Edit</button></h2>;
-  const sections = T.sections.flatMap((s) => [<Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} />,
+  const sections = T.sections.flatMap((s) => [<Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} after={s.id === 'bonds' && auto} />,
     isChar && s.id === 'look' && <ModelSheet key="sheet" views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} H={H} onPic={setZoom} />]);
   const noContent = !d.summary && T.sections.every((s) => s.fields.every((f) => skip.has(f.k) || f.t === 'images' || f.t === 'unlock' || isEmpty(d[f.k])));
   const chs = byType.chapter || [], eps = byType.episode || [];
 
   return (
     <div className="wiki">
-      <PrintSheet e={e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} />
+      <PrintSheet e={e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} auto={auto} />
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
         {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>

@@ -11,7 +11,7 @@ import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
 const SHORT = ['text', 'select', 'ref', 'refs', 'num'];
 
-export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app }) {
+export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app, auto }) {
   const { series, ents } = useStudio();
   const T = TYPES[e.type], isChar = e.type === 'character';
   const d = isChar ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
@@ -20,7 +20,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
   const palette = (d.palette || []).filter((c) => c?.hex);
   const H = ({ children }) => <h2 className="ps-h">{children}</h2>;
   const blocks = T.sections.flatMap((s) => [
-    <PSection key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} ents={ents} />,
+    <PSection key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} ents={ents} after={s.id === 'bonds' && auto} />,
     isChar && s.id === 'look' && <PModelSheet key="ms" views={views} sheet={sheet} H={H} />,
     isChar && s.id === 'gear' && <PGear key="gear" e={e} ents={ents} H={H} />,
   ]);
@@ -87,9 +87,9 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
 
 const wide = (f, v) => f.t === 'refs' || String(Array.isArray(v) ? v.join(', ') : v ?? '').length > 22;
 
-function PSection({ s, d, skip, shown, H, ents }) {
+function PSection({ s, d, skip, shown, H, ents, after }) {
   const fields = s.fields.filter((f) => !skip.has(f.k) && f.t !== 'images' && f.t !== 'unlock' && !isEmpty(f.t === 'list' ? shown(d[f.k]) : d[f.k]));
-  if (!fields.length) return null;
+  if (!fields.length && !after) return null;
   const solo = fields.length === 1;
   const short = fields.filter((f) => SHORT.includes(f.t) && !f.quote);
   const out = [];
@@ -104,7 +104,7 @@ function PSection({ s, d, skip, shown, H, ents }) {
     else if (f.t === 'colors') out.push(<div key={f.k}>{label && <h3>{f.label}</h3>}<Colors list={d[f.k]} /></div>);
     else if (f.t === 'list') out.push(<div key={f.k}>{label && <h3>{f.label}</h3>}<Cards f={f} items={shown(d[f.k])} ents={ents} /></div>);
   }
-  return <section className={'ps-sec s-' + s.id}><H>{s.label}</H>{out}</section>;
+  return <section className={'ps-sec s-' + s.id}><H>{s.label}</H>{out}{after}</section>;
 }
 
 const Colors = ({ list }) => <div className="ps-colors">{list.map((c, i) => <span key={i}><i style={{ background: c.hex }} />{c.name || c.hex}</span>)}</div>;

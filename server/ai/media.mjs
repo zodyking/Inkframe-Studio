@@ -8,7 +8,7 @@ import { artFor, artRules, guardDraft } from '../../shared/seen.js';
 import { scriptText, mediumOf, layoutFor, frames, frameAspect, animated } from '../../shared/director.js';
 import { formatOf, SHOT_TYPES, ANGLES } from '../../shared/schema.js';
 import { planOf } from '../../shared/budget.js';
-import { relationChoices } from '../../shared/relations.js';
+import { relationChoices, ownTypes, keepToList } from '../../shared/relations.js';
 import { characterJob, designNotes } from '../../shared/charprompt.js';
 import { itemJob, uniformJob } from '../../shared/itemprompt.js';
 import { wardrobeText, WARDROBE_RULE, dutyUniform, givenTo, rankChoices, rankKeys } from '../../shared/uniforms.js';
@@ -156,7 +156,7 @@ export function attach({ id, slot, frame, frameId, part, drawn, by }, assetId) {
   Entities.update(id, { data: d }, { source: 'ai' });
 }
 
-const relationWords = (gender) => [...new Set(relationChoices(gender).map((x) => x.word))];
+const relationWords = (gender, types) => [...new Set(relationChoices(gender, '', types).map((x) => x.word))];
 const JSON_RULE = 'Reply with JSON only. No commentary.';
 
 // Drafts: AI writes structured content for review. Returns a patch; nothing is saved here.
@@ -190,7 +190,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     shown = visionData(artFor(e, sec));
     seen = !!rt && rt.provider !== 'chatgpt' && shown.length > 0;
     const L = (k, f) => { const n = lenOf(e.type, k, f); return n ? ` (${n})` : ''; };
-    const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${(x.k === 'is' ? relationWords(e.data.gender) : x.opts).join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
+    const sub = (f, x) => `"${x.k}": ${x.opts ? `one of ${(x.k === 'is' ? relationWords(e.data.gender, ownTypes(series)) : x.opts).join('|')}` : x.t === 'colors' ? '[{"hex":"#rrggbb","name":""}]' : x.t === 'ref' ? `name of existing ${x.ref}` : `string${L(`${f.k}.${x.k}`, x)}`}`;
     const spec = sec.fields.filter((f) => f.t !== 'images' && !f.manual).map((f) => f.t === 'list' ? `"${f.k}": [{${f.of.filter((x) => x.t !== 'images' && x.t !== 'unlock' && !x.manual).map((x) => sub(f, x)).join(', ')}}]${e.data[f.k]?.length ? '' : L(f.k, f)}` : `"${f.k}": ${f.t === 'tags' ? `[strings]${L(f.k, f)}` : f.parts ? COLOR_SHAPE : f.t === 'colors' ? `[{"hex":"#rrggbb","name":""}]${L(f.k, f)}` : f.t === 'ref' || f.t === 'refs' ? `name of existing ${f.ref}, or empty` : f.opts ? `one of ${f.opts.join('|')}` : `string${L(f.k, f)}`}`).join(',\n');
     // Uniforms are designed once in the Codex: the writer adds a character's other clothes, never another version of one.
     const uniform = e.type === 'character' && sec.fields.some((f) => f.k === 'outfits' || f.k === 'concept') && dutyUniform(e, g);
@@ -198,7 +198,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const kin = e.type === 'character' && sec.fields.some((f) => ['hair', 'eyes', 'skin', 'face', 'marks', 'build', 'concept', 'palette'].includes(f.k)) ? traitRule(e, g) : '';
     const rankNames = sec.fields.some((f) => f.ranks) ? `\nExisting ranks: ${rankChoices(g, e.data.factions).map((r) => `${r.name} (${r.from})`).slice(0, 60).join('; ') || 'none'}. In "ranks", use only these names, without the part in brackets.` : '';
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
-    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters, at most one entry each unless two truly apply.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}${wears}${kin ? `\n${kin}${asked ? ' Break this only if the direction says so outright.' : ''}` : ''}${rankNames}\nShape:\n{${spec}}`;
+    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters and only the listed words for "is", copied exactly; never make up a relationship type, and put anything more in "detail". At most one entry each unless two truly apply. An automatic relationship already holds by itself: write an entry with that character only if something more specific is true.` : ''}\n${artRules(e, sec, shown, { seen, asked: one })}${wears}${kin ? `\n${kin}${asked ? ' Break this only if the direction says so outright.' : ''}` : ''}${rankNames}\nShape:\n{${spec}}`;
     // Links only work with records that exist, so the writer sees which ones do.
     const wants = new Set(sec.fields.flatMap((f) => (f.manual ? [] : [f.ref, ...(f.of || []).map((x) => x.ref)])).filter(Boolean));
     const roster = [...wants].map((t) => {
@@ -279,6 +279,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   if (kind === 'scenes') patch.scenes = finishShots(sid, e, patch.scenes, stock, cur0(e) && (revise || Number.isInteger(scope)));
   // Models sometimes answer for other sections as well; those were not asked for.
   if (sec) patch = Object.fromEntries(Object.entries(patch).filter(([k]) => k === 'name' || sec.fields.some((f) => f.k === k)));
+  if (sec && Array.isArray(patch.relations)) patch.relations = keepToList(patch.relations, e.data.relations, patch.gender || e.data.gender, ownTypes(series));
   if (sec) {
     // Short picks already on the record that run over are offered back shortened, except looks fixed by art.
     if (tidy) for (const x of overlong(e.type, Object.fromEntries(sec.fields.filter((f) => f.story && ['text', 'tags', 'long'].includes(f.t)).map((f) => [f.k, e.data[f.k]])), {})) if (x.limit.words && patch[x.path[0]] === undefined) patch[x.path[0]] = e.data[x.path[0]];
