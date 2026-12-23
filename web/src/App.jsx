@@ -4,7 +4,7 @@ import { StudioProvider, useStudio } from './lib/store.jsx';
 import { api } from './lib/api.js';
 import { Toasts, ThemeToggle, Menu, useMenu, Boundary } from './ui/kit.jsx';
 import { TypeIcon } from './ui/icons.jsx';
-import { TYPES } from '@shared/schema.js';
+import { TYPES, CODEX } from '@shared/schema.js';
 import Assistant from './ui/Assistant.jsx';
 import Tasks from './ui/Tasks.jsx';
 import { Ring } from './ui/Flow.jsx';
@@ -82,7 +82,7 @@ function Shell() {
   const rec = id && ents[id];
   let body;
   if (view === 'characters') body = id ? <Record key={id} id={id} /> : <Collection types={['character']} />;
-  else if (view === 'codex') body = id ? <Record key={id} id={id} /> : <Collection types={['faction', 'uniform', 'item', 'lore']} title="Codex" />;
+  else if (view === 'codex') body = id ? <Record key={id} id={id} /> : <Collection types={CODEX} title="Codex" />;
   else if (view === 'world') body = id && rec ? <Record key={id} id={id} /> : <World />;
   else if (view === 'manga') body = <Manga id={id} />;
   else if (view === 'anime') body = <Anime id={id} />;

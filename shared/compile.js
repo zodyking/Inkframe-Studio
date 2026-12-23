@@ -55,6 +55,12 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
     if (focus === 'visual') { const w = wearing(e, g, { outfit, point }); if (w?.kind === 'uniform') out.push(['Uniform', uniformText(w.u, e, g, { mono })]); }
     if (focus === 'all') for (const x of autoLines(e, g, point)) out.push(['Automatic relationship', x]);
     if (focus === 'all') for (const u of givenTo(e, g, point)) out.push(['Uniform', uniformText(u, e, g)]);
+    if (focus !== 'visual') for (const p of Object.values(g)) {
+      if (p?.type !== 'power' || !revealed(p.data?.unlock, point)) continue;
+      const from = (p.data.factions || []).filter((id) => (d.affiliation || []).includes(id)).map((id) => g[id]?.name).filter(Boolean), uses = (p.data.users || []).includes(e.id);
+      if (uses) out.push(['Power', [p.name, p.data.summary].filter(Boolean).join(': ')]);
+      else if (from.length) out.push(['Known in their group', `${p.name} (${from.join(', ')})`]);
+    }
     if (focus === 'all' || focus === 'story') for (const r of ranksOf(e, g)) if (r.group) out.push(['Rank', `${r.name} of ${r.group.name}`]);
   }
   if (g && (focus === 'all' || focus === 'story' || focus === 'visual')) {

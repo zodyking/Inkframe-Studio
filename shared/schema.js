@@ -156,11 +156,17 @@ export const TYPES = {
     label: 'Faction', plural: 'Factions', icon: 'flag',
     sections: [{ id: 'core', label: 'Overview', fields: [
       { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Nation', 'Clan', 'Guild', 'Order', 'Army', 'Crew', 'Cult', 'Company', 'School', 'Family', 'Other'] },
+      { k: 'status', label: 'Status', t: 'select', story: 1, opts: ['Active', 'Hidden', 'Declining', 'Fallen', 'Disbanded', 'Legendary'] },
+      { k: 'motto', label: 'Motto', t: 'text', story: 1, quote: 1 },
       { k: 'summary', label: 'Summary', t: 'long', story: 1 },
+      { k: 'crest', label: 'Emblem', t: 'images', visual: 1, emblem: 1 }, // one mark on a transparent background, see emblem.js
       { k: 'leader', label: 'Leader', t: 'ref', ref: 'character', story: 1 },
       { k: 'parent', label: 'Part of', t: 'ref', ref: 'faction', story: 1 },
       { k: 'base', label: 'Base', t: 'ref', ref: 'location', story: 1 },
       { k: 'territory', label: 'Territory', t: 'refs', ref: 'location', story: 1 },
+      { k: 'powers', label: 'Known for', t: 'refs', ref: 'power', story: 1, create: 1, invent: 1 },
+      { k: 'allies', label: 'Allies', t: 'refs', ref: 'faction', story: 1 },
+      { k: 'rivals', label: 'Rivals', t: 'refs', ref: 'faction', story: 1 },
       { k: 'goals', label: 'Goals', t: 'long', story: 1 },
       { k: 'emblem', label: 'Emblem & colors', t: 'text', visual: 1 },
       { k: 'palette', label: 'Palette', t: 'colors', visual: 1 },
@@ -173,6 +179,14 @@ export const TYPES = {
     { id: 'traits', label: 'Shared traits', fields: [
       { k: 'sharedTraits', label: 'Shared traits', t: 'list', story: 1, of: [ // every member has these, see kin.js
         { k: 'name', label: 'Trait', t: 'text' }, { k: 'colors', label: 'Allowed colors', t: 'colors' }, { k: 'detail', label: 'Look', t: 'text' } ] },
+    ] },
+    { id: 'history', label: 'History & culture', fields: [
+      { k: 'founded', label: 'Founded', t: 'text', story: 1 },
+      { k: 'founders', label: 'Founders', t: 'tags', story: 1 },
+      { k: 'history', label: 'History', t: 'long', story: 1 },
+      { k: 'culture', label: 'Culture & customs', t: 'long', story: 1 },
+      { k: 'structure', label: 'How it is run', t: 'long', story: 1 },
+      { k: 'notable', label: 'Notable members', t: 'tags', story: 1 },
     ] }],
   },
   uniform: {
@@ -193,6 +207,59 @@ export const TYPES = {
         { k: 'materials', label: 'Materials', t: 'text', visual: 1 },
         { k: 'palette', label: 'Colors', t: 'colors', visual: 1 },
         { k: 'images', label: 'Images', t: 'images', visual: 1 },
+      ] },
+    ],
+  },
+  power: {
+    label: 'Power', plural: 'Powers', icon: 'zap',
+    sections: [
+      { id: 'core', label: 'Overview', fields: [
+        { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Technique', 'Bloodline', 'Element', 'Fighting style', 'Spell', 'Seal', 'Summoning', 'Blessing', 'Curse', 'Other'] },
+        { k: 'factions', label: 'Belongs to', t: 'refs', ref: 'faction', story: 1 },
+        { k: 'users', label: 'Users', t: 'refs', ref: 'character', story: 1 },
+        { k: 'parent', label: 'Form of', t: 'ref', ref: 'power', story: 1 },
+        { k: 'rank', label: 'Level', t: 'text', story: 1 },
+        { k: 'summary', label: 'Summary', t: 'long', story: 1 }, unlock,
+      ] },
+      { id: 'rules', label: 'Rules', fields: [
+        { k: 'effect', label: 'What it does', t: 'long', story: 1 },
+        { k: 'gained', label: 'How it is gained', t: 'long', story: 1 },
+        { k: 'limits', label: 'Cost & limits', t: 'long', story: 1 },
+        { k: 'counters', label: 'Weak against', t: 'text', story: 1 },
+        { k: 'stages', label: 'Stages', t: 'list', story: 1, of: [ // weakest first
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Effect', t: 'long' }, { k: 'visual', label: 'Look', t: 'text', visual: 1 }, unlock ] },
+      ] },
+      { id: 'look', label: 'Look', fields: [
+        { k: 'visual', label: 'What it looks like', t: 'long', visual: 1 },
+        { k: 'palette', label: 'Colors', t: 'colors', visual: 1 },
+        { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
+      ] },
+    ],
+  },
+  creature: {
+    label: 'Creature', plural: 'Creatures', icon: 'paw',
+    sections: [
+      { id: 'core', label: 'Overview', fields: [
+        { k: 'kind', label: 'Kind', t: 'select', story: 1, opts: ['Beast', 'Mythical beast', 'Spirit', 'Demon', 'Dragon', 'Summon', 'Undead', 'Machine', 'People', 'Other'] },
+        { k: 'places', label: 'Found in', t: 'refs', ref: 'location', story: 1 },
+        { k: 'factions', label: 'Tied to', t: 'refs', ref: 'faction', story: 1 },
+        { k: 'partners', label: 'Partners', t: 'refs', ref: 'character', story: 1 },
+        { k: 'danger', label: 'Danger', t: 'select', story: 1, opts: ['Harmless', 'Wary', 'Dangerous', 'Deadly', 'World-ending'] },
+        { k: 'summary', label: 'Summary', t: 'long', story: 1 }, unlock,
+      ] },
+      { id: 'nature', label: 'Nature', fields: [
+        { k: 'behavior', label: 'Behavior', t: 'long', story: 1 },
+        { k: 'speech', label: 'Speech', t: 'text', story: 1 },
+        { k: 'weakness', label: 'Weakness', t: 'text', story: 1 },
+        { k: 'origin', label: 'Origin', t: 'long', story: 1 },
+        { k: 'abilities', label: 'Abilities', t: 'list', story: 1, of: [
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Effect', t: 'long' }, { k: 'visual', label: 'Visual effect', t: 'long', visual: 1 }, { k: 'limits', label: 'Cost & limits', t: 'text' }, unlock ] },
+      ] },
+      { id: 'look', label: 'Design', fields: [
+        { k: 'appearance', label: 'Appearance', t: 'long', visual: 1 },
+        { k: 'size', label: 'Size', t: 'text', visual: 1 },
+        { k: 'palette', label: 'Colors', t: 'colors', visual: 1 },
+        { k: 'images', label: 'Gallery', t: 'images', visual: 1 },
       ] },
     ],
   },
@@ -249,8 +316,10 @@ const LEN = {
   },
   world: { tone: '2-5 words', era: '1-4 words', genre: '2-4 items, 1-2 words each', 'laws.rule': '3-8 words', 'laws.detail': '1-2 sentences' },
   location: { ...KIN, climate: '2-6 words', population: 'a number or 1-3 words', government: '1-4 words', 'landmarks.name': '1-4 words', 'landmarks.detail': '1-2 sentences' },
-  faction: { ...KIN, emblem: '1 sentence', ranks: '4-8 items, highest first', 'ranks.name': '1-3 words', 'ranks.insignia': '3-10 words, what shows it on clothing', 'ranks.duties': '1 sentence' },
+  faction: { ...KIN, motto: '3-8 words', powers: '0-4 items, 1-4 words each, signature techniques or bloodlines', founded: '1-5 words', founders: '1-3 names', notable: '3-8 names', history: '3-6 sentences', emblem: '1 sentence', palette: '2-4 colors', ranks: '4-8 items, highest first', 'ranks.name': '1-3 words', 'ranks.insignia': '3-10 words, what shows it on clothing', 'ranks.duties': '1 sentence' },
   uniform: { summary: '1-2 sentences', description: '2-3 sentences, garments from head to shoes', accessories: '2-12 words', insignia: '3-12 words', materials: '2-6 words', palette: '2-5 colors', ranks: '0-4 items, empty when every rank wears it' },
+  power: { rank: '1-2 words', counters: '2-8 words', stages: '0-4 items, weakest first', 'stages.name': '1-4 words', 'stages.description': '1 sentence', 'stages.visual': '3-10 words' },
+  creature: { speech: '1-4 words', weakness: '2-8 words', size: '1-5 words', abilities: '1-4 items', 'abilities.name': '1-4 words', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-8 words' },
   item: { materials: '2-6 words', size: '1-4 words', 'abilities.name': '1-4 words', 'abilities.limits': '3-10 words' },
   lore: { topic: '1-3 words', body: '1-3 paragraphs' },
 };
@@ -258,7 +327,8 @@ const LEN_DEFAULT = { text: 'short phrase, under 10 words', long: '2-4 sentences
 // key: field key, or "list.sub" for a field inside a list item.
 export const lenOf = (type, key, f) => LEN[type]?.[key] || LEN_DEFAULT[f?.t] || '';
 
-export const CANON = ['world', 'location', 'character', 'faction', 'uniform', 'item', 'lore'];
+export const CANON = ['world', 'location', 'character', 'faction', 'uniform', 'power', 'creature', 'item', 'lore'];
+export const CODEX = ['faction', 'uniform', 'power', 'item', 'creature', 'lore'];
 export const PRODUCTION = { chapter: 'Manga chapter', episode: 'Anime episode' };
 
 export const fieldsOf = (type) => (TYPES[type]?.sections || []).flatMap((s) => s.fields);

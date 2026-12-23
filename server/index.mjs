@@ -8,6 +8,8 @@ import { Series, Entities, Assets, Settings, Secrets, Chats, Usage, VAULT, EXPOR
 import { writeProfile } from './ai/profile.mjs';
 import { writeCast } from './ai/cast.mjs';
 import { finishDressed } from './ai/dress.mjs';
+import { drawEmblem } from './ai/emblems.mjs';
+import { research } from './ai/research.mjs';
 import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
@@ -137,7 +139,7 @@ on('POST', '/api/series/:id/attach', ({ b }) => (attach(b, b.asset), { ok: true 
 on('POST', '/api/series/:id/world/plan', ({ p, b }) => planWorld(p.id, b));
 // --- Background AI tasks. Every slow AI call runs through the queue so pages never wait on it.
 const WORK = {
-  image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); let r = await generateFor(sid, b, x.signal); if (b.frame) { r = await director.looked(sid, b, 'image', r, x.signal); spend(b.id, r.cost); } return r; } },
+  image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Emblem') return drawEmblem(sid, b, x.signal); if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); let r = await generateFor(sid, b, x.signal); if (b.frame) { r = await director.looked(sid, b, 'image', r, x.signal); spend(b.id, r.cost); } return r; } },
   plate: { lane: 'image', run: async (sid, b, x) => { const r = await drawPlate(sid, b, x.signal); spend(b.id, r.cost); return r; } },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
@@ -166,6 +168,7 @@ const WORK = {
   text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
+  research: { lane: 'text', run: (sid, b, x) => research(sid, b, x) },
   dress: { lane: 'text', run: (sid, b, x) => finishDressed(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
@@ -185,7 +188,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Narrator', voicebox: 'Narrator setup', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Narrator', voicebox: 'Narrator setup', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -196,8 +199,9 @@ function labelOf(kind, a) {
     const what = a.kind === 'section' ? (String(a.section).includes('+') ? 'Profile' : TYPES[e.type]?.sections.find((s) => s.id === a.section)?.label) : { script: 'Script', pages: 'Storyboard', scenes: 'Shots' }[a.kind];
     if (what) return `${what} · ${e.name}`;
   }
+  if (kind === 'research') return `Web research · ${a.ids?.length === 1 ? Entities.get(a.ids[0])?.name || '' : `${a.ids?.length || 0} entries`}`;
   if (kind === 'plan') return a.type === 'episode' ? 'Episode plan' : 'Chapter plan';
-  const what = kind === 'image' && a.slot ? (a.slot === 'Sheet' ? 'Model sheet' : `${a.slot} view`) : kind === 'sound' && a.label ? a.label : KIND[kind];
+  const what = kind === 'image' && a.slot ? (a.slot === 'Sheet' ? 'Model sheet' : a.slot === 'Emblem' ? 'Emblem' : `${a.slot} view`) : kind === 'sound' && a.label ? a.label : KIND[kind];
   return `${what}${e ? ` · ${e.name}${where}` : ''}`;
 }
 on('POST', '/api/series/:id/jobs', ({ p, b }) => {

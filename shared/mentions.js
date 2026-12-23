@@ -13,6 +13,8 @@ export const COMMANDS = [
   { id: 'uniform', label: 'Uniform', type: 'uniform', alias: ['dress', 'costume', 'clothes'] },
   { id: 'location', label: 'Location', type: 'location', alias: ['place', 'where', 'region'] },
   { id: 'faction', label: 'Affiliation', type: 'faction', alias: ['faction', 'clan', 'group', 'team'] },
+  { id: 'power', label: 'Power', type: 'power', alias: ['technique', 'jutsu', 'magic', 'bloodline'] },
+  { id: 'creature', label: 'Creature', type: 'creature', alias: ['beast', 'monster', 'animal', 'summon'] },
   { id: 'world', label: 'World', type: 'world' },
   { id: 'lore', label: 'Lore', type: 'lore', alias: ['history', 'myth'] },
 ];

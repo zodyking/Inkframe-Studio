@@ -723,3 +723,18 @@ button.link-t { background: none; border: 0; padding: 0; text-align: left; curso
 .kin-r.off > :not(label) { opacity: .45; }
 @media (max-width: 700px) { .tr { grid-template-columns: 1fr auto; } .tr-b { grid-column: 1/-1; grid-row: 2; } }
 .modal:not(.wide) .fit { width: 112px; } .modal:not(.wide) .fit-pic, .modal:not(.wide) .fit-pic img { height: 104px; }
+
+/* Emblems: whole and uncropped wherever a record shows its picture */
+.ecard .art.crested img { object-fit: contain; object-position: center; padding: 18px; box-sizing: border-box; min-height: 0; }
+.rec-h .portrait.crested img { object-fit: contain; padding: 8px; box-sizing: border-box; }
+.infobox .pic.crested { aspect-ratio: 4/3; display: grid; place-items: center; }
+.infobox .pic.crested img { object-fit: contain; padding: 22px; box-sizing: border-box; min-height: 0; }
+.crest { display: flex; gap: 14px; align-items: center; }
+.crest-pic { position: relative; width: 148px; height: 148px; flex: none; border: 1px solid var(--line); border-radius: var(--r); display: grid; place-items: center; overflow: hidden; }
+.crest-pic img { width: 100%; height: 100%; object-fit: contain; padding: 10px; box-sizing: border-box; cursor: zoom-in; }
+.crest-pic .busy { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+.crest.drag .crest-pic { border-color: var(--acc2); }
+.crest .col { align-items: flex-start; gap: 6px; }
+.rs-list { max-height: 220px; overflow: auto; gap: 6px; }
+html[data-theme=dark] :is(.ecard .art.crested, .infobox .pic.crested, .rec-h .portrait.crested) { background: #dfe3e2 !important; }
+html[data-theme=dark] .crest-pic.checker { background-color: #e8ebea; background-image: conic-gradient(#d3d8d6 25%, transparent 0 50%, #d3d8d6 0 75%, transparent 0); }

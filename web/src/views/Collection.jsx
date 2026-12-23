@@ -8,6 +8,8 @@ import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
+import { ResearchButton, ResearchBars } from '../ui/Research.jsx';
+import { crestOf } from '@shared/emblem.js';
 import { TypeIcon } from '../ui/icons.jsx';
 import { portraitOf } from './Record.jsx';
 import { viewFor } from '../ui/fields.jsx';
@@ -40,14 +42,16 @@ export default function Collection({ types, title }) {
     <div className="page">
       <div className="page-h">
         <h1>{title || T.plural}</h1>
-        {types.length > 1 && <div className="seg">{types.map((t) => <button key={t} className={t === type ? 'on' : ''} onClick={() => { setType(t); setFilter(''); }}><TypeIcon type={t} size={14} />{TYPES[t].plural}</button>)}</div>}
+        {types.length > 1 && <div className="seg">{types.map((t) => <button key={t} className={t === type ? 'on' : ''} onClick={() => { setType(t); setFilter(''); }}>{TYPES[t].plural}</button>)}</div>}
         <span className="sp" />
-        <div className="row" style={{ position: 'relative' }}><Search size={15} style={{ position: 'absolute', left: 10 }} className="mute" /><input className="inp" style={{ paddingLeft: 32, width: 220 }} placeholder={`Search ${T.plural.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="row" style={{ position: 'relative' }}><Search size={15} style={{ position: 'absolute', left: 10 }} className="mute" /><input className="inp" style={{ paddingLeft: 32, width: types.length > 1 ? 180 : 220 }} placeholder={`Search ${T.plural.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         {!wide && ai && <button className="btn" onClick={() => setSeveral(true)}><Users size={16} />Create several</button>}
+        {wide && <ResearchButton key={type} list={all} />}
         <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button>
       </div>
       {!wide && all.length > 0 && <CastLineup chars={all} onOpen={(id) => nav(viewFor(type), id)} />}
       {casting.map((j) => <div key={j.id} className="todo-bar"><Spinner /><span className="dim small">Creating characters{j.note ? ` · ${j.note}` : ''}</span><JobBar job={j} /><button className="btn ghost sm" onClick={() => jobs.cancel(j.id)}>Stop</button></div>)}
+      {wide && <ResearchBars />}
       {!wide && <WaitingBars chars={all} />}
       {facets.length > 1 && <div className="row wrap" style={{ marginBottom: 16 }}>
         <span className={'chip click' + (!filter ? ' acc' : '')} onClick={() => setFilter('')}>All {all.length}</span>
@@ -59,7 +63,7 @@ export default function Collection({ types, title }) {
         <div className="cards" style={wide ? { gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))' } : null}>
           {list.map((e) => { const p = portraitOf(e); return (
             <div key={e.id} className="ecard" onClick={() => nav(viewFor(type), e.id)}>
-              <div className={'art' + (wide ? ' wide' : '')} style={!p && signatureHex(e.data) ? { background: `color-mix(in srgb, ${signatureHex(e.data)} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
+              <div className={'art' + (wide ? ' wide' : '') + (crestOf(e) ? ' crested' : '')} style={(!p || crestOf(e)) && signatureHex(e.data) ? { background: `color-mix(in srgb, ${signatureHex(e.data)} 45%, var(--art))` } : null}>{p ? <img src={assetUrl(p)} alt="" loading="lazy" /> : <span className="initial">{e.name[0]}</span>}</div>
               <div className="meta"><b>{e.name}</b><span>{type === 'uniform' ? wornBy(e, ents) : [e.data.epithet, e.data.role || e.data.kind || e.data.category].filter(Boolean).join(' · ') || T.label}</span></div>
             </div>); })}
           <div className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>

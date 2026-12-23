@@ -1,7 +1,7 @@
 // The studio's workflow in one place: what the steps are, how far along each one is,
 // and what to do next. The sidebar, home page, lists and step bars all read from here,
 // so changing a step means changing it once.
-import { STAGES } from './schema.js';
+import { STAGES, CODEX } from './schema.js';
 import { hasStory, hasSummary } from './story.js';
 import { stageState, planJobs, boardOf } from './director.js';
 
@@ -76,7 +76,7 @@ export function seriesSteps(series, byType) {
   const story = [d.logline, d.genre?.length || d.tone, d.artStyle, hasStory(series)].filter(Boolean).length;
   const cast = of('character'), drawn = cast.filter(hasArt).length;
   const places = of('location').length, worlds = of('world').length;
-  const codex = of('faction').length + of('uniform').length + of('item').length + of('lore').length;
+  const codex = CODEX.reduce((n, t) => n + of(t).length, 0);
   const units = (type, one) => {
     const list = of(type), done = list.filter(isFinished).length;
     const parts = list.reduce((a, e) => a + unitSteps(e).filter((s) => s.status === 'approved').length / (STAGES.length + 1), 0);

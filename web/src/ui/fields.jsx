@@ -16,6 +16,7 @@ import { RankField, OutfitSelect, hasChoice } from '../views/Uniforms.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { JobBar } from './Tasks.jsx';
 import { FieldAi } from './Draft.jsx';
+import { Crest } from './Research.jsx';
 import { RelationsField } from './Relations.jsx';
 
 const autoSay = (e) => (e.data.sayAuto?.name === e.name ? e.data.sayAuto.text : pronounce(e.name)?.text) || '—';
@@ -23,7 +24,7 @@ const uid = () => Math.random().toString(36).slice(2, 12);
 
 export function Field({ f, value, onChange, entity, compact }) {
   const body = <FieldInput f={f} value={value} onChange={onChange} entity={entity} />;
-  if (f.t === 'list' || (f.t === 'images' && !compact && !f.source)) return body;
+  if (f.t === 'list' || (f.t === 'images' && !compact && !f.source && !f.emblem)) return body;
   return <div className="fld"><div className="f-h"><label className="f">{f.label}</label><FieldAi f={f} entity={entity} value={value} /></div>{body}</div>;
 }
 
@@ -39,7 +40,7 @@ export function FieldInput({ f, value, onChange, entity, part }) {
     case 'refs': return <RefField type={f.ref} multi value={value || []} onChange={onChange} exclude={entity?.id} />;
     case 'colors': return f.parts ? <PartColors value={value || []} onChange={onChange} entity={entity} /> : <Colors value={value || []} onChange={onChange} />;
     case 'list': return f.k === 'relations' && entity ? <RelationsField value={value || []} onChange={onChange} entity={entity} /> : <ListField f={f} value={value || []} onChange={onChange} entity={entity} />;
-    case 'images': return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
+    case 'images': if (f.emblem && entity) return <Crest value={value} onChange={onChange} entity={entity} />; return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
     case 'unlock': return <Unlock value={value || {}} onChange={onChange} />;
     default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} onBlur={f.measure && ((e) => { const v = f.measure(e.target.value); if (v !== e.target.value) onChange(v); })} placeholder={f.auto === 'say' && entity ? autoSay(entity) : '—'} />;
   }

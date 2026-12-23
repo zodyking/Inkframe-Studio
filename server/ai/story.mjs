@@ -41,11 +41,12 @@ const placesOf = (g) => Object.fromEntries(Object.entries(g).filter(([, e]) => e
 // What a chapter or episode leaves different for each character: the next writer starts from here.
 const changesIn = (all, v) => (Array.isArray(v) ? v : []).map((x) => ({ who: byName(all, 'character', x?.name), text: text(x?.now).slice(0, 200) })).filter((x) => x.who && x.text).map((x) => ({ id: uid(), ...x }));
 
+const STAGE = ['world', 'faction', 'power', 'creature'];
 // The whole story, beginning to end, split into arcs. Blank premise fields are filled in too.
 export async function writeStory(sid, { instruction = '', revise, signal } = {}) {
   const { series, all, g } = load(sid), d = series.data || {};
   const told = inOrder(all.filter((e) => ['chapter', 'episode'].includes(e.type) && gist(e)));
-  const worlds = all.filter((e) => e.type === 'world' || e.type === 'faction').slice(0, 12).map((e) => `${e.name}: ${text(e.data.summary)}${e.data.powerSystem ? ` Power system: ${e.data.powerSystem}` : ''}`).join('\n');
+  const worlds = all.filter((e) => ['world', 'faction', 'power', 'creature'].includes(e.type)).sort((a, b) => STAGE.indexOf(a.type) - STAGE.indexOf(b.type)).slice(0, 18).map((e) => `${e.name}: ${text(e.data.summary)}${e.data.powerSystem ? ` Power system: ${e.data.powerSystem}` : ''}`).join('\n');
   const blank = [!d.logline && '"logline":"one sentence"', !d.genre?.length && '"genre":["2-4 items"]', !d.tone && '"tone":"2-6 words"'].filter(Boolean);
   const cur = d.story || arcsOf(series).length, people = all.some((e) => e.type === 'character');
   const grow = instruction.trim() ? '' : ` ${EXPAND_RULE} Turn notes and fragments into finished prose.`;

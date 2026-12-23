@@ -24,6 +24,7 @@ export const TASKS = {
   check: { label: 'Checking pictures and clips', cap: 'text', group: 'Images', sub: 'Production' },
   spot: { label: 'Music and sound spotting', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   records: { label: 'Character and wiki fill', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
+  research: { label: 'Web research', cap: 'text', like: 'records', group: 'Writing', sub: 'Records' },
   worldplan: { label: 'World builder', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
   names: { label: 'Name ideas', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
   say: { label: 'Pronunciation', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
@@ -217,6 +218,15 @@ async function openrouterChat(p, key, model, { system, messages, tools, json, si
     toolCalls: (msg.tool_calls || []).map((t) => ({ id: t.id, name: t.function.name, args: safeJSON(t.function.arguments) })),
     usage: { tin: r.usage?.prompt_tokens, tout: r.usage?.completion_tokens, cost: r.usage?.cost },
   };
+}
+
+// Search through OpenRouter, for when the free engines turn the app away. Empty when it is not connected.
+export async function webSearch(query, signal) {
+  const rt = await route('quick'); if (rt?.provider !== 'openrouter') return [];
+  const r = await jfetch(`${cfg('openrouter').base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(keyOf('openrouter')), 'X-Title': 'Inkframe Studio' },
+    body: JSON.stringify({ model: rt.model, max_tokens: 300, usage: { include: true }, plugins: [{ id: 'web', engine: 'parallel', mode: 'turbo', max_results: 6 }], messages: [{ role: 'user', content: query }] }) });
+  Usage.log({ task: 'research', provider: 'openrouter', model: rt.model, tin: r.usage?.prompt_tokens, tout: r.usage?.completion_tokens, cost: r.usage?.cost });
+  return (r.choices?.[0]?.message?.annotations || []).map((x) => x.url_citation).filter((x) => x?.url).map((x) => ({ title: x.title || x.url, url: x.url, text: x.content || '' }));
 }
 
 // ChatGPT sign-in has no native tool calling: tools are described in the prompt and
