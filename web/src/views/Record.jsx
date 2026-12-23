@@ -214,6 +214,13 @@ function useAppearances(id) {
   }, [byType, ents, id]);
 }
 
+// What each chapter and episode left different for a character, in story order.
+function useJourney(id, pt) {
+  const { byType } = useStudio();
+  return useMemo(() => [['chapter', 'manga', 'Ch.'], ['episode', 'anime', 'Ep.']].filter(([, track]) => !pt || pt.track === track).flatMap(([type, , w]) => [...(byType[type] || [])].sort((a, b) => (+a.data.number || 0) - (+b.data.number || 0))
+    .filter((e) => !pt || (+e.data.number || 0) <= pt.at).flatMap((e) => (e.data.changes || []).filter((c) => c.who === id && c.text).map((c) => ({ id: e.id + c.id, unit: e.id, at: `${w} ${e.data.number}`, text: c.text })))), [byType, id, pt?.track, pt?.at]);
+}
+
 // Short fields that sit in the side panel instead of the article.
 const CHAR_INFO = ['aliases', 'role', 'species', 'gender', 'age', 'birthday', 'status', 'origin', 'affiliation', 'occupation', 'height'];
 const SHORT = ['text', 'select', 'ref', 'refs', 'tags', 'num'];
@@ -310,7 +317,7 @@ function Wiki({ e, onEdit }) {
   const { byType, ents, series } = useStudio();
   const T = TYPES[e.type];
   const d = e.type === 'character' ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
-  const app = useAppearances(e.id);
+  const app = useAppearances(e.id), journey = useJourney(e.id, pt);
   const shown = (list) => (list || []).filter((x) => revealed(x.unlock, pt));
   const order = fieldsOf(e.type).find((f) => f.k === 'views')?.slots || [];
   const views = (d.views || []).filter((v) => v.slot !== 'Sheet').sort((a, b) => (order.indexOf(a.slot) + 1 || 99) - (order.indexOf(b.slot) + 1 || 99));
@@ -333,7 +340,7 @@ function Wiki({ e, onEdit }) {
 
   return (
     <div className="wiki">
-      <PrintSheet e={e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} />
+      <PrintSheet e={e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} journey={journey} />
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
         {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
@@ -374,6 +381,7 @@ function Wiki({ e, onEdit }) {
         {isChar && <GearWiki e={e} />}
         {e.type === 'item' && <Wielders id={e.id} />}
         {e.type === 'lore' && d.param && <Holders e={e} />}
+        {isChar && journey.length > 0 && <section className="wsec"><h2>Story so far</h2><ul className="bul">{journey.map((x) => <li key={x.id}><b>{x.at}</b> <Linked text={x.text} /></li>)}</ul></section>}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="wsec"><h2>Appearances</h2>
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
           {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</section>}

@@ -6,6 +6,7 @@ import { planOf, pickSeconds, usd } from '../../shared/budget.js';
 import { gridGroups, motionPrompt } from '../../shared/shots.js';
 import { chat, safeJSON, video, sound } from './providers.mjs';
 import { speak } from './voicebox.mjs';
+import { extraLabel } from '../../shared/filler.js';
 import { narratorOf } from '../../shared/narrator.js';
 import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
 import { mentionContext } from '../../shared/mentions.js';
@@ -21,7 +22,7 @@ export async function spot(sid, { id, instruction = '', signal }) {
   const e = Entities.get(id), series = Series.get(sid);
   if (!e || e.type !== 'episode') throw new Error('Open an episode');
   const n = names(sid), tl = timeline(e), fmt = formatOf('anime', e.data.format);
-  const sheet = tl.shots.map((s) => `${s.path} @${s.start.toFixed(1)}s ${s.dur}s | ${s.f.shot || ''} ${s.f.move || ''} | ${s.f.action || ''}${(s.f.dialogue || []).map((d) => ` | ${n[d.speaker] || ''}: "${d.text}"`).join('')}`).join('\n');
+  const sheet = tl.shots.map((s) => `${s.path} @${s.start.toFixed(1)}s ${s.dur}s | ${s.f.shot || ''} ${s.f.move || ''} | ${s.f.action || ''}${(s.f.dialogue || []).map((d) => ` | ${n[d.speaker] || extraLabel(d.speaker)}: "${d.text}"`).join('')}`).join('\n');
   const scenes = (e.data.scenes || []).map((s, i) => `Scene ${i}: ${n[s.location] || ''} ${s.time || ''} — ${s.summary || ''} (${s.mood || ''})`).join('\n');
   const system = `You are the sound director and music supervisor of an anime. Series: ${series.name}. ${series.data?.logline || ''} Tone: ${series.data?.tone || ''}. Delivery: ${fmt.label}.
 Spot the episode: score cues that follow the emotional arc (not wall-to-wall; leave silence where it hits harder), ambience beds per location, and sound effects on specific shots. Music prompts are production-ready style descriptions for an AI music model: genre, instrumentation, tempo (bpm), mood, arc; no artist names. SFX prompts are concrete and short.${fmt.picture === 'key' ? ' Also list the shots that most need real animation (action, emotional peaks) as key shots — at most a quarter of all shots' + (planOf(e).speech ? '. Shots with character dialogue are animated anyway, so leave them out.' : '.') : ''}

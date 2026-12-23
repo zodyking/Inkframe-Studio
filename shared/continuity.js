@@ -5,6 +5,7 @@ import { entityFacts, framePrompt } from './compile.js';
 import { heightCm } from './height.js';
 import { guessCm } from './lineup.js';
 import { hasArt } from './workflow.js';
+import { extraLabel, extrasOf } from './filler.js';
 import { reviewScene } from './grammar.js';
 import { flagged, allow } from './takes.js';
 import { cameraFor, defaultMarks, lensWords, lightWords, blockingWords, effectsOf, sides, mirrored, norm } from './stage.js';
@@ -77,7 +78,7 @@ export const OPENING = 'This is the opening frame of a moving shot: draw the ins
 // Somebody talks and the mouth stays out of sight.
 export function awayWords(g, f) {
   if (!f.off) return '';
-  const who = (f.dialogue || []).find((d) => d.speaker && d.text)?.speaker, name = g[who]?.name;
+  const who = (f.dialogue || []).find((d) => d.speaker && d.text)?.speaker, name = g[who]?.name || (extraLabel(who) && `The ${extraLabel(who)}`);
   if (!name) return 'Every mouth is closed or out of sight';
   if (!(f.cast || []).some((c) => c.id === who)) return `${name} is speaking from outside the frame and is not drawn. Everyone shown is listening, mouths closed`;
   return `${name} is seen from behind or turned away, mouth hidden from the camera${f.cast.length > 1 ? '. Everyone else is listening, mouths closed' : ''}`;

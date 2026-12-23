@@ -80,6 +80,7 @@ export const TYPES = {
         { k: 'age', label: 'Age', t: 'text', story: 1, visual: 1, voice: 1 },
         { k: 'birthday', label: 'Birthday', t: 'text' },
         { k: 'status', label: 'Status', t: 'select', story: 1, opts: ['Alive', 'Deceased', 'Unknown', 'Sealed'] },
+        { k: 'entrance', label: 'Enters the story', t: 'unlock', manual: 1 }, // stays out of every chapter before it, see casting.js
         { k: 'origin', label: 'Origin', t: 'ref', ref: 'location', story: 1 },
         { k: 'affiliation', label: 'Affiliation', t: 'refs', ref: 'faction', story: 1, create: 1 },
         { k: 'occupation', label: 'Occupation', t: 'text', story: 1 },
@@ -382,6 +383,8 @@ export function normalizeData(type, data) {
     if ('hook' in out) out.hook = str(out.hook);
     if ('moments' in out) out.moments = (typeof out.moments === 'string' ? out.moments.split('\n') : arr(out.moments)).map((m) => str(m?.text ?? m));
     if ('cast' in out) out.cast = arr(out.cast).map(idOf).filter(Boolean);
+    // What it leaves different for each character: [{ id, who, text }]
+    if ('changes' in out) out.changes = arr(out.changes).filter((c) => c && typeof c === 'object').map((c) => ({ id: c.id || nid(), who: idOf(c.who), text: str(c.text) }));
     return out;
   }
   const fields = fieldsOf(type);

@@ -11,7 +11,7 @@ import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
 const SHORT = ['text', 'select', 'ref', 'refs', 'num'];
 
-export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app }) {
+export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app, journey = [] }) {
   const { series, ents } = useStudio();
   const T = TYPES[e.type], isChar = e.type === 'character';
   const d = isChar ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
@@ -73,6 +73,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
         {e.type === 'faction' && <div className="ps-extra"><Members id={e.id} /></div>}
         {e.type === 'item' && <div className="ps-extra"><Wielders id={e.id} /></div>}
         {e.type === 'lore' && d.param && <div className="ps-extra"><Holders e={e} /></div>}
+        {isChar && journey.length > 0 && <section className="ps-sec"><H>Story so far</H><ul className="bul">{journey.map((x) => <li key={x.id}><b>{x.at}</b> {x.text}</li>)}</ul></section>}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="ps-sec">
           <H>Appearances</H>
           <div className="ps-apps">

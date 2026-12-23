@@ -7,6 +7,7 @@ import { paramFacts, paramText } from './params.js';
 import { relationText, partnerOf } from './relations.js';
 import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uniforms.js';
 import { traitFacts } from './kin.js';
+import { extraLines, extraLabel } from './filler.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -166,7 +167,7 @@ const letteringOf = (g, frame) => (frame.dialogue || []).filter((d) => d.text?.t
   const text = `"${d.text.trim().replace(/\s+/g, ' ').replace(/["“”]/g, "'")}"`;
   if (d.kind === 'sfx') return `Sound effect lettering: ${text}`;
   if (d.kind === 'caption') return `Caption box: ${text}`;
-  return `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : ''}: ${text}`;
+  return `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : extraLabel(d.speaker) ? ` from the ${extraLabel(d.speaker)}` : ''}: ${text}`;
 });
 const letteringLines = (said) => said.length
   ? [...said, 'Draw this lettering into the art in reading order, spelled exactly as written, nothing else written', 'Keep balloons and boxes small, whole and inside the frame, over empty background, never covering faces, hands or the main action']
@@ -202,6 +203,7 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color, 
     frame.action,
     ...staging,
     ...castVisual(g, dressed(g, frame, point), point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
+    ...extraLines(frame, point?.at),
     loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
     frame.mood ? `Mood: ${frame.mood}` : '',
     named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',

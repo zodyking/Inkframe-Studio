@@ -2,6 +2,7 @@ import { Component, Fragment, useEffect, useLayoutEffect, useRef, useState, useC
 import { createPortal } from 'react-dom';
 import { X, Check, Sun, Moon, Plus } from 'lucide-react';
 import { assetUrl } from '../lib/api.js';
+import { isExtra, speakerName } from '@shared/filler.js';
 import { useStudio } from '../lib/store.jsx';
 
 export function Modal({ title, onClose, children, footer, wide, icon }) {
@@ -63,7 +64,7 @@ export function Img({ id, alt = '', ...p }) { return id ? <img src={assetUrl(id)
 export const Spinner = () => <div className="spin" />;
 
 // Searchable picker
-export function Picker({ anchor, onClose, items, onPick, placeholder, selected = [], onCreate, multi, width = 260, limit = 60 }) {
+export function Picker({ anchor, onClose, items, onPick, placeholder, selected = [], onCreate, createLabel = (t) => `Create “${t}”`, multi, width = 260, limit = 60 }) {
   const [q, setQ] = useState('');
   const [hi, setHi] = useState(0);
   const t = q.trim();
@@ -83,11 +84,14 @@ export function Picker({ anchor, onClose, items, onPick, placeholder, selected =
           {i.icon}<span style={{ flex: 1 }}>{i.label}</span>{i.hint && <span className="mute small">{i.hint}</span>}{selected.includes(i.id) && <Check size={14} />}
         </button>
       </Fragment>))}
-      {canCreate && <button className={hi === list.length ? 'hi' : ''} onMouseEnter={() => setHi(list.length)} onClick={make}><Plus size={14} /><span style={{ flex: 1 }}>Create “{t}”</span></button>}
+      {canCreate && <button className={hi === list.length ? 'hi' : ''} onMouseEnter={() => setHi(list.length)} onClick={make}><Plus size={14} /><span style={{ flex: 1 }}>{createLabel(t)}</span></button>}
       {!n && <div className="mute small" style={{ padding: 10 }}>{onCreate ? 'Type a name' : 'Nothing here yet'}</div>}
     </Menu>
   );
 }
+
+// A line said by somebody without a record, in a speaker list.
+export const ExtraOption = ({ v }) => <option value={isExtra(v) ? v : 'extra:bystander'}>{isExtra(v) ? speakerName(null, v) : 'Bystander'}</option>;
 
 export function Confirm({ title, body, ok = 'Delete', onOk, onClose }) {
   return <Modal title={title} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" onClick={() => { onOk(); onClose(); }}>{ok}</button></>}><p className="dim" style={{ margin: 0 }}>{body}</p></Modal>;

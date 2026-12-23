@@ -15,11 +15,12 @@ import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Media, drawFrame, audioItems, syncClips, exportVideo, exportStill } from '../lib/render.js';
 import { Mixer, soundInfo, useSound } from '../lib/sound.js';
+import { speakerName } from '@shared/filler.js';
 import { settle, peopleIn, plateOf } from '@shared/continuity.js';
 import { onArt } from '../lib/stage.js';
 import { probe, usePoster } from '../lib/media.js';
 import { SmartText } from '../ui/SmartText.jsx';
-import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
+import { ExtraOption, Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { useCut, typing, lastShot } from '../lib/cut.js';
 import { CueInspector } from './Pipeline.jsx';
@@ -441,7 +442,7 @@ function Timeline({ e, tl, clock, setPlaying, sel, select, run, mix, cfg, ents, 
               {tl.lines.map((l) => { const shot = tl.shots.find((s) => s.path === l.path); const col = speakerColor(cfg, l.d.speaker, ents, l.d.color); return (
                 <div key={l.path + '.' + l.line} className={'tlx-clip vo' + (l.d.audio ? ' done' : '') + (l.over ? ' over' : '') + (isSel('line', shot?.id, l.line) ? ' sel' : '')} style={{ left: (ghost?.key === l.shot + l.line ? ghost.start : l.start) * P, width: Math.max(4, l.dur * P - 2), '--c': col }}
                   onPointerDown={(ev) => dragLine(ev, l)} onDoubleClick={() => clock.set(l.start)} title={l.d.text}>
-                  <b>{ents[l.d.speaker]?.name || ''}</b> {l.d.text}
+                  <b>{speakerName(ents, l.d.speaker)}</b> {l.d.text}
                 </div>); })}
             </div>
             {['music', 'ambience', 'sfx'].map((k, i) => (
@@ -530,7 +531,7 @@ function CutScript({ e, tl, t, cfg, sel, select, run }) {
                 {(f.dialogue || []).map((d, k) => { const ln = tl.lines.find((l) => l.path === s.path && l.line === k); const col = speakerColor(cfg, d.speaker, ents, d.color); return (
                   <div key={d.id || k} className={'cs-line' + (curLine && curLine.path === s.path && curLine.line === k ? ' live' : '') + (sel?.kind === 'line' && sel.id === s.id && sel.line === k ? ' sel' : '')}>
                     <select className="cs-spk" style={{ color: col }} value={d.speaker || ''} onChange={(ev) => run([{ op: 'set_line', shot: s.id, line: k, set: { speaker: ev.target.value } }])} onFocus={() => select({ kind: 'line', id: s.id, line: k })}>
-                      <option value="">—</option>{chars.map((c) => <option key={c.id} value={c.id}>{c.name.toUpperCase()}</option>)}
+                      <option value="">—</option>{chars.map((c) => <option key={c.id} value={c.id}>{c.name.toUpperCase()}</option>)}<ExtraOption v={d.speaker} />
                     </select>
                     {d.direction && <span className="cs-dir">({d.direction})</span>}
                     <SmartText className="ta bare cs-text" value={d.text || ''} placeholder="Line" onFocus={() => select({ kind: 'line', id: s.id, line: k }, ln?.start)} onChange={(v) => run([{ op: 'set_line', shot: s.id, line: k, set: { text: v } }])} />
@@ -549,7 +550,7 @@ function cutText(e, ents) {
   const out = [`EPISODE ${e.data.number}: ${e.name.toUpperCase()}`, ''];
   (e.data.scenes || []).forEach((s, i) => {
     out.push(`${i + 1}. ${(ents[s.location]?.name || 'LOCATION').toUpperCase()}${s.time ? ' — ' + s.time.toUpperCase() : ''}`, s.summary || '', '');
-    s.shots.forEach((f) => { out.push(`  [${[f.shot, f.angle, f.move].filter(Boolean).join(', ')} · ${f.duration || 3}s] ${f.action || ''}`); (f.dialogue || []).forEach((d) => out.push(`      ${(ents[d.speaker]?.name || '').toUpperCase()}${d.direction ? ` (${d.direction})` : ''}: ${d.text}`)); });
+    s.shots.forEach((f) => { out.push(`  [${[f.shot, f.angle, f.move].filter(Boolean).join(', ')} · ${f.duration || 3}s] ${f.action || ''}`); (f.dialogue || []).forEach((d) => out.push(`      ${speakerName(ents, d.speaker).toUpperCase()}${d.direction ? ` (${d.direction})` : ''}: ${d.text}`)); });
     out.push('');
   });
   return out.join('\n');
@@ -706,7 +707,7 @@ function LineCard({ e, f, k, line, cfg, run }) {
   const col = speakerColor(cfg, line.speaker, ents, line.color);
   return (
     <div className="card pad line-card" style={{ '--c': col }}>
-      <div className="row"><select className="sel" value={line.speaker || ''} onChange={(ev) => set({ speaker: ev.target.value })} style={{ color: line.speaker ? col : undefined, fontWeight: 700 }}><option value="">Narrator</option>{(byType.character || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+      <div className="row"><select className="sel" value={line.speaker || ''} onChange={(ev) => set({ speaker: ev.target.value })} style={{ color: line.speaker ? col : undefined, fontWeight: 700 }}><option value="">Narrator</option>{(byType.character || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<ExtraOption v={line.speaker} /></select>
         <input type="color" value={col} onChange={(ev) => set({ color: ev.target.value })} title="Caption color" />
         {line.color && <button className="btn ghost sm" onClick={() => set({ color: undefined })}>Auto</button>}</div>
       <SmartText value={line.text || ''} onChange={(v) => set({ text: v })} placeholder="Line" autoFocus />
