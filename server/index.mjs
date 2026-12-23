@@ -22,6 +22,7 @@ import { textSpec } from '../shared/expand.js';
 import { TYPES, fieldOf } from '../shared/schema.js';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
+import { pitchSeries } from './ai/pitch.mjs';
 import { readMap, readPrompt, parseRead, writePlaces, drawPlaces } from './ai/atlas.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
@@ -41,7 +42,7 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 const WEB = join(ROOT, '..', 'web', 'dist');
 const TOKEN = process.env.INKFRAME_TOKEN || randomBytes(24).toString('base64url');
 const PORT = Number(process.env.PORT || 0) || (process.env.INKFRAME_DESKTOP ? 0 : 8797);
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg', '.json': 'application/json' };
 
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
 const fail = (res, e) => send(res, e.status && e.status < 600 ? (e.status >= 500 ? 502 : e.status === 401 ? 424 : e.status) : e.code === 'no_provider' ? 412 : 500, { error: e.message, code: e.code, why: e.why });
@@ -229,6 +230,7 @@ const WORK = {
   } },
   draft: { lane: 'text', run: (sid, b, x) => draft(sid, { ...b, signal: x.signal, onStep: (st) => x.step({ ...st, current: st.done < st.total ? 'part' : '', itemStarted: Date.now() }) }) },
   story: { lane: 'text', run: (sid, b, x) => writeStory(sid, { ...b, signal: x.signal }) },
+  pitch: { lane: 'text', run: (sid, b, x) => pitchSeries(sid, { ...b, signal: x.signal }) },
   plan: { lane: 'text', run: (sid, b, x) => planUnits(sid, { ...b, signal: x.signal }) },
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
   text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
@@ -257,7 +259,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', pitch: 'Ideas', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -279,7 +281,7 @@ on('POST', '/api/series/:id/jobs', ({ p, b }) => {
   // Asking again for work already waiting or running returns that task instead of a duplicate.
   const same = Jobs.list().find((j) => j.sid === p.id && j.kind === b.kind && ['queued', 'running'].includes(j.state) && j.key === JSON.stringify(args) && j.keep === !!b.keep);
   if (same) return same;
-  return Jobs.submit({ sid: p.id, kind: b.kind, lane: w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot, place: args.place } : null }, (ctx) => w.run(p.id, args, ctx));
+  return Jobs.submit({ sid: p.id, kind: b.kind, lane: b.front && w.lane === 'text' ? 'front' : w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot, place: args.place } : null }, (ctx) => w.run(p.id, args, ctx));
 });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });

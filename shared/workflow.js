@@ -3,6 +3,7 @@
 // so changing a step means changing it once.
 import { STAGES, CODEX } from './schema.js';
 import { hasStory, hasSummary } from './story.js';
+import { inWizard } from './wizard.js';
 import { stageState, planJobs, boardOf, frames } from './director.js';
 import { staleSlots } from './style.js';
 
@@ -111,6 +112,7 @@ export function nextUp(series, byType) {
   const begun = (e) => boardOf(e).length > 0 || (e.data.script?.scenes || []).length > 0;
   const fresh = (t) => open(t).filter((e) => !begun(e)).sort((a, b) => (a.data.number ?? 0) - (b.data.number ?? 0)).slice(0, 1);
   const units = [...[...open('chapter'), ...open('episode')].filter(begun).sort((a, b) => b.updated - a.updated), ...fresh('chapter'), ...fresh('episode')];
+  if (inWizard(series)) out.push({ label: 'Finish setting up', view: 'start' });
   if (!d.logline) out.push({ label: 'Write the premise', view: 'story', id: 'premise' });
   if (!d.artStyle) out.push({ label: 'Choose the art style', view: 'story', id: 'look' });
   else if (staleSlots(d).length) out.push({ label: 'Update the style sample', view: 'story', id: 'look' });

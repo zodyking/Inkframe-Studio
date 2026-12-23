@@ -26,3 +26,13 @@ test('cancel aborts a running task and failures keep their message', async () =>
   assert.equal(Jobs.get(b.id).error, 'bad model');
   assert.ok(!('run' in Jobs.list()[0]));
 });
+
+test('work the user is waiting for does not queue behind background writing', async () => {
+  let free; const held = new Promise((ok) => { free = ok; });
+  const back = [1, 2, 3, 4].map(() => Jobs.submit({ sid: 's', kind: 'profile', lane: 'text' }, () => held).id);
+  const a = Jobs.submit({ sid: 's', kind: 'story', lane: 'front' }, async () => 'told');
+  await until(() => Jobs.get(a.id).state === 'done');
+  assert.equal(Jobs.get(a.id).result, 'told');
+  assert.equal(Jobs.get(back[3]).state, 'queued');
+  free(); await until(() => back.every((id) => Jobs.get(id).state === 'done'));
+});

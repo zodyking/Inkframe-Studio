@@ -2,9 +2,10 @@
 // user can move around the app while tasks wait, run, and report progress.
 import { randomUUID } from 'node:crypto';
 
-const LANES = { text: 3, image: 3, video: 2, audio: 3 };
+// front: writing the user is on screen waiting for, so it never queues behind background profiles.
+const LANES = { front: 2, text: 3, image: 3, video: 2, audio: 3 };
 // Typical run time per kind (ms), refined from finished runs; drives estimated progress.
-const typical = { text: 25e3, image: 45e3, video: 150e3, audio: 10e3 };
+const typical = { front: 25e3, text: 25e3, image: 45e3, video: 150e3, audio: 10e3 };
 const jobs = new Map();
 const subs = new Set();
 const ctrl = new Map();

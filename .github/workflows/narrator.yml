@@ -3,8 +3,10 @@ permissions:
   contents: read
 on:
   pull_request:
-    paths: [server/ai/voicebox.mjs, server/ai/sounds.mjs, shared/voices.js, shared/accents.js, shared/sfx.js, shared/wave.js, tests/live/narrator.mjs, .github/workflows/narrator.yml]
+    paths: [server/ai/voicebox.mjs, server/ai/sounds.mjs, shared/voices.js, shared/accents.js, shared/sfx.js, shared/wave.js, tests/live/narrator.mjs, shared/wizard.js, .github/workflows/narrator.yml]
   workflow_dispatch:
+    inputs:
+      part: { description: 'One part only. "guide" also saves the wizard''s recordings to this branch', required: false, type: string }
 # The real Voicebox on real Windows: download, unpack, start, speak, remove.
 jobs:
   narrator:
@@ -12,7 +14,8 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { part: [presets, accents, languages, own, expressive, design, laughs] }
+      matrix:
+        part: ${{ fromJSON(inputs.part && format('["{0}"]', inputs.part) || '["presets", "accents", "languages", "own", "expressive", "design", "laughs", "guide"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,3 +25,20 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "narrator-${{ matrix.part }}", path: voices, if-no-files-found: ignore, retention-days: 14 }
+  # The new series wizard ships with its lines recorded. Only when asked for by hand, and only on the branch it was run on.
+  save-guide:
+    if: github.event_name == 'workflow_dispatch' && inputs.part == 'guide'
+    needs: narrator
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}", fetch-depth: 0 }
+      - uses: actions/download-artifact@v4
+        with: { name: narrator-guide, path: /tmp/guide }
+      - run: |
+          command -v ffmpeg || (sudo apt-get update -q && sudo apt-get install -yq ffmpeg)
+          mkdir -p web/public/guide
+          for f in /tmp/guide/*.wav; do ffmpeg -v error -y -i "$f" -af loudnorm=I=-17:TP=-1.5:LRA=11 -ar 24000 -ac 1 -b:a 64k "web/public/guide/$(basename "$f" .wav).mp3"; done
+          git config user.name github-actions && git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add web/public/guide && git diff --cached --quiet || (git commit -qm "Record the wizard's lines" && git pull -q --rebase && git push)
