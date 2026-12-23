@@ -6,11 +6,10 @@ import { AutoText, Confirm, Spinner, useAsync } from '../ui/kit.jsx';
 import { portraitOf } from './Record.jsx';
 import { useJobs, progressOf, useTick, LIVE } from '../lib/jobs.jsx';
 import { useNarrator, loadNarrator } from '../lib/narrator.js';
-import { VOICES, MODELS, OWN_MODEL, narratorOf } from '@shared/narrator.js';
+import { VOICES, SAMPLES, MODELS, OWN_MODEL, narratorOf } from '@shared/narrator.js';
 import { clipLines, spokenIn } from '@shared/director.js';
 
 const gb = (mb) => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
-const SAMPLE = 'Long ago, before the towers rose, the sea sang to us.';
 let player; const play = (id) => { player?.pause(); player = new Audio(assetUrl(id)); player.play(); };
 
 // The narrator is the only voice recorded here. Characters are described, and speak in their clips.
@@ -38,11 +37,12 @@ function Narrator() {
   const { series, saveSeries, sid, toast } = useStudio(), jobs = useJobs(), state = useNarrator();
   const n = narratorOf(series), saved = series?.data?.narrator || {};
   const set = (patch) => saveSeries({ data: { narrator: { ...saved, ...patch } } });
-  const [busy, run] = useAsync(), [ask, setAsk] = useState(false), [line, setLine] = useState(SAMPLE), inp = useRef();
+  const [busy, run] = useAsync(), [ask, setAsk] = useState(false), [typed, setLine] = useState(null), inp = useRef();
   const setting = Object.values(jobs.jobs).find((j) => j.kind === 'voicebox' && LIVE(j)), trying = Object.values(jobs.jobs).find((j) => j.kind === 'voice' && LIVE(j));
+  const sample = SAMPLES[(VOICES.find((v) => v.id === n.voiceId)?.lang || '').replace(/^Expressive (\w+).*/, '$1')] || SAMPLES.English, line = typed ?? sample;
   useTick(!!setting);
   const setup = async () => { try { await jobs.run('voicebox', {}); toast('The narrator is ready'); } catch (e) { if (!e.cancelled) toast(e.message, 'error'); } loadNarrator(); };
-  const listen = () => run(async () => { const a = await jobs.run('voice', { text: line.trim() || SAMPLE }); play(a.id); loadNarrator(); });
+  const listen = () => run(async () => { const a = await jobs.run('voice', { text: line.trim() || sample }); play(a.id); loadNarrator(); });
   const add = (file) => run(async () => { const a = await api.upload(sid, file); set({ voiceId: 'own', own: { asset: a.id, text: '' } }); });
   const groups = useMemo(() => Object.entries(VOICES.reduce((m, v) => { (m[v.lang] ||= []).push(v); return m; }, {})), []);
   const own = saved.voiceId === 'own', size = state && !state.models.includes(own ? OWN_MODEL : n.model) ? MODELS[own ? OWN_MODEL : n.model] : 0;

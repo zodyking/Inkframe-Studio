@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { createWriteStream, existsSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, rmSync, renameSync, readdirSync, statSync, statfsSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, openSync, closeSync, readFileSync, writeFileSync, rmSync, renameSync, readdirSync, statSync, statfsSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { STATE, Assets, Usage } from '../db.mjs';
@@ -14,7 +14,7 @@ export const RELEASE = {
   version: '0.7.3', size: 566636544, sha256: '4fff9ef1ce67c432088da2c2c6ace84a95955b6718cdb0202147322e0c9ae339',
   url: 'https://github.com/jamiepine/voicebox/releases/download/v0.7.3/Voicebox_0.7.3_x64_en-US.msi',
 };
-const DIR = join(STATE, 'voicebox'), HOME = join(DIR, `engine-${RELEASE.version}`), GOT = join(DIR, 'models.json');
+const DIR = join(STATE, 'voicebox'), RUN = join(DIR, 'run'), HOME = join(DIR, `engine-${RELEASE.version}`), GOT = join(DIR, 'models.json');
 // INKFRAME_VOICEBOX: a voicebox-server program, or the address of one already running. For other systems and tests.
 const own = () => process.env.INKFRAME_VOICEBOX || '';
 const program = () => own() || join(HOME, 'voicebox-server.exe');
@@ -31,19 +31,31 @@ let live = null, idle; // live: a promise of { base, child }
 const port = () => new Promise((ok, no) => { const s = createServer(); s.on('error', no); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); }); });
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Voicebox 0.7.3 ships two Japanese dictionaries, one of them empty, and looks in the empty one: every Japanese voice
+// failed with "Failed initializing MeCab". This points the empty one at the other.
+export function dictionary(run) {
+  for (const d of readdirSync(run).filter((x) => x.startsWith('_MEI'))) {
+    const full = join(run, d, 'unidic', 'dicdir'), lite = join(run, d, 'unidic_lite', 'dicdir');
+    if (!existsSync(join(lite, 'mecabrc')) || existsSync(join(full, 'mecabrc'))) continue;
+    try { rmSync(full, { recursive: true, force: true }); mkdirSync(join(full, '..'), { recursive: true }); symlinkSync(lite, full, 'junction'); } catch (e) { console.error('Japanese dictionary:', e.message); }
+  }
+}
+
 async function boot() {
   if (/^http/.test(own())) return { base: own().replace(/\/$/, '') };
   if (!installed()) throw fail('Set up the narrator on the Voices page.', 'no_voicebox');
   const p = await port(), data = join(DIR, 'data'); mkdirSync(data, { recursive: true });
+  // Its own temporary folder: what a crash leaves behind is cleared, and dictionary() can find what it unpacked.
+  try { rmSync(RUN, { recursive: true, force: true }); } catch {} mkdirSync(RUN, { recursive: true });
   const log = openSync(join(DIR, 'voicebox.log'), 'w');
-  const child = spawn(program(), ['--port', String(p), '--data-dir', data, '--parent-pid', String(process.pid)], { cwd: DIR, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, VOICEBOX_MODELS_DIR: join(DIR, 'models') } });
+  const child = spawn(program(), ['--port', String(p), '--data-dir', data, '--parent-pid', String(process.pid)], { cwd: DIR, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, VOICEBOX_MODELS_DIR: join(DIR, 'models'), TEMP: RUN, TMP: RUN } });
   closeSync(log);
   let over = ''; child.on('error', (e) => { over = e.message; }); child.on('exit', (c) => { over ||= `stopped (${c})`; live = null; });
   const base = `http://127.0.0.1:${p}`;
   // It unpacks itself on every start, which can take a minute on a slow disk.
   for (const end = Date.now() + 240e3; Date.now() < end; await pause(400)) {
     if (over) throw fail(`Voicebox could not start: ${over}`);
-    if (await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false)) return { base, child };
+    if (await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false)) { dictionary(RUN); return { base, child }; }
   }
   child.kill(); throw fail('Voicebox took too long to start. Try again.');
 }
@@ -62,7 +74,15 @@ export async function call(path, { json, form, signal, raw } = {}) {
   const r = await fetch(base + path, { method: json || form ? 'POST' : 'GET', signal, ...(json ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) } : form ? { body: form } : {}) });
   if (r.ok) return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
   const b = await r.json().catch(() => ({})), m = b.error?.message || b.detail;
-  throw fail(typeof m === 'string' ? m : `Voicebox error ${r.status}`, b.error?.code);
+  throw fail(plain(m, r.status), b.error?.code);
+}
+// Its own words when they are short. A crash report goes to the log, not to the screen.
+export function plain(m, status) {
+  if (typeof m !== 'string' || !m.trim()) return `Voicebox error ${status}`;
+  const s = m.replace(/^Internal error:\s*/i, '').trim();
+  if (/out of memory|not enough memory|paging file/i.test(s)) return 'This PC ran out of memory for that voice. Close other programs, or pick a lighter voice.';
+  if (s.length <= 160 && !/\n|Traceback|[A-Z]:\\|\/(usr|home|tmp)\//.test(s)) return s;
+  console.error('Voicebox:', m); return 'Voicebox could not read that line with this voice. Try again, or pick another voice.';
 }
 
 // ---------- Voices to download ----------

@@ -14,6 +14,11 @@ export const VOICES = [
   K('hm_omega', 'Omega', 'Man', 'Hindi'), K('hf_alpha', 'Alpha', 'Woman', 'Hindi'), K('zm_yunjian', 'Yunjian', 'Man', 'Chinese'), K('zf_xiaoxiao', 'Xiaoxiao', 'Woman', 'Chinese'),
   Q('Ryan', 'Ryan', 'Dynamic man', 'Expressive English, slower'), Q('Aiden', 'Aiden', 'Sunny American man', 'Expressive English, slower'), Q('Ono_Anna', 'Ono Anna', 'Playful woman', 'Expressive Japanese, slower'),
 ];
+// A line to try a voice with, in the language it speaks.
+export const SAMPLES = {
+  English: 'Long ago, before the towers rose, the sea sang to us.', Japanese: '昔々、塔が建つ前、海は私たちに歌っていました。', Spanish: 'Hace mucho tiempo, antes de las torres, el mar nos cantaba.', French: 'Il y a longtemps, avant les tours, la mer chantait pour nous.',
+  Italian: 'Tanto tempo fa, prima delle torri, il mare cantava per noi.', Portuguese: 'Há muito tempo, antes das torres, o mar cantava para nós.', Hindi: 'बहुत समय पहले, मीनारों से पहले, समुद्र हमारे लिए गाता था।', Chinese: '很久以前，在高塔建起之前，大海为我们歌唱。',
+};
 export const FIRST_VOICE = VOICES[0].id;
 // Copies a recording. Kept its words and its pace best of the three tried (tests/live/narrator.mjs).
 export const OWN_MODEL = 'qwen-tts-0.6B';

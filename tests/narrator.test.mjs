@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -31,7 +31,7 @@ const server = createServer(async (q, r) => {
 await new Promise((f) => server.once('listening', f)); test.after(() => server.close());
 
 const V = await import('../server/ai/voicebox.mjs'), { Series, Assets } = await import('../server/db.mjs');
-const { narratorOf, VOICES, MODELS } = await import('../shared/narrator.js'), G = await import('../shared/grammar.js'), { applyOps } = await import('../shared/editor.js');
+const { narratorOf, VOICES, SAMPLES, MODELS } = await import('../shared/narrator.js'), G = await import('../shared/grammar.js'), { applyOps } = await import('../shared/editor.js');
 const of = (narrator) => narratorOf({ data: { narrator } });
 
 test('nothing speaks until the narrator is set up, and the error says where', async () => {
@@ -66,4 +66,11 @@ test('a speech too long for one clip goes on in the next shot, word for word', (
   const e = { type: 'episode', data: { format: 'limited', scenes: [{ id: 's', shots: [f] }] } }, [x] = G.reviewScene(e, e.data.scenes[0], 0, () => 'Aki'); assert.equal(x.kind, 'long');
   assert.equal(applyOps(e.data, x.fix.ops).scenes[0].shots.length, s.shots.length);
   assert.equal(G.polish([{ id: 's', shots: [{ ...f, dialogue: [{ ...f.dialogue[0], text: 'word '.repeat(60) }] }] }])[0].shots.length, 1, 'nowhere to break');
+});
+test('the empty Japanese dictionary is pointed at the one that is there, and crash reports stay off the screen', () => {
+  const run = join(root, 'run'), lite = join(run, '_MEI1', 'unidic_lite', 'dicdir'); mkdirSync(lite, { recursive: true }); writeFileSync(join(lite, 'mecabrc'), 'rc'); mkdirSync(join(run, '_MEI1', 'unidic'));
+  V.dictionary(run); V.dictionary(run); assert.equal(readFileSync(join(run, '_MEI1', 'unidic', 'dicdir', 'mecabrc'), 'utf8'), 'rc');
+  const crash = "Internal error: Failed initializing MeCab. arguments: [b'-r', b'C:\\Users\\Me\\AppData\\Local\\Temp\\_MEI1\\unidic']"; const err = console.error; console.error = () => {}; const said = V.plain(crash, 500); console.error = err;
+  assert.doesNotMatch(said, /MeCab|Users/); assert.equal(V.plain('Voice not found', 404), 'Voice not found'); assert.equal(V.plain(null, 502), 'Voicebox error 502');
+  assert.ok(VOICES.every((v) => SAMPLES[v.lang] || /^Expressive/.test(v.lang)));
 });
