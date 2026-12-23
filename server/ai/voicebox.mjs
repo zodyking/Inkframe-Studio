@@ -54,7 +54,8 @@ async function boot() {
   try { rmSync(RUN, { recursive: true, force: true }); } catch {} mkdirSync(RUN, { recursive: true });
   const log = openSync(join(DIR, 'voicebox.log'), 'w');
   const card = cardKind(), exe = card ? join(cardDir(card), CARDS[card]) : program();
-  const child = spawn(exe, ['--port', String(p), '--data-dir', data, '--parent-pid', String(process.pid)], { cwd: DIR, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, VOICEBOX_MODELS_DIR: join(DIR, 'models'), TEMP: RUN, TMP: RUN } });
+  // Voice downloads give up after 10 seconds of silence unless told to wait longer.
+  const child = spawn(exe, ['--port', String(p), '--data-dir', data, '--parent-pid', String(process.pid)], { cwd: DIR, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, VOICEBOX_MODELS_DIR: join(DIR, 'models'), TEMP: RUN, TMP: RUN, HF_HUB_DOWNLOAD_TIMEOUT: '60', HF_HUB_ETAG_TIMEOUT: '60' } });
   closeSync(log);
   let over = ''; child.on('error', (e) => { over = e.message; }); child.on('exit', (c) => { over ||= `stopped (${c})`; live = null; });
   const base = `http://127.0.0.1:${p}`;
