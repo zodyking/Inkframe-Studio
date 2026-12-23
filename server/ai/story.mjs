@@ -6,6 +6,7 @@ import { unusable } from './media.mjs';
 import { mentionContext } from '../../shared/mentions.js';
 import { scriptText } from '../../shared/director.js';
 import { bible, arcsOf, arcText, storyContext, castFor, roster, gist, titled, unitName, isBlank, inOrder, planText, hasDefaultName, STORY_RULE } from '../../shared/story.js';
+import { worldBook } from '../../shared/world.js';
 import { castBook, standing, waiting, trackOf, CASTING_RULE, ROTATION_RULE, CHANGE_SHAPE } from '../../shared/casting.js';
 import { speakerName } from '../../shared/filler.js';
 import { EXPAND_RULE, textSpec, readText } from '../../shared/expand.js';
@@ -37,7 +38,6 @@ const byName = (all, type, n) => {
   return (of.find((e) => e.name.toLowerCase() === q) || of.find((e) => e.name.toLowerCase().split(/\s+/)[0] === q))?.id || '';
 };
 const castIds = (all, v, point) => [...new Set((Array.isArray(v) ? v : []).map((n) => byName(all, 'character', n?.name ?? n)).filter((id) => id && !waiting(all.find((e) => e.id === id), point)))];
-const placesOf = (g) => Object.fromEntries(Object.entries(g).filter(([, e]) => e.type !== 'character'));
 // What a chapter or episode leaves different for each character: the next writer starts from here.
 const changesIn = (all, v) => (Array.isArray(v) ? v : []).map((x) => ({ who: byName(all, 'character', x?.name), text: text(x?.now).slice(0, 200) })).filter((x) => x.who && x.text).map((x) => ({ id: uid(), ...x }));
 
@@ -56,7 +56,7 @@ Shape: {${[...blank, '"story":"paragraphs separated by blank lines"', `"arcs":[{
     instruction && `Direction: ${instruction}`,
     cur && `CURRENT STORY SCRIPT:\n${d.story || ''}\n\nCURRENT ARCS:\n${arcText(series)}`,
     told.length && `ALREADY WRITTEN:\n${told.map((e) => `${titled(e)}: ${gist(e, 400)}`).join('\n')}`,
-    castBook(all, g, { series }), roster(placesOf(g)), worlds && `WORLD:\n${worlds}`, mentionContext(instruction, g),
+    castBook(all, g, { series }), worldBook(g), worlds && `WORLD:\n${worlds}`, mentionContext(instruction, g),
   ].filter(Boolean).join('\n\n') || 'Invent the story.';
   const { out, model } = await ask({ task: 'storyScript', kind: 'story', system, user, signal, ok: (o) => text(o.story) });
   // Arcs keep their identity through a revision, so chapters stay in them.
@@ -94,7 +94,7 @@ Shape: {"list":[{"number":${slots[0].number},${PLAN_SHAPE}${arcs.length && !pick
   const user = [
     instruction && `Direction: ${instruction}`, storyContext(series, all, here),
     source.length && `MANGA CHAPTERS:\n${source.map((e) => `${titled(e)}: ${gist(e, 400)}`).join('\n')}`,
-    noted && `AUTHOR'S NOTES:\n${noted}`, castBook(all, g, { series, track: trackOf(type), at: slots[0].number, first: [...(pick?.cast || []), ...slots.flatMap((s) => g[s.id]?.data.cast || [])] }), roster(placesOf(g)), mentionContext(instruction, g),
+    noted && `AUTHOR'S NOTES:\n${noted}`, castBook(all, g, { series, track: trackOf(type), at: slots[0].number, first: [...(pick?.cast || []), ...slots.flatMap((s) => g[s.id]?.data.cast || [])] }), worldBook(g, { point: { track: trackOf(type), at: slots[0].number } }), mentionContext(instruction, g),
   ].filter(Boolean).join('\n\n');
   const { out, model } = await ask({ task: 'storyPlan', kind: 'plan', system, user, signal, maxTokens: Math.min(16000, 2000 + n * 850), ok: (o) => Array.isArray(o.list) && o.list.some((x) => text(x?.summary)) });
   const units = out.list.filter((x) => text(x?.summary)).slice(0, n).map((x, i) => {
@@ -122,7 +122,7 @@ Shape: {${PLAN_SHAPE}}`;
   const user = recap ? `${titled(e)}\n\n${script.slice(0, 60000)}` : [
     `${titled(e)}\n${planText(e)}`, instruction && `Direction: ${instruction}`,
     src.length && `ADAPTS:\n${src.map((c) => `${titled(c)}: ${gist(c, 1200)}`).join('\n')}`,
-    storyContext(series, all, e), castBook(all, g, { series, ...point, first: cast }), standing(all, g, [], point), roster(placesOf(g)), mentionContext(instruction, g, { skip: cast }),
+    storyContext(series, all, e), castBook(all, g, { series, ...point, first: cast }), standing(all, g, [], point), worldBook(g, { point }), mentionContext(instruction, g, { skip: cast }),
   ].filter(Boolean).join('\n\n');
   const { out, model } = await ask({ task: 'storyPlan', kind: 'summary', system, user, signal, maxTokens: 3000, ok: (o) => text(o.summary) });
   // People the author picked stay in, unless this only sums up what was written.
@@ -153,7 +153,7 @@ Shape: ${spec.list ? '{"value":["item"]}' : '{"value":"text"}'}`;
     e && `${titled(e)}\n${planText(e)}`, e && storyContext(series, all, e, { full: where.at === 'unit' }),
     at >= 0 && `SCENES:\n${scenes.map((s, i) => `${i + 1}. ${s.heading || 'Scene'}: ${s.summary || ''}`).join('\n')}\n\nThis is scene ${at + 1}:\n${scriptText({ scenes: [scenes[at]] }, (x) => speakerName(g, x) || x)}`,
     !spec.look && !e && !file && castBook(all, g, { series, max: 10, first: arc?.cast || [] }),
-    !spec.look && (e || file ? roster(g, [], e && { track: trackOf(e.type), at: +e.data.number || 0 }) : roster(placesOf(g))),
+    !spec.look && (e || file ? roster(g, [], e && { track: trackOf(e.type), at: +e.data.number || 0 }) : worldBook(g)),
   ].filter(Boolean).join('\n\n');
   const read = (o) => (spec.list ? list(o.value) : text(o.value));
   const { out, model } = await ask({ task: 'records', kind: 'text', system, user, signal, maxTokens: 2500, ok: (o) => read(o).length });

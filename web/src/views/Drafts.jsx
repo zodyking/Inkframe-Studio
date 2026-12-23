@@ -7,6 +7,7 @@ import { readText, placeText, textSpec, sameValue, stampOf } from '@shared/expan
 import { arcsOf, hasStory, hasSummary, isBlank, unitName } from '@shared/story.js';
 import { builtFrom, writtenFrom, fitDurations, layoutFor } from '@shared/director.js';
 import { keepAnchors } from '@shared/editor.js';
+import { keepBoard } from '@shared/board.js';
 import { unitWord } from '@shared/workflow.js';
 import { rankName } from '@shared/uniforms.js';
 import { relationText } from '@shared/relations.js';
@@ -129,7 +130,7 @@ function useApply() {
       const k = args.kind, whole = !isScoped(args);
       let made = k === 'script' ? r.patch.script.scenes : r.patch[k];
       if (k === 'pages' && formatOf('manga', ents[args.id].data.format).autoLayout) made = made.map((p) => ({ ...p, layout: layoutFor(p.panels.length) }));
-      const merge = (list) => { const i = whole ? -1 : at(list, job); return whole ? made : list.map((x, j) => (j === i ? made[0] || x : x)); };
+      const merge = (list) => { const i = whole ? -1 : at(list, job); const keep = (was, now) => (k === 'scenes' ? keepBoard(was, now) : now); return whole ? keep(list, made) : list.map((x, j) => (j === i ? keep([x], made.slice(0, 1))[0] || x : x)); };
       undo = change(args.id, (cur) => {
         const d = cur.data;
         if (k === 'script') { const next = { ...d, script: { ...(d.script || {}), scenes: merge(d.script?.scenes || []) } }; return { ...cur, data: whole ? { ...next, stages: writtenFrom({ ...cur, data: next }) } : next }; }

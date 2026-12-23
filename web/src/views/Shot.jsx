@@ -1,21 +1,20 @@
-// Direct: set up every shot by eye. The viewfinder shows the real cast through the real lens, the floor plan
-// places people, camera and light, and the strip below shows how each shot follows from the one before.
+// One storyboard panel up close, set up by eye. The viewfinder shows the real cast through the real lens, the floor
+// plan places people, camera and light, and the strip below shows how each shot follows from the one before.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Play, Square, Plus, Link2, Scissors, Copy, Trash2, Undo2, Redo2, Sparkles, Film, Upload, Wand2, AlertTriangle, ChevronLeft, ChevronRight, Aperture, Video, SunMedium,
-  MessageSquareText, PenLine, MapPin, RotateCcw, Check, Layers, Recycle,
+  Play, Square, Plus, Link2, Scissors, Copy, Trash2, Sparkles, Film, Upload, Wand2, AlertTriangle, ChevronLeft, ChevronRight, Aperture, SunMedium,
+  MessageSquareText, PenLine, MapPin, RotateCcw, Check, Layers, Recycle, BadgeCheck, PanelRightClose,
 } from 'lucide-react';
 import { SHOT_TYPES, ANGLES, MOVES } from '@shared/schema.js';
 import { SETUPS, SEQUENCES, cameraFor, LENSES, FOCUS, SPEEDS, LIGHTS, EFFECTS, applySetup, sequenceShots, setupOf, moveOf, lensOf } from '@shared/stage.js';
-import { settle, stateAt, peopleIn, plateOf, setKey, checkCut, shotPrompt } from '@shared/continuity.js';
+import { settle, stateAt, peopleIn, plateOf, setKey, shotPrompt } from '@shared/continuity.js';
 import { formatOf } from '@shared/schema.js';
-import { clipLines, stageState } from '@shared/director.js';
+import { clipLines } from '@shared/director.js';
 import { usd } from '@shared/budget.js';
 import { lookAway, stockOf, fromStock } from '@shared/thrift.js';
 import { addReel, reelSet } from '@shared/takes.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
-import { useCut, typing, lastShot } from '../lib/cut.js';
 import { api, assetUrl } from '../lib/api.js';
 import { angleName, stepSize } from '../lib/stage.js';
 import { SetCanvas, FloorPlan, Tile, useDark } from '../ui/Set.jsx';
@@ -24,106 +23,70 @@ import { AutoText, Menu, Modal, useMenu, Spinner } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
 import { DraftSlot } from '../ui/Draft.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
-import { StepBar } from '../ui/Flow.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { CastEditor, DialogueEditor } from './Frame.jsx';
-import { StaleBanner } from './Pipeline.jsx';
 import { useEstimate } from './Plan.jsx';
 import './editor.css';
 import './direct.css';
 
-const FEELS = ['Quiet talk', 'Tense', 'Emotional', 'Comedy', 'Chase', 'Duel', 'Big reveal', 'Horror'];
+export const FEELS = ['Quiet talk', 'Tense', 'Emotional', 'Comedy', 'Chase', 'Duel', 'Big reveal', 'Horror'];
 const TIMES = ['Dawn', 'Day', 'Dusk', 'Night'];
 const TABS = [['setup', 'Set-ups', Layers], ['camera', 'Camera', Aperture], ['light', 'Light', SunMedium], ['action', 'Action', PenLine]];
 
-export default function Direct({ e }) {
-  const { ents, series, assistant, setAssistant, nav, saved, sid, toast } = useStudio();
-  const { run, hist } = useCut(e), q = useJobs(), { dark } = useDark();
-  const scenes = e.data.scenes || [];
-  const [pick, setPick] = useState(() => lastShot.get(e.id));
-  const [tab, setTab] = useState('setup');
-  const all = scenes.flatMap((s, si) => (s.shots || []).map((f, fi) => ({ s, si, f, fi })));
-  const cur = all.find((x) => x.f.id === pick) || all[0];
-  const select = (id) => { setPick(id); lastShot.set(e.id, id); };
-  const { s: scene, si, f, fi } = cur || {};
-  const issues = useMemo(() => checkCut(e, ents), [e, ents]);
-  const setAi = (x) => q.ask({ kind: 'draft', args: { id: e.id, kind: 'scenes', ...x } });
-
-  const step = (by) => { const i = all.indexOf(cur), n = all[i + by]; if (n) select(n.f.id); };
-  const keys = useRef(); keys.current = { step, hist };
-  useEffect(() => {
-    const k = (ev) => {
-      if (typing(document.activeElement) || document.querySelector('.modal, .menu')) return;
-      const mod = ev.ctrlKey || ev.metaKey;
-      if (mod && ev.key.toLowerCase() === 'z') { ev.preventDefault(); (ev.shiftKey ? keys.current.hist.redo : keys.current.hist.undo)(); }
-      else if (mod && ev.key.toLowerCase() === 'y') { ev.preventDefault(); keys.current.hist.redo(); }
-      else if (!mod && ev.key === 'ArrowLeft') { ev.preventDefault(); keys.current.step(-1); }
-      else if (!mod && ev.key === 'ArrowRight') { ev.preventDefault(); keys.current.step(1); }
-    };
-    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
-  }, []);
-  const director = useMemo(() => ({ playhead: () => 0, selection: () => (cur ? `shot ${cur.f.id}` : ''), onEditor: (ev) => { if (ev.select && all.some((x) => x.f.id === ev.select)) select(ev.select); } }), [cur, all]);
-  const [canUndo, canRedo] = hist.can();
-  const bar = (
-    <StepBar e={e} stage="board" go={(s) => nav(s.view, e.id, s.sub)}>
-      <button className="btn sm ghost icon" onClick={hist.undo} disabled={!canUndo} title="Undo (Ctrl Z)"><Undo2 size={15} /></button>
-      <button className="btn sm ghost icon" onClick={hist.redo} disabled={!canRedo} title="Redo (Ctrl Shift Z)"><Redo2 size={15} /></button>
-    </StepBar>);
-  if (!cur) return (
-    <div className="prod dr">{bar}
-      <div className="empty" style={{ margin: 'auto' }}>
-        <div className="ico"><Video size={28} /></div><h3>Set up your first shot</h3>
-        <div className="row" style={{ justifyContent: 'center' }}>
-          <button className="btn" onClick={() => select(run([{ op: 'add_scene' }]))}><Plus size={15} />Add scene</button>
-          <button className="btn" onClick={() => nav('anime', e.id, 'production')}><Film size={15} />Make the whole episode</button>
-          <DraftSlot slot={`doc:${e.id}:scenes`}><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />{(e.data.script?.scenes || []).length ? 'Direct the script' : 'Direct with AI'}</button></DraftSlot>
-        </div>
-      </div>
-    </div>);
-
-  const whole = settle(e, scene, f), people = peopleIn(ents, whole), plate = plateOf(e, scene) || ents[whole.location]?.data.images?.[0]?.asset;
-  const model = { f: whole, people, ents, plate, dark };
-  const set = (patch) => run([{ op: 'set_shot', shot: f.id, set: patch }]);
-  const setScene = (patch) => run([{ op: 'set_scene', scene: si, set: patch }]);
-  const mark = (id, m) => set({ marks: { ...(f.marks || {}), [id]: m } });
-  const mine = issues.filter((x) => x.id === f.id);
-  const fix = async (x) => {
-    if (x.fix?.ops) return run(x.fix.ops);
-    if (x.fix?.design) return nav('characters', x.fix.design, 'look');
-    if (x.fix) { await saved(e.id); q.run(x.fix === 'reshoot' ? 'video' : 'image', { id: e.id, frame: `s${x.scene}.f${scenes[x.scene].shots.findIndex((y) => y.id === x.id)}`, frameId: x.id }).catch((err) => !err.cancelled && toast(err.message, 'error')); }
+// Making one shot's picture or clip, or bringing in your own.
+export function useMake(e, run) {
+  const { saved, toast, sid } = useStudio(), q = useJobs();
+  const oops = (err) => !err.cancelled && toast(err.message, 'error');
+  const pathOf = (id) => { for (const [si, s] of (e.data.scenes || []).entries()) { const fi = (s.shots || []).findIndex((f) => f.id === id); if (fi >= 0) return `s${si}.f${fi}`; } };
+  return {
+    live: (id) => q.find('image', e.id, { frameId: id }) || q.find('video', e.id, { frameId: id }),
+    make: async (kind, f) => { try { await saved(e.id); await q.run(kind, { id: e.id, frame: pathOf(f.id), frameId: f.id, prompt: kind === 'image' ? f.prompt || undefined : undefined }); } catch (err) { oops(err); } },
+    put: async (file, f) => { try { const a = await api.upload(sid, file); run([{ op: 'set_shot', shot: f.id, set: file.type.startsWith('video') ? { reels: addReel(f, { video: a.id }), video: a.id, seek: undefined, spoken: undefined, filmed: undefined } : { image: a.id, drawn: undefined, by: undefined, takes: [...(f.takes || []), a.id] } }]); } catch (err) { oops(err); } },
   };
-  const stale = stageState(e).board.status === 'stale';
+}
 
+// What would not match on screen, each with its way out.
+export function Checks({ e, issues, run, open, busy, est }) {
+  const { ents, nav } = useStudio(), { make } = useMake(e, run), canImg = useConnected('image'), canVid = useConnected('video'), scenes = e.data.scenes || [];
+  const shot = (x) => scenes[x.scene]?.shots.find((f) => f.id === x.id);
+  const redo = (list) => { for (const x of list) if (shot(x)) make(x.fix === 'reshoot' ? 'video' : 'image', shot(x)); };
+  const each = (fix) => [...new Map(issues.filter((x) => x.fix === fix).map((x) => [x.id, x])).values()], redraw = each('redraw'), again = each('reshoot'), easy = issues.filter((x) => x.fix?.ops);
+  return <>
+    <div className="row"><AlertTriangle size={16} className="warnc" /><h3 className="sp">{issues.length} {issues.length === 1 ? 'thing' : 'things'} to check</h3>
+      {easy.length > 1 && <button className="btn sm" onClick={() => run(easy.flatMap((x) => x.fix.ops))}>Fix {easy.length} set-ups</button>}
+      {redraw.length > 0 && canImg && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => redo(redraw)}><Sparkles size={13} />Redraw {redraw.length}{est?.one ? ` · ${usd(est.one * redraw.length)}` : ''}</button>}
+      {again.length > 0 && canVid && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => redo(again)}><Film size={13} />Reshoot {again.length}</button>}</div>
+    <div className="cont-l">{issues.slice(0, 40).map((x, i) => { const fi = (scenes[x.scene]?.shots || []).findIndex((f) => f.id === x.id); return (
+      <div key={i} className="cont-i"><button onClick={() => x.id && open(x.id)}>{x.scene + 1}-{fi + 1}</button><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => run(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => (x.fix.ops ? run(x.fix.ops) : x.fix.design ? nav('characters', x.fix.design, 'look') : redo([x]))}>{FIX[x.kind] || 'Fix'}</button>}</div>); })}</div>
+  </>;
+}
+
+// Everything that sets up the selected shot, or the director chat.
+export function Dock({ e, cur: { s: scene, f }, model, set, setScene, run, select, tab, setTab, director, onClose }) {
+  const { ents, series, assistant, setAssistant } = useStudio();
+  const insert = (seq) => { const id = run(sequenceShots(seq, sceneCast(scene), (x) => ents[x]?.name || '').reverse().map((x) => ({ op: 'add_shot', after: f.id, set: x }))); if (id) select(id); };
   return (
-    <div className="prod dr">{bar}
-      <div className="dr-grid">
-        <section className="dr-main">
-          {stale && <StaleBanner e={e} medium="anime" onRebuild={() => setAi({ revise: true, instruction: 'Update the shots to match the current script.' })} />}
-          <Stage key={f.id} e={e} scene={scene} si={si} f={f} fi={fi} model={model} set={set} setScene={setScene} mark={mark} step={step} issues={mine} fix={fix} run={run} />
-        </section>
-        <aside className="dr-dock">
-          <div className="ed-tabs" role="tablist">
-            {TABS.map(([k, label, Icon]) => <button key={k} role="tab" aria-selected={!assistant && tab === k} className={!assistant && tab === k ? 'on' : ''} onClick={() => { setTab(k); setAssistant(false); }}><Icon size={14} />{label}</button>)}
-            <button role="tab" aria-selected={assistant} className={assistant ? 'on' : ''} onClick={() => setAssistant(true)} title="Director chat" aria-label="Director chat"><MessageSquareText size={15} /></button>
-          </div>
-          {assistant ? <Assistant director={director} /> : <div className="ed-pane pad">
-            {tab === 'setup' && <Setups f={f} model={model} set={set} insert={(seq) => { const cast = sceneCast(scene); const id = run(sequenceShots(seq, cast, (x) => ents[x]?.name || '').reverse().map((x) => ({ op: 'add_shot', after: f.id, set: x }))); if (id) select(id); }} />}
-            {tab === 'camera' && <Camera f={f} model={model} set={set} />}
-            {tab === 'light' && <Light e={e} scene={scene} f={f} model={model} set={set} setScene={setScene} />}
-            {tab === 'action' && <Action e={e} scene={scene} f={f} set={set} run={run} series={series} />}
-          </div>}
-        </aside>
-        <Strip e={e} cur={cur} select={select} run={run} issues={issues} ents={ents} dark={dark} setAi={setAi} />
+    <aside className="dr-dock">
+      <div className="ed-tabs" role="tablist">
+        {TABS.map(([k, label, Icon]) => <button key={k} role="tab" aria-selected={!assistant && tab === k} className={!assistant && tab === k ? 'on' : ''} onClick={() => { setTab(k); setAssistant(false); }}><Icon size={14} />{label}</button>)}
+        <button role="tab" aria-selected={assistant} className={'ico' + (assistant ? ' on' : '')} onClick={() => setAssistant(true)} title="Director chat" aria-label="Director chat"><MessageSquareText size={15} /></button>
+        {onClose && <button className="ico" onClick={onClose} title="Close panel" aria-label="Close panel"><PanelRightClose size={15} /></button>}
       </div>
-    </div>
+      {assistant ? <Assistant director={director} /> : <div className="ed-pane pad" key={tab}>
+        {tab === 'setup' && <Setups f={f} model={model} set={set} insert={insert} />}
+        {tab === 'camera' && <Camera f={f} model={model} set={set} />}
+        {tab === 'light' && <Light e={e} scene={scene} f={f} model={model} set={set} setScene={setScene} />}
+        {tab === 'action' && <Action key={f.id} e={e} scene={scene} f={f} set={set} run={run} series={series} />}
+      </div>}
+    </aside>
   );
 }
 const sceneCast = (s) => [...new Map((s.shots || []).flatMap((x) => x.cast || []).map((c) => [c.id, { id: c.id }])).values()];
 
 // ---------- Viewfinder and floor plan ----------
-function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, fix, run }) {
-  const { ents, saved, toast, sid } = useStudio();
-  const canImg = useConnected('image'), canVid = useConnected('video'), q = useJobs(), est = useEstimate(e);
+export function Stage({ e, scene, f, model, set, setScene, mark, step, issues, fix, run }) {
+  const { ents } = useStudio(), { live: liveOf, make, put } = useMake(e, run);
+  const canImg = useConnected('image'), canVid = useConnected('video'), est = useEstimate(e);
   const [view, setView] = useState(f.video ? 'clip' : f.image ? 'picture' : 'setup');
   const [playing, setPlaying] = useState(false);
   const last = useRef(), inp = useRef(), box = useRef();
@@ -154,9 +117,7 @@ function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, 
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (!moved && hit && model.people.length > 1) set({ on: f.on === hit.id ? undefined : hit.id }); };
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
   };
-  const path = `s${si}.f${fi}`, live = q.find('image', e.id, { frameId: f.id }) || q.find('video', e.id, { frameId: f.id });
-  const make = async (kind) => { try { await saved(e.id); await q.run(kind, { id: e.id, frame: path, frameId: f.id, prompt: kind === 'image' ? f.prompt || undefined : undefined }); } catch (err) { if (!err.cancelled) toast(err.message, 'error'); } };
-  const put = async (file) => { try { const a = await api.upload(sid, file); set(file.type.startsWith('video') ? { reels: addReel(f, { video: a.id }), video: a.id, seek: undefined, spoken: undefined, filmed: undefined } : { image: a.id, drawn: undefined, by: undefined, takes: [...(f.takes || []), a.id] }); } catch (err) { toast(err.message, 'error'); } };
+  const live = liveOf(f.id);
   const words = [f.shot || 'Medium', f.angle || 'Eye level', `${lensOf(f.lens).mm}mm`, moveOf(f.move).id].join(' · ');
   const placed = f.view || f.marks;
   return (
@@ -176,10 +137,11 @@ function Stage({ e, scene, si, f, fi, model, set, setScene, mark, step, issues, 
           <span className="st-words ell" title={words}>{words}</span>
           {view === 'clip' && f.reels?.length > 1 && <div className="seg sm" role="group" aria-label="Takes">{f.reels.map((r, i) => <button key={r.video} className={f.video === r.video ? 'on' : ''} title={`Take ${i + 1}`} onClick={() => set(reelSet(r))}>{i + 1}</button>)}</div>}
           {view !== 'clip' && f.takes?.length > 1 && <div className="st-takes">{f.takes.slice(-4).map((t, i) => <img key={t} src={assetUrl(t)} alt={`Take ${i + 1}`} className={f.image === t ? 'on' : ''} onClick={() => { set({ image: t, ...(t === f.image ? {} : { drawn: undefined }) }); setView('picture'); }} />)}</div>}
-          <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={(ev) => { if (ev.target.files[0]) put(ev.target.files[0]); ev.target.value = ''; }} />
+          <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={(ev) => { if (ev.target.files[0]) put(ev.target.files[0], f); ev.target.value = ''; }} />
           <button className="btn sm icon ghost" onClick={() => inp.current.click()} title="Upload a picture or clip" aria-label="Upload a picture or clip"><Upload size={15} /></button>
-          {canImg && <button className="btn sm ai-btn" disabled={!!live} onClick={() => make('image')}><Sparkles size={14} />{f.image ? 'Redraw' : 'Draw'}{est?.one ? ` · ${usd(est.one)}` : ''}</button>}
-          {canVid && f.image && <button className="btn sm ai-btn" disabled={!!live} onClick={() => make('video')}><Film size={14} />{f.video ? 'Reshoot' : 'Animate'}</button>}
+          {(f.image || f.video) && <button className={'btn sm' + (f.final ? ' okd' : ' ghost')} aria-pressed={!!f.final} onClick={() => set({ final: f.final ? undefined : true })}><BadgeCheck size={15} />{f.final ? 'Approved' : 'Approve'}</button>}
+          {canImg && <button className="btn sm ai-btn" disabled={!!live || f.final} onClick={() => make('image', f)}><Sparkles size={14} />{f.image ? 'Redraw' : 'Draw'}{est?.one ? ` · ${usd(est.one)}` : ''}</button>}
+          {canVid && f.image && <button className="btn sm ai-btn" disabled={!!live} onClick={() => make('video', f)}><Film size={14} />{f.video ? 'Reshoot' : 'Animate'}</button>}
         </div>
         {issues.map((x) => <div key={x.kind} className="st-issue"><AlertTriangle size={14} /><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => run(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => fix(x)}>{FIX[x.kind] || 'Fix'}</button>}</div>)}
       </div>
@@ -275,9 +237,21 @@ function Action({ e, scene, f, set, run, series }) {
   );
 }
 
-// ---------- Strip ----------
-function Strip({ e, cur, select, run, issues, ents, dark, setAi }) {
-  const scenes = e.data.scenes || [], { s: scene, si, f } = cur, live = useRef(), feel = useMenu(), [pick, setPick] = useState(false), stock = useMemo(() => stockOf(ents, { skip: f.id }), [ents, f.id]);
+// ---------- Scenes and shots ----------
+export function RedirectButton({ e, scene, setAi }) {
+  const feel = useMenu();
+  return <><DraftSlot sm slot={`doc:${e.id}:scenes:${scene.id}`}><button className="btn sm ai-btn" onClick={feel.open}><Wand2 size={13} />Redirect scene</button></DraftSlot>
+    {feel.anchor && <Menu anchor={feel.anchor} onClose={feel.close} width={200}>{FEELS.map((x) => <button key={x} onClick={() => { feel.close(); setAi({ part: scene.id, instruction: `Direct this scene as: ${x.toLowerCase()}. Choose framing, lenses, camera moves, light and pacing to match, and keep the story and dialogue.` }); }}>{x}</button>)}</Menu>}</>;
+}
+export function StockPicker({ stock, onPick, onClose }) {
+  return <Modal wide title="Reuse a shot" icon={<Recycle size={18} />} onClose={onClose}><div className="stock">{stock.map((x) => <button key={x.id} onClick={() => onPick(fromStock(x))}><span className="shot-pic"><img src={assetUrl(x.image)} alt="" loading="lazy" />{x.video && <Film size={12} className="b" />}</span><small className="ell">Ep. {x.ep} · {x.shot.action || x.shot.shot}</small></button>)}</div></Modal>;
+}
+// The shot after this one: the same people, seen from closer or further away.
+export const nextShot = (f) => ({ cast: (f.cast || []).map((c) => ({ id: c.id })), shot: stepSize(f.shot, f.shot === 'Close-up' ? -2 : 1) });
+export const nextScene = (s) => ({ location: s.location, time: s.time, light: s.light, sun: s.sun });
+
+export function Strip({ e, cur, select, run, issues, ents, dark, setAi }) {
+  const scenes = e.data.scenes || [], { s: scene, si, f } = cur, live = useRef(), [pick, setPick] = useState(false), stock = useMemo(() => stockOf(ents, { skip: f.id }), [ents, f.id]);
   useEffect(() => { live.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [f.id]);
   const bad = (i) => issues.filter((x) => x.scene === i).length;
   const next = scene.shots[scene.shots.indexOf(f) + 1] || scene.shots[scene.shots.indexOf(f) - 1];
@@ -285,12 +259,11 @@ function Strip({ e, cur, select, run, issues, ents, dark, setAi }) {
     <div className="strip">
       <div className="strip-h">
         <div className="strip-tabs">{scenes.map((s, i) => <button key={s.id || i} className={i === si ? 'on' : ''} onClick={() => s.shots?.[0] && select(s.shots[0].id)}><span>{i + 1}</span>{s.summary || ents[s.location]?.name || 'Scene'}{bad(i) > 0 && <i title={`${bad(i)} to check`} />}</button>)}
-          <button onClick={() => select(run([{ op: 'add_scene', at: si + 1, set: { location: scene.location, time: scene.time, light: scene.light, sun: scene.sun } }]))} title="Add scene" aria-label="Add scene"><Plus size={14} /></button></div>
+          <button onClick={() => select(run([{ op: 'add_scene', at: si + 1, set: nextScene(scene) }]))} title="Add scene" aria-label="Add scene"><Plus size={14} /></button></div>
         <span className="sp" />
-        <DraftSlot sm slot={`doc:${e.id}:scenes:${scene.id}`}><button className="btn sm ai-btn" onClick={feel.open}><Wand2 size={13} />Redirect scene</button></DraftSlot>
-        {feel.anchor && <Menu anchor={feel.anchor} onClose={feel.close} width={200}>{FEELS.map((x) => <button key={x} onClick={() => { feel.close(); setAi({ part: scene.id, instruction: `Direct this scene as: ${x.toLowerCase()}. Choose framing, lenses, camera moves, light and pacing to match, and keep the story and dialogue.` }); }}>{x}</button>)}</Menu>}
+        <RedirectButton e={e} scene={scene} setAi={setAi} />
         {stock.length > 0 && <button className="btn ghost sm" onClick={() => setPick(true)}><Recycle size={14} />Reuse a shot</button>}
-        {pick && <Modal wide title="Reuse a shot" icon={<Recycle size={18} />} onClose={() => setPick(false)}><div className="stock">{stock.map((x) => <button key={x.id} onClick={() => { setPick(false); select(run([{ op: 'add_shot', after: f.id, set: fromStock(x) }])); }}><span className="shot-pic"><img src={assetUrl(x.image)} alt="" loading="lazy" />{x.video && <Film size={12} className="b" />}</span><small className="ell">Ep. {x.ep} · {x.shot.action || x.shot.shot}</small></button>)}</div></Modal>}
+        {pick && <StockPicker stock={stock} onClose={() => setPick(false)} onPick={(set) => { setPick(false); select(run([{ op: 'add_shot', after: f.id, set }])); }} />}
         <button className="btn ghost sm icon" title="Duplicate shot" aria-label="Duplicate shot" onClick={() => select(run([{ op: 'duplicate_shot', shot: f.id }]))}><Copy size={14} /></button>
         <button className="btn ghost sm icon danger" title="Delete shot" aria-label="Delete shot" onClick={() => { run([{ op: 'delete_shot', shot: f.id }]); select(next?.id); }}><Trash2 size={14} /></button>
       </div>
@@ -302,7 +275,7 @@ function Strip({ e, cur, select, run, issues, ents, dark, setAi }) {
               {x.video && <Film size={12} className="b" />}{my.length > 0 && <span className="w" title={my.map((y) => y.text).join('\n')}><AlertTriangle size={11} /></span>}{x.image && !my.length && !x.video && <span className="k"><Check size={10} strokeWidth={3} /></span>}</span>
             <span className="shot-t"><b>{i + 1}</b><span className="ell">{x.shot || 'Medium'}{moveOf(x.move).id !== 'Static' ? ` · ${moveOf(x.move).id}` : ''}</span><small>{+x.duration || 3}s</small></span>
           </button>]; })}
-        <button className="shot add" onClick={() => { const at = scene.shots.at(-1); select(run([{ op: 'add_shot', after: f.id || at?.id, set: { cast: (f.cast || []).map((c) => ({ id: c.id })), shot: stepSize(f.shot, f.shot === 'Close-up' ? -2 : 1) } }])); }}><Plus size={18} />Shot</button>
+        <button className="shot add" onClick={() => { const at = scene.shots.at(-1); select(run([{ op: 'add_shot', after: f.id || at?.id, set: nextShot(f) }])); }}><Plus size={18} />Shot</button>
       </div>
     </div>
   );
