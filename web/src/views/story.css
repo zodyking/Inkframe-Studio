@@ -68,3 +68,5 @@
 .st-wait { background: var(--ai-bg); }
 @container page (max-width: 940px) { .st-page { grid-template-columns: minmax(0, 1fr); gap: 0; padding-inline: 28px; } .st-doc { padding-bottom: 32px; } .st-side { border-top: 1px solid var(--line); padding-top: 24px; } }
 @media (max-width: 900px) { .st { grid-template-columns: 220px minmax(0, 1fr); } }
+.after-who { width: 170px; flex: none; }
+@media (max-width: 700px) { .after-who { width: 120px; } }

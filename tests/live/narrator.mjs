@@ -59,13 +59,13 @@ else if (part === 'design') {
 } else if (part === 'laughs') {
   const buf = await add('recording', {}), sid = Series.create('Live', {}).id, asset = Assets.add(sid, { kind: 'audio', mime: 'audio/wav', buf, name: 'me' }).id;
   await add('turbo', S.request(S.cleanVoice({ id: 't', src: 'own', samples: [{ asset, text }], model: 'chatterbox-turbo' })), `[chuckle] ${other}`);
-  log('listening:', (await V.hear({ asset, lang: 'en' })).text); log('engines:', V.engines ? JSON.stringify((await V.engines()).disk) : '');
+  log('listening:', (await V.hear({ asset, lang: 'en' })).text);
 }
 else {
   // A recording, cloned: here the first voice stands in for the user's.
   const buf = await add('recording', {}), sid = Series.create('Live', {}).id, asset = Assets.add(sid, { kind: 'audio', mime: 'audio/wav', buf, name: 'me' }).id;
   await add('own', { voiceId: 'own', own: { asset, text } }, other); await add('own-again', { voiceId: 'own', own: { asset, text } });
 }
-await V.stop(); log('stopped'); await V.remove(); assert.equal(V.status().ready, false); log('removed');
+log('engines:', JSON.stringify((await V.engines()).disk)); await V.stop(); log('stopped'); await V.remove(); assert.equal(V.status().ready, false); log('removed');
 assert.deepEqual(all.filter((x) => !x.ok).map((x) => x.name), [], 'not spoken well');
 process.exit(0);

@@ -10,6 +10,7 @@ import { useNarrator } from '../../lib/narrator.js';
 import { fetchAsset, openTake, playTake, stopTake } from '../../lib/voiceplay.js';
 import { ACCENTS, DESIGNER, ENGINES, LANGS, NEUTRAL, PACES, brief, cleanVoice, codeOf, describe, fieldFor, isNarrator, langOfPreset, narratorVoice, speakable, traitsOf, voicesOf } from '@shared/voices.js';
 import { OWN_MODEL, VOICES } from '@shared/narrator.js';
+import { speakerName } from '@shared/filler.js';
 import { clipLines, spokenIn } from '@shared/director.js';
 import { GenderPick, Orb, ToneWheel, VoiceMap } from './Shape.jsx';
 import { EnginePick, Gallery, LangPick, Recordings } from './Sources.jsx';
@@ -135,7 +136,7 @@ function Lines({ ready }) {
       {lines.map((l) => (
         <div key={`${l.ep.id}${l.f.id}${l.d.id || l.d.text}`} className="voice-l">
           <span className="chip">Ep {l.ep.data.number} · {l.at}</span>
-          <div className="sp">{l.d.speaker && ents[l.d.speaker] && <span className="mute small">{ents[l.d.speaker].name} </span>}{l.d.text}</div>
+          <div className="sp">{speakerName(ents, l.d.speaker) && <span className="mute small">{speakerName(ents, l.d.speaker)} </span>}{l.d.text}</div>
           {l.d.audio && <button className="btn sm icon" aria-label="Play" onClick={() => listen(l.d.audio)}><Play size={13} /></button>}
           <button className="btn sm ai-btn" disabled={!!gen || !ready} onClick={() => record(l)}>{gen === l.d ? <Spinner /> : <Mic size={13} />}{l.d.audio ? 'Retake' : 'Record'}</button>
         </div>))}

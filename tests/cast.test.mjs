@@ -19,7 +19,7 @@ const srv = createServer((req, res) => {
     let out = {};
     if (/^You cast/.test(sys)) {
       const n = +(sys.match(/exactly (\d+)/)?.[1] || 3), from = (usr.match(/Ren \d+/g) || []).length;
-      out = { affiliation: group, characters: [...(from ? [] : [{ name: 'Kaito' }]), ...Array.from({ length: n }, (_, i) => ({ name: `Ren ${from + i + 1}`, gender: 'male', age: 20 + i, role: 'nobody', concept: 'A gate guard.', relations: i === 1 ? [{ target: `Ren ${from + 1}`, is: 'Brother' }] : [] }))].slice(0, n) };
+      out = { affiliation: group, characters: [...(from ? [] : [{ name: 'Kaito' }]), ...Array.from({ length: n }, (_, i) => ({ name: `Ren ${from + i + 1}`, gender: 'male', age: 20 + i, role: 'nobody', concept: 'A gate guard.', relations: i === 1 ? [{ target: `Ren ${from + 1}`, is: 'Brother' }] : i === 2 ? [{ target: `Ren ${from + 1}`, is: 'Gate soul' }] : [] }))].slice(0, n) };
     } else if (/^You write characters/.test(sys)) {
       const names = [...usr.matchAll(/^- (.+?):/gm)].map((m) => m[1]).filter((n) => { if (n !== skip) return true; skip = ''; return false; });
       out = { characters: names.map((name) => ({ name, role: 'Protagonist', summary: 'Stands at a gate.', hair: 'Black', eyes: 'Dark', build: 'Average', traits: ['Dull and always slightly tired'], goals: 'Nap', speech: 'Flat', backstory: 'Grew up nearby.', voiceDesc: 'Quiet', outfits: [{ name: 'Uniform' }, { name: 'Festival robe' }], abilities: [{ name: 'Basic spear' }] })) };
@@ -51,6 +51,8 @@ test('one brief makes the asked number of distinct, plain characters in the exis
   assert.ok(asked.some((x) => x.usr.includes('Fire keepers.') && x.usr.includes('White ash')));
   const a = list.find((c) => c.name === 'Ren 1'), b = list.find((c) => c.name === 'Ren 2');
   assert.equal(b.data.relations[0].is, 'Brother'); assert.equal(a.data.relations[0].target, b.id);
+  assert.ok(!JSON.stringify(list).includes('Gate soul')); // not on the relationship list
+  assert.ok(asked.some((x) => /^You cast/.test(x.sys) && x.sys.includes('|Clanmate|')));
 });
 
 test('undo removes everyone and the clan made for them, nothing else', async () => {

@@ -38,6 +38,17 @@ test('the camera frames who it is on, and every lens keeps their size', () => {
   assert.ok(T.eye(T.cameraFor({ shot: 'Full', angle: "Worm's eye" }, people)).pos[1] > 0, 'never under the floor');
 });
 
+test('a shot without a cast still has somebody to look at, in every framing, move and set-up', () => {
+  const inView = (f) => T.seen(f, T.standIns(f)).some((x) => x.inside);
+  for (const shot of Object.keys(T.SIZES)) for (const angle of Object.keys(T.ANGLE_EL)) assert.ok(inView({ shot, angle }), `${shot} ${angle}`);
+  for (const move of T.MOVE_NAMES) assert.ok(inView({ shot: 'Medium', move }), move);
+  for (const s of T.SETUPS) assert.ok(inView(T.applySetup(s, ['1', '2'])), s.id);
+  assert.equal(T.standIns({ shot: 'Medium' }).length, 1); assert.equal(T.standIns({ shot: 'Over-the-shoulder' }).length, 2);
+  assert.ok(T.LANDMARKS.every((b) => Math.max(Math.abs(b.x) - b.w / 2, Math.abs(b.z) - b.d / 2) > 4), 'clear of where people can stand');
+  const e = ep([{ id: 's', shots: [{ id: '1', cast: [] }] }]), f = C.settle(e, e.data.scenes[0], e.data.scenes[0].shots[0]);
+  assert.equal(C.peopleIn(g, f).length, 0); assert.doesNotMatch(C.stagingLines(g, f).join(' '), /stand-in|mannequin/i);
+});
+
 test('old camera names still mean something and every move keeps a camera', () => {
   assert.equal(T.moveOf('Pan').id, 'Pan right'); assert.equal(T.moveOf('Crane').id, 'Crane down'); assert.equal(T.moveOf('').id, 'Static');
   const c = T.cameraFor({ shot: 'Medium' }, [{ id: 'a', x: 0, z: 0, face: 0, h: 1.7 }]);

@@ -6,6 +6,7 @@ import { fieldOf, isEmpty, lenOf, normalizeData } from '../../shared/schema.js';
 import { entityBlock, sceneContext } from '../../shared/compile.js';
 import { COLOR_SHAPE } from '../../shared/palette.js';
 import { mentionContext } from '../../shared/mentions.js';
+import { keepToList, ownTypes, relationChoices } from '../../shared/relations.js';
 import { nameTaken, placeholder } from '../../shared/profile.js';
 import { dressAs, dutyUniform, rankChoices, undecided, withRank } from '../../shared/uniforms.js';
 import { traitRule, withTraits } from '../../shared/kin.js';
@@ -37,7 +38,7 @@ async function planRoster(sid, { prompt, count, full }, signal) {
   for (let i = 0; i < 2 && (!i || found.length < want || !found.length); i++) {
     const more = want ? `exactly ${want - found.length}` : `as many as the brief asks for, or 5 if it gives no number (never more than ${MAX_CAST})`;
     const r = await chat({ task: 'records', json: true, signal, maxTokens: 8000,
-      system: `You cast an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''} Tone: ${s.data?.tone || ''}\nPlan new characters from the brief: ${more}. ${PLAIN}\nNames fit the setting and the group, and none is already used. If the brief names a clan, group or place, put it in "affiliation" or "origin", using the exact existing name when it exists. ${ranks.length ? 'Give a "rank" when the brief names one or their role clearly has one. ' : ''}Give relations only when the brief asks for them; "is" says what this character is to target (Son, Rival...).\nReply with JSON only.\nShape: {"affiliation":"group they all belong to, or empty","origin":"existing location, or empty","characters":[{"name":"","gender":"${fieldOf('character', 'gender').opts.join('|')}","age":"number","role":"${fieldOf('character', 'role').opts.join('|')}","concept":"1 sentence: who they are and what sets them apart",${ranks.length ? `"rank":"one of ${ranks.join('|')}, or empty",` : ''}"relations":[{"target":"name","is":""}]}]}`,
+      system: `You cast an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''} Tone: ${s.data?.tone || ''}\nPlan new characters from the brief: ${more}. ${PLAIN}\nNames fit the setting and the group, and none is already used. If the brief names a clan, group or place, put it in "affiliation" or "origin", using the exact existing name when it exists. ${ranks.length ? 'Give a "rank" when the brief names one or their role clearly has one. ' : ''}Give relations only when the brief asks for them; "is" says what this character is to target, and is one of these words, copied exactly: ${[...new Set(relationChoices('none', '', ownTypes(s)).map((x) => x.word))].join('|')}. Sharing a group already makes people clanmates, teammates and so on, so leave that out.\nReply with JSON only.\nShape: {"affiliation":"group they all belong to, or empty","origin":"existing location, or empty","characters":[{"name":"","gender":"${fieldOf('character', 'gender').opts.join('|')}","age":"number","role":"${fieldOf('character', 'role').opts.join('|')}","concept":"1 sentence: who they are and what sets them apart",${ranks.length ? `"rank":"one of ${ranks.join('|')}, or empty",` : ''}"relations":[{"target":"name","is":""}]}]}`,
       messages: [{ role: 'user', content: `Brief: ${prompt}\n\nExisting groups: ${of('faction').map((x) => x.name).join('; ') || 'none'}\nExisting locations: ${of('location').map((x) => x.name).slice(0, 60).join('; ') || 'none'}\nNames already used: ${[...of('character'), ...found].map((x) => x.name).slice(0, 200).join('; ') || 'none'}${refs ? `\n\n${refs}` : ''}` }] });
     const out = json(r);
     affiliation ||= str(out.affiliation); origin ||= str(out.origin);
@@ -64,11 +65,13 @@ function createRoster(sid, { affiliation, origin, cast }, outfits) {
     cast.forEach((c, i) => { const data = c.rank && withRank(g[made[i]], c.rank, g); if (data) Entities.update(made[i], { data }, { source: 'ai' }); });
     if (outfits) { const now = graphOf(sid), picks = outfits.filter((x) => now[x]?.type === 'uniform'); for (const id of made) Entities.update(id, { data: dressAs(now[id], picks, now) }, { source: 'ai' }); }
     // Relationships need everyone to exist first. The other side writes itself.
+    const types = ownTypes(Series.get(sid));
     cast.forEach((c, i) => {
       for (const r of c.relations.slice(0, 6)) {
-        const target = str(r?.is) && Entities.findByName(sid, 'character', str(r.target)), cur = Entities.get(made[i]), have = cur.data.relations || [];
+        const [fit] = keepToList([{ target: str(r?.target), is: str(r?.is) }], [], c.gender, types);
+        const target = fit && Entities.findByName(sid, 'character', fit.target), cur = Entities.get(made[i]), have = cur.data.relations || [];
         if (!target || target === cur.id || have.some((x) => x.target === target)) continue;
-        Entities.update(cur.id, { data: { ...cur.data, relations: [...have, { id: `${cur.id.slice(0, 8)}${have.length}`, target, is: str(r.is) }] } }, { source: 'ai' });
+        Entities.update(cur.id, { data: { ...cur.data, relations: [...have, { ...fit, id: `${cur.id.slice(0, 8)}${have.length}`, target }] } }, { source: 'ai' });
       }
     });
     return made;

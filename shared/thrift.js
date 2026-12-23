@@ -4,6 +4,7 @@ import { mediumOf } from './director.js';
 import { formatOf } from './schema.js';
 import { setKey } from './continuity.js';
 import { moveOf } from './stage.js';
+import { isExtra } from './filler.js';
 
 const spoken = (f) => (f.dialogue || []).filter((d) => d.text?.trim() && d.speaker && !['thought', 'caption', 'sfx'].includes(d.kind));
 const wide = (f) => ['Extreme wide', 'Wide'].includes(f.shot);
@@ -11,7 +12,7 @@ const talkers = (scene) => [...new Set((scene.shots || []).flatMap((f) => (f.cas
 
 // Turn a speaking shot so the mouth is not seen: over the shoulder onto a listener, or from behind when nobody listens.
 export function lookAway(scene, f) {
-  const who = spoken(f)[0]?.speaker; if (!who) return f;
+  const who = spoken(f)[0]?.speaker; if (!who || isExtra(who)) return f;
   const here = (f.cast || []).map((c) => c.id), other = here.find((id) => id !== who) || talkers(scene).find((id) => id !== who);
   const cast = [who, other].filter(Boolean).map((id) => (f.cast || []).find((c) => c.id === id) || { id });
   const { view, key, bank, fx, speed, ...rest } = f;

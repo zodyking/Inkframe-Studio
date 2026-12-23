@@ -26,4 +26,4 @@ export const FIRST_VOICE = VOICES[0].id;
 // Copies a recording. Kept its words and its pace best of the three tried (tests/live/narrator.mjs).
 export const OWN_MODEL = 'qwen-tts-0.6B';
 // What each engine downloads the first time it is used, in MB.
-export const MODELS = { kokoro: 350, 'qwen-custom-voice-1.7B': 3500, 'qwen-custom-voice-0.6B': 1200, 'qwen-voice-design-1.7B': 3500, 'qwen-tts-1.7B': 3500, [OWN_MODEL]: 1200, 'chatterbox-tts': 3200, 'chatterbox-turbo': 1500, luxtts: 300, 'tada-1b': 4000, 'tada-3b-ml': 8000, omnivoice: 3300, 'whisper-base': 290, 'whisper-turbo': 1600 };
+export const MODELS = { kokoro: 350, 'qwen-custom-voice-1.7B': 3500, 'qwen-custom-voice-0.6B': 1200, 'qwen-voice-design-1.7B': 3500, 'qwen-tts-1.7B': 3500, [OWN_MODEL]: 1200, 'chatterbox-tts': 3200, 'chatterbox-turbo': 4000, luxtts: 300, 'tada-1b': 4000, 'tada-3b-ml': 8000, omnivoice: 3300, 'whisper-base': 290, 'whisper-turbo': 1600 };

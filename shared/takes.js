@@ -1,6 +1,7 @@
 // Looking at finished art: what a picture or clip is asked to show, and which answers mean it came out broken.
 // Only plain facts count (somebody missing or doubled, the wrong place, a cut, words nobody wrote), never taste.
 import { peopleIn } from './continuity.js';
+import { extrasOf } from './filler.js';
 import { SIZES, seen } from './stage.js';
 
 const list = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);
@@ -25,7 +26,7 @@ export function stillQuestion(g, f, { opens } = {}) {
   return [
     'This picture was drawn for one shot of an anime episode.',
     `Asked for: ${f.action || 'a quiet moment'}${opens ? '. It is the first frame, so the action has not happened yet' : ''}`,
-    `Characters: ${cast.length ? list(cast) : 'none'}`, loc ? `Place: ${[loc.name, loc.data?.kind].filter(Boolean).join(', ')}` : '',
+    `Characters: ${cast.length ? list(cast) : 'none'}`, extrasOf(f).length ? `Also there, unnamed: ${list(extrasOf(f))}` : '', loc ? `Place: ${[loc.name, loc.data?.kind].filter(Boolean).join(', ')}` : '',
     RULES,
     `Shape: {"people":"how many people are visible, any size","missing":["names from Characters that are not in the picture"],"twice":["names drawn more than once"],"action":"${opens ? 'yes | unsure | finished (only when the request names a clear movement and the picture already shows its end)' : 'yes | partly | no (the picture shows something else entirely) | unsure'}","place":"yes | no (clearly a different kind of place) | unsure","broken":"a serious drawing fault such as an extra limb, a picture split into panels, or writing across it, in under ten words, else empty",${FIX}}`,
   ].filter(Boolean).join('\n');
@@ -63,7 +64,7 @@ export function judgeStill(g, f, a = {}, { opens } = {}) {
   const gone = named(a.missing, names).filter((n) => onScreen(g, f).includes(n)), twice = named(a.twice, names);
   if (gone.length) add('people', `${list(gone)} ${gone.length > 1 ? 'are' : 'is'} missing`);
   if (twice.length) add('people', `${list(twice)} drawn twice`);
-  if (!names.length && parseInt(a.people, 10) > 0 && !OTHERS.test(f.action || '') && !(f.dialogue || []).some((d) => d.speaker)) add('people', 'Somebody is in an empty shot');
+  if (!names.length && parseInt(a.people, 10) > 0 && !OTHERS.test(f.action || '') && !extrasOf(f).length && !(f.dialogue || []).some((d) => d.speaker)) add('people', 'Somebody is in an empty shot');
   if (opens ? is(a.action, 'finished') : is(a.action, 'no')) add('action', opens ? 'Starts with the action already over' : 'Shows something else');
   if (is(a.place, 'no')) add('place', 'Wrong place');
   if (text(a.broken)) add('broken', text(a.broken));

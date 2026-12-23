@@ -11,6 +11,7 @@ import { unitWord } from '@shared/workflow.js';
 import { rankName } from '@shared/uniforms.js';
 import { relationText } from '@shared/relations.js';
 import { placeholder as noName } from '@shared/profile.js';
+import { speakerName } from '@shared/filler.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
@@ -176,11 +177,13 @@ function useAutoApply() {
 }
 
 // ---------- Review ----------
-const PlanView = ({ d }) => <>
+const PlanView = ({ d }) => { const { ents } = useStudio(), names = (d.cast || []).map((x) => ents[x]?.name).filter(Boolean), after = (d.changes || []).filter((c) => ents[c.who]); return <>
   <Rich text={d.synopsis} />
   {d.moments?.length > 0 && <ol className="plan-m">{d.moments.map((m, i) => <li key={i}>{m}</li>)}</ol>}
   {d.hook && <p className="prose dim"><b>Ends on</b> {d.hook}</p>}
-</>;
+  {names.length > 0 && <p className="prose dim"><b>With</b> {names.join(', ')}</p>}
+  {after.length > 0 && <p className="prose dim"><b>Afterwards</b> {after.map((c) => `${ents[c.who].name}: ${c.text}`).join(' · ')}</p>}
+</>; };
 
 function Review({ job, onClose }) {
   const st = useStudio(), { series, ents, toast } = st, { close, ask } = useJobs(), apply = useApply();
@@ -206,7 +209,7 @@ function Review({ job, onClose }) {
         <button className="btn pri" disabled={busy || !some} onClick={go}>{busy ? <Spinner /> : <Check size={15} />}{section && !args.only ? `Apply ${pick.size} change${pick.size === 1 ? '' : 's'}` : 'Apply'}</button></>}>
       {!section && kind !== 'plan' && editedSince(job, st) && <div className="banner warn" style={{ marginBottom: 12 }}><AlertTriangle size={15} /><span className="sp">You edited this while it was being written. Applying replaces your edits.</span></div>}
       {kind === 'text' ? <Compare label={textSpec(args.where).label} before={[].concat(readText(args.where, series, ents)).join('\n')} after={[].concat(r.value).join('\n')} />
-        : kind === 'story' ? <><Rich text={r.patch.story} />{r.patch.arcs?.map((a, i) => <p key={a.id} className="prose"><b>{i + 1}. {a.name}</b> {a.summary}</p>)}</>
+        : kind === 'story' ? <><Rich text={r.patch.story} />{r.patch.arcs?.map((a, i) => <p key={a.id} className="prose"><b>{i + 1}. {a.name}</b> {a.summary}{a.cast?.some((x) => ents[x]) && <span className="dim"> With {a.cast.map((x) => ents[x]?.name).filter(Boolean).join(', ')}.</span>}</p>)}</>
         : kind === 'summary' ? <>{r.name && <h3>{r.name}</h3>}<PlanView d={r.patch} /></>
         : kind === 'plan' ? <PlanList units={r.units} pick={pick} flip={flip} arcs={arcsOf(series)} />
         : section ? <SectionDiff e={e} patch={r.patch} keys={keys} mine={mine} pick={pick} flip={flip} />
@@ -239,10 +242,10 @@ function SectionDiff({ e, patch, keys, mine, pick, flip }) {
 
 function DocView({ kind, list, first }) {
   const { ents } = useStudio(), name = (id) => ents[id]?.name;
-  const lines = (f) => (f.dialogue || []).map((d) => <span key={d.id} className="dim"> {name(d.speaker) || d.kind || ''}: “{d.text}”</span>);
+  const lines = (f) => (f.dialogue || []).map((d) => <span key={d.id} className="dim"> {speakerName(ents, d.speaker) || d.kind || ''}: “{d.text}”</span>);
   return <div className="col">{list.map((x, i) => <div key={x.id} className="item" style={{ padding: 12 }}>
     {kind === 'script' ? <><b>{first + i + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{plain(x.summary)}</div>
-      {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{name(b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {plainLine(b.text)}</> : <><span className="mute">[{b.kind}]</span> {plainLine(b.text)}</>}</div>)}</>
+      {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{speakerName(ents, b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {plainLine(b.text)}</> : <><span className="mute">[{b.kind}]</span> {plainLine(b.text)}</>}</div>)}</>
       : kind === 'pages' ? <><b>Page {first + i + 1}</b> <span className="chip">{x.layout}</span>{x.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action}{lines(f)}</div>)}</>
       : <><b>{first + i + 1}. {x.summary}</b> <span className="mute small">{name(x.location)} {x.time}</span>{x.shots.map((f) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{f.shot} · {f.move} · {f.duration}s{f.key ? ' · key' : ''}</span> {f.action}{lines(f)}</div>)}</>}
   </div>)}</div>;

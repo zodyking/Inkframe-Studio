@@ -170,6 +170,20 @@ export function defaultMarks(ids) {
 }
 const round = (x) => Math.round(x * 100) / 100;
 
+// Mannequins for looking through the camera at a shot nobody is in yet. Preview only: never part of a prompt or sketch.
+export function standIns(f) {
+  const pair = f.on === 'all' || f.shot === 'Over-the-shoulder' || f.shot === 'POV', ids = pair ? ['stand-in-1', 'stand-in-2'] : ['stand-in-1'], marks = defaultMarks(ids);
+  return ids.map((id) => ({ id, h: 1.7, standIn: true, ...marks[id] }));
+}
+// Plain blocks around a set that has no picture, all outside the floor plan's reach, so camera moves and lenses have
+// something to move against. x, z: middle on the floor. w, h, d: size.
+export const LANDMARKS = [
+  { x: -2.4, z: -6.2, w: 1.1, h: 3.4, d: 1.1, color: '#8ea9bb' }, { x: 2.6, z: -7.4, w: 2.2, h: 2.1, d: 1.4, color: '#a5b8a4' }, { x: 5.6, z: -4.4, w: 1, h: 4.6, d: 1, color: '#a79fbd' },
+  { x: 7.6, z: 0.6, w: 1.4, h: 2.6, d: 2.4, color: '#8ea9bb' }, { x: 5.8, z: 4.8, w: 1.2, h: 1.2, d: 1.2, color: '#a5b8a4' }, { x: 1.8, z: 7.4, w: 1, h: 3.8, d: 1, color: '#a79fbd' },
+  { x: -3.2, z: 7, w: 2.4, h: 1.8, d: 1.2, color: '#8ea9bb' }, { x: -6.4, z: 3.6, w: 1, h: 4.2, d: 1, color: '#a5b8a4' }, { x: -7.4, z: -1.2, w: 1.6, h: 1.5, d: 2, color: '#a79fbd' },
+  { x: -6.6, z: -5.8, w: 1.8, h: 5.4, d: 1.8, color: '#a5b8a4' }, { x: 0.4, z: -12, w: 2.6, h: 6.4, d: 2, color: '#a79fbd' }, { x: 9.5, z: -10, w: 3, h: 7, d: 3, color: '#8ea9bb' },
+];
+
 // ---------- Camera ----------
 // people: [{ id, x, z, face, h }] for the shot's cast, h in meters. Returns the camera at the start framing.
 export function cameraFor(f, people = []) {

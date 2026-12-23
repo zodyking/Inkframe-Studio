@@ -13,7 +13,7 @@ export default function Anime({ id }) {
   if (id) return <EpisodeEditor id={id} />;
   const eps = byType.episode || [], chs = byType.chapter || [];
   const adapted = new Set(eps.flatMap((e) => e.data.adapts || []));
-  const add = async (adapts = []) => { const src = chs.find((c) => c.id === adapts[0]); newUnit('episode', src ? { adapts, synopsis: src.data.synopsis || '', moments: src.data.moments || [], hook: src.data.hook || '', cast: src.data.cast || [], ...(src.data.arc ? { arc: src.data.arc } : {}) } : {}, src?.name); };
+  const add = async (adapts = []) => { const src = chs.find((c) => c.id === adapts[0]); newUnit('episode', src ? { adapts, synopsis: src.data.synopsis || '', moments: src.data.moments || [], hook: src.data.hook || '', cast: src.data.cast || [], ...(src.data.changes ? { changes: src.data.changes } : {}), ...(src.data.arc ? { arc: src.data.arc } : {}) } : {}, src?.name); };
   return (
     <div className="page">
       <div className="page-h"><h1>Anime</h1><span className="sp" /><PlanButton type="episode" /><button className="btn pri" onClick={() => add()}><Plus size={16} />New episode</button></div>
