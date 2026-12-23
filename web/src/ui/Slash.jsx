@@ -2,12 +2,13 @@
 // then characters, items, abilities, places… by name.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { User, Swords, Zap, Sparkles, Shirt, MapPin, Flag, Globe, ScrollText, ChevronRight, ChevronLeft } from 'lucide-react';
+import { User, Swords, Zap, Sparkles, Shirt, MapPin, Flag, Globe, ScrollText, Flame, PawPrint, ChevronRight, ChevronLeft } from 'lucide-react';
 import { COMMANDS, mentionables, matchCommands, searchMentions } from '@shared/mentions.js';
 import { useStudio } from '../lib/store.jsx';
 
-const ICON = { character: User, item: Swords, ability: Zap, form: Sparkles, outfit: Shirt, uniform: Shirt, location: MapPin, faction: Flag, world: Globe, lore: ScrollText };
-const ic = (id) => { const I = ICON[id] || User; return <I size={14} />; };
+const ICON = { character: User, item: Swords, ability: Zap, form: Sparkles, outfit: Shirt, uniform: Shirt, location: MapPin, faction: Flag, world: Globe, lore: ScrollText, power: Flame, creature: PawPrint };
+export const RefIcon = ({ id, size = 14 }) => { const I = ICON[id] || User; return <I size={size} />; };
+const ic = (id) => <RefIcon id={id} />;
 
 // The "/token" at the end of the text before the caret, if any.
 export function tokenAt(before) {

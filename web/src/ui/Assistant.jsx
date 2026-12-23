@@ -4,7 +4,7 @@ import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen } f
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { useJobs } from '../lib/jobs.jsx';
-import { fileToDataUrl, Spinner } from './kit.jsx';
+import { fileToDataUrl, Spinner, Confirm } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
 import { ReadButton } from './Reader.jsx';
 import { viewFor } from './fields.jsx';
@@ -23,13 +23,14 @@ function suggestions(e, view) {
 }
 
 export default function Assistant({ director }) {
-  const { sid, route, series, ents, setAssistant, refresh, saved, nav, toast } = useStudio();
+  const { sid, route, series, ents, setAssistant, refresh, saved, nav, toast, remove } = useStudio();
   const on = useConnected('text'), q = useJobs();
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [imgs, setImgs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState([]);
+  const [doomed, setDoomed] = useState([]); // records it was asked to delete, for the user to confirm
   const end = useRef(), inp = useRef(), file = useRef(), stop = useRef(null);
   const open = route.id && ents[route.id];
   useEffect(() => { api.get(`/series/${sid}/chat`).then(setMsgs).catch(() => {}); }, [sid]);
@@ -48,6 +49,7 @@ export default function Assistant({ director }) {
       await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: director ? { view: route.view, id: route.id, stage: 'edit', playhead: director.playhead(), selection: director.selection() } : { view: route.view, id: route.id, stage: route.sub } }, (ev) => {
         if (ev.type === 'editor') director?.onEditor(ev);
         if (ev.type === 'make') { q.run('episode', { id: ev.id, ...(ev.until ? { until: ev.until } : {}) }).catch((err) => !err.cancelled && toast(err.message, 'error')); nav('anime', ev.id, 'production'); }
+        if (ev.type === 'delete') setDoomed((d) => [...d.filter((x) => x.id !== ev.id), ev]);
         if (ev.type === 'tool') setSteps((s) => [...s, ev]);
         if (ev.type === 'changed') { changed = true; refresh(ev.id).catch(() => {}); }
         if (ev.type === 'navigate' && !(director && ev.id === route.id)) { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id, ev.sub); else if (ev.view) nav(ev.view); }
@@ -99,6 +101,7 @@ export default function Assistant({ director }) {
           </div>
         )}
       </div>
+      {!busy && doomed[0] && <Confirm key={doomed[0].id} title={`Delete ${doomed[0].name}?`} body="Its pictures and old versions go too. This can't be undone." onOk={() => remove(doomed[0].id, 'sure')} onClose={() => setDoomed((d) => d.slice(1))} />}
     </aside>
   );
 }

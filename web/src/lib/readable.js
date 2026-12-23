@@ -13,7 +13,7 @@ export function useReadable(title) {
 export const usePage = () => useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => pages.at(-1) || null);
 
 const INLINE = new Set(['A', 'SPAN', 'B', 'STRONG', 'EM', 'I', 'U', 'S', 'SMALL', 'SUB', 'SUP', 'CODE', 'MARK', 'Q', 'TIME']);
-const QUIET = 'button:not(.bt-spk),svg,img,figure,select,table,.chip,.was,.empty,.print-sheet,[aria-hidden="true"],[data-quiet]';
+const QUIET = 'button:not(.bt-spk),svg,img,figure,select,table,.chip,.was,.nm-back,.empty,.print-sheet,[aria-hidden="true"],[data-quiet]';
 const HEAD = { H1: 1, H2: 2, H3: 3, H4: 4, H5: 5, H6: 6, LABEL: 7, DT: 8 }, BODY = 9;
 const PAUSE = (level) => (level <= 6 ? 0.5 : level < BODY ? 0.15 : 0.35);
 

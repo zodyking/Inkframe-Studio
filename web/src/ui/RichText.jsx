@@ -3,7 +3,7 @@
 import './richtext.css';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Schema, Slice, Fragment as Frag } from 'prosemirror-model';
-import { EditorState, Plugin, TextSelection, Selection } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, TextSelection, Selection } from 'prosemirror-state';
 import { EditorView, Decoration, DecorationSet } from 'prosemirror-view';
 import { baseKeymap, toggleMark, setBlockType, wrapIn, lift, chainCommands, exitCode } from 'prosemirror-commands';
 import { history, undo, redo, undoDepth, redoDepth } from 'prosemirror-history';
@@ -15,6 +15,7 @@ import { toDoc, fromDoc, scriptToDoc, docToScript, readScript, SPOKEN } from '@s
 import { BEAT_KINDS } from '@shared/schema.js';
 import { asExtra, extraLabel } from '@shared/filler.js';
 import { useStudio } from '../lib/store.jsx';
+import { useMarker, markClass } from '../lib/marks.js';
 import { Menu, Picker, useMenu } from './kit.jsx';
 import { tokenAt, useSlash } from './Slash.jsx';
 
@@ -58,20 +59,37 @@ const script = new Schema({
 // ---------- Editor core ----------
 // The document follows `value` from outside (AI drafts, renames, undo elsewhere) by changing only what differs,
 // so the caret and the undo steps stay.
+// Names of characters, places, items… stand out. Only a look: the text itself stays plain.
+const NAMES = new PluginKey('names');
+const names = (mark) => {
+  const draw = (doc) => {
+    const out = [];
+    doc.descendants((n, pos) => { if (!n.isTextblock) return true; for (const h of mark.current(n.textBetween(0, n.content.size, undefined, '\n'))) out.push(Decoration.inline(pos + 1 + h.from, pos + 1 + h.to, { class: markClass(h.m), 'data-nm': h.m.key })); return false; });
+    return DecorationSet.create(doc, out);
+  };
+  return new Plugin({ key: NAMES, state: { init: (_, s) => draw(s.doc), apply: (tr, set) => (tr.docChanged || tr.getMeta(NAMES) ? draw(tr.doc) : set) }, props: { decorations: (s) => NAMES.getState(s) } });
+};
+// Puts a name where the writing stopped, or at the end if nobody has written yet.
+const insertName = (view, name, used) => {
+  if (!view) return;
+  const st = view.state, sel = used ? st.selection : Selection.atEnd(st.doc), $f = sel.$from, before = $f.parent.textBetween(0, $f.parentOffset, undefined, '\n').slice(-1), after = $f.parent.textBetween($f.parentOffset, $f.parent.content.size, undefined, '\n')[0];
+  view.dispatch(st.tr.insertText(`${before && /\S/.test(before) ? ' ' : ''}${name}${after && /[\s.,!?;:)]/.test(after) ? '' : ' '}`, sel.from, sel.to).scrollIntoView()); view.focus();
+};
+
 function useDoc({ schema, parse, print, value, onChange, plugins, nodeViews, props = {} }) {
-  const host = useRef(), view = useRef(null), sent = useRef([]), cb = useRef(); cb.current = { onChange, props };
-  const [, tick] = useState(0);
+  const host = useRef(), view = useRef(null), sent = useRef([]), used = useRef(false), cb = useRef(); cb.current = { onChange, props };
+  const [, tick] = useState(0), found = useMarker(), mark = useRef(found); mark.current = found;
   const read = (v) => schema.nodeFromJSON(parse(v));
   const fresh = (v) => { try { return read(v); } catch (e) { console.error(e); return schema.topNodeType.createAndFill(); } };
   const stamp = (v) => JSON.stringify(v ?? '');
   useLayoutEffect(() => {
     sent.current = [stamp(value)];
     const v = new EditorView(host.current, {
-      state: EditorState.create({ doc: fresh(value), plugins }), nodeViews,
+      state: EditorState.create({ doc: fresh(value), plugins: [...plugins, names(mark)] }), nodeViews,
       attributes: () => cb.current.props.attributes || {},
       handleKeyDown: (_, e) => cb.current.props.onKey?.(e) || false,
       handleTextInput: (vw, from, to, text) => cb.current.props.onText?.(vw, from, to, text) || false,
-      handleDOMEvents: { blur: () => { cb.current.props.onBlur?.(); return false; } },
+      handleDOMEvents: { focus: () => { used.current = true; return false; }, blur: () => { cb.current.props.onBlur?.(); return false; } },
       clipboardTextParser: (t) => { const list = cb.current.props.paste?.(t); if (!list?.length) return Slice.empty; const f = Frag.from(list.map((n) => schema.nodeFromJSON(n))); const open = list.length === 1 && f.firstChild.isTextblock ? 1 : 0; return new Slice(f, open, open); },
       dispatchTransaction(tr) {
         const was = v.state; v.updateState(was.apply(tr));
@@ -96,7 +114,8 @@ function useDoc({ schema, parse, print, value, onChange, plugins, nodeViews, pro
     if (!tr?.doc.eq(next)) tr = v.state.tr.replaceWith(0, v.state.doc.content.size, next.content);
     v.dispatch(tr.setMeta('outside', true));
   }, [value]);
-  return { host, view: view.current };
+  useEffect(() => { const v = view.current; if (v) v.dispatch(v.state.tr.setMeta(NAMES, true)); }, [found]);
+  return { host, view: view.current, insert: (name) => insertName(view.current, name, used.current) };
 }
 
 // The "/" menu inside a document.
@@ -189,9 +208,9 @@ export function RichText({ value, onChange, placeholder = 'Write, or press / to 
     keymap(baseKeymap), history(), holder(placeholder),
   ], []);
   const slashRef = useRef();
-  const { host, view } = useDoc({ schema: prose, parse: toDoc, print: fromDoc, value: value || '', onChange, plugins, props: { attributes: { 'aria-label': label || 'Text', role: 'textbox', 'aria-multiline': 'true' }, onKey: (e) => !slashRef.current.picking && slashRef.current.keys(e), onBlur: () => slashRef.current.left(), paste: (t) => toDoc(t.replace(/\r\n?/g, '\n').trim()).content } });
+  const { host, view, insert } = useDoc({ schema: prose, parse: toDoc, print: fromDoc, value: value || '', onChange, plugins, props: { attributes: { 'aria-label': label || 'Text', role: 'textbox', 'aria-multiline': 'true' }, onKey: (e) => !slashRef.current.picking && slashRef.current.keys(e), onBlur: () => slashRef.current.left(), paste: (t) => toDoc(t.replace(/\r\n?/g, '\n').trim()).content } });
   const slash = slashRef.current = useDocSlash(view, PROSE_BLOCKS);
-  useImperativeHandle(api, () => ({ goto: (i) => { const h = host.current?.querySelectorAll('h1,h2,h3')[i]; h?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }), []);
+  useImperativeHandle(api, () => ({ insert, goto: (i) => { const h = host.current?.querySelectorAll('h1,h2,h3')[i]; h?.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }), []);
   const st = view?.state, par = st?.selection.$from.parent;
   const now = par?.type === P.heading ? ['Title', 'Heading', 'Small heading'][par.attrs.level - 1] : 'Text';
   return <div className={'rt' + (short ? ' short' : '')}><Bar view={view} label={now} items={PROSE_BLOCKS} tools={PROSE_TOOLS}>{children}</Bar><div ref={host} className="rt-page" onMouseDown={(e) => { if (e.target === e.currentTarget && view) { e.preventDefault(); view.dispatch(view.state.tr.setSelection(Selection.atEnd(view.state.doc))); view.focus(); } }} />{slash.menu}</div>;
@@ -271,11 +290,12 @@ const block = (paint, build) => (ctx) => (node, view, getPos) => {
 };
 const field = (cls, ph, onSet) => { const i = el('input', cls, { placeholder: ph, spellcheck: true }); i.setAttribute('aria-label', ph); i.addEventListener('input', () => onSet(i.value)); return i; };
 const btn = (cls, title, run) => { const b = el('button', cls, { type: 'button', title }); b.addEventListener('mousedown', (e) => e.preventDefault()); b.addEventListener('click', () => run(b)); return b; };
+const tag = (b, id) => { if (id) b.dataset.nm = id; else delete b.dataset.nm; };
 const setVal = (i, v) => { if (i.value !== v) i.value = v; i.style.width = `calc(${Math.max(i.placeholder.length, v.length) + 1}ch + 18px)`; };
 
 const sceneView = block((n, { dom, text, ui, ctx }) => {
   dom.className = 'sc'; dom.dataset.scene = n.attrs.id; text.dataset.ph = 'Scene heading';
-  ui.loc.textContent = ctx.name(n.attrs.location) || 'Location'; ui.loc.classList.toggle('unset', !n.attrs.location); setVal(ui.time, n.attrs.time);
+  ui.loc.textContent = ctx.name(n.attrs.location) || 'Location'; ui.loc.classList.toggle('unset', !n.attrs.location); tag(ui.loc, ctx.name(n.attrs.location) && n.attrs.location); setVal(ui.time, n.attrs.time);
 }, ({ dom, text, ctx, getPos, set }) => {
   const top = el('div', 'sc-h'), num = el('span', 'sc-n'), more = btn('sc-more', 'Scene options', (b) => ctx.open({ kind: 'scene', el: b, pos: getPos() })); more.innerHTML = glyph;
   const meta = el('div', 'sc-meta'), loc = btn('sc-loc', 'Location', (b) => ctx.open({ kind: 'location', el: b, pos: getPos() })), time = field('sc-time', 'Time', (v) => set('time', v));
@@ -287,7 +307,7 @@ const gistView = block((n, { dom, text }) => { dom.className = 'sc-gist'; text.d
 const beatView = block((n, { dom, text, ui, ctx }) => {
   const { kind, speaker, direction } = n.attrs, [label] = KINDS[kind] || [kind], spoken = SPOKEN.includes(kind);
   dom.className = `bt ${kind}`; ui.k.textContent = label; text.dataset.ph = HINT[kind] || label; ui.who.hidden = !spoken;
-  ui.spk.textContent = (speaker && (ctx.name(speaker) || extraLabel(speaker) || speaker)) || 'Speaker'; ui.spk.classList.toggle('unset', !speaker); setVal(ui.dir, direction);
+  ui.spk.textContent = (speaker && (ctx.name(speaker) || extraLabel(speaker) || speaker)) || 'Speaker'; ui.spk.classList.toggle('unset', !speaker); tag(ui.spk, ctx.name(speaker) && speaker); setVal(ui.dir, direction);
 }, ({ dom, text, ctx, getPos, set }) => {
   const k = btn('bt-k', 'Change type (Tab)', (b) => ctx.open({ kind: 'kind', el: b, pos: getPos() })), body = el('div', 'bt-b'), who = el('div', 'bt-who');
   const spk = btn('bt-spk', 'Speaker', (b) => ctx.open({ kind: 'speaker', el: b, pos: getPos() })), dir = field('bt-dir', 'Delivery', (v) => set('direction', v));
@@ -326,11 +346,11 @@ export function ScriptText({ scenes, onChange, cast = [], label, api, sceneItems
     v.dispatch(v.state.tr.delete(pos + 1, from).setNodeMarkup(pos, null, { ...node.attrs, kind: 'line', speaker: who.id })); return true;
   };
   const slashRef = useRef();
-  const { host, view } = useDoc({ schema: script, parse: scriptToDoc, print: docToScript, value: scenes, onChange, plugins,
+  const { host, view, insert } = useDoc({ schema: script, parse: scriptToDoc, print: docToScript, value: scenes, onChange, plugins,
     nodeViews: useMemo(() => ({ scene: sceneView(ctx.current), gist: gistView(ctx.current), beat: beatView(ctx.current) }), []),
     props: { attributes: { 'aria-label': label || 'Script', role: 'textbox', 'aria-multiline': 'true' }, onKey: (e) => !slashRef.current.picking && slashRef.current.keys(e), onBlur: () => slashRef.current.left(), onText, paste: (t) => { const l = readScript(t, talk.current); return l; } } });
   const slash = slashRef.current = useDocSlash(view, blocks);
-  useImperativeHandle(api, () => ({ goto: (id) => { const s = view && scenesOf(view.state.doc).find((x) => x.node.attrs.id === id); if (!s) return; view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, s.from + 1))); view.focus(); view.nodeDOM(s.from)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }), [view]);
+  useImperativeHandle(api, () => ({ insert, goto: (id) => { const s = view && scenesOf(view.state.doc).find((x) => x.node.attrs.id === id); if (!s) return; view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, s.from + 1))); view.focus(); view.nodeDOM(s.from)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }), [view]);
 
   const set = (patch) => { const n = view.state.doc.nodeAt(pop.pos); if (n) view.dispatch(view.state.tr.setNodeMarkup(pop.pos, null, { ...n.attrs, ...patch })); setPop(null); };
   const close = () => setPop(null);
