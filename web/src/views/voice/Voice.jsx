@@ -8,8 +8,8 @@ import { portraitOf } from '../Record.jsx';
 import { useJobs, LIVE } from '../../lib/jobs.jsx';
 import { useNarrator } from '../../lib/narrator.js';
 import { fetchAsset, openTake, playTake, stopTake } from '../../lib/voiceplay.js';
-import { ACCENTS, DESIGNER, ENGINES, LANGS, NEUTRAL, PACES, brief, cleanVoice, codeOf, describe, fieldFor, isNarrator, langOfPreset, narratorVoice, speakable, traitsOf, voicesOf } from '@shared/voices.js';
-import { OWN_MODEL, VOICES } from '@shared/narrator.js';
+import { ACCENTS, DESIGNER, ENGINES, LANGS, NEUTRAL, PACES, brief, cleanVoice, codeOf, describe, fieldFor, isNarrator, langOfPreset, narratorVoice, pitchAt, speakable, traitsOf, voicesOf } from '@shared/voices.js';
+import { OWN_MODEL, VOICES, naturalOf } from '@shared/narrator.js';
 import { speakerName } from '@shared/filler.js';
 import { clipLines, spokenIn } from '@shared/director.js';
 import { GenderPick, Orb, ToneWheel, VoiceMap } from './Shape.jsx';
@@ -21,7 +21,7 @@ import Takes from './Takes.jsx';
 const newId = () => Math.random().toString(36).slice(2, 12);
 const SRC = [['design', 'Design'], ['preset', 'Ready-made'], ['own', 'Recording']];
 // A ready-made voice, placed on the map by what its note says.
-const presetTraits = (v) => { const p = VOICES.find((x) => x.id === v.preset); return { ...traitsOf({ data: { voiceDesc: p?.note || '' } }), note: '' }; };
+const presetTraits = (v) => { const p = VOICES.find((x) => x.id === v.preset); const t = { ...traitsOf({ data: { voiceDesc: p?.note || '' } }), note: '' }, hz = naturalOf(v.preset); return hz ? { ...t, pitch: pitchAt(hz, t) } : t; };
 const shapeOf = (v) => (v.src === 'preset' ? presetTraits(v) : v.traits);
 const line = (v) => (v.src === 'design' ? brief(v.traits) : v.src === 'own' ? `${v.was ? 'Locked in' : 'Recording'} · ${LANGS[v.lang]}` : `${VOICES.find((x) => x.id === v.preset).name} · ${VOICES.find((x) => x.id === v.preset).note}`);
 

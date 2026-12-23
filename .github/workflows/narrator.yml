@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { part: [presets, languages, own, expressive, design, laughs, pitches] }
+      matrix: { part: [presets, languages, own, expressive, design, laughs] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -7,7 +7,7 @@ import { useNarrator, loadNarrator } from '../../lib/narrator.js';
 import { AutoText, Spinner, useAsync } from '../../ui/kit.jsx';
 import { fetchAsset, openTake, playTake, record, toWav } from '../../lib/voiceplay.js';
 import { ENGINES, LANGS, langOfPreset, codeOf } from '@shared/voices.js';
-import { VOICES, MODELS } from '@shared/narrator.js';
+import { VOICES, MODELS, naturalOf } from '@shared/narrator.js';
 import { HUE } from './Shape.jsx';
 import { gb } from './Takes.jsx';
 
@@ -23,7 +23,7 @@ export function Gallery({ v, set }) {
         <div className="seg">{[['', 'All'], ['Male', 'Men'], ['Female', 'Women']].map(([k, l]) => <button key={k} className={sex === k ? 'on' : ''} onClick={() => setSex(k)}>{l}</button>)}</div></div>
       <div className="vgal">{list.map((x) => (
         <button key={x.id} className={'vpick' + (x.id === v.preset ? ' on' : '')} aria-pressed={x.id === v.preset} onClick={() => set({ preset: x.id, model: x.model, lang: codeOf(langOfPreset(x.id)) })}>
-          <i style={{ background: HUE[sexOf(x)] }}>{x.name[0]}</i><span><b>{x.name}</b><small>{wordsOf(x) || sexOf(x)}</small></span>{ENGINES[x.model].act && <em>Acts</em>}
+          <i style={{ background: HUE[sexOf(x)] }}>{x.name[0]}</i><span><b>{x.name}</b><small>{[wordsOf(x) || sexOf(x), naturalOf(x.id) && `${naturalOf(x.id)} Hz`].filter(Boolean).join(' · ')}</small></span>{ENGINES[x.model].act && <em>Acts</em>}
         </button>))}</div>
     </section>
   );

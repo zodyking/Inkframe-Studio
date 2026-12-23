@@ -1,6 +1,6 @@
 // How a voice is described: the same few words for a character's voice (spoken by the video AI) and for a voice made in
 // the Voice Studio (spoken by Voicebox). Every scale runs from one end to the other, so it can be drawn and dragged.
-import { VOICES, OWN_MODEL } from './narrator.js';
+import { VOICES, OWN_MODEL, naturalOf } from './narrator.js';
 
 export const GENDERS = ['Male', 'Female', 'Androgynous'];
 export const AGES = ['Child', 'Teen', 'Young adult', 'Adult', 'Middle-aged', 'Elderly'];
@@ -181,7 +181,9 @@ export function quickRequest(t, key = '') {
   const word = String(t.accent || '').trim(), near = Object.keys(NEAR).find((k) => word.startsWith(k)), base = near ? NEAR[near] : ['Japanese', 'Spanish', 'French', 'Italian', 'Portuguese', 'Chinese'].find((l) => word.startsWith(l)) || 'American';
   const spoken = t.lang && ENGINES.kokoro.langs.includes(codeOf(t.lang)) ? t.lang : 'English', want = t.gender === 'Female' || (t.gender === 'Androgynous' && t.age !== 'Elderly') ? 'woman' : 'man';
   const all = VOICES.filter((v) => v.model === 'kokoro' && v.name !== 'Santa'), sort = (v) => (new RegExp(`\\b${want}$`, 'i').test(v.note) ? 0 : 1);
-  const pool = all.filter((v) => (spoken !== 'English' ? v.lang === spoken : v.lang === 'English' ? v.note.startsWith(base) : v.lang === base)).sort((a, b) => sort(a) - sort(b)), same = pool.filter((v) => sort(v) === sort(pool[0]));
+  const pool = all.filter((v) => (spoken !== 'English' ? v.lang === spoken : v.lang === 'English' ? v.note.startsWith(base) : v.lang === base)).sort((a, b) => sort(a) - sort(b)), off = (v) => Math.abs(12 * Math.log2(hzOf(t) / naturalOf(v.id)));
+  // Of the right kind of voices, those that need the least retuning. Which one of them depends on who it is for.
+  const fit = pool.filter((v) => sort(v) === sort(pool[0])), least = Math.min(...fit.map(off)), same = fit.filter((v) => off(v) < Math.max(3, least + 0.5));
   const n = [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7), v = same[n % same.length];
   return { model: 'kokoro', preset: v.id, lang: codeOf(spoken), pace: [0.75, 0.85, 0.93, 1, 1.1, 1.2, 1.35][Math.max(0, PACES.indexOf(t.pace))], fx: [], seed: 7, style: '', hz: hzOf(t) };
 }
