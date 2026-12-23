@@ -287,7 +287,8 @@ async function fetchMedia(url, headers) { const r = await fetch(url, { headers }
 
 // ---------------- Video ----------------
 // resolution and sound are sent only to models that offer them. Clips are bought at the shortest length that covers the shot.
-export async function video({ task = 'video', prompt, image: still, duration = 5, aspect = '16:9', resolution, sound = true, provider, model, signal }) {
+// last: a picture the clip must arrive at, for models that take one.
+export async function video({ task = 'video', prompt, image: still, last, duration = 5, aspect = '16:9', resolution, sound = true, provider, model, signal }) {
   const rt = provider ? { provider, model } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect OpenRouter in Settings to make clips.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
@@ -302,6 +303,7 @@ export async function video({ task = 'video', prompt, image: still, duration = 5
     if (info?.audio != null) body.generate_audio = !!(sound && info.audio);
     const ar = pickAspect(aspect, info?.aspects); if (ar) body.aspect_ratio = ar;
     if (first && info?.frames?.length !== 0) body.frame_images = [{ type: 'image_url', image_url: { url: first }, frame_type: 'first_frame' }];
+    if (body.frame_images && last && info?.frames?.includes('last_frame')) body.frame_images.push({ type: 'image_url', image_url: { url: `data:${last.mime};base64,${last.b64}` }, frame_type: 'last_frame' });
     const h = { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' };
     const q = await jfetch(`${PROVIDERS.openrouter.base}/videos`, { method: 'POST', signal, headers: h, body: JSON.stringify(body) });
     const poll = q.polling_url || `${PROVIDERS.openrouter.base}/videos/${q.id}`;

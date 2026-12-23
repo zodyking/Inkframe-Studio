@@ -75,6 +75,8 @@ Inkframe Studio keeps the whole series in one place. Your characters, your world
 
 <img src="docs/promo/anime.webp" alt="Now press play. An episode playing in the Inkframe Studio video editor." width="100%">
 
+- **Direct by eye.** Move the cast, camera and light on a set, and pick lenses, angles and moves from live previews.
+- **Make a whole episode from its script** in the background: shots, key frames, clips and voices, with the savings TV studios use.
 - **Edit on a real timeline** with clips, dialogue, music, ambience and sound effects.
 - **Tell the director what to change** and it recuts the scene for you.
 - **See the estimated price first,** and set a spending limit for the episode.

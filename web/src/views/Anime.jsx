@@ -3,7 +3,7 @@ import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { WorkRow } from '../ui/Flow.jsx';
 import { PlanButton, unitMeta, useNewUnit } from './Story.jsx';
-import { EpisodeWorkspace } from './Editor.jsx';
+import { EpisodeWorkspace } from './Episode.jsx';
 
 const len = (e) => (e.data.scenes || []).reduce((a, s) => a + s.shots.reduce((b, f) => b + (+f.duration || 0), 0), 0);
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;

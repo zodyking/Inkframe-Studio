@@ -3,15 +3,26 @@ import { castVisual, entityFacts, optimizePrompt, refImages } from './compile.js
 import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
 import { dressed, wearing, uniformPic } from './uniforms.js';
+import { SIZES, seen, moveOf, SPEEDS, effectsOf } from './stage.js';
+import { peopleIn, stagingLines } from './continuity.js';
 
 const SPOT = ['top left', 'top right', 'bottom left', 'bottom right'];
 const framing = (f) => [f.shot && (/shot|view|pov|insert|over/i.test(f.shot) ? f.shot : `${f.shot} shot`), f.angle].filter(Boolean).join(', ');
 
+// The sheet views that help a shot most: the front always, plus the face for close shots and the back for people seen from behind.
+function extraView(g, f, c) {
+  const e = g[c.id], views = e?.data?.views || [], pick = (slot) => views.find((v) => v.slot === slot)?.asset;
+  const size = SIZES[f.shot]?.h ?? 2, near = size < 1 && f.shot !== 'Insert';
+  if (f.marks) { const who = seen(f, peopleIn(g, f)).find((x) => x.id === c.id); if (who && (who.over || Math.abs(who.turn) > 125)) return pick('Back') && { asset: pick('Back'), note: `${e.name} from behind` }; }
+  return near && pick('Close-up') ? { asset: pick('Close-up'), note: `${e.name}'s face up close` } : null;
+}
+
 // Reference pictures with a note telling the model what each one is for.
-// before: an earlier drawing from the same scene, for light, color and rendering.
-export function labelledRefs(g, list, { before, point } = {}) {
-  const out = [], seen = new Set();
-  const add = (asset, note) => { if (asset && !seen.has(asset)) { seen.add(asset); out.push({ asset, note }); } };
+// plate: the scene's empty set. follows: the shot this one runs on from. before: an earlier drawing from the same
+// scene. look: a drawing from another scene of the episode, so the whole episode is drawn by one hand.
+export function labelledRefs(g, list, { plate, follows, before, look, point } = {}) {
+  const out = [], seenRefs = new Set();
+  const add = (asset, note) => { if (asset && !seenRefs.has(asset)) { seenRefs.add(asset); out.push({ asset, note }); } };
   // Clothes pictured on their own (a uniform, an outfit) come after the people, one picture for everyone wearing them.
   const clothes = new Map();
   for (const f of list) for (const c of dressed(g, f, point)) {
@@ -23,8 +34,13 @@ export function labelledRefs(g, list, { before, point } = {}) {
     if (pic) clothes.set(pic, { name: w.name, who: [...new Set([...(clothes.get(pic)?.who || []), e.name])] });
   }
   for (const [pic, { name, who }] of clothes) add(pic, `the ${name}, worn by ${who.join(' and ')}. Copy its garments, emblem and colors exactly, and nothing else from this picture`);
+  // A second view only when the shot is small enough to leave the model room for it.
+  if (list.length === 1 && (list[0].cast || []).length < 4) for (const c of list[0].cast || []) { const x = extraView(g, list[0], c); if (x) add(x.asset, `${x.note}, the same character`); }
+  if (plate) add(plate, 'the set where this happens. Same place, landmarks, light and colors, seen from this shot\'s own camera position');
   for (const f of list) { const loc = g[f.location]; if (loc) add(refImages(g, { location: f.location })[0], `the setting, ${loc.name}. Keep its architecture and palette`); }
+  if (follows) add(follows, 'the moment just before this one, with no cut between them. Same people in the same places, same clothes, light and weather; only what the text describes has changed');
   if (before) add(before, 'an earlier shot of this scene. Match its light, color and line quality, not its composition');
+  else if (look) add(look, 'another scene of this episode. Match only how it is drawn: line weight, shading, color treatment and proportions, never its place, light or composition');
   return out;
 }
 
@@ -53,6 +69,7 @@ export function gridPrompt(g, { series, list, medium, color, point }) {
   const style = medium === 'manga'
     ? (color ? ['full color webtoon panel, clean lineart, soft cel shading', s.artStyle, s.coloring] : [s.mangaStyle || 'black and white manga, screentone shading, clean inked lineart', s.artStyle])
     : [s.animeStyle || 'anime key visual, cel shading, cinematic lighting', s.artStyle, s.coloring];
+  const anime = medium === 'anime';
   const cast = [...new Map(list.flatMap((f) => dressed(g, f, point)).map((c) => [`${c.id}|${c.outfit || ''}|${c.form || ''}`, c])).values()];
   const places = [...new Set(list.map((f) => f.location))].filter((id) => g[id]).map((id) => {
     const facts = entityFacts(g[id], g, { focus: 'visual', point }).map(([, v]) => v);
@@ -62,7 +79,7 @@ export function gridPrompt(g, { series, list, medium, color, point }) {
     const f = list[i];
     if (!f) return `Picture ${i + 1} (${where}): a quiet detail of the setting, no characters`;
     const who = (f.cast || []).map((c) => g[c.id]?.name).filter(Boolean);
-    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}` : 'no main characters', g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood].filter(Boolean).join('. ')}`;
+    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}` : 'no main characters', g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood, ...(anime ? stagingLines(g, f) : [])].filter(Boolean).join('. ')}`;
   });
   return optimizePrompt([
     style.filter(Boolean).join(', '),
@@ -80,21 +97,30 @@ export const voiceOf = (c) => c.data.voiceDesc?.trim().replace(/\s+/g, ' ').repl
 
 // Clip prompt: the still already carries the look, so this only says what moves.
 // lines: dialogue the clip itself speaks. Clips can't share a voice, so each one gets the same description of it.
-export function motionPrompt(g, { frame: f, sound = true, lines = [], model = '' }) {
+// ends: the clip has a second picture to arrive at, the opening of the next shot.
+export function motionPrompt(g, { frame: f, sound = true, lines = [], model = '', ends = false, point }) {
   const name = (id) => g[id]?.name;
-  const speaking = [...new Set((f.dialogue || []).filter((d) => d.text && !['thought', 'caption', 'sfx'].includes(d.kind)).map((d) => name(d.speaker)).filter(Boolean))];
+  const speaking = f.off ? [] : [...new Set((f.dialogue || []).filter((d) => d.text && !['thought', 'caption', 'sfx'].includes(d.kind)).map((d) => name(d.speaker)).filter(Boolean))];
   const quote = (t) => { const x = t.trim().replace(/\s+/g, ' '); return /seedance/.test(model) ? `{${x.replace(/[{}]/g, '')}}` : `"${x.replace(/["“”]/g, "'")}"`; };
   const voices = [...new Set(lines.map((d) => d.speaker))].filter(name).map((id) => `${name(id)}'s voice, the same in every clip: ${voiceOf(g[id])}`);
   const says = lines.map((d) => {
     const seen = (f.cast || []).some((c) => c.id === d.speaker), who = name(d.speaker) || 'A voice';
     return `${who}${d.kind === 'thought' ? ' thinks aloud in voice-over, lips closed' : seen ? ' says' : ', off screen, says'}${d.direction ? ` (${d.direction})` : ''}: ${quote(d.text)}`;
   });
-  const move = f.move && f.move !== 'Static' ? `Camera: ${f.move.toLowerCase()}, smooth and slow` : 'Camera: locked off, no movement';
+  const speed = SPEEDS.find((x) => x.id === f.speed)?.say, fx = effectsOf(f.fx).map((x) => x.clip);
+  // The first frame shows one side of everybody. Their design in words holds when they turn.
+  const stay = (f.cast || []).length < 4 ? castVisual(g, dressed(g, f, point), point).filter((x) => /: ./.test(x)) : [];
   return [
     'Bring this exact frame to life as hand-drawn 2D TV anime. Keep the line art, cel shading, colors, faces, outfits and background exactly as drawn',
     f.action ? `Action: ${f.action}` : 'Action: subtle breathing, blinking, hair and cloth stirring',
-    move,
+    `Camera: ${moveOf(f.move).say}`,
+    speed,
+    fx.length ? `Effects: ${fx.join('; ')}` : '',
+    stay.length ? `If anyone turns or moves closer they stay on model. ${stay.join('. ')}` : '',
+    'Light, weather, time of day and everyone\'s clothes stay the same from first frame to last',
+    ends ? 'The clip ends exactly on the second picture: everything moves naturally from the first to the second in one take' : '',
     speaking.length ? `${speaking.join(' and ')} ${speaking.length > 1 ? 'talk' : 'talks'} with simple anime mouth movement` : '',
+    f.off ? 'Nobody\'s lips are seen moving; the speaker stays turned away' : '',
     'Clear poses with small secondary motion in hair and cloth. One continuous shot, no cuts, no morphing, no new characters, no text',
     ...voices, ...says,
     lines.length ? 'Only these lines are spoken, once each, in this order, word for word, by the character named. No subtitles. Sound: natural ambience and effects under the voices. No music, no narrator' : sound ? 'Sound: natural ambience and effects for the action only. No music, no speech' : '',

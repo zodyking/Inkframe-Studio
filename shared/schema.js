@@ -1,3 +1,4 @@
+import { MOVE_NAMES } from './stage.js';
 import { heightText } from './height.js';
 import { normalizeParam } from './params.js';
 import { assignParts } from './palette.js';
@@ -292,7 +293,7 @@ export function revealed(unlockVal, point) {
 
 export const SHOT_TYPES = ['Extreme wide', 'Wide', 'Full', 'Medium', 'Medium close-up', 'Close-up', 'Extreme close-up', 'Over-the-shoulder', 'POV', 'Insert'];
 export const ANGLES = ['Eye level', 'Low angle', 'High angle', "Bird's eye", "Worm's eye", 'Dutch'];
-export const MOVES = ['Static', 'Pan', 'Tilt', 'Push in', 'Pull out', 'Tracking', 'Crane', 'Handheld', 'Whip pan', 'Orbit'];
+export const MOVES = MOVE_NAMES;
 export const PAGE_LAYOUTS = { '1': [[0, 0, 1, 1]], '2h': [[0, 0, 1, .5], [0, .5, 1, .5]], '3': [[0, 0, 1, .4], [0, .4, .5, .6], [.5, .4, .5, .6]], '4': [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]], '5': [[0, 0, 1, .3], [0, .3, .5, .35], [.5, .3, .5, .35], [0, .65, .6, .35], [.6, .65, .4, .35]], '6': [[0, 0, .5, .33], [.5, 0, .5, .33], [0, .33, .5, .34], [.5, .33, .5, .34], [0, .67, .5, .33], [.5, .67, .5, .33]], 'splash': [[0, 0, 1, 1]], 'spread3': [[0, 0, .62, .55], [.62, 0, .38, .55], [0, .55, 1, .45]] };
 
 // ---------- Production pipeline ----------

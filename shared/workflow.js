@@ -5,7 +5,7 @@ import { STAGES } from './schema.js';
 import { hasStory, hasSummary } from './story.js';
 import { stageState, planJobs, boardOf } from './director.js';
 
-const LABELS = { episode: { board: 'Shots', production: 'Produce', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
+const LABELS = { episode: { board: 'Direct', production: 'Shoot', delivery: 'Edit' }, chapter: { production: 'Art', delivery: 'Publish' } };
 // Where a step lives, when it isn't a page of its own.
 const ROUTES = { episode: { delivery: 'edit' } };
 // Writing happens on the Story page, for manga and anime alike.
@@ -26,7 +26,7 @@ export function unitSteps(e) {
     if (anime) {
       open = true;
       if (status === 'locked') status = 'todo';
-      // Shots are edited on the timeline and never signed off on their own.
+      // Shots stay open to change and are never signed off on their own.
       if (id === 'board' && ['draft', 'edited'].includes(status)) status = 'approved';
     }
     if (id === 'delivery' && isFinished(e)) status = 'approved';
@@ -51,11 +51,11 @@ export function nextFor(e) {
   if (s.id === 'script') return at(s.status === 'stale' ? 'Update the script' : s.status === 'todo' ? 'Write the script' : 'Approve the script');
   if (s.id === 'board') {
     if (s.status === 'stale') return at(manga ? 'Update the storyboard' : 'Update the shots');
-    return at(s.status === 'todo' || s.status === 'locked' ? (manga ? 'Storyboard the pages' : 'Plan the shots') : 'Approve the storyboard');
+    return at(s.status === 'todo' || s.status === 'locked' ? (manga ? 'Storyboard the pages' : 'Direct the shots') : 'Approve the storyboard');
   }
   if (s.id === 'production') {
     const left = planJobs(e).filter((j) => !j.done).length;
-    return at(manga ? `Draw ${count(left, 'panel')}` : `Produce ${count(left, 'item')}`);
+    return at(manga ? `Draw ${count(left, 'panel')}` : `Shoot ${count(left, 'item')}`);
   }
   return at(manga ? 'Publish' : 'Edit and export');
 }

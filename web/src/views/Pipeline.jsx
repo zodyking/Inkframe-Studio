@@ -1,7 +1,7 @@
 // Production pipeline shared by manga chapters and anime episodes:
 // stage bar, director (production) and screening. Writing lives on the Story page.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, AlertTriangle, Sparkles, Wand2, Trash2, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Square, Upload, Copy, ExternalLink, Timer } from 'lucide-react';
+import { Check, AlertTriangle, Sparkles, Wand2, Trash2, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Square, MapPin, Upload, Copy, ExternalLink, Timer } from 'lucide-react';
 import { STAGES, formatOf, PAGE_LAYOUTS } from '@shared/schema.js';
 import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
@@ -37,7 +37,7 @@ export function StaleBanner({ e, medium, onRebuild }) {
 }
 
 // ---------- Production (director) ----------
-export const KIND = { image: ['Art', ImageIcon], video: ['Animation', Film], voice: ['Voice', Mic], music: ['Music', Music], sfx: ['Sound FX', AudioLines] };
+export const KIND = { set: ['Sets', MapPin], image: ['Art', ImageIcon], video: ['Animation', Film], voice: ['Voice', Mic], music: ['Music', Music], sfx: ['Sound FX', AudioLines] };
 
 export function ProductionStage({ e, medium }) {
   const [run, setRun] = useState(null);
@@ -57,7 +57,7 @@ export function DirectorCard({ e, medium, onRun, bare }) {
   const fmt = formatOf(medium, e.data.format);
   // Production runs in the background task queue; this card just follows it.
   const q = useJobs();
-  const live = q.find('direct', e.id);
+  const live = q.find('direct', e.id) || q.find('episode', e.id);
   useTick(!!live);
   const run = live ? { state: live.current ? { [live.current]: 'running' } : {}, total: live.total, done: live.done, failed: live.failed } : null;
   useEffect(() => { onRun?.(run); }, [live?.done, live?.current, !!live]);
@@ -79,7 +79,7 @@ export function DirectorCard({ e, medium, onRun, bare }) {
   // One step at a time: look at the stills before paying for clips.
   const steps = [
     ['image', `Draw ${medium === 'manga' ? 'panels' : 'stills'}`, ImageIcon], ['video', 'Animate', Film], ['sound', fmt.picture !== 'image' && planOf(e).speech ? 'Narration and sound' : 'Voices and sound', Mic],
-  ].map(([k, label, Icon]) => { const list = missing.filter((j) => (k === 'sound' ? ['voice', 'music', 'sfx'].includes(j.kind) : j.kind === k)); const ks = k === 'sound' ? ['voice', 'music', 'sfx'] : [k]; const costs = ks.map((x) => est?.kinds[x]).filter(Boolean); return { k, label, Icon, list, cost: est && costs.every((c) => c.cost != null) ? costs.reduce((a, c) => a + c.cost, 0) : null }; }).filter((x) => x.list.length);
+  ].map(([k, label, Icon]) => { const ks = { sound: ['voice', 'music', 'sfx'], image: ['set', 'image'] }[k] || [k], list = missing.filter((j) => ks.includes(j.kind)); const costs = ks.map((x) => est?.kinds[x]).filter(Boolean); return { k, label, Icon, list, cost: est && costs.every((c) => c.cost != null) ? costs.reduce((a, c) => a + c.cost, 0) : null }; }).filter((x) => x.list.length);
 
   return (
       <div className={'director' + (bare ? ' bare' : '')}>

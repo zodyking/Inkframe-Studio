@@ -1,4 +1,6 @@
 // Compositor shared by the editor monitor and the exporter, so the preview is the render.
+import { moveOf } from '@shared/stage.js';
+import { overlay, drawSet } from './stage.js';
 import { spokenIn } from '@shared/director.js';
 import { CAPTION_FONTS, captionAt, shotAt, vertical, bitrateOf } from '@shared/editor.js';
 import { assetUrl } from './api.js';
@@ -45,25 +47,43 @@ const prevOf = (tl, s) => tl.shots[tl.shots.indexOf(s) - 1];
 const ease = (p) => p * p * (3 - 2 * p);
 
 // ---------- Picture ----------
-function moveOf(f, p, local) {
-  const m = { z: 1, x: 0, y: 0, r: 0 };
-  switch (f.move) {
-    case 'Push in': m.z = 1 + 0.1 * p; break;
-    case 'Pull out': m.z = 1.1 - 0.1 * p; break;
-    case 'Pan': m.z = 1.12; m.x = (0.5 - p) * 0.08; break;
-    case 'Tracking': m.z = 1.14; m.x = (0.5 - p) * 0.11; break;
-    case 'Tilt': m.z = 1.12; m.y = (0.5 - p) * 0.08; break;
-    case 'Crane': m.z = 1.12 - 0.04 * p; m.y = (p - 0.5) * 0.09; break;
+// A held drawing under a moving camera: every move has a version that works on one flat picture.
+function drift(f, p, local) {
+  const m = { z: 1, x: 0, y: 0, r: 0 }, q = ease(p), snap = (at, len) => 1 - (1 - Math.max(0, Math.min(1, (p - at) / len))) ** 3;
+  switch (moveOf(f.move).id) {
+    case 'Push in': m.z = 1 + 0.12 * p; break;
+    case 'Pull out': m.z = 1.14 - 0.12 * p; break;
+    case 'Pan left': m.z = 1.14; m.x = (p - 0.5) * 0.1; break;
+    case 'Pan right': m.z = 1.14; m.x = (0.5 - p) * 0.1; break;
+    case 'Tracking': m.z = 1.16; m.x = (0.5 - p) * 0.13; m.y = Math.sin(local * 7) * 0.003; break;
+    case 'Tilt up': m.z = 1.14; m.y = (p - 0.5) * 0.1; break;
+    case 'Tilt down': m.z = 1.14; m.y = (0.5 - p) * 0.1; break;
+    case 'Crane up': m.z = 1.16 - 0.06 * p; m.y = (p - 0.5) * 0.1; break;
+    case 'Crane down': m.z = 1.1 + 0.06 * p; m.y = (0.5 - p) * 0.09; break;
     case 'Handheld': m.z = 1.06; m.x = Math.sin(local * 2.1) * 0.006 + Math.sin(local * 5.3) * 0.003; m.y = Math.cos(local * 1.7) * 0.006; break;
-    case 'Whip pan': m.z = 1.15; m.x = (0.5 - ease(p)) * 0.12; break;
-    case 'Orbit': m.z = 1.12; m.x = Math.sin(p * Math.PI - Math.PI / 2) * 0.05; m.r = (p - 0.5) * 0.03; break;
+    case 'Orbit': m.z = 1.14; m.x = Math.sin(p * Math.PI - Math.PI / 2) * 0.055; m.r = (p - 0.5) * 0.03; break;
+    case 'Crash zoom': m.z = 1 + 0.45 * snap(0.2, 0.15); break;
+    case 'Whip pan': m.z = 1.3; m.x = 0.15 * (1 - snap(0, 0.25)); break;
+    case 'Dolly zoom': m.z = 1.3 - 0.28 * q; break;
+    case '360 orbit': case 'Bullet time': m.z = 1.2; m.x = Math.cos(p * Math.PI) * 0.09; m.r = (0.5 - p) * 0.05; break;
+    case 'Drone dive': m.z = 1.6 - 0.55 * q; m.r = (1 - q) * 0.12; break;
+    case 'Ground rush': m.z = 1 + 0.4 * p * p; break;
+    case 'Barrel roll': m.z = 1.25 + 0.1 * p; m.r = (q - 0.5) * 0.22; break;
     default: break;
   }
+  if (f.fx?.includes('Screen shake')) { const k = Math.exp(-local * 3); m.z = Math.max(m.z, 1.06); m.x += Math.sin(local * 71) * 0.018 * k; m.y += Math.cos(local * 83) * 0.018 * k; }
   return m;
+}
+// Weather, sparks and flashes keep moving over a held drawing.
+const LIVE_FX = ['Speed lines', 'Rain', 'Embers', 'Petals', 'Lightning', 'Lens flare'];
+function liven(ctx, W, H, f, local) {
+  const fx = (f.fx || []).filter((x) => LIVE_FX.includes(x));
+  if (fx.length) overlay(ctx, W, H, fx, local * 0.4, { x: W / 2, y: H / 2, top: H * 0.1, foot: H * 0.9 });
+  if (f.fx?.includes('Impact frame') && local < 0.1) { ctx.save(); ctx.globalCompositeOperation = 'difference'; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.restore(); }
 }
 
 function drawSource(ctx, W, H, src, sw, sh, f, p, local, still) {
-  const m = still ? moveOf(f, p, local) : { z: 1, x: 0, y: 0, r: 0 };
+  const m = still ? drift(f, p, local) : { z: 1, x: 0, y: 0, r: 0 };
   const fx = f.focus?.x ?? 0.5, fy = f.focus?.y ?? 0.5;
   const sc = Math.max(W / sw, H / sh) * m.z * (+f.zoom || 1);
   const dw = sw * sc, dh = sh * sc;
@@ -88,7 +108,10 @@ function drawShot(ctx, W, H, s, t, media, slot) {
   const v = f.video && media.ready(media.vid(f.video, slot));
   if (v) return drawSource(ctx, W, H, v, v.videoWidth, v.videoHeight, f, p, local, false);
   const im = media.img(f.image);
-  if (im) return drawSource(ctx, W, H, im, im.naturalWidth, im.naturalHeight, f, p, local, true);
+  if (im) { drawSource(ctx, W, H, im, im.naturalWidth, im.naturalHeight, f, p, local, true); return liven(ctx, W, H, f, local); }
+  // Not drawn yet: play its set-up, so the cut can be watched before anything is paid for.
+  const set = media.sets?.(s);
+  if (set) { ctx.save(); drawSet(ctx, W, H, { ...set, p, plain: true, dark: true }); ctx.restore(); return; }
   placeholder(ctx, W, H, s);
 }
 
