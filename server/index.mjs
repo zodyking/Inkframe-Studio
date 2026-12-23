@@ -26,6 +26,7 @@ import { narratorOf } from '../shared/narrator.js';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
 import { cutout } from '../shared/workflow.js';
+import { LINKS } from '../shared/links.js';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const WEB = join(ROOT, '..', 'web', 'dist');
@@ -243,6 +244,15 @@ on('POST', '/api/reveal', ({ b }) => {
   const file = existsSync(path) && statSync(path).isFile();
   const c = process.platform === 'win32' ? ['explorer.exe', file ? [`/select,${path}`] : [path]] : process.platform === 'darwin' ? ['open', file ? ['-R', path] : [path]] : ['xdg-open', [file ? dirname(path) : path]];
   try { spawn(c[0], c[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}
+  return { ok: true };
+});
+
+// Links in the footer open in the user's own browser. Only these addresses, never one the page sends.
+on('POST', '/api/open', async ({ b }) => {
+  const url = Object.hasOwn(LINKS, b.to || '') && LINKS[b.to];
+  if (!url) throw Object.assign(new Error('Unknown page'), { status: 400 });
+  const c = process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
+  await new Promise((ok, no) => { const x = spawn(c[0], c[1], { detached: true, stdio: 'ignore', windowsHide: true }); x.on('error', no); x.on('spawn', ok); x.unref(); });
   return { ok: true };
 });
 

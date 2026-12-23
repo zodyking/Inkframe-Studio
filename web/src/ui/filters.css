@@ -1,0 +1,37 @@
+/* Search, filters and sorting above a list */
+.flts { margin-bottom: 20px; }
+.flts-r { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.flt-q { flex: 0 1 240px; min-width: 170px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 11px; border-radius: 10px; background: var(--panel2); color: var(--mute); border: 1px solid transparent; cursor: text; }
+.flt-q:focus-within { border-color: var(--acc2); background: var(--panel); }
+.flt-q input { flex: 1; min-width: 0; border: 0; outline: none; background: none; color: var(--text); }
+.flt-q button { display: flex; padding: 3px; border: 0; background: none; cursor: pointer; border-radius: 5px; }
+.flt { display: inline-flex; align-items: center; gap: 6px; height: 36px; max-width: 200px; padding: 0 10px 0 12px; border: 1px solid var(--line2); border-radius: 10px; background: none; font-weight: 550; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s; }
+.flt svg { flex: none; color: var(--mute); }
+.flt:hover { background: var(--hover); border-color: var(--line-hover); }
+.flt.on { background: var(--text); border-color: var(--text); color: var(--bg); }
+.flt.on svg { color: inherit; }
+.flt b { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--hi); color: var(--hi-ink); font-size: 12px; line-height: 18px; text-align: center; }
+.flt.more { border-color: transparent; color: var(--dim); }
+.flt-sort { display: flex; }
+.flt-sort .flt:first-child { border-radius: 10px 0 0 10px; }
+.flt-sort .flt.ic { margin-left: -1px; padding: 0 9px; border-radius: 0 10px 10px 0; }
+.flt-sort .flt.ic svg { color: var(--text); }
+.flt-h { display: flex; align-items: center; justify-content: space-between; padding: 5px 10px 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
+.menu:has(> .flt-h) { max-height: min(580px, calc(100vh - 24px)); }
+.menu .flt-h button { width: auto; padding: 0 4px; font-weight: 600; color: var(--link); }
+.menu .flt-o span { flex: 1; }
+.menu .flt-o small { color: var(--mute); font-variant-numeric: tabular-nums; }
+.menu .flt-o.none { color: var(--mute); }
+.flt-o i { flex: none; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 5px; border: 1.5px solid var(--line-hover); }
+.flt-o.on i { background: var(--hi); border-color: var(--hi2); color: var(--hi-ink); }
+.flts-a { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; font-size: 13px; }
+.flts-a > span { margin-right: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.flt-x, .flt-c { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px 0 10px; border: 0; border-radius: 8px; background: var(--panel2); font-weight: 550; cursor: pointer; }
+.flt-x small { font-size: 12px; font-weight: 500; color: var(--mute); }
+.flt-x:hover { background: var(--line); }
+.flt-c { background: none; color: var(--link); }
+.flt-0 { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 56px 20px; }
+.flt-0 b { font: 700 18px var(--display); }
+.grp + .grp { margin-top: 34px; }
+.grp-h { display: flex; align-items: baseline; gap: 8px; margin-bottom: 14px; font-size: 19px; }
+.grp-h small { font: 500 14px 'Figtree Variable', sans-serif; color: var(--mute); }

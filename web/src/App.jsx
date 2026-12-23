@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, ChevronsUpDown, Search, PanelLeftClose, PanelLeftOpen, ChevronRight, Check, LayoutGrid, Plus } from 'lucide-react';
 import { StudioProvider, useStudio } from './lib/store.jsx';
 import { api } from './lib/api.js';
@@ -12,6 +12,7 @@ import { seriesSteps } from '@shared/workflow.js';
 import { JobsProvider } from './lib/jobs.jsx';
 import DraftHost from './views/Drafts.jsx';
 import Palette from './ui/Palette.jsx';
+import Footer from './ui/Footer.jsx';
 import Home, { Assets } from './views/Home.jsx';
 import Library from './views/Library.jsx';
 import Launch from './ui/Launch.jsx';
@@ -60,6 +61,18 @@ function Crumbs({ full }) {
   </div>;
 }
 
+// Each page keeps its own place: a new one starts at the top, going back returns to where it was.
+function usePlace(key) {
+  const ref = useRef(), at = useRef(new Map());
+  useLayoutEffect(() => {
+    const b = ref.current; if (!b) return;
+    b.scrollTop = at.current.get(key) || 0;
+    const f = () => at.current.set(key, b.scrollTop);
+    b.addEventListener('scroll', f, { passive: true }); return () => b.removeEventListener('scroll', f);
+  }, [key]);
+  return ref;
+}
+
 function Shell() {
   const { route, nav, series, byType, assistant, setAssistant, ents } = useStudio();
   const [palette, setPalette] = useState(false);
@@ -76,6 +89,7 @@ function Shell() {
     };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, [setAssistant]);
+  const place = usePlace(series && `${route.sid}/${route.view}/${route.id || ''}`);
   if (!route.sid) return <><Library /><Toasts /></>;
   if (!series) return <div className="lib" />;
   const { view, id } = route;
@@ -122,7 +136,7 @@ function Shell() {
           <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
-        <div className={'body' + (full || view === 'story' ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
+        <div ref={place} className={'body' + (full || view === 'story' ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary>{!(full || view === 'story') && <Footer />}</div>
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       <Boundary><DraftHost key={route.sid} /></Boundary>
