@@ -4,6 +4,7 @@ import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
 import { dressed, wearing, uniformPic } from './uniforms.js';
 import { SIZES, seen, moveOf, SPEEDS, effectsOf } from './stage.js';
+import { describe, traitsOf } from './voices.js';
 import { peopleIn, stagingLines, carriedWords, OPENING } from './continuity.js';
 
 const SPOT = ['top left', 'top right', 'bottom left', 'bottom right'];
@@ -93,7 +94,7 @@ export function gridPrompt(g, { series, list, medium, color, point, opens = () =
 }
 
 // How a character sounds, in words that never change between clips.
-export const voiceOf = (c) => c.data.voiceDesc?.trim().replace(/\s+/g, ' ').replace(/\.$/, '') || [c.data.age && `age ${c.data.age}`, c.data.gender, 'natural anime voice'].filter(Boolean).join(', ');
+export const voiceOf = (c) => describe(traitsOf(c));
 
 const ACTS_OUT = /\b(laugh|giggl|shout|scream|yell|sing|whisper|talk|speak|call|cheer|cry|cries|sob|chant|roar|eat|drink|kiss|yawn|gasp|pant)\w*/i;
 // Clip prompt: the still already carries the look, so this only says what moves.

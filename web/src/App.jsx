@@ -22,7 +22,7 @@ import World from './views/World.jsx';
 import Manga from './views/Manga.jsx';
 import Anime from './views/Anime.jsx';
 import { animeMode, hasDirector } from './views/Episode.jsx';
-import Voice from './views/Voice.jsx';
+import Voice from './views/voice/Voice.jsx';
 import Settings from './views/Settings.jsx';
 
 const NAV = [
@@ -87,7 +87,7 @@ function Shell() {
   else if (view === 'manga') body = <Manga id={id} />;
   else if (view === 'anime') body = <Anime id={id} />;
   else if (view === 'story') body = <Story />;
-  else if (view === 'voice') body = <Voice />;
+  else if (view === 'voice') body = <Voice id={id} />;
   else if (view === 'assets') body = <Assets />;
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
@@ -122,7 +122,7 @@ function Shell() {
           <Tasks />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
         </header>
-        <div className={'body' + (full || view === 'story' ? ' fixed' : '')}><Boundary key={view === 'story' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
+        <div className={'body' + (full || view === 'story' || view === 'voice' ? ' fixed' : '')}><Boundary key={view === 'story' || view === 'voice' ? view : `${view}/${id || ''}`} resetKey={rec?.updated} extra={rec && TYPES[rec.type] ? <RecoverRecord id={id} /> : null}>{body}</Boundary></div>
       </main>
       {assistant && !editing && <Boundary><Assistant /></Boundary>}
       <Boundary><DraftHost key={route.sid} /></Boundary>

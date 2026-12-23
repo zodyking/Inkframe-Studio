@@ -22,7 +22,9 @@ import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
 import * as voicebox from './ai/voicebox.mjs';
-import { narratorOf } from '../shared/narrator.js';
+import { cleanRequest, cleanVoice, narratorVoice, request, voicesOf } from '../shared/voices.js';
+import { MODELS } from '../shared/narrator.js';
+import { writeVoices } from './ai/voices.mjs';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
 import { cutout } from '../shared/workflow.js';
@@ -108,6 +110,19 @@ on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
 on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
 on('GET', '/api/voicebox', () => voicebox.status());
 on('DELETE', '/api/voicebox', () => voicebox.remove());
+on('GET', '/api/voicebox/engines', () => voicebox.engines());
+on('DELETE', '/api/voicebox/engines/:id', ({ p }) => voicebox.removeModel(p.id));
+on('DELETE', '/api/voicebox/card', () => voicebox.dropCard());
+const wav = (res, buf, mime = 'audio/wav') => { res.writeHead(200, { 'content-type': mime, 'content-length': buf.length, 'cache-control': 'no-store' }); res.end(buf); };
+on('POST', '/api/voicebox/shape', async ({ b, res }) => { wav(res, await voicebox.reshape(b)); });
+on('POST', '/api/voicebox/export', async ({ b, res }) => { wav(res, await voicebox.exportVoice(request(cleanVoice(b))), 'application/zip'); });
+on('POST', '/api/series/:id/voicebox/import', async ({ p, req }) => voicebox.importVoice(p.id, await body(req, true)));
+// Tries that were thrown away. A take that became a voice's recording stays.
+on('DELETE', '/api/series/:id/takes/:asset', ({ p }) => {
+  const a = Assets.get(p.asset), s = Series.get(p.id);
+  if (a?.meta?.take && a.series_id === p.id && !voicesOf(s).some((v) => v.samples.some((x) => x.asset === a.id))) Assets.remove(a.id);
+  return { ok: true };
+});
 
 // --- AI
 on('GET', '/api/series/:id/chat', ({ p }) => Chats.get(p.id));
@@ -149,10 +164,17 @@ const WORK = {
     spend(b.id, r.cost);
     return r;
   } },
+  // A line of the narrator's, or a try of any voice.
   voice: { lane: 'audio', run: async (sid, b, x) => {
-    const r = await voicebox.speak({ text: b.text, direction: b.direction, narrator: narratorOf(Series.get(sid)), signal: x.signal, note: (n) => x.step({ note: `Downloading voice, ${Math.round(n / 1e6)} MB` }) });
-    return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `Narrator: ${b.text.slice(0, 40)}`, meta: { text: b.text, provider: r.provider, model: r.model } });
+    const voice = b.voice ? cleanRequest(b.voice) : request(narratorVoice(Series.get(sid)));
+    if (!voice) throw new Error('This voice is not finished yet.');
+    const r = await voicebox.speak({ text: b.text, direction: b.direction, voice, signal: x.signal, note: (note) => x.step({ note }) });
+    return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${b.voice ? 'Take' : 'Narrator'}: ${b.text.slice(0, 40)}`, meta: { text: b.text, provider: r.provider, model: r.model, ...(b.voice ? { take: true } : {}) } });
   } },
+  voices: { lane: 'text', run: (sid, b, x) => writeVoices(sid, b, x) },
+  hear: { lane: 'audio', run: (sid, b, x) => voicebox.hear({ ...b, signal: x.signal, note: (note) => x.step({ note }) }) },
+  engine: { lane: 'audio', run: async (sid, b, x) => { const all = MODELS[b.model]; if (!all) throw new Error('Unknown engine'); await voicebox.start(); await voicebox.fetchModel(b.model, { signal: x.signal, note: (n) => x.step({ total: all, done: Math.min(all - 1, Math.round(n / 1e6)), note: `${Math.round(n / 1e6)} of ${all} MB` }) }); return voicebox.engines(); } },
+  card: { lane: 'audio', run: (sid, b, x) => voicebox.useCard({ kind: b.kind, signal: x.signal, step: x.step }) },
   voicebox: { lane: 'audio', run: (sid, b, x) => voicebox.setup({ signal: x.signal, step: x.step }) },
   sound: { lane: 'audio', run: async (sid, b, x) => {
     const { sound } = await import('./ai/providers.mjs');
@@ -185,7 +207,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Narrator', voicebox: 'Narrator setup', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
