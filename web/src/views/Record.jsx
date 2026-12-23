@@ -111,7 +111,7 @@ export default function Record({ id }) {
         </>
       )}
       {hist && <HistoryModal e={e} onClose={() => setHist(false)} />}
-      {confirm && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(id); nav(viewFor(e.type)); }} onClose={() => setConfirm(false)} />}
+      {confirm && <Confirm title={`Delete ${e.name}?`} body="Its pictures and old versions go too. This can't be undone." onOk={async () => { if (await remove(id, 'sure')) nav(viewFor(e.type)); }} onClose={() => setConfirm(false)} />}
     </div>
   );
 }

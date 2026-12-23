@@ -142,11 +142,12 @@ function Files({ tree, here }) {
     ];
   };
   const del = async (n) => {
-    if (under(n, here)) nav('story', 'script', undefined, true);
-    if (n.arc) { const was = ops.arcs; ops.setArcs(was.filter((a) => a.id !== n.arc)); return toast(`Deleted ${n.name}`, 'info', { label: 'Undo', run: () => ops.setArcs(was) }); }
+    const away = () => under(n, here) && nav('story', 'script', undefined, true);
+    if (n.arc) { away(); const was = ops.arcs; ops.setArcs(was.filter((a) => a.id !== n.arc)); return toast(`Deleted ${n.name}`, 'info', { label: 'Undo', run: () => ops.setArcs(was) }); }
+    if (!(await remove(n.note || n.unit, 'sure'))) return;
+    away();
     // What is inside a deleted folder moves up, so writing is never lost with it.
     if (n.note && n.folder) for (const c of n.children) update(c.note, (x) => ({ ...x, data: { ...x.data, parent: ents[n.note].data.parent } }));
-    await remove(n.note || n.unit);
   };
 
   const rows = [];
@@ -202,7 +203,7 @@ function Files({ tree, here }) {
       </div>
       {menu && !menu.move && <Menu anchor={menu.el} onClose={() => setMenu(null)} width={210}>{menu.items.map((x, i) => (x ? <button key={x.label} onClick={() => { if (x.move) setMenu({ ...menu, move: true }); else { setMenu(null); x.run(); } }}><x.icon size={15} />{x.label}</button> : <div key={i} className="menu-sep" />))}</Menu>}
       {menu?.move && <MoveTo {...menu} tree={tree} ops={ops} onClose={() => setMenu(null)} />}
-      {gone && <Confirm title={`Delete ${gone.name}?`} body={gone.unit ? `This deletes the ${gone.icon} with its script and its ${gone.icon === 'chapter' ? 'pages' : 'shots'}. You can undo this right after.` : gone.folder && gone.children.length ? 'The files inside move up one folder.' : 'You can undo this right after.'} onOk={() => del(gone)} onClose={() => setGone(null)} />}
+      {gone && <Confirm title={`Delete ${gone.name}?`} body={gone.unit ? `This deletes the ${gone.icon} with its script and its ${gone.icon === 'chapter' ? 'pages' : 'shots'}. This can't be undone.` : gone.folder && gone.children.length ? 'The files inside move up one folder.' : gone.arc ? 'You can undo this right after.' : "This can't be undone."} onOk={() => del(gone)} onClose={() => setGone(null)} />}
     </aside>
   );
 }

@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -193,7 +194,7 @@ func run() error {
 	cmd := exec.Command(filepath.Join(app, "runtime", "node.exe"), "--disable-warning=ExperimentalWarning", filepath.Join(app, "server", "index.mjs"))
 	cmd.Dir = app
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_HOME="+projects, "INKFRAME_STATE="+data, "INKFRAME_KEY="+key, "INKFRAME_LEGACY="+strings.Join(studios, string(os.PathListSeparator)), "NODE_OPTIONS=", "NODE_PATH=")
+	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_GUARD=1", "INKFRAME_HOME="+projects, "INKFRAME_STATE="+data, "INKFRAME_KEY="+key, "INKFRAME_LEGACY="+strings.Join(studios, string(os.PathListSeparator)), "NODE_OPTIONS=", "NODE_PATH=")
 	cmd.Stderr = log
 	stdin, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
@@ -211,10 +212,15 @@ func run() error {
 		}
 	}()
 	ready := make(chan string, 1)
+	var window atomic.Uintptr
 	go func() {
 		s := bufio.NewScanner(out)
 		for s.Scan() {
 			line := s.Text()
+			if strings.HasPrefix(line, "INKFRAME_GUARD ") {
+				go answerGuard(line, window.Load(), stdin)
+				continue
+			}
 			fmt.Fprintln(log, line)
 			if strings.HasPrefix(line, "INKFRAME_URL ") {
 				ready <- strings.TrimPrefix(line, "INKFRAME_URL ")
@@ -236,6 +242,10 @@ func run() error {
 			os.RemoveAll(l)
 		}
 	}
+	// Pictures shown by older builds are still in the browser's cache, deleted ones too.
+	for _, c := range []string{"Cache", "blob_storage"} {
+		os.RemoveAll(filepath.Join(data, "WebView", "EBWebView", "Default", c))
+	}
 	// Paint the launch screen's color from the first frame instead of a white flash (AARRGGBB).
 	os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF171A1B")
 	w := web.NewWithOptions(web.WebViewOptions{AutoFocus: true, DataPath: filepath.Join(data, "WebView"), WindowOptions: web.WindowOptions{Title: "Inkframe Studio", Width: 1480, Height: 940, Center: true, IconId: 2}})
@@ -243,6 +253,7 @@ func run() error {
 		return fmt.Errorf("Inkframe Studio needs the Microsoft Edge WebView2 Runtime. Install it from microsoft.com/edge/webview2 and open Inkframe Studio again.")
 	}
 	defer w.Destroy()
+	window.Store(uintptr(w.Window()))
 	w.SetSize(1100, 700, web.HintMin)
 	syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(uintptr(w.Window()), 3)
 	w.Navigate(url)
