@@ -5,9 +5,10 @@ import { planJobs, frames, mediumOf, timeline, clipLines } from '../../shared/di
 import { planOf, pickSeconds, usd } from '../../shared/budget.js';
 import { gridGroups, motionPrompt } from '../../shared/shots.js';
 import { chat, safeJSON, video, speak, sound } from './providers.mjs';
-import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, spend, spentOn, soundPrice } from './costs.mjs';
+import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
 import { mentionContext } from '../../shared/mentions.js';
-import { generateFor, generateGrid, attach, framePath, quick } from './media.mjs';
+import { generateFor, generateGrid, drawPlate, attach, framePath, quick } from './media.mjs';
+import { settle, linkedNext, clipSig, pictureSig, pointOf } from '../../shared/continuity.js';
 
 const names = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e.name]));
 
@@ -41,7 +42,10 @@ export async function run(sid, { id, only, emit, signal }) {
   const e = Entities.get(id);
   if (!e || !['chapter', 'episode'].includes(e.type)) throw new Error('Open a chapter or episode');
   const plan = planOf(e);
-  const todo = planJobs(e).filter((j) => !j.done && (!only?.length || only.includes(j.id)));
+  // Drawing some shots of a scene draws its set first, asked for or not.
+  const wanted = only?.length ? new Set(only) : null;
+  if (wanted) for (const p of only) if (/^img:s\d+\./.test(p)) wanted.add(`set:${p.slice(4).split('.')[0]}`);
+  const todo = planJobs(e).filter((j) => !j.done && (!wanted || wanted.has(j.id)));
   emit({ type: 'plan', total: todo.length, jobs: todo.map((j) => j.id) });
   let ok = 0, failed = 0, skipped = 0, streak = 0, last = '', error = '', stop = '', held = 0, noGrid = 0;
   const blocked = new Set(); // kinds with nothing connected to make them
@@ -73,6 +77,12 @@ export async function run(sid, { id, only, emit, signal }) {
 
   const of = (...kinds) => todo.filter((j) => kinds.includes(j.kind));
   const picture = async () => {
+    const sets = of('set');
+    if (sets.length) { const pic = await picturePlan(e); 
+      // Every shot of the scene leans on its set, so a failed one is tried again before they are drawn.
+      const draw = (j) => drawPlate(sid, { id, scene: j.scene }, signal);
+      for (const j of sets) await unit([j], pic?.one, () => draw(j).catch((err) => { if (signal?.aborted || err.code) throw err; return draw(j); }));
+    }
     const draw = of('image').filter((j) => !j.bank), byPath = Object.fromEntries(draw.map((j) => [j.path, j]));
     if (draw.length) {
       const pic = await picturePlan(e), task = imageTaskOf(e), aspect = aspectOf(e), at = Object.fromEntries(frames(e).map((x) => [x.path, x]));
@@ -85,19 +95,25 @@ export async function run(sid, { id, only, emit, signal }) {
       // One lane per scene or page, so later drawings can follow the first one's light and color.
       const byScene = {};
       for (const g of groups) (byScene[g[0].path.split('.')[0]] ||= []).push(g);
-      await lanes(Object.values(byScene), 3, async (jobs) => {
+      const draw1 = async (jobs) => {
         if (jobs.length === 1) return alone(jobs[0]);
         // Two grids came back uncut: this model can't do them, so draw the rest one at a time.
         const r = noGrid < 2 ? await unit(jobs, pic.four, () => generateGrid(sid, { id, shots: jobs, aspect: aspect(at[jobs[0].path]) }, signal, task)) : 'alone';
         if (r === 'alone') for (const j of jobs) await alone(j);
-      });
+      };
+      const list = Object.values(byScene);
+      // The first drawings of an episode set its look, so nothing else starts until they are in.
+      if (mediumOf(e) === 'anime' && list.length > 1 && !frames(e).some((x) => x.f.image && x.f.drawn)) { const first = list[0].shift(); await draw1(first); if (!list[0].length) list.shift(); }
+      await lanes(list, 3, draw1);
     }
     for (const j of of('image').filter((x) => x.bank)) await unit([j], 0, () => reuse(id, j));
-    const clips = of('video');
-    if (!clips.length || stop) return;
+    const clips = of('video').filter((j) => !j.bank), reels = of('video').filter((j) => j.bank);
+    const repeat = async () => { for (const j of reels) await unit([j], 0, () => reuseClip(id, j)); };
+    if (!clips.length || stop) return repeat();
     const c = await clipPlan(e), at = Object.fromEntries(frames(e).map((x) => [x.path, x.f]));
     if (c?.speaks) await describeVoices(sid, e, clips.map((j) => at[j.path]), signal);
     await lanes(clips.map((j) => [j]), 3, (j) => unit([j], c?.rate == null ? null : c.rate * pickSeconds(clipSeconds(e, at[j.path], c).want, c.durations), () => makeClip(sid, { id, frame: j.path, frameId: j.frameId }, signal, 'videoBulk')));
+    await repeat();
   };
   const audio = () => lanes(of('voice', 'music', 'sfx').map((j) => [j]), 3, (j) => unit([j], soundPrice(e, j), () => runSound(sid, Entities.get(id), j, signal)));
   await Promise.all([picture(), audio()]);
@@ -123,7 +139,14 @@ function patchEntity(id, fn) {
 function reuse(id, j) {
   const src = framePath(Entities.get(id), j.path, j.bank);
   if (!src?.image) throw new Error('The shot this one reuses has no drawing yet');
-  attach({ id, frame: j.path, frameId: j.frameId }, src.image);
+  const e = Entities.get(id), f = framePath(e, j.path, j.frameId), sc = e.data.scenes?.find((s) => s.shots?.includes(f));
+  attach({ id, frame: j.path, frameId: j.frameId, ...(sc ? { drawn: pictureSig(e, sc, f), by: src.by } : {}) }, src.image);
+}
+
+function reuseClip(id, j) {
+  const src = framePath(Entities.get(id), j.path, j.bank);
+  if (!src?.video) throw new Error('The shot this one reuses has no clip yet');
+  patchEntity(id, (d, cur) => { const x = framePath({ ...cur, data: d }, j.path, j.frameId), s = d.scenes.find((y) => y.shots?.includes(x)); if (!x) return; x.video = src.video; if (src.seek) x.seek = src.seek; delete x.spoken; x.filmed = clipSig({ ...cur, data: d }, s, x); });
 }
 
 // Clips can only match a voice they can read about, so characters without a voice description get one first.
@@ -139,18 +162,22 @@ async function describeVoices(sid, e, shots, signal) {
 }
 
 // Animate one shot from its still, with the episode's clip settings.
-export async function makeClip(sid, { id, frame, frameId }, signal, task = 'video') {
+export async function makeClip(sid, { id, frame, frameId }, signal, task = 'videoBulk') {
   const e = Entities.get(id), f = framePath(e, frame, frameId);
   if (!f) throw new Error('That shot was deleted');
   if (!f.image) throw new Error('Needs a still first');
   const c = await clipPlan(e, task), still = Assets.get(f.image);
   const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
   const { lines, want } = clipSeconds(e, f, c);
-  const prompt = motionPrompt(g, { frame: f, sound: c?.sound, lines, model: c?.model });
-  const r = await video({ task, provider: c?.provider, model: c?.model, resolution: c?.res, sound: c?.sound, prompt, duration: want, image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, signal });
+  const scene = e.data.scenes?.find((s) => s.shots?.includes(f)), whole = settle(e, scene, f);
+  // A shot that runs into the next one ends on the next one's opening picture, so the join doesn't show.
+  const next = c?.ends && linkedNext(scene, f), last = next?.image && next.image !== f.image ? Assets.get(next.image) : null;
+  const prompt = motionPrompt(g, { frame: whole, sound: c?.sound, lines, model: c?.model, ends: !!last, point: pointOf(e) }), made = clipSig(e, scene, f);
+  const r = await video({ task, provider: c?.provider, model: c?.model, resolution: c?.res, sound: c?.sound, prompt, duration: want, image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, last: last ? { mime: last.mime, b64: Assets.b64(last.id) } : null, signal });
   if (c) learn(clipKey(r.model, c.res, c.sound), r.seconds, r.cost);
   const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${frame}`, meta: { model: r.model, prompt } });
-  patchEntity(id, (d, cur) => { const x = framePath({ ...cur, data: d }, frame, f.id); if (!x) return; x.video = a.id; delete x.seek; delete x.spoken; if (lines.length) { x.spoken = a.id; x.duration = Math.max(+x.duration || 3, r.seconds); } });
+  patchEntity(id, (d, cur) => { const x = framePath({ ...cur, data: d }, frame, f.id); if (!x) return; x.video = a.id; delete x.seek; delete x.spoken; x.filmed = made; if (last) x.duration = r.seconds; if (lines.length) { x.spoken = a.id; x.duration = Math.max(+x.duration || 3, r.seconds); } });
+  if (e.type === 'episode') keepEngine(id, 'clip', c, r.model);
   return { ...a, cost: r.cost };
 }
 

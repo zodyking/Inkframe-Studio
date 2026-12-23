@@ -1,6 +1,7 @@
 // What production work costs: rates learned from real bills, the live catalog, then list prices.
 import { Entities, Settings } from '../db.mjs';
 import { planJobs, frames, mediumOf, lineSeconds, frameAspect, clipLines, speechSeconds } from '../../shared/director.js';
+import { formatOf } from '../../shared/schema.js';
 import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds } from '../../shared/budget.js';
 import { gridGroups, wordless } from '../../shared/shots.js';
 import { route, listModels, cleanRouting } from './providers.mjs';
@@ -35,6 +36,24 @@ export function spend(id, cost) { if (cost > 0) Settings.set(`spend:${id}`, Math
 export const imageTaskOf = (e) => (mediumOf(e) === 'manga' ? 'imageBulk' : 'imageShot');
 export const aspectOf = (e) => (x) => frameAspect(e, x.f);
 
+// An episode keeps the models it was started with. Automatic picks move to a newer model the day one comes out,
+// and an episode half drawn by another hand looks it. Changing the model or quality yourself still switches.
+// Remembered as data.engine = { image: { by, provider, model }, clip: { ... } }; by: the choices that led to it.
+const chosen = (...tasks) => { const r = cleanRouting(Settings.get('routing', {})); return tasks.map((t) => r[t]?.model || '').join('|') + '|' + (r.mode || ''); };
+const madeBy = (e, kind) => (kind === 'image' ? chosen('imageShot', 'image') : `${chosen('videoBulk', 'video')}|${planOf(e).tier}|${planOf(e).model}`);
+const kept = (e, kind) => { const k = e.data.engine?.[kind]; return k && k.by === madeBy(e, kind) ? k : null; };
+export async function engineFor(e, kind) {
+  const task = kind === 'image' ? imageTaskOf(e) : 'videoBulk', rt = await route(task), k = kept(e, kind);
+  if (!rt || !k || k.model === rt.model) return rt;
+  const live = await listModels(k.provider, false, kind === 'image' ? 'image' : 'video').catch(() => []);
+  return live.some((m) => m.id === k.model) ? { ...rt, provider: k.provider, model: k.model } : rt;
+}
+export function keepEngine(id, kind, rt, model) {
+  const e = Entities.get(id); if (!e || !model || kept(e, kind)?.model === model) return;
+  const engine = { ...(e.data.engine || {}), [kind]: { by: madeBy(e, kind), provider: rt?.provider || 'openrouter', model } };
+  Entities.update(id, { data: { ...e.data, engine } }, { source: 'ai' });
+}
+
 // Clip settings for an episode: its own model, else the one pinned in Settings, else the quality level's.
 export async function clipPlan(e, task = 'videoBulk') {
   const plan = planOf(e), pins = cleanRouting(Settings.get('routing', {}));
@@ -42,12 +61,12 @@ export async function clipPlan(e, task = 'videoBulk') {
   if (!rt) return null;
   const list = await listModels('openrouter', false, 'video').catch(() => []);
   const pinned = (task === 'videoBulk' && pins.videoBulk?.provider) || pins.video?.provider;
-  let m = list.find((x) => x.id === plan.model);
+  let m = list.find((x) => x.id === plan.model) || list.find((x) => x.id === kept(e, 'clip')?.model);
   if (!m && !pinned) m = pickClipModel(plan.tier, list);
   m ||= list.find((x) => x.id === rt.model) || { id: rt.model };
   const res = pickRes(plan.res, m.resolutions) || plan.res;
   const sound = plan.sound && m.audio !== false;
-  return { provider: rt.provider, model: m.id, name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, durations: m.durations, rate: learned(clipKey(m.id, res, sound)) ?? videoPrice(m, { res, sound }), list };
+  return { provider: rt.provider, model: m.id, name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, ends: !!m.frames?.includes('last_frame'), durations: m.durations, rate: learned(clipKey(m.id, res, sound)) ?? videoPrice(m, { res, sound }), list };
 }
 
 // Seconds to buy for one shot: long enough for its lines when the clip speaks them.
@@ -59,7 +78,7 @@ export function clipSeconds(e, f, clip) {
 
 // Picture settings: how many shots share a drawing, and what each drawing costs.
 export async function picturePlan(e) {
-  const plan = planOf(e), rt = await route(imageTaskOf(e));
+  const plan = planOf(e), rt = mediumOf(e) === 'anime' ? await engineFor(e, 'image') : await route(imageTaskOf(e));
   if (!rt) return null;
   const one = imageRate(rt.model), four = imageRate(rt.model, '2K');
   const info = (await listModels('openrouter', false, 'image').catch(() => [])).find((m) => m.id === rt.model);
@@ -84,14 +103,29 @@ export async function estimate(series, e) {
   const sum = (list, fn) => list.reduce((a, x) => { const c = fn(x); return a == null || c == null ? null : a + c; }, 0);
   const add = (kind, n, cost, extra) => { if (n) kinds[kind] = { n, cost, ...extra }; };
   add('image', jobs.filter((j) => j.kind === 'image').length, sum(groups, (x) => (pic ? (x.length > 1 ? pic.four : pic.one) : null)), { calls: groups.length, reused: jobs.filter((j) => j.bank).length, model: pic?.model });
-  const clips = jobs.filter((j) => j.kind === 'video');
-  add('video', clips.length, sum(clips, (j) => (clip?.rate == null ? null : clip.rate * pickSeconds(clipSeconds(e, byPath[j.path], clip).want, clip.durations))), { model: clip?.model, talking: clips.filter((j) => j.talks).length });
+  const sets = jobs.filter((j) => j.kind === 'set'), clips = jobs.filter((j) => j.kind === 'video');
+  add('set', sets.length, sum(sets, () => pic?.one ?? null));
+  const clipCost = (j) => (j.bank ? 0 : clip?.rate == null ? null : clip.rate * pickSeconds(clipSeconds(e, byPath[j.path], clip).want, clip.durations));
+  // The same prices scene by scene.
+  const scenes = {}, at = (p) => (scenes[p.split('.')[0]] ||= { image: 0, video: 0 });
+  if (anime) { for (const x of groups) at(x[0]).image += (x.length > 1 ? pic?.four : pic?.one) || 0; for (const j of sets) at(j.path).image += pic?.one || 0; for (const j of clips) at(j.path).video += clipCost(j) || 0; }
+  add('video', clips.length, sum(clips, clipCost), { model: clip?.model, reused: clips.filter((j) => j.bank).length, talking: clips.filter((j) => j.talks).length });
   for (const k of ['voice', 'music', 'sfx']) { const l = jobs.filter((j) => j.kind === k); add(k, l.length, sum(l, (j) => soundPrice(e, j))); }
+  // Before there is a shot list: a rough figure from the script and the planned length.
+  let guess = null;
+  if (anime && !frames(e).length && e.data.script?.scenes?.length && pic?.one != null) {
+    const fmt = formatOf('anime', e.data.format).picture, lines = e.data.script.scenes.flatMap((s) => (s.beats || []).filter((b) => b.kind === 'line' && b.speaker));
+    const talk = lines.reduce((a, d) => a + lineSeconds(d), 0), secs = Math.max(talk, (e.data.targetMinutes || Math.max(1, (talk * 2) / 60)) * 60), shots = secs / 3.2;
+    const drawings = shots * (plan.thrift ? 0.7 : 0.8) + new Set(e.data.script.scenes.map((s) => s.location)).size;
+    // Clips are sold in whole lengths, so about a third more is bought than shown.
+    const moving = fmt === 'image' ? 0 : fmt === 'video' ? secs : (plan.speech ? talk * (plan.thrift ? 0.67 : 1) : 0) + secs * 0.12;
+    if (!moving || clip?.rate != null) guess = drawings * (pic.grid && pic.four != null ? pic.four / 4 + pic.one / 12 : pic.one) + moving * 1.33 * (clip?.rate || 0) + 0.5;
+  }
   const known = Object.values(kinds).every((k) => k.cost != null);
   return {
-    kinds, known, total: Object.values(kinds).reduce((a, k) => a + (k.cost || 0), 0), spent: spentOn(e.id),
-    canGrid: !!pic?.canGrid,
-    clip: clip && { model: clip.model, name: clip.name, res: clip.res, sound: clip.sound, speaks: clip.speaks, rate: clip.rate },
+    kinds, known, guess, total: Object.values(kinds).reduce((a, k) => a + (k.cost || 0), 0), spent: spentOn(e.id),
+    canGrid: !!pic?.canGrid, scenes, one: pic?.one ?? null, drawnWith: pic?.model,
+    clip: clip && { model: clip.model, name: clip.name, res: clip.res, sound: clip.sound, speaks: clip.speaks, rate: clip.rate, joins: !!clip.ends },
     models: clip ? clip.list.filter((m) => animates(m) && (!plan.speech || m.audio !== false))
       .map((m) => { const res = pickRes(plan.res, m.resolutions) || plan.res; return { id: m.id, name: m.short || m.name, maker: m.maker, res, rate: videoPrice(m, { res, sound: plan.sound && m.audio !== false }) }; })
       .sort((a, b) => (a.rate ?? 99) - (b.rate ?? 99)) : [],

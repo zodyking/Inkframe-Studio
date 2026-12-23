@@ -12,7 +12,7 @@ import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, voices, speak, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
-import { generateFor, buildImageJob, draft, quick, attach } from './ai/media.mjs';
+import { generateFor, drawPlate, buildImageJob, draft, quick, attach } from './ai/media.mjs';
 import { writeStory, planUnits, writeSummary, writeText } from './ai/story.mjs';
 import { textSpec } from '../shared/expand.js';
 import { TYPES, fieldOf } from '../shared/schema.js';
@@ -20,6 +20,7 @@ import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
+import { makeEpisode } from './ai/episode.mjs';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
 import { cutout } from '../shared/workflow.js';
@@ -134,6 +135,7 @@ on('POST', '/api/series/:id/world/plan', ({ p, b }) => planWorld(p.id, b));
 // --- Background AI tasks. Every slow AI call runs through the queue so pages never wait on it.
 const WORK = {
   image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); const r = await generateFor(sid, b, x.signal); if (b.frame) spend(b.id, r.cost); return r; } },
+  plate: { lane: 'image', run: async (sid, b, x) => { const r = await drawPlate(sid, b, x.signal); spend(b.id, r.cost); return r; } },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
     const r = await image({ task: 'imageWorld', prompt: b.prompt, aspect: b.aspect || '16:9', signal: x.signal });
@@ -165,7 +167,10 @@ const WORK = {
   dress: { lane: 'text', run: (sid, b, x) => finishDressed(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
+  // Script to finished episode in one task.
+  episode: { lane: 'image', run: (sid, b, x) => { alone(b.id, x); return makeEpisode(sid, { id: b.id, until: b.until, signal: x.signal, step: x.step }); } },
   direct: { lane: 'image', run: async (sid, b, x) => {
+    alone(b.id, x);
     const r = await director.run(sid, { id: b.id, only: b.only, signal: x.signal, emit: (ev) => {
       if (ev.type === 'plan') x.step({ total: ev.total, done: 0, note: '' });
       if (ev.type === 'more') x.step({ total: x.job().total + ev.total });
@@ -176,7 +181,9 @@ const WORK = {
     return r;
   } },
 };
-const KIND = { image: 'Image', map: 'Map', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
+// Two runs over the same episode would buy the same pictures twice.
+const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
+const KIND = { episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', story: 'Story script', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];

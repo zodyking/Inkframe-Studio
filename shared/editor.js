@@ -122,6 +122,9 @@ function locate(scenes, id) {
 const mapShot = (scenes, id, fn) => scenes.map((s) => ({ ...s, shots: (s.shots || []).map((f) => (f.id === id ? fn(f) : f)) }));
 const blank = (x = {}) => ({ id: uid(), duration: 3, cast: [], dialogue: [], ...x, });
 
+// A shot that ran on from one that is no longer before it starts with a cut again.
+const unlink = (shots, i) => { if (shots[i]?.link) shots[i] = { ...shots[i], link: undefined }; };
+
 export function applyOp(data, op) {
   const d = { ...data, scenes: (data.scenes || []).map((s) => ({ ...s, shots: [...(s.shots || [])] })) };
   const list = (k) => [...(d[k] || [])];
@@ -142,18 +145,18 @@ export function applyOp(data, op) {
     case 'duplicate_shot': {
       const at = locate(d.scenes, op.shot); if (!at) break;
       const src = d.scenes[at[0]].shots[at[1]];
-      const copy = { ...structuredClone(src), id: uid(), dialogue: (src.dialogue || []).map((l) => ({ ...l, id: uid() })) };
+      const copy = { ...structuredClone(src), id: uid(), link: undefined, dialogue: (src.dialogue || []).map((l) => ({ ...l, id: uid() })) };
       d.scenes[at[0]].shots.splice(at[1] + 1, 0, copy); d._last = copy.id; break;
     }
     case 'delete_shot': {
       const at = locate(d.scenes, op.shot); if (!at) break;
-      d.scenes[at[0]].shots.splice(at[1], 1);
+      d.scenes[at[0]].shots.splice(at[1], 1); unlink(d.scenes[at[0]].shots, at[1]);
       if (!d.scenes[at[0]].shots.length) d.scenes.splice(at[0], 1);
       break;
     }
     case 'move_shot': {
       const at = locate(d.scenes, op.shot); if (!at || op.after === op.shot) break;
-      const [f] = d.scenes[at[0]].shots.splice(at[1], 1);
+      const [moved] = d.scenes[at[0]].shots.splice(at[1], 1), f = moved.link ? { ...moved, link: undefined } : moved; unlink(d.scenes[at[0]].shots, at[1]);
       const to = op.after && locate(d.scenes, op.after);
       if (to) d.scenes[to[0]].shots.splice(to[1] + 1, 0, f);
       else if (op.before && locate(d.scenes, op.before)) { const b = locate(d.scenes, op.before); d.scenes[b[0]].shots.splice(b[1], 0, f); }
@@ -168,7 +171,7 @@ export function applyOp(data, op) {
       // Dialogue goes with the half where it starts and keeps its place in time.
       let t = 0.25; const a = [], b = [];
       for (const l of f.dialogue || []) { const at = l.at != null ? +l.at || 0 : t; if (at < cutAt) a.push(l); else b.push({ ...l, at: r2(at - cutAt) }); if (l.text) t = at + lineLength(l) + 0.2; }
-      const second = { ...f, id: uid(), duration: r2(dur - cutAt), dialogue: b, transition: undefined, seek: r2((+f.seek || 0) + cutAt) };
+      const second = { ...f, id: uid(), duration: r2(dur - cutAt), dialogue: b, transition: undefined, link: undefined, seek: r2((+f.seek || 0) + cutAt) };
       const follow = (x) => (x.at === f.id && (+x.offset || 0) >= cutAt ? { ...x, at: second.id, offset: r2(+x.offset - cutAt) } : x);
       if (d.cues) d.cues = d.cues.map(follow);
       if (d.titles) d.titles = d.titles.map(follow);
@@ -233,9 +236,9 @@ export function applyOps(data, ops) {
 
 // ---------- Merging work that lands while the cut is being edited ----------
 // Media the AI attached between two versions (base -> theirs), laid over mine by shot, line and cue id.
-const MEDIA = ['image', 'video', 'takes', 'audio', 'seconds', 'timed'];
+const MEDIA = ['image', 'video', 'takes', 'audio', 'seconds', 'timed', 'spoken', 'drawn', 'filmed', 'by', 'plate'];
 const kids = (d) => [...(d?.scenes || []).flatMap((s) => s.shots || []), ...(d?.pages || []).flatMap((p) => p.panels || [])];
-const parts = (d) => [...kids(d), ...kids(d).flatMap((f) => f.dialogue || []), ...(d?.cues || [])].filter((x) => x?.id);
+const parts = (d) => [...(d?.scenes || []), ...kids(d), ...kids(d).flatMap((f) => f.dialogue || []), ...(d?.cues || [])].filter((x) => x?.id);
 export function carryMedia(base, theirs, mine) {
   const old = new Map(parts(base).map((x) => [x.id, x])), patch = new Map();
   for (const x of parts(theirs)) {
@@ -244,14 +247,16 @@ export function carryMedia(base, theirs, mine) {
     if (p.video && x.seek !== o.seek) p.seek = x.seek;
     if (Object.keys(p).length) patch.set(x.id, p);
   }
+  // The models an episode is made with travel with its art.
+  if (theirs?.engine && theirs.engine !== mine.engine) mine = { ...mine, engine: theirs.engine };
   if (!patch.size) return mine;
   const on = (x) => (patch.has(x?.id) ? { ...x, ...patch.get(x.id) } : x);
   const frame = (f) => { const n = on(f); return n.dialogue?.some((l) => patch.has(l.id)) ? { ...n, dialogue: n.dialogue.map(on) } : n; };
-  return { ...mine, ...(mine.scenes && { scenes: mine.scenes.map((s) => ({ ...s, shots: (s.shots || []).map(frame) })) }), ...(mine.pages && { pages: mine.pages.map((p) => ({ ...p, panels: (p.panels || []).map(frame) })) }), ...(mine.cues && { cues: mine.cues.map(on) }) };
+  return { ...mine, ...(mine.scenes && { scenes: mine.scenes.map((s) => ({ ...on(s), shots: (s.shots || []).map(frame) })) }), ...(mine.pages && { pages: mine.pages.map((p) => ({ ...p, panels: (p.panels || []).map(frame) })) }), ...(mine.cues && { cues: mine.cues.map(on) }) };
 }
 // True when two versions differ only by attached media.
 export function onlyMedia(a, b) {
-  const s = (d) => JSON.stringify(d, (k, v) => (MEDIA.includes(k) || k === 'seek' ? undefined : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v));
+  const s = (d) => JSON.stringify(d, (k, v) => (MEDIA.includes(k) || k === 'seek' || k === 'engine' ? undefined : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v));
   return s(a) === s(b);
 }
 
@@ -262,9 +267,9 @@ export function cutDigest(e, ents, limit = 9000) {
   const out = [];
   let lastScene = -1;
   for (const s of c.shots) {
-    if (s.scene !== lastScene) { const sc = e.data.scenes[s.scene]; out.push(`SCENE ${s.scene} — ${sc.summary || ''} @${name(sc.location)} ${sc.time || ''}`); lastScene = s.scene; }
+    if (s.scene !== lastScene) { const sc = e.data.scenes[s.scene]; out.push(`SCENE ${s.scene} — ${sc.summary || ''} @${name(sc.location)} ${sc.time || ''} ${sc.light || ''}`); lastScene = s.scene; }
     const f = s.f;
-    out.push(`  shot ${f.id} ${fmt(s.start)}+${s.dur}s [${[f.shot, f.angle, f.move, f.transition && f.transition !== 'cut' ? `in:${f.transition}` : ''].filter(Boolean).join(', ')}]${f.image ? ' art' : ''}${f.video ? ' clip' : ''} ${f.action || ''}`);
+    out.push(`  shot ${f.id} ${fmt(s.start)}+${s.dur}s [${[f.shot, f.angle, f.lens && `${f.lens}mm`, f.move, f.speed, ...(f.fx || []), f.link && 'runs on from the shot before', f.transition && f.transition !== 'cut' ? `in:${f.transition}` : ''].filter(Boolean).join(', ')}]${f.image ? ' art' : ''}${f.video ? ' clip' : ''} ${f.action || ''}`);
     (f.dialogue || []).forEach((l, i) => out.push(`    line ${i} ${name(l.speaker)}${l.direction ? ` (${l.direction})` : ''}: ${l.text}${l.audio ? ' [voiced]' : ''}`));
   }
   for (const x of c.cues) out.push(`cue ${x.id} ${x.kind} ${fmt(x.start)}+${x.dur}s "${x.label || x.prompt}"${x.audio ? ' [audio]' : ''}`);

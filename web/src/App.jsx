@@ -21,7 +21,7 @@ import Record, { RecoverRecord } from './views/Record.jsx';
 import World from './views/World.jsx';
 import Manga from './views/Manga.jsx';
 import Anime from './views/Anime.jsx';
-import { animeMode } from './views/Editor.jsx';
+import { animeMode, hasDirector } from './views/Episode.jsx';
 import Voice from './views/Voice.jsx';
 import Settings from './views/Settings.jsx';
 
@@ -92,7 +92,7 @@ function Shell() {
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
   const full = (view === 'manga' || view === 'anime') && id;
-  const editing = view === 'anime' && rec && animeMode(rec, route.sub) === 'edit';
+  const editing = view === 'anime' && rec && hasDirector(animeMode(rec, route.sub));
   const compact = mini || full || narrow;
   const steps = Object.fromEntries(seriesSteps(series, byType).map((s) => [s.id, s]));
   const item = (v, icon, label, step) => <button key={v} className={'nav' + (view === v ? ' on' : '')} onClick={() => nav(v)} title={step ? `${label}: ${step.note}` : label}><TypeIcon type={icon} size={17} /><span className="lbl">{label}</span>{step && !(step.optional && step.status === 'todo') && <span className="n"><Ring value={step.progress} done={step.status === 'done'} /></span>}</button>;

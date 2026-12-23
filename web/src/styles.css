@@ -306,11 +306,6 @@ label.f { display: block; font-size: 13px; color: var(--dim); margin-bottom: 5px
 .panel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .panel.on { outline: 3px solid var(--acc); outline-offset: 2px; z-index: 2; }
 .shots { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 6px; }
-.shot { flex: none; width: 200px; border-radius: var(--r); border: 1px solid var(--line); background: var(--panel); cursor: pointer; overflow: hidden; }
-.shot.on { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
-.shot .art { aspect-ratio: 16/9; background: var(--media); display: grid; place-items: center; color: var(--mute); position: relative; }
-.shot .art img, .shot .art video { width: 100%; height: 100%; object-fit: cover; }
-.shot .meta { padding: 8px 10px; font-size: 12px; }
 .scene { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r2); padding: 14px; margin-bottom: 14px; }
 .prompt-box { background: var(--code); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 12px; white-space: pre-wrap; max-height: 220px; overflow: auto; color: var(--code-text); }
 .meter { display: flex; gap: 10px; font-size: 11px; color: var(--mute); margin-top: 6px; }

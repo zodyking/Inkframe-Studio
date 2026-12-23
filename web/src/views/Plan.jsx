@@ -10,12 +10,12 @@ import { Picker, useMenu } from '../ui/kit.jsx';
 export function useEstimate(e) {
   const { sid, settings } = useStudio();
   const [est, setEst] = useState(null);
-  const { format, plan, scenes, pages, cues } = e.data;
+  const { format, plan, scenes, pages, cues, script } = e.data;
   useEffect(() => {
     let on = true;
-    const t = setTimeout(() => api.post(`/series/${sid}/estimate`, { id: e.id, data: { format, plan, scenes, pages, cues } }).then((r) => on && setEst(r)).catch(() => on && setEst(null)), 250);
+    const t = setTimeout(() => api.post(`/series/${sid}/estimate`, { id: e.id, data: { format, plan, scenes, pages, cues, script } }).then((r) => on && setEst(r)).catch(() => on && setEst(null)), 250);
     return () => { on = false; clearTimeout(t); };
-  }, [sid, e.id, format, plan, scenes, pages, cues, settings]);
+  }, [sid, e.id, format, plan, scenes, pages, cues, script, settings]);
   return est;
 }
 

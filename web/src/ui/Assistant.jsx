@@ -3,11 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen } from 'lucide-react';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
+import { useJobs } from '../lib/jobs.jsx';
 import { fileToDataUrl, Spinner } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
 import { viewFor } from './fields.jsx';
 
-const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', write_story: 'Wrote the story', plan_story_units: 'Planned', write_summary: 'Summarized', spot_audio: 'Spotted audio', run_director: 'Produced', production_status: 'Checked status', approve_stage: 'Approved' };
+const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', write_story: 'Wrote the story', plan_story_units: 'Planned', write_summary: 'Summarized', spot_audio: 'Spotted audio', run_director: 'Produced', make_episode: 'Started the episode', production_status: 'Checked status', approve_stage: 'Approved' };
 const HIDDEN = new Set(['search', 'get', 'editor', 'production_status']);
 const DIRECTOR_SUGS = ['Tighten the pacing', 'Make a 60s vertical cut for Shorts', 'Add a title card and dissolves between scenes', 'Color captions by character with name prefixes', 'Spot music and SFX'];
 
@@ -22,7 +23,7 @@ function suggestions(e, view) {
 
 export default function Assistant({ director }) {
   const { sid, route, series, ents, setAssistant, refresh, saved, nav, toast } = useStudio();
-  const on = useConnected('text');
+  const on = useConnected('text'), q = useJobs();
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [imgs, setImgs] = useState([]);
@@ -45,6 +46,7 @@ export default function Assistant({ director }) {
       await saved(route.id);
       await api.stream(`/series/${sid}/chat`, { text: t, images: sent.length ? sent : undefined, focus: director ? { view: route.view, id: route.id, stage: 'edit', playhead: director.playhead(), selection: director.selection() } : { view: route.view, id: route.id, stage: route.sub } }, (ev) => {
         if (ev.type === 'editor') director?.onEditor(ev);
+        if (ev.type === 'make') { q.run('episode', { id: ev.id, ...(ev.until ? { until: ev.until } : {}) }).catch((err) => !err.cancelled && toast(err.message, 'error')); nav('anime', ev.id, 'production'); }
         if (ev.type === 'tool') setSteps((s) => [...s, ev]);
         if (ev.type === 'changed') { changed = true; refresh(ev.id).catch(() => {}); }
         if (ev.type === 'navigate' && !(director && ev.id === route.id)) { if (ev.id && ev.etype) nav(viewFor(ev.etype), ev.id, ev.sub); else if (ev.view) nav(ev.view); }

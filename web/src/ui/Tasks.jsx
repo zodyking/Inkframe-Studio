@@ -35,7 +35,7 @@ export default function Tasks() {
                   {LIVE(j) && <button className="icon-btn" title="Cancel" onClick={() => cancel(j.id)}><X size={13} /></button>}
                 </div>
                 {LIVE(j) && <div className="bar"><i style={{ width: `${Math.max(3, p * 100)}%` }} className={j.state === 'queued' ? 'idle' : ''} /></div>}
-                {(j.error || (LIVE(j) && j.note)) && <div className="small err ell" title={j.error || j.note}>{j.error || j.note}</div>}
+                {(j.error || (LIVE(j) && j.note)) && <div className={'small ell ' + (j.error || j.phase == null ? 'err' : 'mute')} title={j.error || j.note}>{j.error || j.note}</div>}
               </div>
             );
           })}

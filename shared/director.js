@@ -2,11 +2,12 @@
 // stage state, job planning per delivery format, and timeline placement.
 import { STAGES, formatOf, PAGE_LAYOUTS } from './schema.js';
 import { plain, plainLine } from './rich.js';
+import { setsToDraw } from './continuity.js';
 
 export const mediumOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 
 // Stable short hash of anything JSON-able (ignores generated media so art doesn't re-open a stage).
-const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed', 'spoken']);
+const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed', 'spoken', 'plate', 'drawn', 'filmed', 'by']);
 export function sig(v) {
   const s = JSON.stringify(v ?? null, (k, x) => (MEDIA_KEYS.has(k) ? undefined : x));
   let h = 5381;
@@ -72,6 +73,8 @@ export function frames(e) {
 export function clipLines(e, f, { retake } = {}) {
   const p = e.data.plan || {};
   if (mediumOf(e) !== 'anime') return [];
+  // The mouth isn't seen: no clip has to speak it, a recorded voice plays over the picture.
+  if (f.off && !spokenIn(f)) return [];
   if (!spokenIn(f) || retake) {
     if (formatOf('anime', e.data.format).picture === 'image' || p.sound === false || p.speech === false) return [];
     if (f.video && !retake) return [];
@@ -88,6 +91,9 @@ export const speechSeconds = (lines) => (lines.length ? lines.reduce((a, d) => a
 export function planJobs(e) {
   const medium = mediumOf(e), fmt = formatOf(medium, e.data.format);
   const jobs = [];
+  // The empty set of each place comes first: the scene's shots are drawn against it.
+  const undrawn = new Set(setsToDraw(e).map((x) => x.scene));
+  if (medium === 'anime') (e.data.scenes || []).forEach((s, i) => { if (s.plate || undrawn.has(s)) jobs.push({ id: `set:s${i}`, kind: 'set', path: `s${i}`, scene: s.id, label: `Scene ${i + 1} set`, done: !!s.plate }); });
   const all = frames(e), ids = new Set(all.map((x) => x.f.id));
   for (const { path, f } of all) {
     // bank: the earlier shot whose drawing this one reuses.
@@ -96,7 +102,9 @@ export function planJobs(e) {
     jobs.push({ id: `img:${path}`, kind: 'image', path, frameId: f.id, ...(bank ? { bank } : {}), label, done: !!f.image });
     const inClip = clipLines(e, f);
     const wantsVideo = fmt.picture === 'video' || (fmt.picture === 'key' && (f.key || inClip.length > 0));
-    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, frameId: f.id, ...(inClip.length ? { talks: true } : {}), label, done: !!f.video, after: `img:${path}` });
+    // A silent repeat of an animated shot takes that shot's clip as well.
+    const src = bank && !inClip.length && all.find((x) => x.f.id === bank)?.f, reel = src && !src.bank && src.key && !clipLines(e, src, { retake: true }).length ? bank : undefined;
+    if (medium === 'anime' && wantsVideo) jobs.push({ id: `vid:${path}`, kind: 'video', path, frameId: f.id, ...(reel ? { bank: reel } : {}), ...(inClip.length ? { talks: true } : {}), label, done: !!f.video, after: `img:${path}` });
     if (fmt.audio) (f.dialogue || []).forEach((d, k) => { if (d.text && (d.kind || 'speech') !== 'caption' && d.kind !== 'sfx' && !inClip.includes(d)) jobs.push({ id: `vo:${path}.${k}`, kind: 'voice', path, frameId: f.id, line: k, lineId: d.id, label: `${label}, line ${k + 1}`, done: !!d.audio }); });
   }
   if (fmt.audio) for (const c of e.data.cues || []) if (c.prompt) jobs.push({ id: `cue:${c.id}`, kind: c.kind === 'music' ? 'music' : 'sfx', cue: c.id, label: c.label || c.prompt.slice(0, 48), done: !!c.audio });

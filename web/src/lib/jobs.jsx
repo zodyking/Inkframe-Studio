@@ -39,6 +39,8 @@ export function JobsProvider({ children }) {
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
         if (['profile', 'cast', 'dress'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
+        // Productions fill in shot by shot; a few seconds apart is live enough.
+        if (['direct', 'episode'].includes(d.kind) && LIVE(d) && d.sid === ctx.current.sid && (d.done > (seen.current[d.id]?.done ?? 0) || (d.phase ?? 0) !== (seen.current[d.id]?.phase ?? 0)) && Date.now() - (seen.current[d.id]?.at || 0) > 3000) { seen.current[d.id] = { done: d.done, phase: d.phase ?? 0, at: Date.now() }; ctx.current.refresh(); }
         if (LIVE(d) || d.closed || d.renamed) return;
         settle(d);
       };
@@ -52,7 +54,7 @@ export function JobsProvider({ children }) {
     const { sid, refresh } = ctx.current;
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
     if (['cast', 'dress'].includes(j.kind) && j.sid === sid) refresh();
-    if (j.kind === 'direct' && j.sid === sid && j.state !== 'cancelled') refresh(j.target?.id);
+    if (['direct', 'episode'].includes(j.kind) && j.sid === sid) refresh(j.target?.id);
     const art = j.state === 'done' && (j.result?.sheets || j.result);
     if (art?.uncut?.length || Object.keys(art?.problems || {}).length) finishSheets(j, art);
     const w = waiters.current[j.id]; delete waiters.current[j.id];
@@ -96,6 +98,7 @@ export function JobsProvider({ children }) {
     else if (j.state === 'done' && j.kind === 'dress') { const r = j.result || {}; if (r.made) toast(r.failed ? `Outfits: ${r.failed} unfinished. ${r.error}` : `Outfit${r.made > 1 ? 's' : ''} ready${r.drawn ? `, ${r.drawn} sheet${r.drawn > 1 ? 's' : ''} drawn` : ''}`, r.failed ? 'warn' : 'ok'); }
     else if (j.state === 'done' && j.kind === 'profile' && j.result?.ask && !j.result.failed) toast(`${j.result.name} needs an outfit`, 'ok', { label: 'Choose', run: () => { location.hash = `/s/${j.sid}/characters/${j.target.id}/outfits`; } });
     else if (j.state === 'done' && j.kind === 'profile') toast(j.result?.failed ? `${j.result?.name || j.label}: ${j.result.failed} part${j.result.failed > 1 ? 's' : ''} failed. ${j.result.error}` : `${j.result?.name || j.label} written`, j.result?.failed ? 'warn' : 'ok');
+    else if (j.state === 'done' && j.kind === 'episode') { const r = j.result || {}; toast(r.stopped ? `${j.label}: ${r.stopped}` : `${j.label}: ${r.failed ? `${r.failed} left to retry. ${r.error}` : 'ready'}`, r.failed || r.stopped ? 'warn' : 'ok', { label: 'Open', run: () => { location.hash = `/s/${j.sid}/anime/${j.target.id}/production`; } }); }
     else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');
   };
 

@@ -3,78 +3,36 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Play, Pause, SkipBack, SkipForward, Scissors, Trash2, Copy, Plus, Type, Music, AudioLines, Wind, ZoomIn, ZoomOut, Maximize2,
-  Undo2, Redo2, Download, Clapperboard, Sparkles, Wand2, Captions, Film, Image as ImageIcon, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
-  FileText, Subtitles, Star, MessageSquareText, SlidersHorizontal, Mic, Square,
+  Undo2, Redo2, Download, Clapperboard, Captions, Film, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
+  FileText, Subtitles, Star, Video, MousePointerClick, MessageSquareText, SlidersHorizontal, Mic, Square,
 } from 'lucide-react';
-import { MIN_SHOT, spokenIn, stageState, scriptText, planJobs, sunoText } from '@shared/director.js';
+import { MIN_SHOT, planJobs } from '@shared/director.js';
 import {
-  PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, toVtt, cut, shotAt, anchor, applyOps, carryMedia, onlyMedia, smartColor, speakerColor,
+  PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, cut, shotAt, anchor, applyOps, speakerColor,
   CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_POS, TRANSITIONS, TITLE_STYLES, MIX_TRACKS,
 } from '@shared/editor.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Media, drawFrame, audioItems, syncClips, exportVideo, exportStill } from '../lib/render.js';
 import { Mixer, soundInfo, useSound } from '../lib/sound.js';
+import { settle, peopleIn, plateOf } from '@shared/continuity.js';
+import { onArt } from '../lib/stage.js';
 import { probe, usePoster } from '../lib/media.js';
 import { SmartText } from '../ui/SmartText.jsx';
-import { Modal, Spinner, useAsync, Confirm } from '../ui/kit.jsx';
-import { RefField } from '../ui/fields.jsx';
+import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import Assistant from '../ui/Assistant.jsx';
-import { FrameInspector } from './Frame.jsx';
-import { ToStory } from './Story.jsx';
-import { DraftSlot } from '../ui/Draft.jsx';
-import { StaleBanner, DirectorCard, CueInspector } from './Pipeline.jsx';
+import { useCut, typing, lastShot } from '../lib/cut.js';
+import { CueInspector } from './Pipeline.jsx';
 import { StepBar } from '../ui/Flow.jsx';
-import { currentStep } from '@shared/workflow.js';
 import './editor.css';
+import './direct.css';
 import { useJobs } from '../lib/jobs.jsx';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const tc = (s, fps = 30) => { s = Math.max(0, s); const f = Math.floor((s % 1) * fps); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}:${String(f).padStart(2, '0')}`; };
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const typing = (el) => el && (el.isContentEditable || (/^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !/^(range|checkbox|color|button|file)$/.test(el.type))));
 const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 const safeName = (s) => String(s || 'Episode').replace(/[<>:"/\\|?*]/g, '').trim();
-
-// Script while writing, editor once there is a cut.
-export function animeMode(e, sub) {
-  if (sub === 'script' || sub === 'summary') return sub;
-  if (['edit', 'board', 'production'].includes(sub)) return 'edit';
-  const s = e ? currentStep(e).sub : 'script';
-  return (e?.data.scenes || []).length ? 'edit' : s === 'summary' ? s : 'script';
-}
-
-export function EpisodeWorkspace({ e }) {
-  const { route } = useStudio();
-  const mode = animeMode(e, route.sub);
-  // Summary and script open on the Story page.
-  return mode === 'edit' ? <Editor key={e.id} e={e} step={route.sub} /> : <ToStory id={e.id} sub={mode} />;
-}
-
-// ---------- Undo: every change to the episode, coalesced into bursts ----------
-function useHistory(e, update) {
-  const h = useRef({ past: [], future: [], prev: e.data, updated: e.updated, at: 0, skip: false });
-  useEffect(() => {
-    const s = h.current;
-    const outside = s.updated !== e.updated; s.updated = e.updated;
-    if (s.prev === e.data) return;
-    // Art, clips and voices arriving from the AI are not an edit: undo keeps them.
-    if (outside) { s.skip = false; const add = (d) => carryMedia(s.prev, e.data, d); s.past = s.past.map(add); s.future = s.future.map(add); if (!onlyMedia(s.prev, e.data)) { s.past.push(add(s.prev)); s.future = []; s.at = 0; } }
-    else if (s.skip) s.skip = false;
-    else { const now = Date.now(); if (now - s.at > 700) { s.past.push(s.prev); if (s.past.length > 200) s.past.shift(); s.future = []; } s.at = now; }
-    s.prev = e.data;
-  }, [e.data, e.updated]);
-  const go = useCallback((from, to) => {
-    const s = h.current; if (!s[from].length) return false;
-    const d = s[from].pop(); s[to].push(s.prev); s.skip = true; s.at = 0;
-    update(e.id, (cur) => ({ ...cur, data: d }));
-    return true;
-  }, [e.id, update]);
-  // brk: the next change is its own undo step. quiet: apply to every version without making a step.
-  const brk = useCallback(() => { h.current.at = 0; }, []);
-  const quiet = useCallback((fn) => { const s = h.current; s.past = s.past.map(fn); s.future = s.future.map(fn); s.skip = true; }, []);
-  return { brk, quiet, undo: () => go('past', 'future'), redo: () => go('future', 'past'), can: () => [h.current.past.length > 0, h.current.future.length > 0] };
-}
 
 // ---------- Playback clock: 60fps subscribers without re-rendering the editor ----------
 function useClock(total) {
@@ -90,8 +48,8 @@ function useClockValue(clock, hz = 8) {
 }
 
 // ---------- Editor ----------
-function Editor({ e, step }) {
-  const { ents, update, assistant, setAssistant, toast, sid, remove, nav } = useStudio();
+export default function Editor({ e }) {
+  const { ents, assistant, setAssistant, nav } = useStudio();
   const data = e.data;
   const tl = useMemo(() => cut(e), [data]);
   const cfg = useMemo(() => captionsOf(data), [data.captions]);
@@ -102,26 +60,14 @@ function Editor({ e, step }) {
   const [playing, setPlaying] = useState(false);
   const [sel, setSel] = useState(null); // { kind: shot|line|cue|title|scene, id, line, scene }
   const [left, setLeft] = useState('script');
-  const { ask } = useJobs();
-  const setAi = (x) => ask({ kind: 'draft', args: { id: e.id, kind: 'scenes', ...x } });
-  const [dlg, setDlg] = useState(null); // export | produce | delete
-  // The step in the address opens the matching part of the editor.
-  useEffect(() => { if (step === 'board') setLeft('media'); if (step === 'production') setDlg('produce'); }, [step]);
-  const stage = step === 'edit' ? 'delivery' : step || currentStep(e).id;
-  const hist = useHistory(e, update);
-  const latest = useRef(data); latest.current = data;
+  const [dlg, setDlg] = useState(null); // export
+  const { run, hist } = useCut(e);
   const tlRef = useRef(tl); tlRef.current = tl;
   const media = useRef(null);
   if (!media.current) media.current = new Media(() => { media.current.dirty = true; });
-  useEffect(() => () => media.current.dispose(), []);
+  media.current.sets = (s) => { const scene = data.scenes[s.scene], f = settle(e, scene, s.f); return { f, people: peopleIn(ents, f), ents, plate: plateOf(e, scene) }; };
+  useEffect(() => { const off = onArt(() => { media.current.dirty = true; }); return () => { off(); media.current.dispose(); }; }, []);
 
-  const run = useCallback((ops) => {
-    if (ops.some((o) => !/^set_/.test(o.op))) hist.brk();
-    const next = applyOps(latest.current, ops);
-    latest.current = next;
-    update(e.id, (cur) => ({ ...cur, data: next }));
-    return next._last;
-  }, [e.id, update, hist.brk]);
   const seek = useCallback((x) => clock.set(x), [clock]);
 
   // Playback: the clock drives the picture (Monitor) and the sound mix.
@@ -158,9 +104,6 @@ function Editor({ e, step }) {
     return () => { on = false; };
   }, [untimed]);
 
-  // Selection helpers
-  const selShot = sel?.kind === 'shot' || sel?.kind === 'line' ? tl.shots.find((s) => s.id === sel.id) : null;
-  const curShot = shotAt(tl, t);
   const select = useCallback((s, go) => { setSel(s); if (go != null) seek(go); }, [seek]);
   const splitAt = () => {
     const T = tlRef.current, c = sel?.kind === 'cue' && T.cues.find((x) => x.id === sel.id);
@@ -178,7 +121,6 @@ function Editor({ e, step }) {
     setSel(null);
   };
   const dup = () => { if (sel?.kind === 'shot') { const id = run([{ op: 'duplicate_shot', shot: sel.id }]); if (id) setSel({ kind: 'shot', id }); } };
-  const addShot = () => { const after = selShot?.id || curShot?.id; const id = run([after ? { op: 'add_shot', after } : { op: 'add_scene' }]); if (id) setSel({ kind: 'shot', id }); };
   const addCue = (kind) => { const a = anchor(tl, clock.t); const id = run([{ op: 'add_cue', set: { kind, ...a, duration: kind === 'music' ? 30 : kind === 'ambience' ? 15 : 2, volume: kind === 'music' ? 0.6 : 0.9 } }]); setSel({ kind: 'cue', id }); };
   const addTitle = (style = 'title') => { const a = anchor(tl, clock.t); const id = run([{ op: 'add_title', set: { style, text: style === 'card' || style === 'title' ? e.name : '', ...a } }]); setSel({ kind: 'title', id }); };
 
@@ -215,17 +157,16 @@ function Editor({ e, step }) {
       if (ev.seek != null) clock.set(+ev.seek);
       if (ev.select) { const id = ev.select; const T = tlRef.current; const s = T.shots.find((x) => x.id === id); setSel(s ? { kind: 'shot', id } : T.cues.some((c) => c.id === id) ? { kind: 'cue', id } : T.titles.some((x) => x.id === id) ? { kind: 'title', id } : null); }
       if (ev.play != null) setPlaying(!!ev.play);
-      if (ev.panel) setLeft(ev.panel);
+      if (['script', 'captions'].includes(ev.panel)) setLeft(ev.panel);
     },
   }), [clock, sel]);
 
-  const st = stageState(e);
   const [canUndo, canRedo] = hist.can();
   const empty = !tl.shots.length;
 
   return (
     <div className="prod ed">
-      <StepBar e={e} stage={stage} go={(s) => nav(s.view, e.id, s.sub)} next={<button className="btn pri" onClick={() => setDlg('export')} disabled={empty}><Download size={15} />Export</button>}>
+      <StepBar e={e} stage="delivery" go={(s) => nav(s.view, e.id, s.sub)} next={<button className="btn pri" onClick={() => setDlg('export')} disabled={empty}><Download size={15} />Export</button>}>
         <button className="btn sm ghost icon" onClick={hist.undo} disabled={!canUndo} title="Undo (Ctrl Z)"><Undo2 size={15} /></button>
         <button className="btn sm ghost icon" onClick={hist.redo} disabled={!canRedo} title="Redo (Ctrl Shift Z)"><Redo2 size={15} /></button>
       </StepBar>
@@ -234,12 +175,10 @@ function Editor({ e, step }) {
         <aside className="ed-left">
           <div className="ed-tabs">
             <button className={left === 'script' ? 'on' : ''} onClick={() => setLeft('script')}><FileText size={14} />Transcript</button>
-            <button className={left === 'media' ? 'on' : ''} onClick={() => setLeft('media')}><ImageIcon size={14} />Shots</button>
             <button className={left === 'captions' ? 'on' : ''} onClick={() => setLeft('captions')}><Captions size={14} />Captions</button>
           </div>
           <div className="ed-pane">
-            {left === 'script' && <CutScript e={e} tl={tl} t={t} cfg={cfg} sel={sel} select={select} run={run} stale={st.board.status === 'stale'} onRebuild={() => setAi({ revise: true, instruction: 'Update the shots to match the current script.' })} />}
-            {left === 'media' && <ShotBin e={e} tl={tl} t={t} sel={sel} select={select} run={run} />}
+            {left === 'script' && <CutScript e={e} tl={tl} t={t} cfg={cfg} sel={sel} select={select} run={run} />}
             {left === 'captions' && <CaptionsPanel e={e} tl={tl} cfg={cfg} cues={capCues} run={run} />}
           </div>
         </aside>
@@ -247,11 +186,8 @@ function Editor({ e, step }) {
         <section className="ed-center">
           {empty ? (
             <div className="empty" style={{ margin: 'auto' }}>
-              <div className="ico"><Film size={28} /></div><h3>Build the cut</h3>
-              <div className="row" style={{ justifyContent: 'center' }}>
-                <button className="btn" onClick={() => { const id = run([{ op: 'add_scene' }]); setSel({ kind: 'shot', id }); }}><Plus size={15} />Add scene</button>
-                <DraftSlot slot={`doc:${e.id}:scenes`}><button className="btn pri" onClick={() => setAi({})}><Sparkles size={15} />{(data.script?.scenes || []).length ? 'Cut from script' : 'Break down with AI'}</button></DraftSlot>
-              </div>
+              <div className="ico"><Film size={28} /></div><h3>No shots yet</h3>
+              <div className="row" style={{ justifyContent: 'center' }}><button className="btn pri" onClick={() => nav('anime', e.id, 'production')}><Clapperboard size={15} />Make episode</button></div>
             </div>
           ) : <Monitor clock={clock} tl={tl} cues={capCues} cfg={cfg} preset={preset} out={out} media={media.current} playing={playing} setPlaying={setPlaying} run={run} />}
         </section>
@@ -263,18 +199,16 @@ function Editor({ e, step }) {
           </div>
           {assistant ? <Assistant director={director} /> : (
             <div className="ed-pane pad">
-              <Inspector e={e} tl={tl} sel={sel} setSel={setSel} run={run} clock={clock} cfg={cfg} setAi={setAi} onDelete={() => setDlg('delete')} />
+              <Inspector e={e} tl={tl} sel={sel} setSel={setSel} run={run} clock={clock} cfg={cfg} />
             </div>
           )}
         </aside>
 
-        <Timeline e={e} tl={tl} clock={clock} playing={playing} setPlaying={setPlaying} sel={sel} select={select} run={run} mix={mix} cfg={cfg} ents={ents} fps={out.fps}
-          tools={{ splitAt, del, dup, addShot, addCue, addTitle }} />
+        <Timeline e={e} tl={tl} clock={clock} setPlaying={setPlaying} sel={sel} select={select} run={run} mix={mix} cfg={cfg} ents={ents}
+          tools={{ splitAt, del, dup, addCue, addTitle }} />
       </div>
 
-      {dlg === 'produce' && <Modal wide title="Produce" icon={<Clapperboard size={18} className="ai" />} onClose={() => { setDlg(null); if (step === 'production') nav('anime', e.id, 'edit'); }}><DirectorCard e={e} medium="anime" bare /></Modal>}
       {dlg === 'export' && <ExportDialog e={e} tl={tl} cues={capCues} cfg={cfg} out={out} mix={mix} t={clock.t} onClose={() => setDlg(null)} run={run} />}
-      {dlg === 'delete' && <Confirm title={`Delete ${e.name}?`} body="You can undo this right after." onOk={() => { remove(e.id); nav('anime'); }} onClose={() => setDlg(null)} />}
     </div>
   );
 }
@@ -350,8 +284,8 @@ const ROWS = [
 ];
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300];
 
-function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cfg, ents, fps, tools }) {
-  const scroll = useRef(), head = useRef(), tcRef = useRef();
+function Timeline({ e, tl, clock, setPlaying, sel, select, run, mix, cfg, ents, tools }) {
+  const scroll = useRef(), head = useRef();
   const [px, setPx] = useState(null);
   const [drop, setDrop] = useState(null); // insertion marker x
   const [ghost, setGhost] = useState(null); // dialogue line being dragged
@@ -363,9 +297,8 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
   const pxRef = useRef(P); pxRef.current = P;
   useEffect(() => clock.sub((t) => {
     if (head.current) head.current.style.transform = `translateX(${t * pxRef.current}px)`;
-    if (tcRef.current) tcRef.current.textContent = tc(t, fps);
     const sc = scroll.current; if (clock.playing && sc) { const x = t * pxRef.current; if (x > sc.scrollLeft + sc.clientWidth - 60 || x < sc.scrollLeft) sc.scrollLeft = x - 80; }
-  }), [clock, fps]);
+  }), [clock]);
   useEffect(() => { clock.set(clock.t); }, [P, clock]);
   const step = STEPS.find((s) => s * P >= 70) || 300;
   const timeAt = (ev) => { const r = scroll.current.getBoundingClientRect(); return (ev.clientX - r.left + scroll.current.scrollLeft) / pxRef.current; };
@@ -444,14 +377,11 @@ function Timeline({ e, tl, clock, playing, setPlaying, sel, select, run, mix, cf
   return (
     <div className="tlx">
       <div className="tlx-bar">
-        <button className="btn ghost sm icon" onClick={() => setPlaying(!playing)} title="Play (Space)">{playing ? <Pause size={15} /> : <Play size={15} />}</button>
-        <span className="mono-tc" ref={tcRef}>{tc(clock.t, fps)}</span>
-        <span className="tlx-sep" />
         <button className="btn ghost sm" onClick={tools.splitAt} title={sel?.kind === 'cue' ? 'Split sound at playhead (S)' : 'Split at playhead (S)'}><Scissors size={14} />Split</button>
         <button className="btn ghost sm icon" onClick={tools.dup} disabled={sel?.kind !== 'shot'} title="Duplicate (Ctrl D)"><Copy size={14} /></button>
         <button className="btn ghost sm icon" onClick={tools.del} disabled={!sel} title="Delete (Del)"><Trash2 size={14} /></button>
         <span className="tlx-sep" />
-        <button className="btn ghost sm" onClick={tools.addShot}><Plus size={14} />Shot</button>
+        <Import tl={tl} clock={clock} sel={sel} select={select} run={run} />
         <button className="btn ghost sm" onClick={() => tools.addTitle('title')}><Type size={14} />Title</button>
         <button className="btn ghost sm" onClick={() => tools.addCue('music')}><Music size={14} />Music</button>
         <button className="btn ghost sm" onClick={() => tools.addCue('ambience')}><Wind size={14} />Ambience</button>
@@ -569,9 +499,8 @@ function Clip({ cls, item, P, sel, drag, wave, children }) {
 }
 
 // ---------- Interactive script ----------
-function CutScript({ e, tl, t, cfg, sel, select, run, stale, onRebuild }) {
-  const { ents, byType, nav } = useStudio();
-  const [view, setView] = useState('cut');
+function CutScript({ e, tl, t, cfg, sel, select, run }) {
+  const { ents, byType } = useStudio();
   const live = useRef();
   const cur = shotAt(tl, t);
   const curLine = tl.lines.find((l) => t >= l.start && t < l.start + l.dur);
@@ -580,19 +509,8 @@ function CutScript({ e, tl, t, cfg, sel, select, run, stale, onRebuild }) {
   let lastScene = -1;
   return (
     <div className="cs">
-      <div className="row" style={{ marginBottom: 10 }}>
-        <div className="seg sm">
-          <button className={view === 'cut' ? 'on' : ''} onClick={() => setView('cut')}>Cut</button>
-          <button className={view === 'source' ? 'on' : ''} onClick={() => setView('source')}>Script</button>
-        </div>
-        <span className="sp" />
-        {view === 'cut' && <button className="btn ghost sm icon" title="Copy transcript" onClick={() => navigator.clipboard.writeText(cutText(e, ents))}><Copy size={14} /></button>}
-        {view === 'source' && <button className="btn ghost sm" onClick={() => nav('story', e.id, 'script')}>Edit</button>}
-      </div>
-      {stale && <StaleBanner e={e} medium="anime" onRebuild={onRebuild} />}
-      {view === 'source' ? (
-        (e.data.script?.scenes || []).length ? <pre className="cs-src">{scriptText(e.data.script, (x) => ents[x]?.name)}</pre> : <p className="dim small">No script yet.</p>
-      ) : tl.shots.map((s) => {
+      <div className="row"><span className="sp" /><button className="btn ghost sm icon" title="Copy transcript" onClick={() => navigator.clipboard.writeText(cutText(e, ents))}><Copy size={14} /></button></div>
+      {tl.shots.map((s) => {
         const f = s.f, header = s.scene !== lastScene; lastScene = s.scene;
         const scene = e.data.scenes[s.scene];
         const on = cur?.id === s.id;
@@ -636,15 +554,9 @@ function cutText(e, ents) {
   return out.join('\n');
 }
 
-// ---------- Shot bin ----------
-function BinArt({ f }) {
-  const poster = usePoster(f.image ? null : f.video, f.seek), src = f.image ? assetUrl(f.image) : poster;
-  return src ? <img src={src} alt="" /> : <span><Clapperboard size={16} /></span>;
-}
-function ShotBin({ e, tl, t, sel, select, run }) {
-  const { sid, toast } = useStudio();
-  const inp = useRef();
-  const cur = shotAt(tl, t);
+// ---------- Import ----------
+function Import({ tl, clock, sel, select, run }) {
+  const { sid, toast } = useStudio(), inp = useRef();
   const imp = async (files) => {
     let after = sel?.kind === 'shot' ? sel.id : tl.shots.at(-1)?.id;
     for (const f of files) {
@@ -654,29 +566,17 @@ function ShotBin({ e, tl, t, sel, select, run }) {
         const len = isVid ? await probe(a.id) : isAud ? (await soundInfo(a.id))?.dur : 3;
         if (isAud && !len) throw new Error(`Couldn't read ${f.name}`);
         const dur = Math.round((len || 3) * 100) / 100;
-        if (isAud) { const id = run([{ op: 'add_cue', set: { kind: dur > 8 ? 'music' : 'sfx', label: f.name.replace(/\.\w+$/, ''), audio: a.id, ...anchor(tl, t), duration: dur, volume: dur > 8 ? 0.6 : 0.9 } }]); select({ kind: 'cue', id }); continue; }
+        if (isAud) { const id = run([{ op: 'add_cue', set: { kind: dur > 8 ? 'music' : 'sfx', label: f.name.replace(/\.\w+$/, ''), audio: a.id, ...anchor(tl, clock.t), duration: dur, volume: dur > 8 ? 0.6 : 0.9 } }]); select({ kind: 'cue', id }); continue; }
         const id = run([after ? { op: 'add_shot', after, set: { [isVid ? 'video' : 'image']: a.id, duration: dur, action: f.name.replace(/\.\w+$/, '') } } : { op: 'add_scene', set: { summary: 'Imported' } }]);
         if (!after && id) run([{ op: 'set_shot', shot: id, set: { [isVid ? 'video' : 'image']: a.id, duration: dur } }]);
         after = id || after;
       } catch (err) { toast(err.message, 'error'); }
     }
   };
-  let last = -1;
-  return (
-    <div onDragOver={(ev) => ev.preventDefault()} onDrop={(ev) => { ev.preventDefault(); imp([...ev.dataTransfer.files].filter((f) => /^(image|video|audio)\//.test(f.type))); }}>
-      <input ref={inp} type="file" accept="image/*,video/*,audio/*" multiple hidden onChange={(ev) => { imp([...ev.target.files]); ev.target.value = ''; }} />
-      <button className="btn sm" style={{ width: '100%', justifyContent: 'center', marginBottom: 12 }} onClick={() => inp.current.click()}><Upload size={14} />Import media</button>
-      <div className="bin">
-        {tl.shots.map((s) => { const h = s.scene !== last; last = s.scene; return [
-          h && <div key={'h' + s.scene} className="bin-h">{s.scene + 1}. {e.data.scenes[s.scene].summary || 'Scene'}</div>,
-          <div key={s.id} className={'bin-it' + (sel?.id === s.id ? ' sel' : '') + (cur?.id === s.id ? ' on' : '')} onClick={() => select({ kind: 'shot', id: s.id }, s.start)}>
-            <BinArt f={s.f} />
-            <small>{s.dur}s</small>
-          </div>,
-        ]; })}
-      </div>
-    </div>
-  );
+  return <>
+    <input ref={inp} type="file" accept="image/*,video/*,audio/*" multiple hidden onChange={(ev) => { imp([...ev.target.files]); ev.target.value = ''; }} />
+    <button className="btn ghost sm" onClick={() => inp.current.click()}><Upload size={14} />Import</button>
+  </>;
 }
 
 // ---------- Captions ----------
@@ -710,7 +610,6 @@ function CaptionsPanel({ e, tl, cfg, cues, run }) {
       <label className="row tog small"><span className="sp">Uppercase</span><input type="checkbox" checked={cfg.upper} onChange={(ev) => set({ upper: ev.target.checked })} /></label>
       <div className="row">
         <button className="btn sm" disabled={!cues.length} onClick={() => download(new Blob([toSrt(cues)], { type: 'text/plain' }), `${name}.srt`)}><Subtitles size={14} />SRT</button>
-        <button className="btn sm" disabled={!cues.length} onClick={() => download(new Blob([toVtt(cues)], { type: 'text/vtt' }), `${name}.vtt`)}><Subtitles size={14} />VTT</button>
         <span className="sp" /><span className="small mute">{cues.length} captions</span>
       </div>
     </div>
@@ -718,8 +617,9 @@ function CaptionsPanel({ e, tl, cfg, cues, run }) {
 }
 
 // ---------- Inspector ----------
-function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
-  const { ents, byType, update, nav } = useStudio();
+function Inspector({ e, tl, sel, setSel, run, clock, cfg }) {
+  const { nav } = useStudio();
+  const direct = (id) => { lastShot.set(e.id, id); nav('anime', e.id, 'board'); };
   if (sel?.kind === 'cue' && tl.cues.some((c) => c.id === sel.id)) return <div className="ed-cue"><CueInspector e={e} id={sel.id} tl={tl} onClose={() => setSel(null)} /></div>;
   if (sel?.kind === 'title') {
     const x = tl.titles.find((y) => y.id === sel.id); if (!x) return null;
@@ -741,13 +641,9 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
     const s = e.data.scenes[sel.scene], set = (p) => run([{ op: 'set_scene', scene: sel.scene, set: p }]);
     return (
       <div className="col" style={{ gap: 12 }}>
-        <div className="row"><b className="sp">Scene {sel.scene + 1}</b><DraftSlot sm slot={`doc:${e.id}:scenes:${s.id}`}><button className="btn sm ai-btn" onClick={() => setAi({ part: s.id })}><Wand2 size={13} />Redo</button></DraftSlot><button className="btn ghost sm icon danger" onClick={() => { run([{ op: 'delete_scene', scene: sel.scene }]); setSel(null); }}><Trash2 size={13} /></button></div>
+        <div className="row"><b className="sp">Scene {sel.scene + 1}</b><button className="btn ghost sm icon danger" title="Delete scene" onClick={() => { run([{ op: 'delete_scene', scene: sel.scene }]); setSel(null); }}><Trash2 size={13} /></button></div>
         <div><label className="f">Summary</label><SmartText value={s.summary || ''} onChange={(v) => set({ summary: v })} /></div>
-        <div><label className="f">Location</label><RefField type="location" value={s.location} onChange={(v) => set({ location: v })} /></div>
-        <div className="grid2" style={{ gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <div><label className="f">Time</label><input className="inp" value={s.time || ''} onChange={(ev) => set({ time: ev.target.value })} placeholder="Night" /></div>
-          <div><label className="f">Mood</label><input className="inp" value={s.mood || ''} onChange={(ev) => set({ mood: ev.target.value })} placeholder="Ominous" /></div>
-        </div>
+        {s.shots?.[0] && <button className="btn" onClick={() => direct(s.shots[0].id)}><Video size={15} />Direct this scene</button>}
       </div>
     );
   }
@@ -760,6 +656,7 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
         <div className="row"><b className="sp">Shot {shot.scene + 1}.{+shot.path.split('.f')[1] + 1}</b><span className="small mute">{tc(shot.start)}</span>
           <button className="btn ghost sm icon" title="Duplicate" onClick={() => { const id = run([{ op: 'duplicate_shot', shot: f.id }]); setSel({ kind: 'shot', id }); }}><Copy size={13} /></button>
           <button className="btn ghost sm icon danger" title="Delete" onClick={() => { run([{ op: 'delete_shot', shot: f.id }]); setSel(null); }}><Trash2 size={13} /></button></div>
+        <button className="btn" onClick={() => direct(f.id)}><Video size={15} />Direct this shot</button>
         {line && <LineCard f={f} k={sel.line} line={line} cfg={cfg} run={run} />}
         <div className="grid2" style={{ gridTemplateColumns: '1fr 90px', gap: 10 }}>
           <div><label className="f">Transition in</label><select className="sel" value={f.transition || 'cut'} onChange={(ev) => set({ transition: ev.target.value })}>{TRANSITIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
@@ -776,29 +673,10 @@ function Inspector({ e, tl, sel, setSel, run, clock, cfg, setAi, onDelete }) {
         </div>
         {f.video && <ClipCard f={f} set={set} />}
         {tl.lines.some((l) => l.shot === f.id && l.over) && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => run([{ op: 'fit_lines', shot: f.id }])}><Mic size={13} />Fit shot to dialogue</button>}
-        <FrameInspector e={e} path={shot.path} frame={f} scene={e.data.scenes[shot.scene]} medium="anime" onVoice={(id, audio) => run([{ op: 'set_line', id, set: { audio } }])} onChange={(nf) => run([{ op: 'set_shot', shot: f.id, set: nf }])} />
       </div>
     );
   }
-  // Episode
-  const chs = byType.chapter || [];
-  const voiced = tl.lines.filter((l) => l.d.audio || (l.d.speaker && spokenIn(tl.shots.find((s) => s.id === l.shot)?.f))).length;
-  const setData = (p) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, ...p } }));
-  return (
-    <div className="col" style={{ gap: 14 }}>
-      <b>Episode</b>
-      <div className="ed-stats">
-        <div><b>{mmss(tl.total)}</b><span>Runtime</span></div>
-        <div><b>{tl.shots.length}</b><span>Shots</span></div>
-        <div><b>{tl.shots.filter((s) => s.f.image || s.f.video).length}</b><span>With art</span></div>
-        <div><b>{voiced}/{tl.lines.length}</b><span>Voiced</span></div>
-      </div>
-      <div className="row">{['summary', 'script'].map((k) => <button key={k} className="btn sm" onClick={() => nav('story', e.id, k)}><FileText size={14} />{k === 'summary' ? 'Summary' : 'Script'}</button>)}</div>
-      <div><label className="f">Adapts</label><div className="row wrap">{chs.map((c) => { const on = (e.data.adapts || []).includes(c.id); return <span key={c.id} className={'chip click' + (on ? ' vi' : '')} onClick={() => setData({ adapts: on ? e.data.adapts.filter((x) => x !== c.id) : [...(e.data.adapts || []), c.id] })}>Ch {c.data.number}</span>; })}{!chs.length && <span className="small mute">Anime original</span>}</div></div>
-      <DraftSlot slot={`doc:${e.id}:scenes`}><button className="btn ai-btn" onClick={() => setAi(tl.shots.length ? { revise: true } : {})}><Wand2 size={14} />{tl.shots.length ? 'Revise cut with AI' : 'Cut with AI'}</button></DraftSlot>
-      <button className="btn ghost sm danger" style={{ alignSelf: 'flex-start' }} onClick={onDelete}><Trash2 size={13} />Delete episode</button>
-    </div>
-  );
+  return <div className="ed-none"><MousePointerClick size={22} /><span>Select something on the timeline</span></div>;
 }
 
 // The clip on a shot: where it starts, how loud its own sound is.
@@ -862,10 +740,8 @@ function ExportDialog({ e, tl, cues, cfg, out, mix, t, onClose }) {
     const list = [
       ...PRESETS.filter((p) => pick.has(p.id)).map((p) => ({ id: p.id, label: `${p.group} ${p.label}`, kind: 'video', p })),
       ...(extras.has('srt') ? [{ id: 'srt', label: 'Captions (SRT)', kind: 'srt' }] : []),
-      ...(extras.has('vtt') ? [{ id: 'vtt', label: 'Captions (VTT)', kind: 'vtt' }] : []),
       ...(extras.has('thumb') ? [{ id: 'thumb', label: 'Thumbnail', kind: 'thumb' }] : []),
       ...(extras.has('script') ? [{ id: 'script', label: 'Script', kind: 'script' }] : []),
-      ...(extras.has('cues') ? [{ id: 'cues', label: 'Cue sheet', kind: 'cues' }] : []),
     ];
     const state = list.map((j) => ({ ...j, state: 'wait', p: 0 }));
     setJobs(state);
@@ -888,10 +764,8 @@ function ExportDialog({ e, tl, cues, cfg, out, mix, t, onClose }) {
           } catch (err) { post(`file=${file}&drop=1`).catch(() => {}); throw err; }
           continue;
         } else if (j.kind === 'srt') { blob = new Blob([toSrt(cues)], { type: 'text/plain' }); name = `${base}.srt`; }
-        else if (j.kind === 'vtt') { blob = new Blob([toVtt(cues)], { type: 'text/vtt' }); name = `${base}.vtt`; }
         else if (j.kind === 'thumb') { blob = await exportStill({ tl, cues, cfg, preset: mainPreset, t }); name = `${base} - thumbnail.png`; }
-        else if (j.kind === 'script') { blob = new Blob([cutText(e, ents)], { type: 'text/plain' }); name = `${base} - script.txt`; }
-        else { blob = new Blob([[['Type', 'Name', 'Start', 'Length', 'Prompt'], ...tl.cues.map((c) => [c.kind, c.label, mmss(c.start), c.dur, (c.prompt || '').replace(/\s+/g, ' ')])].map((r) => r.join('\t')).join('\n')], { type: 'text/tab-separated-values' }); name = `${base} - cue sheet.tsv`; }
+        else { blob = new Blob([cutText(e, ents)], { type: 'text/plain' }); name = `${base} - script.txt`; }
         const path = await save(blob, name);
         upd(i, { state: 'done', p: 1, path, url: URL.createObjectURL(blob), name });
       } catch (err) {
@@ -928,7 +802,7 @@ function ExportDialog({ e, tl, cues, cfg, out, mix, t, onClose }) {
             <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={burn} onChange={(ev) => setBurn(ev.target.checked)} />Burn in captions</label>
           </div>
           <div className="row wrap">
-            {[['srt', 'SRT'], ['vtt', 'VTT'], ['thumb', 'Thumbnail'], ['script', 'Script'], ['cues', 'Cue sheet']].map(([k, l]) => <span key={k} className={'chip click' + (extras.has(k) ? ' vi' : '')} onClick={() => tog(extras, setExtras, k)}>{extras.has(k) && <Check size={11} />}{l}</span>)}
+            {[['srt', 'SRT'], ['thumb', 'Thumbnail'], ['script', 'Script']].map(([k, l]) => <span key={k} className={'chip click' + (extras.has(k) ? ' vi' : '')} onClick={() => tog(extras, setExtras, k)}>{extras.has(k) && <Check size={11} />}{l}</span>)}
           </div>
         </div>
       ) : (

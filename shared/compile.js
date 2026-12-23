@@ -183,7 +183,7 @@ export function reletter(g, frame, prompt) {
   return said.length ? out.replace(/^Avoid: (.*)$/m, (m, list) => { const keep = allowText(list); return keep ? `Avoid: ${keep}` : ''; }).trim() : out;
 }
 
-export function framePrompt(g, { series, frame, medium = 'manga', point, color }) {
+export function framePrompt(g, { series, frame, medium = 'manga', point, color, staging = [] }) {
   const s = series?.data || {};
   const style = medium === 'manga' && color
     ? ['full color webtoon panel, clean lineart, soft cel shading', s.artStyle, s.coloring]
@@ -197,15 +197,16 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color }
   const avoid = said.length ? allowText(s.negative) : s.negative;
   const lines = [
     style.filter(Boolean).join(', '),
-    'One single panel illustration, one continuous shot filling the frame, no panel borders, no gutters, no comic page layout',
-    [frame.shot && (/shot|view|pov|insert|over/i.test(frame.shot) ? frame.shot : frame.shot + ' shot'), frame.angle, medium === 'anime' && frame.move && frame.move !== 'Static' ? `${frame.move} camera` : ''].filter(Boolean).join(', '),
+    medium === 'manga' ? 'One single panel illustration, one continuous shot filling the frame, no panel borders, no gutters, no comic page layout' : 'One single frame of a TV anime episode, filling the picture edge to edge, no borders, no split screen',
+    [frame.shot && (/shot|view|pov|insert|over/i.test(frame.shot) ? frame.shot : frame.shot + ' shot'), frame.angle].filter(Boolean).join(', '),
     frame.action,
+    ...staging,
     ...castVisual(g, dressed(g, frame, point), point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
     loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
     frame.mood ? `Mood: ${frame.mood}` : '',
     named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',
     'Anyone else is an anonymous background extra: plain generic clothing, simple unremarkable faces, no distinctive hair, headbands or gear, never a character from an existing anime or manga',
-    ...(medium === 'manga' ? letteringLines(said) : [CLEAN_ART]),
+    ...(medium === 'manga' ? letteringLines(said) : ['No text, no speech balloons, no captions, no lettering']),
     avoid ? `Avoid: ${avoid}` : '',
   ];
   return optimizePrompt(lines.filter(Boolean).join('\n')).text;
