@@ -8,7 +8,7 @@ import { Spinner, ThemeToggle } from '../ui/kit.jsx';
 import Footer from '../ui/Footer.jsx';
 
 // Each series keeps one cover color.
-const hue = (id) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
+export const hue = (id) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
 const made = (s) => ['character', 'chapter', 'episode'].filter((t) => s.counts[t]).map((t) => `${s.counts[t]} ${t}${s.counts[t] === 1 ? '' : 's'}`).join(', ');
 const rel = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 function edited(t) {
@@ -18,12 +18,12 @@ function edited(t) {
   return `Edited ${rel.format(Math.ceil(n), unit)}`;
 }
 
-function Mark() {
+export function Mark() {
   return <svg className="mark" viewBox="10 10 44 44" aria-hidden="true"><path className="mark-c" d="M14 26V14h16M50 38v12H34" /><path className="mark-s" d="M14.2 46.8c-1.6 2.6.4 5.6 3.6 4.4 3-1.2 5.2-3.4 7.8-6C33 37.4 41 27.5 48.6 17.2c1.1-1.5-.6-3-2-1.8C37.2 23.6 28 31.8 19.6 40.6c-2.2 2.2-4.1 4-5.4 6.2z" /></svg>;
 }
 
 // Cast nearest the middle stand in front, the others step back.
-function Troupe({ ids }) {
+export function Troupe({ ids }) {
   const mid = (ids.length - 1) / 2;
   return <div className="troupe" aria-hidden="true">{ids.map((id, i) => <span key={id} style={{ '--d': Math.abs(i - mid), '--i': i, zIndex: 9 - Math.round(Math.abs(i - mid) * 2) }}><img src={assetUrl(id)} alt="" /></span>)}</div>;
 }
@@ -53,7 +53,7 @@ export default function Library() {
   useEffect(() => { if (list) Promise.allSettled([...document.querySelectorAll('.lib img')].map((i) => i.decode())).then(() => dispatchEvent(new Event('ink:library'))); }, [list]);
   const open = (s, view = 'home') => (location.hash = `/s/${s.id}/${view}`);
   const run = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
-  const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series' }), 'story/premise'));
+  const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series', data: { wizard: {} } }), 'start'));
   const sample = () => run(async () => open(await api.post('/series', { sample: true })));
   const imp = (f) => run(async () => open(await api.post('/import', JSON.parse(await f.text()))));
   // Passing over a volume on the way elsewhere should not change the stage.

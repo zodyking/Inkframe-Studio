@@ -25,6 +25,7 @@ import Anime from './views/Anime.jsx';
 import { animeMode, hasDirector } from './views/Episode.jsx';
 import Voice from './views/voice/Voice.jsx';
 import Settings from './views/Settings.jsx';
+import Wizard from './views/wizard/Wizard.jsx';
 
 const NAV = [
   ['Plan', [['story', 'story', 'Story'], ['characters', 'character', 'Characters'], ['world', 'world', 'World'], ['codex', 'codex', 'Codex']]],
@@ -43,7 +44,7 @@ function SeriesSwitcher({ series }) {
       {list.map((s) => <button key={s.id} onClick={() => go(`/s/${s.id}/home`)}><span className="sw-ini sm">{s.name[0]}</span><span className="sp">{s.name}</span>{s.id === series.id && <Check size={14} />}</button>)}
       <div className="menu-sep" />
       <button onClick={() => go('')}><LayoutGrid size={15} />All series</button>
-      <button onClick={async () => { const s = await api.post('/series', { name: 'Untitled series' }); go(`/s/${s.id}/story/premise`); }}><Plus size={15} />New series</button>
+      <button onClick={async () => { const s = await api.post('/series', { name: 'Untitled series', data: { wizard: {} } }); go(`/s/${s.id}/start`); }}><Plus size={15} />New series</button>
     </Menu>}
   </>;
 }
@@ -93,6 +94,7 @@ function Shell() {
   if (!route.sid) return <><Library /><Toasts /></>;
   if (!series) return <div className="lib" />;
   const { view, id } = route;
+  if (view === 'start') return <><Boundary><Wizard key={route.sid} /></Boundary><Toasts /></>;
   const rec = id && ents[id];
   let body;
   if (view === 'characters') body = id ? <Record key={id} id={id} /> : <Collection types={['character']} />;
