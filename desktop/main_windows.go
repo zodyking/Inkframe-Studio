@@ -269,8 +269,11 @@ func run(u *update, opened, failed string) error {
 	}
 	defer w.Destroy()
 	window.Store(uintptr(w.Window()))
-	w.SetSize(1100, 700, web.HintMin)
-	syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(uintptr(w.Window()), 3)
+	w.SetSize(leastWidth, leastHeight, web.HintMin)
+	view := newScreen(uintptr(w.Window()), data)
+	view.least = func(width, height int) { w.SetSize(width, height, web.HintMin) }
+	view.open()
+	w.Bind("inkWindow", func(what string) bool { return view.act(what, w.Dispatch) })
 	w.Navigate(url)
 	if opened != "" {
 		os.WriteFile(opened, nil, 0600)

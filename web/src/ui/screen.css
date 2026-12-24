@@ -1,0 +1,13 @@
+.scr { position: fixed; z-index: 210; top: 0; left: 50%; display: flex; align-items: center; gap: 4px; padding: 6px; border-radius: 0 0 16px 16px; background: #171a1b; color: #fff; transform: translate(-50%, -130%); transition: transform .32s cubic-bezier(.5, 0, .8, .4); }
+.scr.open { box-shadow: 0 0 0 1px #ffffff24, 0 12px 34px #0006; transform: translate(-50%, 0); transition: transform .42s cubic-bezier(.2, 1.35, .4, 1); }
+/* Covers the gap the bounce would leave above the bar */
+.scr::before { content: ''; position: absolute; inset: -30px 0 100%; background: inherit; }
+.scr button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 36px; border: 0; border-radius: 10px; background: none; color: inherit; font-weight: 600; cursor: pointer; }
+.scr-b { width: 42px; } .scr button:hover { background: #ffffff1f; } .scr .close:hover { background: #d8321c; }
+.scr .scr-x { position: relative; isolation: isolate; overflow: hidden; padding: 0 10px 0 14px; background: #ffd23f; color: #171a1b; }
+.scr .scr-x:hover { background: #f7c41f; }
+.scr-x::before { content: ''; position: absolute; z-index: -1; inset: 0; background: #ff8a5c; transform: scaleX(0); transform-origin: 0 50%; }
+.scr.held .scr-x::before { transform: none; transition: transform var(--hold) linear; }
+.scr kbd { min-width: 34px; padding: 1px 6px; border: 0; border-radius: 6px; background: #171a1b1f; color: inherit; font: 600 12px/20px 'Figtree Variable', sans-serif; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .scr, .scr.open { box-shadow: 0 0 0 1px #ffffff24, 0 12px 34px #0006; transition: none; } }
+@media print { .scr { display: none; } }

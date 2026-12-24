@@ -1,14 +1,16 @@
-// Project picker: the series in focus takes the stage, the rest stand below as volumes.
+// Project picker, one screen tall: the series in focus fills it, all of them stand on the shelf below.
 import { doorOf } from '@shared/wizard.js';
 import { firstTime, untouched } from '@shared/welcome.js';
 import './library.css';
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Upload, ArrowRight } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Plus, Upload } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Spinner, ThemeToggle } from '../ui/kit.jsx';
 import Footer from '../ui/Footer.jsx';
 import { UpdateButton } from '../ui/Update.jsx';
+import { ScreenToggle } from '../ui/Screen.jsx';
+import { BRUSH } from '../ui/Launch.jsx';
 import { BookTitle } from '../ui/TitleArt.jsx';
 import Welcome from './welcome/Welcome.jsx';
 
@@ -33,15 +35,54 @@ export function Troupe({ ids }) {
   return <div className="troupe" aria-hidden="true">{ids.map((id, i) => <span key={id} style={{ '--d': Math.abs(i - mid), '--i': i, zIndex: 9 - Math.round(Math.abs(i - mid) * 2) }}><img src={assetUrl(id)} alt="" /></span>)}</div>;
 }
 
-function Stage({ color, art, only, children }) {
-  const ref = useRef();
-  // The cast shifts slightly against the lines behind as the pointer moves.
-  const move = (e) => { const r = ref.current.getBoundingClientRect(); ref.current.style.setProperty('--px', ((e.clientX - r.left) / r.width - 0.5).toFixed(3)); };
+// Strokes of the logo's brush crossing the page: [from the left in %, size in vh, seconds to cross, head start]
+const STROKES = [[4, 16, 19, 3], [17, 34, 27, 15], [33, 11, 15, 8], [47, 24, 23, 20], [63, 42, 31, 6], [79, 14, 17, 12], [92, 28, 25, 1]];
+// Letters land one by one, in scripts whose letters can stand apart.
+const APART = /^[\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{N}\p{P}]{1,16}$/u;
+function Title({ name }) {
+  let n = 0;
+  return <h1 className={name.length > 40 ? 'longer' : name.length > 18 ? 'long' : ''} aria-label={name}>{name.split(/\s+/).filter(Boolean).map((w, k) => <span key={k} aria-hidden="true">{(APART.test(w) ? [...w] : [w]).map((c, i) => <i key={i} style={{ '--n': Math.min(n++, 24) }}>{c}</i>)}</span>)}</h1>;
+}
+
+const SWEEP = 900;
+// show: { key, color, art, body }. A new one sweeps in over the last like a brush stroke, then the last is dropped.
+function Stage({ show, only }) {
+  const [last, setLast] = useState(null), now = useRef(show);
+  if (now.current.key !== show.key) { setLast(now.current); now.current = show; } else now.current = show;
+  useEffect(() => { if (!last) return; const t = setTimeout(() => setLast(null), SWEEP); return () => clearTimeout(t); }, [last]);
   return (
-    <section ref={ref} className={`lib-stage c${color}${only ? ' only' : ''}`} onPointerMove={move} onPointerLeave={() => ref.current.style.setProperty('--px', 0)}>
-      <div className="stage-in" key={art.key}><div className="rays" /><div className="stage-art">{art.node}</div><div className="stage-t">{children}</div></div>
-    </section>
+    <main className={`lib-stage${only ? ' only' : ''}`}>
+      {[last?.key !== show.key && last, show].filter(Boolean).map((s) => <section key={s.key} className={`lib-scene c${s.color}${s === show ? '' : ' last'}${last && s === show ? ' sweep' : ''}`} inert={s !== show}>
+        <div className="rays-at"><div className="rays" /></div>
+        <div className="lib-dots" />
+        <div className="lib-strokes" aria-hidden="true">{STROKES.map(([x, size, t, h], i) => <svg key={i} viewBox="12 13 39 39" style={{ left: `${x}%`, '--s': `${size}vh`, '--t': `${t}s`, '--h': `${-h}s` }}><path d={BRUSH} /></svg>)}</div>
+        <div className="stage-art">{s.art}</div>
+        <div className="stage-t">{s.body}</div>
+      </section>)}
+    </main>
   );
+}
+
+// Every series as a volume. Longer shelves slide sideways: wheel, arrows, or the buttons at the ends.
+function Shelf({ children, at }) {
+  const ref = useRef(), [more, setMore] = useState([false, false]);
+  const measure = () => { const e = ref.current; setMore([e.scrollLeft > 4, e.scrollLeft < e.scrollWidth - e.clientWidth - 4]); };
+  useEffect(() => { const o = new ResizeObserver(measure); o.observe(ref.current); return () => o.disconnect(); }, []);
+  useEffect(measure, [children.length]);
+  const slide = (d) => ref.current.scrollBy({ left: d * ref.current.clientWidth * 0.8, behavior: 'smooth' });
+  useEffect(() => {
+    const k = (e) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.target.closest?.('input, textarea, [role=dialog], .menu')) return;
+      const vols = [...ref.current.querySelectorAll('.vol')], i = vols.indexOf(document.activeElement), d = e.key === 'ArrowRight' ? 1 : -1;
+      e.preventDefault(); vols[Math.max(0, Math.min(vols.length - 1, (i < 0 ? at : i) + d))]?.focus({ focusVisible: true });
+    };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  }, [at]);
+  return <div className="shelf-w">
+    {more[0] && <button className="shelf-go" onClick={() => slide(-1)} aria-label="Earlier series"><ChevronLeft size={20} /></button>}
+    <div ref={ref} className={`shelf${more[0] ? ' l' : ''}${more[1] ? ' r' : ''}`} role="group" aria-label="Your series" onScroll={measure} onWheel={(e) => { if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) ref.current.scrollLeft += e.deltaY; }}>{children}</div>
+    {more[1] && <button className="shelf-go fwd" onClick={() => slide(1)} aria-label="More series"><ChevronRight size={20} /></button>}
+  </div>;
 }
 
 export default function Library() {
@@ -49,7 +90,7 @@ export default function Library() {
   const [list, setList] = useState(null), [first, setFirst] = useState(null);
   const [at, setAt] = useState(null);
   const [busy, setBusy] = useState(false);
-  const file = useRef(), wait = useRef();
+  const file = useRef(), wait = useRef(), root = useRef();
   useEffect(() => {
     api.get('/series').then(setList).catch((e) => { setList([]); toast(e.message, 'error'); });
     return () => clearTimeout(wait.current);
@@ -68,33 +109,32 @@ export default function Library() {
   const look = (s, ms) => { clearTimeout(wait.current); wait.current = setTimeout(() => setAt(s.id), ms); };
   const now = list?.find((s) => s.id === at) || list?.[0];
   if (list && welcome) return <Welcome list={list} leave={(to) => { setFirst(false); location.hash = to; if (!to) api.get('/series').then(setList).catch(() => {}); }} />;
+  // The page shifts slightly in depth as the pointer moves.
+  const move = (e) => { const st = root.current.style; st.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3)); st.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3)); };
+  const show = now ? { key: now.id, color: hue(now.id), art: now.cast.length ? <Troupe ids={now.cast} /> : <Mark />, body: <>
+    <Title name={now.name} />
+    {now.data.logline && <p>{now.data.logline}</p>}
+    <button className="btn lg dark" onClick={() => open(now)}>{doorOf(now) === 'start' ? 'Set up' : 'Continue'}<ArrowRight size={18} /></button>
+    <small>{[edited(now.updated), made(now)].filter(Boolean).join(' · ')}</small>
+  </> } : { key: 'first', color: 0, art: <Mark />, body: <>
+    <Title name="Make your first series" />
+    <div className="row wrap"><button className="btn lg dark" onClick={add}><Plus size={18} />New series</button><button className="btn lg plain" onClick={sample}>Open the sample</button></div>
+  </> };
   return (
-    <div className="lib">
-      <header className="lib-h"><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
-        <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ThemeToggle /></header>
+    <div ref={root} className={`lib home${shown && !now ? ' home-empty' : ''}`} onPointerMove={move}>
+      {shown ? <Stage show={show} only={!now} /> : <div className="lib-wait"><Spinner /></div>}
+      <header className={`lib-h${shown ? ` c${show.color}` : ''}`}><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
+        <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ScreenToggle /><ThemeToggle /></header>
       <input ref={file} type="file" accept=".inkframe,application/json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) imp(f); }} />
-      {!shown ? <div className="lib-b"><Spinner /></div> : !now ? (
-        <div className="lib-b"><Stage only color={0} art={{ key: 'first', node: <Mark /> }}>
-          <h1>Make your first series</h1>
-          <div className="row wrap"><button className="btn lg dark" onClick={add}><Plus size={18} />New series</button><button className="btn lg plain" onClick={sample}>Open the sample</button></div>
-        </Stage></div>
-      ) : (
-        <div className="lib-b">
-          <Stage color={hue(now.id)} art={{ key: now.id, node: now.cast.length ? <Troupe ids={now.cast} /> : <Mark /> }}>
-            <h1 className={now.name.length > 24 ? 'long' : ''}>{now.name}</h1>
-            {now.data.logline && <p>{now.data.logline}</p>}
-            <button className="btn lg dark" onClick={() => open(now)}>{doorOf(now) === 'start' ? 'Set up' : 'Continue'}<ArrowRight size={17} /></button>
-            <small>{[edited(now.updated), made(now)].filter(Boolean).join(' · ')}</small>
-          </Stage>
-          <div className="page-h shelf-h"><h2>Your series</h2><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New series</button></div>
-          <div className="shelf">
-            {list.map((s, i) => <button key={s.id} className={`vol c${hue(s.id)}${s === now ? ' on' : ''}`} style={{ '--i': Math.min(i, 10) }} title={s.name} onClick={() => open(s)} onPointerEnter={() => look(s, 140)} onPointerLeave={() => clearTimeout(wait.current)} onFocus={(e) => e.target.matches(':focus-visible') && look(s, 0)}>
-              <span className="book"><span className="book-f"><BookTitle series={s} />{s.cast.length ? <Troupe ids={s.cast.slice(0, 3)} /> : <Mark />}</span></span></button>)}
-            {!list.some((s) => s.name === 'Tidebound') && <button className="vol blank" style={{ '--i': Math.min(list.length, 10) }} onClick={sample}><span className="book"><span className="book-f"><b>Tidebound</b><span className="blank-p"><Plus size={26} />Add the sample</span></span></span></button>}
-          </div>
-        </div>
-      )}
-      {shown && <Footer />}
+      {shown && now && <div className="lib-low">
+        <Shelf at={list.indexOf(now)}>
+          {list.map((s, i) => <button key={s.id} className={`vol c${hue(s.id)}${s === now ? ' on' : ''}`} style={{ '--i': Math.min(i, 10) }} title={s.name} onClick={() => open(s)} onPointerEnter={() => look(s, 160)} onPointerLeave={() => clearTimeout(wait.current)} onFocus={(e) => e.target.matches(':focus-visible') && look(s, 0)}>
+            <span className="book"><span className="book-f"><BookTitle series={s} />{s.cast.length ? <Troupe ids={s.cast.slice(0, 3)} /> : <Mark />}</span></span></button>)}
+          {!list.some((s) => s.name === 'Tidebound') && <button key="sample" className="vol blank" style={{ '--i': Math.min(list.length, 10) }} onClick={sample}><span className="book"><span className="book-f"><b>Tidebound</b><span className="blank-p"><Plus size={26} />Add the sample</span></span></span></button>}
+        </Shelf>
+        <button className="vol vol-new" style={{ '--i': Math.min(list.length + 1, 11) }} onClick={add}><span className="book"><span className="book-f"><span className="blank-p"><Plus size={30} />New series</span></span></span></button>
+      </div>}
+      {shown && <Footer slim />}
     </div>
   );
 }
