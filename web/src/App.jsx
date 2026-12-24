@@ -35,6 +35,7 @@ import { WalletChip } from './ui/Wallet.jsx';
 import { ChecksProvider, useChecks } from './lib/checks.jsx';
 import { doorOf } from '@shared/wizard.js';
 import Wizard from './views/wizard/Wizard.jsx';
+import Creator from './views/wizard/Creator.jsx';
 
 const NAV = [
   ['Plan', [['story', 'story', 'Story'], ['characters', 'character', 'Characters'], ['world', 'world', 'World'], ['codex', 'codex', 'Codex']]],
@@ -110,6 +111,7 @@ function Shell() {
   if (!series) return <div className="lib" />;
   const { view, id } = route;
   if (view === 'start') return <><Boundary><Wizard key={route.sid} /></Boundary><Boundary><DraftHost key={route.sid + '-w'} /></Boundary><Toasts /></>;
+  if (view === 'create') return <><Boundary><Creator key={route.sid} /></Boundary><Boundary><DraftHost key={route.sid + '-c'} /></Boundary><Toasts /></>;
   const rec = id && ents[id];
   let body;
   if (view === 'characters') body = id ? <Record key={id} id={id} /> : <Collection types={['character']} />;

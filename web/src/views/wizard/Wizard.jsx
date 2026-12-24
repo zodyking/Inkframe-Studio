@@ -2,13 +2,10 @@
 // needs, then builds it: world, codex, story, characters, script, storyboard and pictures.
 import './wizard.css';
 import { useEffect, useRef, useState } from 'react';
-import { Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
 import { UNNAMED } from '@shared/wizard.js';
 import { useStudio, useConnected } from '../../lib/store.jsx';
 import { useGuide } from '../../lib/guide.js';
-import { useSounds } from '../../lib/foley.js';
 import { spoken } from '../../ui/living/Living.jsx';
-import { ThemeToggle } from '../../ui/kit.jsx';
 import { hue } from '../Library.jsx';
 import { useSetup } from './useSetup.js';
 import { Hello, Ready, tale } from './Ends.jsx';
@@ -16,11 +13,12 @@ import Talk from './Talk.jsx';
 import Making from './Making.jsx';
 import Page from './Page.jsx';
 import Bar from './Bar.jsx';
+import Top from './Top.jsx';
 
 const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export default function Wizard() {
-  const { series, byType, nav, saveSeries, settings } = useStudio(), guide = useGuide(), w = useSetup(), { s } = w, ai = useConnected('text'), [sounds, setSounds] = useSounds(), images = useConnected('image');
+  const { series, byType, nav, saveSeries, settings } = useStudio(), guide = useGuide(), w = useSetup(), { s } = w, ai = useConnected('text'), images = useConnected('image');
   const [begun, setBegun] = useState(false), [accepted, setAccepted] = useState(false), [cut, setCut] = useState(false), [shown, setShown] = useState('');
   const started = !!s && s.turns.length > 1;
   const want = !s ? '' : s.build ? (s.build.state === 'done' || (accepted && s.build.state === 'partly') ? 'ready' : 'build') : started || begun ? 'talk' : 'hello';
@@ -47,13 +45,9 @@ export default function Wizard() {
   const full = shown === 'hello' || shown === 'ready', p = { w, guide, again };
   return (
     <div className={`wz s-${shown}${w.busy ? ' thinking' : ''}`}>
-      <header className="wz-h">
-        <img src="/logo.svg" width="28" alt="" /><b className="ell">{series.name !== UNNAMED ? series.name : s.plan?.title || 'New series'}</b><span className="sp" />
-        <button className="btn ghost" aria-pressed={guide.auto} onClick={() => { const on = !guide.auto; guide.setAuto(on); if (on) speak(); else guide.stop(); }}>{guide.auto ? <Volume2 size={17} /> : <VolumeX size={17} />}{guide.auto ? 'Voice on' : 'Voice off'}</button>
-        <button className="btn ghost" aria-pressed={sounds} onClick={() => setSounds(!sounds)}>{sounds ? <Bell size={16} /> : <BellOff size={16} />}{sounds ? 'Effects on' : 'Effects off'}</button>
-        <ThemeToggle />
+      <Top title={series.name !== UNNAMED ? series.name : s.plan?.title || 'New series'} guide={guide} speak={speak}>
         {shown !== 'ready' && <button className="btn ghost" onClick={shown === 'hello' ? skip : leave}>{shown === 'hello' ? 'Skip setup' : 'Finish later'}</button>}
-      </header>
+      </Top>
       {shown === 'hello' ? <Hello guide={guide} ai={ai} begin={() => setBegun(true)} /> : shown === 'ready' ? <Ready guide={guide} again={again} s={s} finish={finish} />
         : <main data-stage="" className={`wz-m c${hue(series.id)}`}>
           {shown === 'build' ? <Making {...p} byType={byType} series={series} leave={leave} accept={() => setAccepted(true)} nav={nav} /> : <Talk {...p} connect={!!settings?.providers.openrouter && !settings.providers.openrouter.connected} />}

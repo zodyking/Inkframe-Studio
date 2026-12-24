@@ -16,14 +16,14 @@ const SHAPE = {
   lead: [[24, 414], [332, 414], [292, 642], [24, 642]], circle: [[344, 414], [576, 414], [576, 524], [325, 524]],
   foe: [[323, 536], [576, 536], [576, 642], [304, 642]], opening: [[24, 654], [576, 654], [576, 836], [24, 836]],
 };
-const pts = (p) => p.map((q) => q.join()).join(' ');
-const box = (p) => { const x = p.map((q) => q[0]), y = p.map((q) => q[1]), l = Math.min(...x), t = Math.min(...y); return { x: l, y: t, width: Math.max(...x) - l, height: Math.max(...y) - t }; };
+export const pts = (p) => p.map((q) => q.join()).join(' ');
+export const box = (p) => { const x = p.map((q) => q[0]), y = p.map((q) => q[1]), l = Math.min(...x), t = Math.min(...y); return { x: l, y: t, width: Math.max(...x) - l, height: Math.max(...y) - t }; };
 
 // Speed lines: long thin wedges pointing at one spot.
-const lines = (cx, cy, inner, n, seed = 1) => { let r = seed, d = ''; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + rnd() * 0.05, w = 0.008 + rnd() * 0.022, q = inner * (0.75 + rnd() * 0.6); d += `M${cx + Math.cos(a) * q} ${cy + Math.sin(a) * q}L${cx + Math.cos(a - w) * 900} ${cy + Math.sin(a - w) * 900}L${cx + Math.cos(a + w) * 900} ${cy + Math.sin(a + w) * 900}Z`; } return d; };
-const star = (cx, cy, R, r, n) => Array.from({ length: n * 2 }, (_, i) => { const a = (i * Math.PI) / n - Math.PI / 2, q = i % 2 ? r : R; return `${cx + Math.cos(a) * q},${cy + Math.sin(a) * q}`; }).join(' ');
+export const lines = (cx, cy, inner, n, seed = 1) => { let r = seed, d = ''; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280); for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + rnd() * 0.05, w = 0.008 + rnd() * 0.022, q = inner * (0.75 + rnd() * 0.6); d += `M${cx + Math.cos(a) * q} ${cy + Math.sin(a) * q}L${cx + Math.cos(a - w) * 900} ${cy + Math.sin(a - w) * 900}L${cx + Math.cos(a + w) * 900} ${cy + Math.sin(a + w) * 900}Z`; } return d; };
+export const star = (cx, cy, R, r, n) => Array.from({ length: n * 2 }, (_, i) => { const a = (i * Math.PI) / n - Math.PI / 2, q = i % 2 ? r : R; return `${cx + Math.cos(a) * q},${cy + Math.sin(a) * q}`; }).join(' ');
 const BUST = 'M50 14c-13 0-21 9-21 22 0 8 3 15 8 20l-1 8c-14 3-25 9-28 22v90h84V86c-3-13-14-19-28-22l-1-8c5-5 8-12 8-20 0-13-8-22-21-22z';
-const Bust = ({ x, y, k, ...p }) => <path d={BUST} transform={`translate(${x} ${y}) scale(${k})`} {...p} />;
+export const Bust = ({ x, y, k, ...p }) => <path d={BUST} transform={`translate(${x} ${y}) scale(${k})`} {...p} />;
 const STROKE = 'M14.2 46.8c-1.6 2.6.4 5.6 3.6 4.4 3-1.2 5.2-3.4 7.8-6C33 37.4 41 27.5 48.6 17.2c1.1-1.5-.6-3-2-1.8C37.2 23.6 28 31.8 19.6 40.6c-2.2 2.2-4.1 4-5.4 6.2z';
 
 // What stands in a panel until there is a picture for it.
