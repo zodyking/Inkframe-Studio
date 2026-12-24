@@ -194,6 +194,7 @@ export const Entities = {
       if (name !== was) db.prepare('UPDATE assets SET name=? WHERE id=?').run(E(name), a.id);
     }
     Jobs.rename(seriesId, fn, (v) => renameIn(v, fn));
+    if (Settings.get(`audit:${seriesId}`)) Audits.change(seriesId, (v) => renameIn(v, fn));
     return { ...out, linked: [...changed.values()] };
   }),
   // Write mirrored relationships; returns the changed records.
@@ -369,12 +370,12 @@ export const Wipe = {
     const cur = Entities.get(id); if (!cur) return 0;
     const ids = idsIn(cur.data);
     for (const h of db.prepare('SELECT data FROM history WHERE entity_id=?').all(id)) idsIn(J(h.data), ids);
-    tx(() => { db.prepare('DELETE FROM history WHERE entity_id=?').run(id); db.prepare('DELETE FROM entities WHERE id=?').run(id); Series.touch(cur.seriesId); });
+    tx(() => { db.prepare('DELETE FROM history WHERE entity_id=?').run(id); db.prepare('DELETE FROM entities WHERE id=?').run(id); Audits.forget(cur.seriesId, id); Series.touch(cur.seriesId); });
     return this.unused(Assets.list(cur.seriesId).map((a) => a.id).filter((x) => ids.has(x)));
   },
   series(id) {
     for (const j of Jobs.list()) if (j.sid === id) { Jobs.cancel(j.id); Jobs.close(j.id); }
-    tx(() => { db.prepare('DELETE FROM history WHERE entity_id IN (SELECT id FROM entities WHERE series_id=?)').run(id); Series.remove(id); });
+    tx(() => { db.prepare('DELETE FROM history WHERE entity_id IN (SELECT id FROM entities WHERE series_id=?)').run(id); Audits.remove(id); Series.remove(id); });
     shrink(true);
     this.onSound();
   },
@@ -405,6 +406,19 @@ export const Wipe = {
 export const Settings = {
   get(key, d) { const r = db.prepare('SELECT value FROM settings WHERE key=?').get(key); return r ? J(r.value, d) : d; },
   set(key, v) { db.prepare('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, E(v)); },
+};
+
+// What the checker remembers about a series: { seen: { recordId: sig }, flags: [from the AI], ignored: { flagId: { sig, text, about } }, at, cost }
+export const Audits = {
+  get: (sid) => ({ seen: {}, flags: [], ignored: {}, ...Settings.get(`audit:${sid}`, {}) }),
+  set: (sid, v) => Settings.set(`audit:${sid}`, v),
+  // Written inside one step, so waving a flag through while a check runs is not lost.
+  change(sid, fn) { return tx(() => { const v = this.get(sid), next = fn(v) || v; this.set(sid, next); return next; }); },
+  remove: (sid) => db.prepare('DELETE FROM settings WHERE key=?').run(`audit:${sid}`),
+  forget(sid, id) {
+    if (!Settings.get(`audit:${sid}`)) return;
+    this.change(sid, (v) => { delete v.seen[id]; v.flags = v.flags.filter((f) => f.about !== id && !(f.keys || []).some((k) => k[0] === id)); for (const k in v.ignored) if (v.ignored[k].about === id) delete v.ignored[k]; });
+  },
 };
 
 export const Chats = {

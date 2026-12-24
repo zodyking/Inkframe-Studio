@@ -62,6 +62,7 @@ export function JobsProvider({ children }) {
     if (art?.uncut?.length || Object.keys(art?.problems || {}).length) finishSheets(j, art);
     const w = waiters.current[j.id]; delete waiters.current[j.id];
     if (w) return answer(j, w);
+    if (j.kind === 'audit') return; // the Checks page says how it went
     if (j.keep) return report(j);
     // A quick task can end before its caller starts waiting, so hold the result a moment before reporting it here.
     early.current[j.id] = j;

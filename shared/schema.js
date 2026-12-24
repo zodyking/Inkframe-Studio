@@ -4,9 +4,11 @@ import { heightText } from './height.js';
 import { normalizeParam } from './params.js';
 import { assignParts } from './palette.js';
 import { RELATION_KINDS, normalizeRelations } from './relations.js';
+import { EVENTS, STATUSES, eventOf } from './life.js';
 
 // One schema drives the editor, the wiki view, AI tools and the context compiler.
 // Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story?, manual? } (manual: AI writers leave it to the user)
+// edit: a label for the editor only.
 // t: text | long | num | select | tags | ref | refs | colors | list | images | unlock
 // parts (on colors): each color belongs to a body part, see palette.js.
 // Tags on a field say which AI tasks it matters to: visual (art), voice (speech), story (writing).
@@ -93,12 +95,18 @@ export const TYPES = {
         { k: 'gender', label: 'Gender', t: 'select', opts: ['Male', 'Female', 'Non-binary', 'Genderless', 'Unknown'], story: 1, visual: 1, voice: 1 },
         { k: 'age', label: 'Age', t: 'text', story: 1, visual: 1, voice: 1 },
         { k: 'birthday', label: 'Birthday', t: 'text' },
-        { k: 'status', label: 'Status', t: 'select', story: 1, opts: ['Alive', 'Deceased', 'Unknown', 'Sealed'] },
-        { k: 'entrance', label: 'Enters the story', t: 'unlock', manual: 1 }, // stays out of every chapter before it, see casting.js
+        { k: 'status', label: 'Status', t: 'select', edit: 'Status at the start', story: 1, opts: STATUSES }, // what happens later is in life, see life.js
         { k: 'origin', label: 'Origin', t: 'ref', ref: 'location', story: 1 },
         { k: 'affiliation', label: 'Affiliation', t: 'refs', ref: 'faction', story: 1, create: 1 },
         { k: 'occupation', label: 'Occupation', t: 'text', story: 1 },
         { k: 'summary', label: 'Summary', t: 'long', story: 1 },
+      ] },
+      { id: 'life', label: 'Timeline', fields: [
+        { k: 'entrance', label: 'First introduced', t: 'unlock', manual: 1 }, // stays out of every chapter before it, see casting.js
+        { k: 'life', label: 'Events', t: 'list', story: 1, manual: 1, of: [ // see life.js
+          { k: 'event', label: 'Event', t: 'select', opts: EVENTS }, { k: 'unlock', label: 'Happens in', t: 'unlock' },
+          { k: 'who', label: 'By or with', t: 'ref', ref: 'character' }, { k: 'place', label: 'Where', t: 'ref', ref: 'location' },
+          { k: 'group', label: 'Group', t: 'ref', ref: 'faction' }, { k: 'detail', label: 'What happens', t: 'long' } ] },
       ] },
       { id: 'look', label: 'Appearance', fields: [
         { k: 'concept', label: 'Concept', t: 'long', visual: 1 },
@@ -329,11 +337,11 @@ const LEN = {
     concept: '1 sentence', height: '1-3 words, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words',
     traits: '4-6 items, 1-2 words each', goals: '1-2 words, e.g. Avenge Father', fears: '1-2 words, e.g. Deep water', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '1-2 words, e.g. Blunt', catchphrases: '1-2 lines, 2-5 words each',
     backstory: '4-8 sentences in 1-2 short paragraphs', voiceAccent: '1-3 words, e.g. British RP, Kansai, Neutral American', voiceTone: '2-4 items, 1-2 words each, from Warm, Rich, Gravelly, Husky, Breathy, Soft, Bright, Nasal, Crisp, Sharp, with Slightly or Very in front where it fits', voiceDesc: '8-18 words on texture, rhythm and habits; no gender, age, pitch or accent, they have their own fields',
-    outfits: '1 item', abilities: '3-4 items', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
+    outfits: '1 item', abilities: '3-4 items, powers or fighting techniques, never chores, hobbies or everyday tasks', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
     'outfits.name': '2-4 words', 'outfits.description': '1-2 sentences',
     'abilities.name': '1-4 words', 'abilities.rank': '1 word, e.g. S', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-6 words', 'abilities.chant': '1-5 words',
     'forms.name': '1-4 words', 'forms.trigger': '1-5 words', 'forms.appearance': '1-2 sentences', 'forms.effects': '1 sentence', 'forms.cost': '1-5 words',
-    'relations.detail': '2-6 words', 'arcs.name': '2-5 words', 'arcs.detail': '1-2 sentences', 'trivia.fact': '1 sentence',
+    'relations.detail': '2-6 words', 'life.detail': '1 sentence', 'arcs.name': '2-5 words', 'arcs.detail': '1-2 sentences', 'trivia.fact': '1 sentence',
   },
   world: { tone: '2-5 words', era: '1-4 words', genre: '2-4 items, 1-2 words each', 'laws.rule': '3-8 words', 'laws.detail': '1-2 sentences' },
   location: { ...KIN, climate: '2-6 words', population: 'a number or 1-3 words', government: '1-4 words', 'landmarks.name': '1-4 words', 'landmarks.detail': '1-2 sentences', tensions: '1-2 sentences', ties: '1-4 items', 'ties.detail': '3-10 words', scenes: '3-4 items', 'scenes.name': '2-5 words', 'scenes.look': '1-2 sentences, what is visible, no people', 'scenes.hook': '1 sentence' },
@@ -475,7 +483,7 @@ export function normalizeData(type, data) {
     if ('moments' in out) out.moments = (typeof out.moments === 'string' ? out.moments.split('\n') : arr(out.moments)).map((m) => str(m?.text ?? m));
     if ('cast' in out) out.cast = arr(out.cast).map(idOf).filter(Boolean);
     // What it leaves different for each character: [{ id, who, text }]
-    if ('changes' in out) out.changes = arr(out.changes).filter((c) => c && typeof c === 'object').map((c) => ({ id: c.id || nid(), who: idOf(c.who), text: str(c.text) }));
+    if ('changes' in out) out.changes = arr(out.changes).filter((c) => c && typeof c === 'object').map((c) => ({ id: c.id || nid(), who: idOf(c.who), text: str(c.text), ...(eventOf(c.event) ? { event: eventOf(c.event) } : {}) }));
     return out;
   }
   const fields = fieldsOf(type);

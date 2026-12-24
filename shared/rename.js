@@ -66,7 +66,7 @@ export function renamer(from, to, { others = [], places = [], texts = '' } = {})
 }
 
 // Settings and links, not prose.
-const FIXED = new Set(['id', 'asset', 'hex', 'part', 'kind', 'type', 'role', 'status', 'gender', 'category', 'slot', 'is', 'shot', 'angle', 'move', 'format', 'layout', 'transition', 'style', 'font', 'position', 'voiceId', 'voiceProvider', 'provider', 'model', 'sayAuto', 'stages', 'parent']);
+const FIXED = new Set(['id', 'asset', 'hex', 'part', 'kind', 'type', 'role', 'status', 'event', 'gender', 'category', 'slot', 'is', 'shot', 'angle', 'move', 'format', 'layout', 'transition', 'style', 'font', 'position', 'voiceId', 'voiceProvider', 'provider', 'model', 'sayAuto', 'stages', 'parent']);
 
 // Fields that may hold nothing but a color.
 const LOOKS = new Set(['hair', 'eyes', 'skin']);
