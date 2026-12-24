@@ -52,7 +52,7 @@ let staged = null, checking = null, news = cleanNews(Settings.get('news', []));
 let updated = process.env.INKFRAME_UPDATED ? VERSION : '', failed = process.env.INKFRAME_UPDATE_FAILED || '';
 if (failed) Settings.set('update', { bad: failed });
 // Downloads that were used, or never finished.
-if (can) rmSync(DIR, { recursive: true, force: true });
+if (can) try { rmSync(DIR, { recursive: true, force: true }); } catch {} // another copy of the app may be downloading
 
 async function releases(url) {
   const r = await fetch(url, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'InkframeStudio' }, signal: AbortSignal.timeout(15e3) })
