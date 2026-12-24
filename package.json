@@ -1,6 +1,6 @@
 {
   "name": "inkframe-studio",
-  "version": "1.52.0",
+  "version": "1.54.0",
   "private": true,
   "type": "module",
   "description": "Inkframe Studio — an AI production studio for anime and manga series.",

@@ -1,0 +1,17 @@
+.life-ro { min-height: 40px; display: flex; align-items: center; color: var(--dim); }
+.life-h { margin: 26px 0 10px; font-size: 15px; }
+.life-told { list-style: none; margin: 0; padding: 0; }
+.life-told button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 6px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.life-told button:hover { background: var(--panel2); }
+.life-told b { flex: none; min-width: 56px; }
+.life-list { list-style: none; margin: 0; padding: 0; }
+.life-list li { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 9px 0; }
+.life-list li + li { border-top: 1px solid var(--line); }
+.life-list .chip, .life-ties { margin-right: 8px; }
+.life-ties > * + *::before { content: ' '; }
+.chip.life-off { background: color-mix(in srgb, var(--bad, #c0392b) 16%, transparent); color: var(--text); }
+.chip.life-on { background: color-mix(in srgb, var(--ok, #2e8b57) 18%, transparent); color: var(--text); }
+.after-ev { width: 150px; flex: none; }
+@media (max-width: 700px) { .moment:has(.after-ev) { flex-wrap: wrap; } .after-ev { width: 120px; } .life-list li { grid-template-columns: 1fr; gap: 4px; } }
+.life-end { margin-top: 18px; }
+.psheet .life-list .chip { font-size: 8pt; padding: 1px 7px; }

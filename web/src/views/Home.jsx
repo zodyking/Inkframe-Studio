@@ -9,6 +9,7 @@ import { useFilters, FilterBar, Grouped } from '../ui/Filters.jsx';
 import { ChapterCover } from './Manga.jsx';
 import { EpisodeCover } from './Anime.jsx';
 import { guarded } from '../lib/guard.jsx';
+import { ChecksStrip } from './Checks.jsx';
 import Leftovers from '../ui/Leftovers.jsx';
 import { nextUp, seriesSteps } from '@shared/workflow.js';
 
@@ -44,6 +45,7 @@ export default function Home() {
         <LineUp ids={art} />
       </section>
       {then.length > 0 && <div className="then"><b>Then</b>{then.map((n, i) => <button key={i} onClick={() => go(n)} title={n.about}>{n.label}<ArrowRight size={14} /></button>)}</div>}
+      <ChecksStrip />
       <ol className="path">{steps.map((s) => <li key={s.id} className={s.status}><button onClick={() => nav(s.view)}><Ring value={s.progress} done={s.status === 'done'} size={22} /><span><b>{NAMES[s.id]}</b><small>{s.note}</small></span></button></li>)}</ol>
       {units.length > 0 && <section><h2 className="h2">In production</h2>
         <div className="wlist">{units.map((e) => <WorkRow key={e.id} e={e} cover={e.type === 'chapter' ? <ChapterCover e={e} /> : <EpisodeCover e={e} />} />)}</div></section>}

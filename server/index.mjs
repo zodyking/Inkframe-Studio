@@ -6,7 +6,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import * as guard from './guard.mjs';
 import * as update from './update.mjs';
-import { Series, Entities, Assets, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
+import { auditSeries, due } from './ai/audit.mjs';
+import { Series, Entities, Assets, Audits, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
 import { writeCast } from './ai/cast.mjs';
 import { finishDressed } from './ai/dress.mjs';
@@ -170,6 +171,11 @@ on('DELETE', '/api/series/:id/takes/:asset', ({ p }) => {
   return { ok: true };
 });
 
+// --- Checks
+const checks = (sid) => { const { seen, ...a } = Audits.get(sid); return { ...a, due: due(sid) }; };
+on('GET', '/api/series/:id/audit', ({ p }) => checks(p.id));
+on('POST', '/api/series/:id/audit/ignore', ({ p, b }) => { Audits.change(p.id, (v) => { if (b.off) delete v.ignored[b.id]; else v.ignored[String(b.id)] = { sig: b.sig || '', text: String(b.text || '').slice(0, 200), about: b.about || '' }; }); return checks(p.id); });
+
 // --- AI
 on('GET', '/api/series/:id/chat', ({ p }) => Chats.get(p.id));
 on('DELETE', '/api/series/:id/chat', ({ p }) => (Chats.set(p.id, []), { ok: true }));
@@ -239,6 +245,7 @@ const WORK = {
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   research: { lane: 'text', run: (sid, b, x) => research(sid, b, x) },
+  audit: { lane: 'text', run: (sid, b, x) => auditSeries(sid, b, x) },
   dress: { lane: 'text', run: (sid, b, x) => finishDressed(sid, b, x) },
   worldplan: { lane: 'text', run: (sid, b, x) => planWorld(sid, { ...b, signal: x.signal }) },
   mapread: { lane: 'text', run: (sid, b, x) => readMap(sid, { ...b, signal: x.signal }) },
@@ -261,7 +268,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', pitch: 'Ideas', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', pitch: 'Ideas', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];

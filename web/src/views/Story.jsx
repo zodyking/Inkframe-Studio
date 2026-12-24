@@ -1,6 +1,8 @@
 // The Story page: everything written for the series as folders and files, one open at a time.
 // Files are windows on the records that hold the text (shared/files.js); the manga and anime steps use the same ones.
 import './story.css';
+import { EVENTS } from '@shared/life.js';
+import './life.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, ArrowUp, ArrowDown, Wand2, FileText, ChevronRight, Folder, FolderOpen, FolderPlus, FilePlus2, BookOpen, Clapperboard, Feather, Lightbulb, Palette as Brush, Milestone, StickyNote, AlignLeft, ScrollText, Search, X, MoreHorizontal, Pencil, FolderInput, AlertTriangle, Sparkles, Copy, Check, LibraryBig } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
@@ -359,6 +361,7 @@ function SummaryDoc({ e }) {
       <section className="st-sec">
         <h2>Afterwards</h2>
         {changes.map((c, i) => <div key={c.id} className="moment"><select className="sel after-who" aria-label={`Character ${i + 1}`} value={c.who || ''} onChange={(ev) => setChange(i, { who: ev.target.value })}><option value="">Character</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+          <select className="sel after-ev" aria-label={`Life event ${i + 1}`} value={c.event || ''} onChange={(ev) => setChange(i, { event: ev.target.value })}><option value="">No life event</option>{EVENTS.map((x) => <option key={x}>{x}</option>)}</select>
           <SmartText names className="ta bare" value={c.text} onChange={(v) => setChange(i, { text: v })} placeholder="What is different for them now" aria-label={`Change ${i + 1}`} />
           <button className="btn sm ghost icon danger" title="Delete" onClick={() => set({ changes: changes.filter((_, j) => j !== i) })}><Trash2 size={14} /></button></div>)}
         <button className="btn sm" onClick={() => set({ changes: [...changes, { id: uid(), who: '', text: '' }] })}><Plus size={14} />Add change</button>
