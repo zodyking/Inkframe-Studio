@@ -1,4 +1,5 @@
 import { Secrets, Settings, Usage } from '../db.mjs';
+import { share } from './host.mjs';
 import * as chatgpt from './chatgpt.mjs';
 import { payer } from '../meter.mjs';
 import { pickSeconds, pickRes } from '../../shared/budget.js';
@@ -134,7 +135,7 @@ export async function listModels(id, force, cap = 'text') {
     const path = { text: '/models', image: '/images/models', video: '/videos/models', sfx: '/models?output_modalities=speech', music: '/models?output_modalities=audio' }[cap];
     const r = path ? await jfetch(`${p.base}${path}`, { headers: bearer(key) }) : { data: [] };
     list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'music' || /lyria|music/i.test(m.id)) && (cap !== 'sfx' || SOUND_MODEL.test(m.id)) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
-      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, audio: m.generate_audio, takes: m.architecture?.input_modalities, voices: m.supported_voices }));
+      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, tasks: m.supported_tasks, audio: m.generate_audio, takes: m.architecture?.input_modalities, voices: m.supported_voices }));
   }
   // Grouped by maker, newest first inside each maker.
   list = list.map((m) => ({ ...m, ...makerOf(m.id, m.name) }));
@@ -352,7 +353,7 @@ export async function video({ task = 'video', prompt, image: still, last, guide,
   rt.model = cleanModel(rt.model);
   const key = keyOf(rt.provider);
   const first = still ? `data:${still.mime};base64,${still.b64}` : null;
-  let res, cost = 0, seconds;
+  let res, cost = 0, seconds, link;
   try {
     const info = await modelInfo('openrouter', 'video', rt.model);
     seconds = pickSeconds(duration, info?.durations);
@@ -362,7 +363,8 @@ export async function video({ task = 'video', prompt, image: still, last, guide,
     const ar = pickAspect(aspect, info?.aspects); if (ar) body.aspect_ratio = ar;
     const inline = (x) => `data:${x.mime};base64,${x.b64}`;
     // Frame pictures would turn it into a plain picture-to-video job, so with a film everything goes in as a reference.
-    if (guide) { const notes = refs.map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); body.prompt = notes.length ? `${prompt}\n${notes.join('\n')}` : prompt; body.task = 'generate'; body.input_references = [{ type: 'video_url', video_url: { url: inline(guide) } }, ...refs.map((x) => ({ type: 'image_url', image_url: { url: inline(x) } }))]; }
+    if (guide?.link) link = await share(guide.buf, guide.mime);
+    if (guide) { const notes = refs.map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); body.prompt = notes.length ? `${prompt}\n${notes.join('\n')}` : prompt; if (!guide.link || info?.tasks?.includes('generate')) body.task = 'generate'; body.input_references = [{ type: 'video_url', video_url: { url: link?.url || `data:${guide.mime};base64,${guide.buf.toString('base64')}` } }, ...refs.map((x) => ({ type: 'image_url', image_url: { url: inline(x) } }))]; }
     if (first && info?.frames?.length !== 0) body.frame_images = [{ type: 'image_url', image_url: { url: first }, frame_type: 'first_frame' }];
     if (body.frame_images && last && info?.frames?.includes('last_frame')) body.frame_images.push({ type: 'image_url', image_url: { url: `data:${last.mime};base64,${last.b64}` }, frame_type: 'last_frame' });
     const h = { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' };
@@ -376,7 +378,7 @@ export async function video({ task = 'video', prompt, image: still, last, guide,
       if (s.status === 'completed') { cost = +s.usage?.cost || 0; res = s.urls?.[0] ? await fetchMedia(s.urls[0]) : await fetchMedia(s.unsigned_urls[0], bearer(key)); break; }
       if (['failed', 'cancelled', 'expired'].includes(s.status)) throw new Error(s.error?.message || s.error || `Video ${s.status}`);
     }
-  } catch (e) { tag(rt, e); }
+  } catch (e) { if (e.code === 'no_link') throw e; tag(rt, e); } finally { link?.done(); }
   Usage.log({ task, provider: rt.provider, model: rt.model, cost });
   return { ...res, cost, seconds, provider: rt.provider, model: rt.model };
 }

@@ -1,6 +1,6 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PNG } from 'pngjs';
@@ -22,6 +22,12 @@ const { film } = await import('../server/ai/film.mjs');
 const { savePack } = await import('../server/ai/pack.mjs');
 const { generateFor } = await import('../server/ai/media.mjs');
 const director = await import('../server/ai/director.mjs');
+const host = await import('../server/ai/host.mjs');
+const { follows, videoPrice } = await import('../shared/budget.js');
+// Stands in for Cloudflare's program: it announces the address it was given.
+const TUNNEL = process.env.INKFRAME_TUNNEL = join(root, 'tunnel.mjs');
+writeFileSync(TUNNEL, `#!${process.execPath}\nconsole.error('| ' + process.argv.at(-1) + ' |'); setInterval(() => {}, 1e3);\n`, { mode: 0o755 });
+after(() => host.stop());
 
 const g = { k: { id: 'k', type: 'character', name: 'Kaede Akabane', data: { height: '160 cm' } }, o: { id: 'o', type: 'character', name: 'Goro', data: { height: '190 cm' } }, l: { id: 'l', type: 'location', name: 'Dojo', data: {} } };
 const cast = (...ids) => ids.map((id) => ({ id }));
@@ -119,13 +125,17 @@ test('the motion film is a real video, as long as asked', async () => {
 const calls = { chat: [], image: [], video: [] }; let replies = [], refuse = 0;
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
 const OMNI = { id: 'google/gemini-omni-1.2-flash', name: 'Omni', created: 9, supported_durations: [3, 4, 5, 6, 8, 10], supported_resolutions: ['720p'], supported_frame_images: ['first_frame', 'last_frame'], generate_audio: true, supported_aspect_ratios: ['16:9'] };
+const online = globalThis.fetch; let seenFilm;
 globalThis.fetch = async (url, opt = {}) => {
-  const u = String(url), body = opt.body ? JSON.parse(opt.body) : null;
+  const u = String(url); if (u.startsWith('http://127.0.0.1')) return online(url, opt);
+  if (u.includes('dns-query')) return json({ Answer: [{ data: '1.1.1.1' }] });
+  const body = opt.body ? JSON.parse(opt.body) : null;
   if (u.endsWith('/images/models')) return json({ data: [{ id: 'openai/gpt-image-2.6-sunburst', name: 'S', supported_parameters: { aspect_ratio: { values: ['16:9', '3:4', '1:1'] }, input_references: { max: 6 } } }] });
   if (u.endsWith('/videos/models')) return json({ data: [{ ...OMNI, id: 'bytedance/seedance-2.0-mini', created: 1, supported_durations: [4, 5, 6] }, OMNI] });
   if (u.endsWith('/models')) return json({ data: [{ id: 'openai/gpt-6.2-sol', name: 'Sol', created: 5, architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } }] });
   if (u.endsWith('/images')) { calls.image.push(body); return json({ data: [{ b64_json: PNG.sync.write(new PNG({ width: 32, height: 18 })).toString('base64'), media_type: 'image/png' }], usage: { cost: 0.04 } }); }
   if (u.endsWith('/videos')) { calls.video.push(body); if (refuse-- > 0) return json({ error: { message: 'video references are not supported' } }, 400); return json({ id: 'v', polling_url: 'https://x/poll' }); }
+  if (u === 'https://x/poll') { const at = calls.video.at(-1)?.input_references?.[0]?.video_url?.url; if (at?.startsWith('http')) seenFilm = await online(at, { headers: { range: 'bytes=4-7' } }).then(async (r) => ({ status: r.status, type: r.headers.get('content-type'), text: await r.text(), robots: await online(new URL('/robots.txt', at)).then((x) => x.text()), other: (await online(new URL('/x.mp4', at))).status })); }
   if (u === 'https://x/poll') return json({ status: 'completed', urls: ['https://x/clip.mp4'], usage: { cost: 0.3 } });
   if (u.endsWith('.mp4')) return new Response(Buffer.from('mp4'), { headers: { 'content-type': 'video/mp4' } });
   if (u.endsWith('/chat/completions')) { calls.chat.push(body); return json({ choices: [{ message: { content: replies.length > 1 ? replies.shift() : replies[0] } }], usage: { cost: 0.02 } }); }
@@ -165,9 +175,15 @@ test('a run stages new scenes, draws from the code and films clips that follow i
   assert.equal(calls.video.length, 4);
   for (const b of calls.video) { assert.equal(b.model, OMNI.id); assert.equal(b.task, 'generate'); assert.equal(b.frame_images, undefined); assert.match(b.input_references[0].video_url.url, /^data:video\/mp4;base64,/); assert.equal(b.input_references.length, 4); assert.match(b.prompt, /rough 3D blocking/); }
   assert.equal(calls.video.find((b) => b.duration !== 3), undefined, '2 s shots are bought at 3 s');
-  // The user's own clip model wins, and is told the moves in words.
-  Entities.update(e.id, { data: { ...d, plan: { ...d.plan, model: 'bytedance/seedance-2.0-mini' } } }); await director.makeClip(s.id, { id: e.id, frame: 's0.f0' });
-  assert.equal(calls.video.at(-1).model, 'bytedance/seedance-2.0-mini'); assert.ok(calls.video.at(-1).frame_images); assert.match(calls.video.at(-1).prompt, /Camera: starts/);
+  // The user's own clip model wins, and fetches the film from a link that is gone once the clip is made.
+  const mini = 'bytedance/seedance-2.0-mini', own = { ...d, plan: { ...d.plan, model: mini } }; Entities.update(e.id, { data: own }); await director.makeClip(s.id, { id: e.id, frame: 's0.f0' });
+  const b = calls.video.at(-1), at = b.input_references[0].video_url.url; assert.equal(b.model, mini); assert.equal(b.frame_images, undefined); assert.match(at, /^http:.*\/[0-9a-f]{36}\.mp4$/); assert.equal(b.task, undefined);
+  assert.deepEqual(seenFilm, { status: 206, type: 'video/mp4', text: 'ftyp', robots: 'User-agent: *\nAllow: /\n', other: 404 }); assert.equal((await online(at)).status, 404);
+  // With links off it is told the moves in words.
+  Settings.set('prefs', { filmLinks: false }); await director.makeClip(s.id, { id: e.id, frame: 's0.f0' }); Settings.set('prefs', {});
+  assert.ok(calls.video.at(-1).frame_images); assert.match(calls.video.at(-1).prompt, /Camera: starts/);
+  // No link, no clip: nothing is bought that ignores the scene.
+  await host.stop(); const n = calls.video.length; process.env.INKFRAME_TUNNEL = join(root, 'missing'); await assert.rejects(director.makeClip(s.id, { id: e.id, frame: 's0.f0' }), /No link could be made/); assert.equal(calls.video.length, n); process.env.INKFRAME_TUNNEL = TUNNEL;
   // Refused films fall back to the picture.
   Entities.update(e.id, { data: d }); refuse = 1; await director.makeClip(s.id, { id: e.id, frame: 's0.f0' }); refuse = 0; assert.ok(calls.video.at(-1).frame_images);
 });
@@ -180,10 +196,26 @@ test('a chapter works the same way', async () => {
   const now = Entities.get(c.id); assert.equal(now.data.stagings.length, 1); calls.image = [];
   await generateFor(s.id, { id: c.id, frame: 'p0.f1' }); assert.match(calls.image[0].prompt, /Reference image 1: the exact 3D layout of this picture: the orange figure is Kaede/); assert.match(calls.image[0].prompt, /down on one knee/); assert.ok(framesDrawn(c.id));
 });
+test('a narrow panel steps back to fit its people', () => {
+  const b = read(EXAMPLE), one = [{ id: 'a', shot: 'Medium', cast: cast('k', 'o') }], bare = { ...b, shots: { a: { from: 0 } } };
+  const far = (shapes) => B.openScene(bare, { frames: one, still: true, shapes }).camera('a', 0).dist; assert.ok(far({ a: 0.6 }) > far({}) * 1.3); assert.equal(far({ a: 16 / 9 }), far({}));
+  const sc = B.openScene(bare, { frames: one, still: true, shapes: { a: 0.6 } }), v = sc.look('a', 0); for (const p of v.people) assert.ok(Math.abs(v.at(p.parts.head).x) < 0.3, p.id);
+});
 const framesDrawn = (id) => Entities.get(id).data.pages[0].panels[1].drawn;
 
 test('a scene can be taken to other programs', async () => {
   const { s, e } = story(); replies = [EXAMPLE]; await block(s.id, { id: e.id, key: 's1' });
   const r = await savePack(s.id, { id: e.id, key: 's1', all: true, w: 320, h: 180 }, join(root, 'out')); const files = readdirSync(r.dir);
   for (const f of ['whole scene.mp4', 'scene code.txt', 'shot 1.mp4', 'shot 1 depth.mp4', 'shot 2 first frame.png', 'shot 2 prompt.txt']) assert.ok(files.includes(f), f);
+});
+
+test('film links: which models, what they cost, which program is run', () => {
+  assert.ok(follows({ id: 'google/gemini-omni-1.2-flash' })); assert.ok(!follows({ id: 'bytedance/seedance-2.6' })); assert.ok(follows({ id: 'bytedance/seedance-2.6' }, true)); assert.ok(!follows({ id: 'google/veo-3.1' }, true));
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+  near(videoPrice({ skus: { video_tokens: '0.0000035', video_tokens_with_video_input: '0.0000021' } }, { film: true }), 0.09072);
+  near(videoPrice({ skus: { duration_seconds_720p: '0.1', input_video_seconds_720p: '0.1' } }, { film: true }), 0.2);
+  near(videoPrice({ skus: { duration_seconds: '0.13' } }, { film: true }), 0.13);
+  const from = 'https://github.com/cloudflare/cloudflared/releases/download/', a = { name: 'c.exe', size: 5, digest: `sha256:${'a'.repeat(64)}`, browser_download_url: `${from}1/c.exe` };
+  assert.equal(host.pickBuild({ assets: [a] }, 'c.exe', from).size, 5);
+  for (const bad of [{ digest: null }, { browser_download_url: 'https://evil.example/c.exe' }, { name: 'other' }]) assert.equal(host.pickBuild({ assets: [{ ...a, ...bad }] }, 'c.exe', from), null);
 });

@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { stop as filmLinks } from './ai/host.mjs';
 import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync, openSync, writeSync, closeSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -475,7 +476,7 @@ server.listen(PORT, '127.0.0.1', () => {
   }
 });
 // Desktop shell closes our stdin to ask us to exit.
-if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); voicebox.stop().finally(() => process.exit(0)); }); 
+if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); Promise.allSettled([voicebox.stop(), filmLinks()]).finally(() => process.exit(0)); }); 
   let said = '';
   process.stdin.on('data', (d) => { said += d; let i; while ((i = said.indexOf('\n')) >= 0) { guard.answer(said.slice(0, i)); update.answer(said.slice(0, i)); said = said.slice(i + 1); } });
 }

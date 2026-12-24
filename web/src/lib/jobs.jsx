@@ -41,7 +41,7 @@ export function JobsProvider({ children }) {
         if (d.type === 'spent') return dispatchEvent(new CustomEvent('ink-spent', { detail: d.cost }));
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
-        if (['profile', 'stats', 'cast', 'dress', 'research', 'places', 'mockups'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
+        if (['profile', 'stats', 'cast', 'dress', 'research', 'places', 'mockups', 'block'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
         // Productions fill in shot by shot; a few seconds apart is live enough.
         if (['direct', 'episode', 'build'].includes(d.kind) && LIVE(d) && d.sid === ctx.current.sid && (d.done > (seen.current[d.id]?.done ?? 0) || (d.phase ?? 0) !== (seen.current[d.id]?.phase ?? 0)) && Date.now() - (seen.current[d.id]?.at || 0) > 3000) { seen.current[d.id] = { done: d.done, phase: d.phase ?? 0, at: Date.now() }; ctx.current.refresh(); }
         if (LIVE(d) || d.closed || d.renamed) return;
@@ -58,6 +58,7 @@ export function JobsProvider({ children }) {
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
     if (['cast', 'stats', 'dress', 'research', 'places', 'mockups', 'build'].includes(j.kind) && j.sid === sid) refresh();
     if (['direct', 'episode'].includes(j.kind) && j.sid === sid) refresh(j.target?.id);
+    if (j.kind === 'block' && j.sid === sid) refresh(); // the place keeps its set
     // The server saved the sample already; edits still on their way there must carry it too.
     if (j.kind === 'style' && j.state === 'done' && j.sid === sid) ctx.current.saveSeries((s) => ({ data: { styleArt: addTake(s.data.styleArt, j.result.slot, j.result.take) } }));
     if (j.kind === 'title' && j.state === 'done' && j.sid === sid) ctx.current.saveSeries((s) => ({ data: { titleArt: addTitle(s.data.titleArt, j.result.take) } }));

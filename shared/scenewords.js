@@ -46,7 +46,7 @@ export function figuresIn(st, people, name) {
 export const filmNote = (st, people, name) => {
   const who = figuresIn(st, people, name);
   return [
-    'The reference video is a rough 3D blocking of this exact shot. Follow it second by second: the camera path, lens, height and framing, where everyone stands, which way they face, when and how they move, and what they hold',
+    'The reference video (Video 1) is a rough 3D blocking of this exact shot. Follow it second by second: the camera path, lens, height and framing, where everyone stands, which way they face, when and how they move, and what they hold',
     'Take only the movement and the camera from the reference video. Never copy its look: no grey blocks, no plain single-colored figures, no grid on the floor',
     who.length ? `In the reference video ${list(who.map((p) => `the ${p.color} figure is ${p.name}`))}` : '',
     'The first reference image is this shot fully drawn, at its opening frame. The finished clip is hand-drawn 2D TV anime that looks exactly like it: same line art, cel shading, colors, faces, outfits and background',

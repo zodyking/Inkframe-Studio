@@ -56,7 +56,7 @@ function brief(sid, g, e, s) {
 
 // The scene in one picture: three frames of every shot, or every panel.
 export function contactSheet(b, s, { heights, aspectOf = () => 16 / 9 } = {}) {
-  const sc = openScene(b, { frames: s.frames, heights, still: s.still }), h = 160, per = s.still ? 4 : 3, cells = s.frames.slice(0, 14).flatMap((f) => { const len = sc.clock.get(f.id).len, w = Math.round(Math.min(284, h * aspectOf(f))); return (s.still ? [0] : [0, len / 2, len]).map((t) => ({ f, t, w })); });
+  const sc = openScene(b, { frames: s.frames, heights, still: s.still, shapes: s.shapes }), h = 160, per = s.still ? 4 : 3, cells = s.frames.slice(0, 14).flatMap((f) => { const len = sc.clock.get(f.id).len, w = Math.round(Math.min(284, h * aspectOf(f))); return (s.still ? [0] : [0, len / 2, len]).map((t) => ({ f, t, w })); });
   const W = per * 288 + 4, H = Math.ceil(cells.length / per) * (h + 4) + 4, png = new PNG({ width: W, height: H }); png.data.fill(255);
   cells.forEach(({ f, t, w }, i) => { const r = drawView(sc, sc.look(f.id, t), { w, h }), c = new PNG({ width: w, height: h }); c.data = Buffer.from(r.data.buffer, 0, w * h * 4); PNG.bitblt(c, png, 0, 0, w, h, 4 + (i % per) * 288, 4 + Math.floor(i / per) * (h + 4)); });
   return PNG.sync.write(png);
@@ -72,7 +72,7 @@ export async function block(sid, { id, key, instruction = '', at, fresh }, { sig
   const look = (text) => {
     const p = parseScene(text, { people, frames, was }), b = p.blocking, saved = g[s.location]?.data.stage;
     if (saved?.length && !revise) b.set = structuredClone(saved);
-    const filled = Object.keys(b.people).length + b.set.length > 0, sc = filled && openScene(b, { frames: s.frames, heights: heightsFor(g, b), still: s.still });
+    const filled = Object.keys(b.people).length + b.set.length > 0, sc = filled && openScene(b, { frames: s.frames, heights: heightsFor(g, b), still: s.still, shapes: s.shapes });
     const missing = s.frames.filter((f) => !b.shots[f.id]).map((f) => s.labels[s.frames.indexOf(f)]);
     return { text, b, filled, errors: p.errors, missing, notes: sc ? reviewCode(sc, { name: (x) => speakerName(g, x), aspectOf }) : [] };
   };

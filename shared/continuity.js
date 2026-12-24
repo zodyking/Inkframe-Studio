@@ -183,7 +183,7 @@ export function checkCut(e, g) {
 const notesOf = new WeakMap();
 export function openCode(e, s, g) {
   const b = s.blocking, frames = s.frames || s.shots || [], still = e.type === 'chapter';
-  return openScene(b, { frames, still, heights: Object.fromEntries(Object.keys(b.people || {}).map((id) => [id, tall(g[id])])) });
+  return openScene(b, { frames, still, shapes: s.shapes, heights: Object.fromEntries(Object.keys(b.people || {}).map((id) => [id, tall(g[id])])) });
 }
 export function codeNotes(e, s, g, aspectOf) {
   if (!s.blocking || !Object.keys(s.blocking.people || {}).length) return [];

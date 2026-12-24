@@ -7,8 +7,9 @@
 //   people: { [id]: { keys: [{ t, x, z, y, face, pose, pace, leap, look }] } },
 //   shots: { [frameId]: { from, rate, lens, roll, shake, ride, still, cam: [{ t, x, y, z, look, lens, roll }] } } }
 // A target (face, look) is { who, part } | { prop } | { x, y, z } | 'ahead' | 'camera'; a face can also be a number.
-import { cameraFor, eye, moveOf, norm, projector, ASPECT, lensOf } from './stage.js';
+import { basis, cameraFor, eye, moveOf, norm, projector, ASPECT, lensOf } from './stage.js';
 import { bodyOf, poseOf, GROUNDED } from './poses.js';
+import { panelAspect } from './pages.js';
 
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, p) => a + (b - a) * p, smooth = (p) => p * p * (3 - 2 * p);
@@ -92,12 +93,13 @@ function spotAt(tr, t) {
 const same = (a, b) => a && b && a.length === b.length && a.every((x, i) => x === b[i]);
 const kept = new WeakMap();
 // heights: { [id]: meters }. frames: see clockOf. still: panels of a page, each one instant.
-export function openScene(b, { frames = [], heights = {}, still = false } = {}) {
-  const tag = [still, ...frames, ...Object.keys(b.people || {}).map((id) => heights[id] || 1.7)], was = kept.get(b);
+// shapes: width over height of the frames that are not 16:9.
+export function openScene(b, { frames = [], heights = {}, still = false, shapes = {} } = {}) {
+  const tag = [still, ...frames, ...frames.map((f) => shapes[f.id]), ...Object.keys(b.people || {}).map((id) => heights[id] || 1.7)], was = kept.get(b);
   const hit = was?.find((x) => same(x.tag, tag)); if (hit) return hit.scene;
-  const scene = makeScene(b, frames, heights, still); kept.set(b, [{ tag, scene }, ...(was || [])].slice(0, 3)); return scene;
+  const scene = makeScene(b, frames, heights, still, shapes); kept.set(b, [{ tag, scene }, ...(was || [])].slice(0, 3)); return scene;
 }
-function makeScene(b, frames, heights, still) {
+function makeScene(b, frames, heights, still, shapes) {
   const set = b.set || [], ids = Object.keys(b.people || {}), clock = clockOf(b, frames, still);
   const tracks = Object.fromEntries(ids.map((id) => [id, track(b.people[id]?.keys || [], set)]));
   const tall = (id) => heights[id] || 1.7;
@@ -191,6 +193,12 @@ function makeScene(b, frames, heights, still) {
   };
   // The usual shot size, angle, lens and move, framed on where people really are.
   const auto = (f, s, id, local, t, len) => {
+    const c = usual(f, s, id, local, t, len), r = shapes[id]; if (!r || r >= ASPECT - 0.01 || ['POV', 'Over-the-shoulder', 'Insert'].includes(f?.shot)) return c;
+    // A narrow panel steps back until the people it is about fit between its sides.
+    const at = projector(c), who = castOf(f).filter((x) => !f.on || f.on === 'all' || x === f.on), x = Math.max(0, ...who.map((w) => { const p = person(w, t).parts; return Math.max(...[p.head, p.chest].map((q) => { const o = at(q); return o.d > 0.1 ? Math.abs(o.x) : 0; })) + 0.09 * (1 / Math.max(0.5, at(p.chest).d)); }));
+    return { ...c, dist: c.dist * clamp(x / (r * 0.42), 1, 4) };
+  };
+  const usual = (f, s, id, local, t, len) => {
     const ids = castOf(f), all = ids.length ? ids : Object.keys(tracks).slice(0, 4), g = { ...f, lens: s.lens ?? f?.lens, staged: undefined };
     const put = (when) => all.map((x) => mark(x, when)), cut = clock.get(id).from, ends = put(cut), last = put(clock.get(id).to);
     const move = moveOf(f?.move), p = len ? clamp(local / len, 0, 1) : 0, lift = (c, ps) => { const on = ps.find((x) => x.id === f?.on) || (ps.length === 1 ? ps[0] : null), low = on?.low; return { ...c, aim: [c.aim[0], c.aim[1] * (low ? Math.max(0.35, low) : 1) + (on ? on.y : Math.min(...ps.map((x) => x.y), Infinity) || 0), c.aim[2]] }; };
@@ -222,7 +230,7 @@ function makeScene(b, frames, heights, still) {
   const lookAt = (id, local, past) => { const f = frameOf(id), c = camera(id, local), k = clock.get(id), t = past && k ? k.from + local * k.rate : world(id, local); return { f, cam: c, t, at: projector(c), people: Object.keys(tracks).map((x) => person(x, t)).filter((p) => p.id !== c.hide), props: things(t) }; };
   const things = (t) => (b.props || []).map((p) => ({ p, ...prop(p, t) })).filter((x) => x.mid);
   const end = Math.max(0, ...ids.flatMap((id) => (b.people[id]?.keys || []).map((k) => k.t)), ...[...clock.values()].map((c) => c.to));
-  return { b, frames, ids, clock, still, tracks, person, spot, stance, things, camera, world, look: lookAt, castOf, mark, end, point: (to, t) => point(to, t) };
+  return { b, frames, shapes, ids, clock, still, tracks, person, spot, stance, things, camera, world, look: lookAt, castOf, mark, end, point: (to, t) => point(to, t) };
 }
 const blend = (a, b, p) => { const o = { air: p > 0.5 ? b.air : a.air }; for (const k of ['lean', 'side', 'twist', 'pitch', 'nod']) o[k] = mix(a[k] || 0, b[k] || 0, p); for (const k of ['la', 'ra', 'll', 'rl']) o[k] = a[k].map((v, i) => mix(v, b[k][i], p)); return o; };
 // A camera that eases away from its first key and into its last, and rolls through the ones between.
@@ -249,16 +257,17 @@ export function aimed(pos, aim, fov, roll = 0) {
 // Any scene in either medium as the same thing: frames in order, and the code they share.
 export function scenesOf(e) {
   if (e.type === 'episode') return (e.data.scenes || []).map((s, i) => ({ key: s.id, n: i + 1, title: s.summary || '', location: s.location, time: s.time, mood: s.mood, light: s.light, scene: s, still: false, frames: s.shots || [], labels: (s.shots || []).map((_, j) => `${j + 1}`), blocking: s.blocking }));
-  const list = e.data.stagings || [], home = new Map(list.flatMap((s) => Object.keys(s.blocking?.shots || {}).map((id) => [id, s]))), out = [];
+  const list = e.data.stagings || [], home = new Map(list.flatMap((s) => Object.keys(s.blocking?.shots || {}).map((id) => [id, s]))), out = [], shapes = {};
   let run = null, where = '', when = '';
   (e.data.pages || []).forEach((p, pi) => (p.panels || []).forEach((f, fi) => {
     const loc = f.location || where, time = f.time || (loc === where ? when : ''), mine = home.get(f.id);
     // Panels run together while they stay in one place, and coded ones stay with the scene they were coded in.
     if (!run || loc !== where || (time && when && time !== when) || (mine && run.staging && mine !== run.staging)) { run = { still: true, frames: [], labels: [], location: loc, time, mood: f.mood, light: f.light, staging: mine }; out.push(run); }
     if (mine && !run.staging) run.staging = mine;
+    const [w, h] = String(f.aspect || panelAspect(p.layout, fi) || '').split(':').map(Number); if (w && h) shapes[f.id] = w / h;
     run.frames.push(f); run.labels.push(`${pi + 1}.${fi + 1}`); where = loc; when = time || when;
   }));
-  return out.map((s, i) => ({ ...s, n: i + 1, key: s.staging?.id || s.frames[0].id, title: s.frames[0].action || '', blocking: s.staging?.blocking }));
+  return out.map((s, i) => ({ ...s, shapes, n: i + 1, key: s.staging?.id || s.frames[0].id, title: s.frames[0].action || '', blocking: s.staging?.blocking }));
 }
 export const sceneFor = (e, id) => scenesOf(e).find((s) => s.frames.some((f) => f.id === id));
 // The episode's scenes or the chapter's stagings with one scene's code replaced (undefined takes it away).
@@ -276,15 +285,15 @@ const round = (x) => Math.round(x * 100) / 100;
 export function stagedOf(e, f) {
   const s = e.type === 'episode' ? { frames: e.data.scenes?.find((x) => x.shots?.includes(f) || x.shots?.some((y) => y.id === f.id)) } : sceneFor(e, f.id);
   const b = e.type === 'episode' ? s.frames?.blocking : s?.blocking, frames = e.type === 'episode' ? s.frames?.shots : s?.frames;
-  return b && Object.keys(b.people || {}).length + (b.set || []).length ? { b, frames, id: f.id, still: e.type !== 'episode' } : undefined;
+  return b && Object.keys(b.people || {}).length + (b.set || []).length ? { b, frames, id: f.id, still: e.type !== 'episode', shapes: s.shapes } : undefined;
 }
-export const openStaged = (st, people = []) => openScene(st.b, { frames: st.frames, still: st.still, heights: Object.fromEntries(people.map((p) => [p.id, p.h])) });
+export const openStaged = (st, people = []) => openScene(st.b, { frames: st.frames, still: st.still, shapes: st.shapes, heights: Object.fromEntries(people.map((p) => [p.id, p.h])) });
 // Seconds into the shot that its picture shows.
 export function stillOf(sc, id) {
   const len = sc.clock.get(id)?.len || 0, s = sc.b.shots?.[id] || {}; if (!len) return 0;
   if (s.still != null) return clamp(s.still, 0, len);
   const f = sc.frames.find((x) => x.id === id), who = sc.castOf(f); if (!who.length) return 0;
-  const shown = (t) => { const v = sc.look(id, t); return who.filter((w) => { const p = v.people.find((x) => x.id === w), q = p && v.at(p.parts.head); return q && q.d > 0.1 && Math.abs(q.x) < ASPECT / 2 && Math.abs(q.y) < 0.55; }).length; };
+  const shown = (t) => { const v = sc.look(id, t); return who.filter((w) => { const p = v.people.find((x) => x.id === w), q = p && v.at(p.parts.head); return q && q.d > 0.1 && Math.abs(q.x) < (sc.shapes[id] || ASPECT) / 2 && Math.abs(q.y) < 0.55; }).length; };
   // The opening frame, unless somebody only comes into view later.
   let best = 0, most = shown(0); for (let i = 1; i <= 8 && most < who.length; i++) { const n = shown((len * i) / 8); if (n > most) { most = n; best = (len * i) / 8; } }
   return best;
@@ -304,4 +313,48 @@ export function framingOf(st) {
   const sc = openStaged(st), c = sc.camera(st.id, stillOf(sc, st.id)), h = 2 * c.dist * Math.tan(rad(c.fov / 2)), e = eye(c), el = deg(Math.asin(clamp((e.pos[1] - e.aim[1]) / Math.max(c.dist, 0.05), -1, 1)));
   const shot = [['Extreme close-up', 0.34], ['Close-up', 0.66], ['Medium close-up', 1.03], ['Medium', 1.65], ['Full', 3.4], ['Wide', 9]].find(([, most]) => h < most)?.[0] || 'Extreme wide';
   return { shot, angle: Math.abs(c.roll) > 7 ? 'Dutch' : el > 62 ? "Bird's eye" : el > 16 ? 'High angle' : el < -40 ? "Worm's eye" : el < -11 ? 'Low angle' : 'Eye level', lens: Math.round(mmOf(c.fov)), move: 'Static' };
+}
+
+// The same shot with another framing tried on: its own camera steps aside for the size, angle, lens and move chosen.
+export function retaken(f, set) {
+  const st = f.staged, on = st && FRAMING.some((k) => k in set); if (!on) return { ...f, ...set };
+  const { cam, lens, ...own } = st.b.shots?.[st.id] || {};
+  return { ...f, ...set, staged: { ...st, b: { ...st.b, shots: { ...st.b.shots, [st.id]: own } }, frames: st.frames.map((x) => (x.id === st.id ? { ...x, ...set } : x)) } };
+}
+export const FRAMING = ['shot', 'angle', 'lens', 'view', 'on', 'move'];
+
+// ---------- Editing by hand ----------
+const r2 = round;
+// What somebody does at second t of the scene: changes the line that is there, or adds one.
+export function editPerson(b, id, t, patch, sc) {
+  const keys = [...(b.people?.[id]?.keys || [])], i = keys.findIndex((k) => Math.abs(k.t - t) < 0.12), s = sc?.spot(id, t);
+  if (i >= 0) keys[i] = clean({ ...keys[i], ...patch }); else keys.push(clean({ t: r2(t), ...(s ? { x: r2(s.x), z: r2(s.z) } : { x: 0, z: 0 }), ...patch }));
+  return { ...b, people: { ...b.people, [id]: { ...b.people?.[id], keys: keys.sort((a, z) => a.t - z.t) } } };
+}
+const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+// A camera looked through on screen as a line of code. Pointing at somebody's face or body keeps pointing at them.
+export function cameraKey(sc, id, cam, local) {
+  const t = sc.world(id, local), at = projector(cam), { pos, aim } = eye(cam), ride = sc.b.shots?.[id]?.ride, a = ride && sc.spot(ride, sc.clock.get(id).from), z = a && sc.spot(ride, t), off = z ? [z.x - a.x, z.y - (z.air || 0) - a.y, z.z - a.z] : [0, 0, 0];
+  let look = { x: r2(aim[0] - off[0]), y: r2(aim[1] - off[1]), z: r2(aim[2] - off[2]) }, best = 0.055;
+  for (const who of sc.ids) { const p = sc.person(who, t); for (const part of ['head', 'chest', 'hips']) { const q = at(p.parts[part]), d = Math.hypot(q.x, q.y); if (q.d > 0.1 && d < best) { best = d; look = { who, ...(part === 'head' ? {} : { part }) }; } } }
+  return { t: r2(local), x: r2(pos[0] - off[0]), y: r2(pos[1] - off[1]), z: r2(pos[2] - off[2]), look, ...(Math.abs(cam.roll || 0) > 0.5 ? { roll: Math.round(cam.roll) } : {}) };
+}
+// move: keep the camera that is there and travel to this one by now. Otherwise this is the shot's one camera.
+export function placeCamera(sc, id, cam, local, move) {
+  const b = sc.b, s = b.shots?.[id] || {}, lens = Math.round(mmOf(cam.fov)), key = cameraKey(sc, id, cam, local);
+  if (!move) return { ...b, shots: { ...b.shots, [id]: { ...s, lens, roll: undefined, cam: [{ ...key, t: 0 }] } } };
+  const was = s.cam?.length ? s.cam : [{ ...cameraKey(sc, id, straight(sc.camera(id, 0)), 0), lens: Math.round(mmOf(sc.camera(id, 0).fov)) }];
+  return { ...b, shots: { ...b.shots, [id]: { ...s, cam: [...was.filter((k) => Math.abs(k.t - key.t) > 0.12), { ...key, lens }].sort((a, z) => a.t - z.t) } } };
+}
+// A camera with its pans and slides worked in, so it can be taken hold of.
+export function straight(c) { const { pos, F } = basis(c); return aimed(pos, pos.map((v, i) => v + F[i] * c.dist), c.fov, c.roll); }
+// A scene set up from where everybody stands today, for staging by hand.
+export function startBlocking(frames, marks, set = []) {
+  const ids = [...new Set(frames.flatMap((f) => [...(f.cast || []).map((c) => c.id), ...(f.extras || [])]))];
+  return { ...emptyBlocking(), set: structuredClone(set), people: Object.fromEntries(ids.map((id) => [id, { keys: [{ t: 0, x: marks[id]?.x ?? 0, z: marks[id]?.z ?? 0, face: marks[id]?.face ?? 0 }] }])) };
+}
+// Another scene's set, people and cameras, shot by shot in order.
+export function copyBlocking(from, frames) {
+  const { past, ...b } = structuredClone(from.blocking), shots = {}; from.frames.forEach((f, i) => { if (frames[i] && b.shots?.[f.id]) shots[frames[i].id] = b.shots[f.id]; });
+  return { ...b, shots };
 }

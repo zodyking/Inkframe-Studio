@@ -20,7 +20,7 @@ export async function savePack(sid, { id, key, all, w = 1280, h = 720 }, root, {
   mkdirSync(root, { recursive: true });
   const job = { b, frames: s.frames, heights, w, h, sun: s.scene?.sun };
   if (!all && !s.still) { step({ total: 1, done: 0 }); const r = await film({ ...job, ids: s.frames.map((f) => f.id) }, signal), path = free(join(root, `${base} motion`), '.mp4'); writeFileSync(path, r.buf); return { path, dir: root }; }
-  const dir = free(join(root, base)), sc = openScene(b, { frames: s.frames, heights, still: s.still }), put = (name, buf) => writeFileSync(join(dir, name), buf); mkdirSync(dir);
+  const dir = free(join(root, base)), sc = openScene(b, { frames: s.frames, heights, still: s.still, shapes: s.shapes }), put = (name, buf) => writeFileSync(join(dir, name), buf); mkdirSync(dir);
   const picture = (f, t, depth) => { const [a, c] = String(frameAspect(e, f)).split(':').map(Number), r = a && c ? a / c : 16 / 9, w = Math.round(Math.sqrt(921600 * r) / 2) * 2, h = Math.round(Math.sqrt(921600 / r) / 2) * 2, png = new PNG({ width: w, height: h }), v = drawView(sc, sc.look(f.id, t), { w, h, data: png.data }); if (depth) png.data = Buffer.from(depthPicture(v).buffer); return PNG.sync.write(png); };
   put('scene code.txt', printScene(b, { people: namesFor(g, s), frames: s.frames.map((f, i) => ({ ...f, label: s.labels[i] })), still: s.still }));
   step({ total: s.frames.length, done: 0 });

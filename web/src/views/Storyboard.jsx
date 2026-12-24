@@ -4,7 +4,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Play, Pause, Plus, Link2, Scissors, Copy, Trash2, Undo2, Redo2, Sparkles, Film, Upload, AlertTriangle, BadgeCheck, LayoutGrid, Rows3, Maximize2, Image as ImageIcon, Check, Eye, SlidersHorizontal,
-  PenLine, Printer, MoreHorizontal, ArrowUp, ArrowDown, Recycle, Music, Square, X, SkipBack, SkipForward, Clapperboard, Video,
+  PenLine, Printer, MoreHorizontal, ArrowUp, ArrowDown, Recycle, Music, Square, X, SkipBack, SkipForward, Clapperboard, Video, Box,
 } from 'lucide-react';
 import { formatOf } from '@shared/schema.js';
 import { moveOf } from '@shared/stage.js';
@@ -30,9 +30,11 @@ import { StepBar } from '../ui/Flow.jsx';
 import { StaleBanner } from './Pipeline.jsx';
 import { useEstimate } from './Plan.jsx';
 import { Checks, Dock, FIX, RedirectButton, Stage, StockPicker, Strip, nextScene, nextShot, useMake } from './Shot.jsx';
+import Scene, { saveScene } from './Scene.jsx';
+import { FRAMING } from '@shared/blocking.js';
 import './storyboard.css';
 
-const LAYOUTS = [['board', 'Board', LayoutGrid], ['sheet', 'Sheet', Rows3], ['shot', 'Shot', Maximize2]];
+const LAYOUTS = [['board', 'Board', LayoutGrid], ['sheet', 'Sheet', Rows3], ['shot', 'Shot', Maximize2], ['scene', 'Scene', Box]];
 const SHOWS = [['sketch', 'Sketches', PenLine], ['picture', 'Pictures', ImageIcon], ['clip', 'Clips', Film]];
 const LOOKS = ['shot', 'angle', 'lens', 'view', 'marks', 'on', 'depth', 'light', 'move', 'fx']; // what the sketch shows
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
@@ -50,7 +52,7 @@ function useSteady() {
 }
 
 export default function Storyboard({ e }) {
-  const { ents, assistant, setAssistant, nav, toast, saved } = useStudio();
+  const { ents, assistant, setAssistant, nav, toast, saved, update } = useStudio();
   const { run, hist } = useCut(e), q = useJobs(), { dark } = useDark(), est = useEstimate(e), steady = useSteady();
   const canImg = useConnected('image'), canVid = useConnected('video'), { live: liveOf, make, put } = useMake(e, run);
   const scenes = e.data.scenes || [];
@@ -68,7 +70,10 @@ export default function Storyboard({ e }) {
   const setAi = (x) => q.ask({ kind: 'draft', args: { id: e.id, kind: 'scenes', ...x } });
   const step = (by) => { const n = all[all.indexOf(cur) + by]; if (n) select(n.f.id); };
   const setShot = (id, patch) => {
-    run([{ op: 'set_shot', shot: id, set: patch }]);
+    // A framing picked here takes over from the camera placed in the scene.
+    const at = all.find((x) => x.f.id === id), own = at?.s.blocking?.shots?.[id], ops = [{ op: 'set_shot', shot: id, set: patch }];
+    if (own?.cam && FRAMING.some((k) => k in patch)) { const { cam, lens, roll, ...rest } = own, b = at.s.blocking; ops.push({ op: 'set_scene', scene: at.si, set: { blocking: { ...b, shots: { ...b.shots, [id]: rest } } } }); }
+    run(ops);
     // Touching the set-up shows the set-up, whatever the board is showing.
     if (LOOKS.some((k) => k in patch)) setTurned((t) => ({ ...t, [id]: 'sketch' }));
   };
@@ -86,7 +91,7 @@ export default function Storyboard({ e }) {
 
   // How many panels sit side by side, for the up and down keys.
   const across = () => { const l = [...(page.current?.querySelectorAll('.bp') || [])]; const i = l.findIndex((x) => x.dataset.shot === f?.id), top = l[i]?.offsetTop, row = l.filter((x) => x.offsetTop === top).length; return Math.max(1, row); };
-  const wall = useRef('board'); if (layout !== 'shot') wall.current = layout; // where Esc goes back to
+  const wall = useRef('board'); if (!['shot', 'scene'].includes(layout)) wall.current = layout; // where Esc goes back to
   const keys = useRef(); keys.current = { wall, step, hist, layout, setLayout, playing, across, f, run, select, remove, editing, setEditing };
   useEffect(() => {
     const k = (ev) => {
@@ -98,11 +103,12 @@ export default function Storyboard({ e }) {
       else if (mod && key === 'y') on(K.hist.redo);
       else if (mod && key === 'd' && K.f) on(() => K.select(K.run([{ op: 'duplicate_shot', shot: K.f.id }])));
       else if (mod || ev.altKey) return;
+      else if (K.layout === 'scene' && key !== 'escape') return;
       else if (key === 'arrowleft') on(() => K.step(-1));
       else if (key === 'arrowright') on(() => K.step(1));
       else if (key === 'arrowup' && K.layout !== 'shot') on(() => K.step(-K.across()));
       else if (key === 'arrowdown' && K.layout !== 'shot') on(() => K.step(K.across()));
-      else if (key === 'escape' && K.layout === 'shot') on(() => K.setLayout(K.wall.current));
+      else if (key === 'escape' && ['shot', 'scene'].includes(K.layout)) on(() => K.setLayout(K.wall.current));
       else if (document.activeElement?.closest?.('button, a')) return;
       else if (key === 'enter' && K.f && K.layout !== 'shot') on(() => K.setLayout('shot'));
       else if (key === ' ' && K.f) on(() => setPlaying(true));
@@ -155,26 +161,28 @@ export default function Storyboard({ e }) {
       price={est?.one ? usd(est.one) : ''} canImg={canImg} canVid={canVid} />;
   };
   const dockEl = <Dock e={e} cur={cur} model={model} set={set} setScene={setScene} run={run} select={select} tab={tab} setTab={setTab} director={director} onClose={layout === 'shot' ? null : () => { setDock(false); setAssistant(false); }} />;
-  const docked = dock || assistant;
+  const docked = dock || assistant, wide = !['shot', 'scene'].includes(layout);
 
   return (
     <div className="prod sb">{bar}
       <div className="sb-tools">
         <div className="seg" role="group" aria-label="Layout">{LAYOUTS.map(([k, l, Icon]) => <button key={k} className={layout === k ? 'on' : ''} aria-pressed={layout === k} onClick={(ev) => { ev.currentTarget.blur(); setLayout(k); }}><Icon size={14} />{l}</button>)}</div>
-        {layout !== 'shot' && <ViewMenu shows={SHOWS.filter(([k]) => k !== 'clip' || fmt.picture !== 'image' || all.some((x) => x.f.video))} show={show} setShow={(k) => { setShow(k); setTurned({}); }} size={layout === 'board' ? size : 0} setSize={setSize} print={() => printBoard(e, ents)} />}
+        {wide && <ViewMenu shows={SHOWS.filter(([k]) => k !== 'clip' || fmt.picture !== 'image' || all.some((x) => x.f.video))} show={show} setShow={(k) => { setShow(k); setTurned({}); }} size={layout === 'board' ? size : 0} setSize={setSize} print={() => printBoard(e, ents)} />}
         <span className="sb-sum"><b>{mmss(runtime(scenes))}</b>{all.length} {all.length === 1 ? 'panel' : 'panels'}</span>
         <span className="sp" />
-        {issues.length > 0 && <CheckButton e={e} issues={issues} run={run} open={select} busy={busy} est={est} />}
-        <button className="btn sm" onClick={() => setPlaying(true)} title="Play the board (Space)"><Play size={14} />Play</button>
+        {layout !== 'scene' && issues.length > 0 && <CheckButton e={e} issues={issues} run={run} open={select} busy={busy} est={est} />}
+        {layout !== 'scene' && <button className="btn sm" onClick={() => setPlaying(true)} title="Play the board (Space)"><Play size={14} />Play</button>}
         {busy ? <Progress job={busy} cancel={() => q.cancel(busy.id)} /> : left > 0 && canImg && <button className="btn sm pri" onClick={() => start('episode', { until: 'frames' })}><Sparkles size={14} />Draw {left === 1 ? '1 panel' : `${left} panels`}{cost ? ` · ${usd(cost)}` : ''}</button>}
         {left > 0 && !canImg && <button className="btn sm" onClick={() => nav('settings')}>Connect AI to draw</button>}
-        {layout !== 'shot' && <button className={'btn sm' + (docked ? ' sb-on' : '')} aria-pressed={!!docked} title="Set-ups, camera, light and action" onClick={() => { setDock(!docked); if (docked) setAssistant(false); }}><SlidersHorizontal size={14} />Shot tools</button>}
+        {wide && <button className={'btn sm' + (docked ? ' sb-on' : '')} aria-pressed={!!docked} title="Set-ups, camera, light and action" onClick={() => { setDock(!docked); if (docked) setAssistant(false); }}><SlidersHorizontal size={14} />Shot tools</button>}
       </div>
-      {layout === 'shot' ? (
+      {layout === 'scene' ? (
+        <div className={'sb-grid' + (assistant ? ' docked' : '')}><Scene e={e} pick={f.id} onPick={select} hist={hist} setFrame={setShot} save={(key, b) => { hist.brk(); update(e.id, (c) => ({ ...c, data: saveScene(c, key, b) })); }} />{assistant && dockEl}</div>
+      ) : layout === 'shot' ? (
         <div className="dr-grid">
           <section className="dr-main">
             {stale && <Stale e={e} setAi={setAi} />}
-            <Stage key={f.id} e={e} scene={scene} f={f} model={model} set={set} setScene={setScene} mark={mark} step={step} issues={issues.filter((x) => x.id === f.id)} fix={fix} run={run} />
+            <Stage key={f.id} e={e} scene={scene} f={f} model={model} set={set} setScene={setScene} mark={mark} step={step} issues={issues.filter((x) => x.id === f.id)} fix={fix} run={run} toScene={() => setLayout('scene')} />
           </section>
           {dockEl}
           <Strip e={e} cur={cur} select={select} run={run} issues={issues} ents={ents} dark={dark} setAi={setAi} />

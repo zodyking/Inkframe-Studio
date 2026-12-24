@@ -1,4 +1,6 @@
 // Draws a shot's set-up: the cast's own reference art standing on the set, seen through the shot's camera.
+import { openStaged, stillOf } from '@shared/blocking.js';
+import { drawView } from '@shared/raster.js';
 import { ASPECT, LANDMARKS, SIZES, cameraAt, eye, lightOf, projector, seen, standIns } from '@shared/stage.js';
 import { assetUrl } from './api.js';
 
@@ -97,9 +99,22 @@ export function overlay(ctx, W, H, fx, t, at, ink) {
   ctx.restore();
 }
 
+// A shot of a scene that is code: the scene itself, seen by its camera.
+let pad;
+function drawCoded(ctx, W, H, { f, people, p, dark }) {
+  const st = f.staged, sc = openStaged(st, people), len = sc.clock.get(st.id)?.len || 0, v = sc.look(st.id, st.still ? stillOf(sc, st.id) : p * len), k = Math.min(1, 720 / W), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
+  pad ||= document.createElement('canvas'); if (pad.width !== w || pad.height !== h) { pad.width = w; pad.height = h; }
+  const c = pad.getContext('2d'), im = c.createImageData(w, h); drawView(sc, v, { w, h, data: im.data, dark, sun: f.sun }); c.putImageData(im, 0, 0);
+  ctx.save(); ctx.clearRect(0, 0, W, H); ctx.drawImage(pad, 0, 0, W, H);
+  const on = v.people.find((x) => x.id === f.on) || v.people[0], q = on && v.at(on.parts.chest), a = on && v.at(on.parts.head), z = on && v.at(on.parts.hips), y = (o) => H / 2 + o.y * H;
+  if (f.fx?.length) overlay(ctx, W, H, f.fx, p, q?.d > 0.1 ? { x: W / 2 + q.x * H, y: y(q), top: y(a), foot: y(z) } : { x: W / 2, y: H / 2, top: H * 0.2, foot: H * 0.8 }, !dark);
+  ctx.restore(); return { boxes: [], camera: v.cam };
+}
+
 const HIT = 0.3; // when impacts land, as a share of the shot
 // f: settled shot. people: peopleIn(). p: how far through the shot. plain: small tiles, with a sparser floor grid.
 export function drawSet(ctx, W, H, { f, people: cast, ents, plate, p = 0, sel, plain, dark }) {
+  if (f.staged) return drawCoded(ctx, W, H, { f, people: cast, p, dark });
   const people = cast.length ? cast : standIns(f), c = cameraAt(f, people, p), jolt = f.fx?.includes('Screen shake') && p > HIT ? Math.exp((HIT - p) * 7) : 0;
   if (jolt) { c.yaw += Math.sin(p * 97) * c.fov * 0.07 * jolt; c.pitch += Math.cos(p * 83) * c.fov * 0.07 * jolt; c.roll += Math.sin(p * 71) * 5 * jolt; }
   const at = projector(c), { pos } = eye(c), light = lightOf(f.light);

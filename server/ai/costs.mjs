@@ -2,7 +2,8 @@
 import { Entities, Settings } from '../db.mjs';
 import { planJobs, frames, mediumOf, lineSeconds, frameAspect, clipLines, speechSeconds } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
-import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds, follows, pickGuided } from '../../shared/budget.js';
+import { allowed } from './host.mjs';
+import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds, follows, guideOf, pickGuided } from '../../shared/budget.js';
 import { stagedOf } from '../../shared/blocking.js';
 import { toBlock } from './blocking.mjs';
 import { gridGroups, wordless } from '../../shared/shots.js';
@@ -20,7 +21,7 @@ export function learn(key, units, cost) {
 }
 const learned = (key) => { const r = Settings.get('rates', {})[key]; return r?.units ? r.cost / r.units : null; };
 export const imageKey = (model, res, quality) => rateKey('image', model, res || '1K', ...(quality ? [quality] : []));
-export const clipKey = (model, res, sound) => rateKey('video', model, res || '', sound ? 'sound' : 'silent');
+export const clipKey = (model, res, sound, film) => rateKey('video', model, res || '', `${sound ? 'sound' : 'silent'}${film ? ' film' : ''}`);
 export const imageRate = ({ model, quality }, res = '1K') => learned(imageKey(model, res, quality)) ?? imagePrice(model, res, quality);
 
 // One character sheet, or one picture of another kind of task: { each } in dollars, null when the price is not known. Nothing when no image service is connected.
@@ -67,15 +68,15 @@ export async function clipPlan(e, task = 'videoBulk') {
   if (!m && !pinned) m = pickClipModel(plan.tier, list);
   m ||= list.find((x) => x.id === rt.model) || { id: rt.model };
   const base = terms(plan, rt, m, list);
-  // Coded scenes go to a model that can follow their motion film, unless the user chose the clip model.
-  const by = !plan.guide ? null : follows(m) ? m : plan.model || pinned ? null : pickGuided(list);
-  return { ...base, guided: by ? { ...terms(plan, rt, by, list), film: true, ends: false } : null };
+  // Coded scenes go to a model that can follow their motion film: the user's choice, else one that takes the file as it is.
+  const mine = follows(m, allowed()) ? m : null, by = !plan.guide ? null : plan.model || pinned ? mine : pickGuided(list) || mine;
+  return { ...base, guided: by ? { ...terms(plan, rt, by, list, true), film: guideOf(by), ends: false } : null };
 }
 // The settings that make one shot: the ones that follow its film when it has one.
 export const clipOf = (e, f, clip) => (clip?.guided && stagedOf(e, f) ? clip.guided : clip);
-function terms(plan, rt, m, list) {
+function terms(plan, rt, m, list, film) {
   const res = pickRes(plan.res, m.resolutions) || plan.res, sound = plan.sound && m.audio !== false;
-  return { provider: rt.provider, model: m.id, name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, ends: !!m.frames?.includes('last_frame'), durations: m.durations, rate: learned(clipKey(m.id, res, sound)) ?? videoPrice(m, { res, sound }), list };
+  return { provider: rt.provider, model: m.id, name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, ends: !!m.frames?.includes('last_frame'), durations: film && guideOf(m)?.max ? m.durations?.filter((x) => x <= guideOf(m).max) : m.durations, rate: learned(clipKey(m.id, res, sound, film)) ?? videoPrice(m, { res, sound, film }), list };
 }
 
 // Seconds to buy for one shot: long enough for its lines when the clip speaks them.

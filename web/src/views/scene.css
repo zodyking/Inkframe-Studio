@@ -1,0 +1,59 @@
+/* The scene view, shared by Storyboard and Manga. */
+.sx { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.sx-chapter { height: 100%; display: flex; flex-direction: column; min-height: 0; }
+.sx-back { padding: 8px 16px; border-bottom: 1px solid var(--line); gap: 6px; }
+.sx-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 16px; min-width: 0; }
+.sx-pick { max-width: 340px; } .sx-pick .ell { font-weight: 400; color: var(--dim); }
+.sx-scenes { max-height: 420px; overflow: auto; } .sx-scenes button b { width: 22px; }
+.sx-live { display: flex; align-items: center; gap: 8px; min-width: 220px; }
+.sx-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 348px; }
+.sx-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 16px 12px; }
+.sx-view { flex: 1; min-height: 160px; position: relative; display: grid; place-items: center; overflow: hidden; }
+.sx-screen { position: absolute; border-radius: 10px; overflow: hidden; background: var(--media); }
+.sx-screen canvas, .sx-screen img { width: 100%; height: 100%; display: block; object-fit: cover; touch-action: none; }
+.sx-screen canvas { cursor: grab; } .sx-screen canvas:active { cursor: grabbing; } .sx-screen canvas.aim { cursor: crosshair; }
+.sx-rect { position: absolute; border: 2px solid var(--hi); border-radius: 4px; background: #ffd23f26; pointer-events: none; }
+.sx-no { position: absolute; left: 10px; top: 10px; padding: 2px 9px; border-radius: 99px; background: #171a1bcc; color: #fff; font-size: 12px; font-weight: 700; pointer-events: none; }
+.sx-bar { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.sx-play { width: 38px; height: 38px; border: 0; border-radius: 50%; background: var(--hi); color: var(--hi-ink); display: grid; place-items: center; cursor: pointer; }
+.sx-play:hover { background: var(--hi2); }
+.sx-time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--dim); min-width: 46px; }
+.sx-lens { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; } .sx-lens input { width: 96px; }
+.sx-say { flex: none; display: flex; flex-direction: column; gap: 6px; } .sx-say .inp { flex: 1; min-width: 0; }
+.sx-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 84px; overflow: auto; }
+.sx-on { background: var(--hi); border-color: var(--hi2); color: var(--hi-ink); }
+.sx-line { flex: none; position: relative; display: flex; gap: 2px; height: 26px; cursor: pointer; touch-action: none; user-select: none; }
+.sx-line span { flex: 1 1 0; min-width: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 5px; background: var(--panel2); color: var(--dim); font-size: 11.5px; font-weight: 600; }
+.sx-line span.on { background: var(--hi-soft); color: var(--text); }
+.sx-line b { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; border-radius: 3px; background: var(--acc); pointer-events: none; }
+.sx-line i, .sx-thumb i { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
+.sx-moment { flex: none; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--dim); } .sx-moment input { flex: 1; } .sx-moment b { min-width: 44px; text-align: right; color: var(--text); }
+.sx-thumbs { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; }
+.sx-thumb { flex: none; position: relative; border: 2px solid transparent; border-radius: 9px; padding: 0; background: var(--media); overflow: hidden; cursor: pointer; }
+.sx-thumb canvas { display: block; } .sx-thumb.on { border-color: var(--hi2); }
+.sx-thumb span { position: absolute; left: 4px; bottom: 4px; display: flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 99px; background: #171a1bcc; color: #fff; font-size: 11px; font-weight: 700; }
+.sx-dock { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+.sx-dock .ed-tabs button { flex: 1; justify-content: center; }
+.sx-pane { flex: 1; min-height: 0; overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.sx-ph { flex: none; }
+.sx-plan { flex: none; }
+.sx-shape { cursor: grab; } .sx-shape rect, .sx-shape circle { fill: var(--line2); stroke: var(--mute); stroke-width: .03; } .sx-shape.low rect, .sx-shape.low circle { fill: var(--panel2); }
+.sx-shape.on rect, .sx-shape.on circle { stroke: var(--acc); stroke-width: .09; }
+.sx-way { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; } .sx-key { stroke: var(--panel); stroke-width: .04; pointer-events: none; }
+.sx-turn, .sx-who { cursor: grab; } .sx-who circle { stroke: var(--panel); stroke-width: .09; } .sx-who.on circle { stroke: var(--acc); stroke-width: .18; }
+.sx-who text { font: 800 .75px var(--display); fill: #fff; pointer-events: none; }
+.sx-dot { width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block; }
+.sx-cast { display: flex; flex-wrap: wrap; gap: 6px; }
+.sx-edit { display: flex; flex-direction: column; gap: 10px; }
+.sx-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .sx-four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .sx-four .inp { padding: 7px 6px; }
+.sx-note { display: flex; align-items: flex-start; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.45; }
+.sx-note > button:first-child { border: 0; border-radius: 6px; padding: 2px 8px; background: var(--panel2); color: var(--text); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; } .sx-note > button:first-child:hover { background: var(--hover); }
+.sx-clear { margin: auto; display: flex; align-items: center; gap: 8px; color: var(--ok); font-weight: 600; }
+.sx-code { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.sx-ed { flex: 1; min-height: 240px; display: flex; border: 1px solid var(--line2); border-radius: 9px; overflow: hidden; background: var(--code); }
+.sx-ed textarea, .sx-nums { font: 12px/18px ui-monospace, 'Cascadia Mono', Consolas, monospace; padding: 8px 0; }
+.sx-ed textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; padding: 8px 10px; background: none; color: var(--code-text); white-space: pre; tab-size: 2; } .sx-ed:focus-within { border-color: var(--acc2); }
+.sx-nums { flex: none; width: 32px; overflow: hidden; text-align: right; color: var(--mute); user-select: none; } .sx-nums span { display: block; padding-right: 7px; } .sx-nums .bad { background: var(--bad); color: #fff; }
+.sx-errs { flex: none; display: flex; flex-direction: column; gap: 4px; } .sx-errs button { border: 0; background: none; text-align: left; font: inherit; font-size: 12.5px; color: var(--bad); cursor: pointer; display: flex; gap: 8px; padding: 2px 0; }
+@media (max-width: 1180px) { .sx-grid { grid-template-columns: minmax(0, 1fr) 290px; } }
+@media (max-height: 760px) { .sx-thumbs { display: none; } }

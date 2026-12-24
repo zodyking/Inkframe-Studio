@@ -73,7 +73,13 @@ export function skuRate(skus, { res = '720p', sound = true } = {}) {
   // Sold only with sound: muting it doesn't make it cheaper.
   return best?.rate ?? (sound ? null : skuRate(skus, { res, sound: true }));
 }
-export function videoPrice(m, { res = '720p', sound = true } = {}) {
+// film: the clip follows a film as long as itself, which most makers bill as well.
+export function videoPrice(m, { res = '720p', sound = true, film = false } = {}) {
+  if (film) {
+    const at = (re) => { const hit = Object.entries(m?.skus || {}).filter(([k]) => re.test(k)); return +(hit.find(([k]) => k.includes(res)) || hit.find(([k]) => !/\d{3,4}p|\dk/.test(k)))?.[1] || 0; };
+    const token = at(/token.*with_video_input/), [w, h] = PX[res] || PX['720p'], out = videoPrice(m, { res, sound });
+    return token ? (2 * token * w * h * 24) / 1024 : out == null ? null : out + at(/^(input_video_seconds|video_input_seconds)/);
+  }
   const live = skuRate(m?.skus, { res, sound });
   if (live != null) return live;
   const t = VIDEO[m?.id]?.[res];
@@ -105,9 +111,19 @@ export function pickClipModel(tier, models) {
   return null;
 }
 
-// Models that take a video as a guide straight from this PC; the others only fetch one from a public address.
-const FOLLOWS = /^google\/gemini-omni-[\d.]+-flash$/;
-export const follows = (m) => FOLLOWS.test(m?.id || '') || !!m?.follows;
-export const pickGuided = (models) => (models || []).filter(follows).sort((a, b) => (b.created || 0) - (a.created || 0) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))[0] || null;
+// Models that take their movement from a reference film. Some are handed the file; the rest only fetch it from a link.
+// max: longest film in seconds. size: the only picture size taken.
+const GUIDES = [
+  { re: /^google\/gemini-omni-[\d.]+-flash$/, by: 'file' },
+  { re: /^bytedance\/seedance-2\./, by: 'link' },
+  { re: /^alibaba\/wan-3\./, by: 'link', max: 15 },
+  { re: /^alibaba\/happywan/, by: 'link' },
+  { re: /^minimax\/hailuo-3$/, by: 'link' },
+  { re: /^meta\/muse-video-2$/, by: 'link', size: [1280, 720] },
+];
+export const guideOf = (m) => m?.follows || GUIDES.find((x) => x.re.test(m?.id || '')) || null;
+// links: whether films may be put online for the models that need it.
+export const follows = (m, links = false) => { const g = guideOf(m); return !!g && (g.by === 'file' || links); };
+export const pickGuided = (models) => (models || []).filter((m) => follows(m)).sort((a, b) => (b.created || 0) - (a.created || 0) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))[0] || null;
 
 export const usd = (n) => (n == null ? '' : n > 0 && n < 0.01 ? 'under 1¢' : n < 100 ? `$${n.toFixed(2)}` : `$${Math.round(n)}`);

@@ -203,9 +203,9 @@ export async function makeClip(sid, { id, frame, frameId }, signal, task = 'vide
     const { lines, want } = clipSeconds(e, f, c), common = { task, provider: c?.provider, model: c?.model, resolution: c?.res, sound: c?.sound, duration: want, signal };
     if (c?.film) {
       // The model is shown the scene moving, how it is drawn, and everybody's design.
-      const seconds = pickSeconds(want, c.durations), guide = await film(filmJob(whole, g, seconds), signal);
+      const seconds = pickSeconds(want, c.durations), size = c.film.size, guide = await film(filmJob(whole, g, seconds, size ? { w: size[0], h: size[1] } : {}), signal);
       const cast = refData(labelledRefs(g, [whole], { point: pointOf(e) }).slice(0, 4));
-      return { c, lines, prompt: motionPrompt(g, { frame: whole, sound: c.sound, lines, model: c.model, film: true, point: pointOf(e) }) + again, ask: { ...common, guide: { mime: 'video/mp4', b64: guide.buf.toString('base64') }, refs: [opening, ...cast].filter(Boolean) } };
+      return { c, lines, prompt: motionPrompt(g, { frame: whole, sound: c.sound, lines, model: c.model, film: true, point: pointOf(e) }) + again, ask: { ...common, guide: { mime: 'video/mp4', buf: guide.buf, link: c.film.by === 'link' }, refs: [opening, ...cast].filter(Boolean) } };
     }
     // A shot that runs into the next one ends on the next one's opening picture, so the join doesn't show.
     const next = c?.ends && linkedNext(scene, f), last = next?.image && next.image !== f.image ? Assets.get(next.image) : null;
@@ -218,7 +218,7 @@ export async function makeClip(sid, { id, frame, frameId }, signal, task = 'vide
     x = await shoot({ ...plan, guided: null }); r = await video({ ...x.ask, prompt: x.prompt });
   }
   const { c, lines, last, prompt } = x;
-  if (c) learn(clipKey(r.model, c.res, c.sound), r.seconds, r.cost);
+  if (c) learn(clipKey(r.model, c.res, c.sound, !!c.film), r.seconds, r.cost);
   const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${frame}`, meta: { model: r.model, prompt } });
   patchEntity(id, (d, cur) => { const x = framePath({ ...cur, data: d }, frame, f.id); if (!x) return; x.reels = addReel(x, { video: a.id, spoken: lines.length > 0, filmed: made }); x.video = a.id; delete x.seek; delete x.spoken; x.filmed = made; if (last) x.duration = r.seconds; if (lines.length) { x.spoken = a.id; x.duration = Math.max(+x.duration || 3, r.seconds); } });
   if (e.type === 'episode' && !c?.film) keepEngine(id, 'clip', c, r.model);
