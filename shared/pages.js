@@ -271,3 +271,12 @@ export function shapeLines(e, frame, order = 'ltr') {
   }).filter(Boolean);
   return [cut && `${cut}: keep faces, hands and lettering well inside the middle, away from the corners, and let the background fill everything out to the edges`, ...over].filter(Boolean);
 }
+
+// Picture shape closest to the panel's own, so the page crops as little of the art (and its lettering) as possible.
+const SHAPE_OF = { '16:9': 16 / 9, '3:2': 1.5, '1:1': 1, '2:3': 2 / 3, '9:16': 9 / 16 };
+export function panelAspect(layout, i) {
+  const r = panelsOf({ layout })[i]?.box;
+  if (!r) return '2:3';
+  const off = (x) => Math.abs(Math.log(SHAPE_OF[x] / (r.w / r.h)));
+  return Object.keys(SHAPE_OF).reduce((a, b) => (off(b) < off(a) ? b : a));
+}

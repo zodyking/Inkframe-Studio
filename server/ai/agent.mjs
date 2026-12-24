@@ -1,4 +1,6 @@
 // Studio assistant: an agent with tools over the whole database and UI.
+import { block } from './blocking.mjs';
+import { scenesOf } from '../../shared/blocking.js';
 import { spending, wallet } from './spending.mjs';
 import { Entities, Series, History, Assets, uid, materializeRefs } from '../db.mjs';
 import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KINDS } from '../../shared/params.js';
@@ -13,7 +15,7 @@ import { drawSheet } from './sheets.mjs';
 import { keepPictured, keepRelations } from '../../shared/seen.js';
 import { Jobs } from '../jobs.mjs';
 import { drawEmblem, setCrest, mark } from './emblems.mjs';
-import { drawTitle } from './titleart.mjs';
+import { drawCover, drawTitle } from './titleart.mjs';
 import { research, canResearch } from './research.mjs';
 import * as web from './web.mjs';
 import { fillFaces, writeCast } from './cast.mjs';
@@ -72,6 +74,7 @@ const TOOLS = [
   { name: 'save_web_image', description: 'Download a picture from a link and put it on a record. slot: Emblem (faction; cut out on a transparent background), Likeness (character; the reference its art is drawn from), a character view (Front, Left, Right, Three-quarter, Back, Close-up), or Gallery.', parameters: { type: 'object', properties: { url: { type: 'string', description: 'direct link to a PNG, JPEG or WebP' }, id: { type: 'string' }, slot: { type: 'string' } }, required: ['url', 'id', 'slot'] } },
   { name: 'open', description: 'Show something in the app: a record id, or a view (home, story = every script, summary, arc and note as files, characters, world, manga, anime, voice, spending, library, settings). For a chapter, stage opens summary|script|board|production|delivery; for an episode, summary|script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
   { name: 'draw_title', description: 'Draw the title logo of the series for its book covers and banner. A long name is shortened to its strongest words. Use it for title art, a title logo or the lettering on the cover.', parameters: { type: 'object', properties: { words: { type: 'string', description: 'the words on the logo, only when the user chose them' }, notes: { type: 'string', description: 'what the lettering should look like' } } } },
+  { name: 'draw_cover', description: 'Draw the cover picture of the series, designed from its story, for its book and banner. The title is laid over it by the app. Use it for the cover, the book or a key visual of the series.', parameters: { type: 'object', properties: { notes: { type: 'string', description: 'what the cover should show, in the user\'s words' } } } },
   { name: 'generate_image', description: 'Generate artwork for a record: character reference slot (Sheet: all six views in one image, split into their slots; or Front, Left, Right, Three-quarter, Back, Close-up, Expressions), Emblem for a faction (a flat mark on a transparent background; use it for any emblem, crest, symbol or logo), Gallery for scenes and concept art, one scene of a location (pass place: the id in its scenes list), or a manga panel / anime shot (pass frame path like "p0.f2" for page 0 panel 2 or "s1.f0" for scene 1 shot 0).', parameters: { type: 'object', properties: { id: { type: 'string' }, slot: { type: 'string' }, frame: { type: 'string' }, place: { type: 'string', description: 'scene id of a location' }, extra: { type: 'string', description: 'extra art direction' } }, required: ['id'] } },
   { name: 'write_story', description: 'Write the story script of the whole series and its arcs, or revise it (revise: true keeps what the instruction does not touch). Saves directly and replaces the current story script, so when there is one, only use it if the user asks.', parameters: { type: 'object', properties: { instruction: { type: 'string' }, revise: { type: 'boolean' } } } },
   { name: 'plan_story_units', description: 'Plan the next chapters or episodes from the story script: title, summary, key moments, ending, cast and arc for each. Fills blank ones first, then adds new ones.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ['chapter', 'episode'] }, count: { type: 'integer' }, arc: { type: 'string', description: 'arc id, to plan inside one arc' }, instruction: { type: 'string' } }, required: ['type', 'count'] } },
@@ -84,6 +87,7 @@ const TOOLS = [
   { name: 'editor', description: 'Video editor: move the playhead (seconds), select a shot/cue/title id, start or stop playback, or show a left panel (script|captions).', parameters: { type: 'object', properties: { seek: { type: 'number' }, select: { type: 'string' }, play: { type: 'boolean' }, panel: { type: 'string', enum: ['script', 'captions'] } } } },
   { name: 'spending', description: 'OpenRouter credit left, how long it lasts, and what AI work cost, by record, task and model. Use for any question about money, credit or tokens.', parameters: { type: 'object', properties: { range: { type: 'string', enum: ['today', 'week', 'month', 'year'] }, everything: { type: 'boolean', description: 'true: every series, false: only the open one' } } } },
   { name: 'make_episode', description: 'Make a whole anime episode in the background: writes the script if there is none, plans every shot, places sound cues, draws all key frames, animates the clips, in which characters speak, and records the narrator. Returns at once; progress shows under Tasks. Costs credits, so only when the user asks for it. until: stop after "shots" or "frames".', parameters: { type: 'object', properties: { id: { type: 'string' }, until: { type: 'string', enum: ['shots', 'frames'] } }, required: ['id'] } },
+  { name: 'stage_scene', description: 'Write a scene of a chapter or episode as code (its 3D set, where people stand and move second by second, and the camera of every shot or panel), or change one that is staged. instruction: what to change, in plain words. scene: its number, from 1. Use for camera, movement, position, pose and layout requests.', parameters: { type: 'object', properties: { id: { type: 'string' }, scene: { type: 'number' }, instruction: { type: 'string' } }, required: ['id', 'scene'] } },
   { name: 'run_director', description: 'Director: generate all missing media for a chapter/episode in order (panel/shot art, animation clips (characters speak in them), narration, music, SFX) and place it. Can be slow and costs credits; only when the user asks to produce/generate.', parameters: { type: 'object', properties: { id: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['set', 'image', 'video', 'voice', 'music', 'sfx'] } } }, required: ['id'] } },
 ];
 
@@ -459,6 +463,12 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       emit({ type: 'make', id: e.id, until: a.until });
       return { ok: true, started: true };
     }
+    case 'stage_scene': {
+      const e = Entities.get(a.id), s = e?.seriesId === sid && ['chapter', 'episode'].includes(e.type) && scenesOf(e)[(+a.scene || 1) - 1]; if (!s?.frames.length) return { error: 'No such scene, or it has no shots or panels yet' };
+      const before = lastHist(e.id), r = await block(sid, { id: e.id, key: s.key, instruction: a.instruction || '' }, { signal });
+      emit({ type: 'changed', id: e.id }); if (before) changes.push({ id: e.id, hist: lastHist(e.id) });
+      return { ok: true, scene: s.n, toCheck: r.notes };
+    }
     case 'run_director': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
       const only = planJobs(e).filter((j) => !j.done && (!a.kinds?.length || a.kinds.includes(j.kind))).map((j) => j.id);
@@ -508,6 +518,11 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       Entities.update(e.id, { data: { ...e.data, [key]: key === 'views' ? [...cur.filter((v) => v.slot !== slot), { slot, asset }] : key === 'likeness' ? [{ asset }] : [...cur, { asset }] } }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
       return { ok: true };
+    }
+    case 'draw_cover': {
+      const r = await drawCover(sid, { notes: a.notes, logo: true }, signal);
+      emit({ type: 'changed', series: true });
+      return { ok: true, asset: r.take.asset, idea: r.take.idea };
     }
     case 'draw_title': {
       const r = await drawTitle(sid, { notes: a.notes, words: a.words }, signal);

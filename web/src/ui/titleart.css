@@ -1,21 +1,30 @@
+/* A drawn cover, on a book and in wide places */
+.drawn { --c: #171a1b; --ci: #fff; --ray: #2a2f31; }
+.cover-on { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.book-f.typed::before { content: ''; position: absolute; z-index: 9; inset: 0 0 55%; background: linear-gradient(#000000b8, #0000); } .book-f.typed.low::before { inset: 55% 0 0; background: linear-gradient(#0000, #000000b8); } .book-f.typed > b.low { top: auto; bottom: 6%; }
+.cover-sc { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: #171a1b; }
+.cover-sc::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #000000a6, #00000059 40%, #0000 64%); } .lib-scene .cover-sc::after { background: linear-gradient(#00000080, #0000 100px), linear-gradient(90deg, #000000a6, #00000059 40%, #0000 64%); } .lib-scene .cover-near { height: calc(100% - var(--low) + var(--bh) * .55); }
+.cover-far { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; filter: blur(48px) saturate(1.15); }
+.cover-near { position: absolute; right: 0; top: 0; width: 60%; height: 100%; object-fit: cover; object-position: 50% 42%; mask: linear-gradient(90deg, #0000, #000 34%); }
 /* The drawn title on a book */
 .tart-on { position: absolute; z-index: 10; left: 9%; top: 3.5%; width: 88%; height: 30%; object-fit: contain; animation: tart-in .7s cubic-bezier(.2, 1.4, .4, 1) both; }
+.tart-on.low { top: auto; bottom: 4%; }
 @keyframes tart-in { from { opacity: 0; transform: scale(1.5) rotate(-5deg); } }
 /* Where it is made */
 .tart { container: tart / inline-size; }
-.tart-in { display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 10fr); gap: 36px; align-items: start; }
-.tart-pic { position: relative; display: grid; place-items: center; height: 260px; padding: 24px; overflow: hidden; border-radius: var(--r2); background: #171a1b; color: #fff; }
-.tart-pic img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-.tart-pic > b { font: 800 40px/1.1 var(--display); text-align: center; overflow-wrap: anywhere; }
+.tart-in { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 36px; align-items: start; }
+.tart-book { position: relative; } .tart-book .book { width: min(300px, 100%); margin: 0 auto; }
 .tart-busy { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--busy); color: var(--text); backdrop-filter: blur(6px); }
 .tart-busy b { font: 700 18px var(--display); }
 .tart-t { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.tart-t > .seg { align-self: flex-start; }
 .tart-t small { font-weight: 500; font-size: 12.5px; opacity: .75; }
 .tart-takes { display: flex; gap: 8px; overflow-x: auto; padding: 3px; margin: -3px; }
 .tart-takes span { position: relative; flex: none; border-radius: 9px; }
 .tart-takes span.on { box-shadow: 0 0 0 3px var(--acc); }
 .tart-takes button { padding: 0; border: 0; background: none; cursor: pointer; }
 .tart-takes img { display: block; width: 96px; height: 60px; padding: 6px; border-radius: 9px; background: #171a1b; object-fit: contain; }
+.tart-takes.tall img { width: 64px; height: 90px; padding: 0; object-fit: cover; }
 .tart-takes .tart-x { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--panel); color: var(--text); opacity: 0; }
 .tart-takes span:hover .tart-x, .tart-x:focus-visible { opacity: 1; }
 /* The banner over the Story pages */

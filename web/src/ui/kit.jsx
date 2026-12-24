@@ -46,7 +46,7 @@ export function Menu({ anchor, onClose, children, width }) {
     addEventListener('keydown', k);
     return () => { clearTimeout(wait); removeEventListener('mousedown', f); removeEventListener('keydown', k); };
   }, [anchor, onClose]);
-  return createPortal(<div ref={ref} className="menu" style={{ ...pos, width, opacity: pos ? 1 : 0 }}>{children}</div>, document.body);
+  return createPortal(<div ref={ref} className={anchor.closest('.room') ? 'menu room' : 'menu'} style={{ ...pos, width, opacity: pos ? 1 : 0 }}>{children}</div>, document.body);
 }
 
 export function useMenu() {

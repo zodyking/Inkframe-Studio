@@ -11,6 +11,8 @@
 @media (max-width: 1180px) { .dr-grid { grid-template-columns: minmax(0, 1fr) 320px; } }
 
 .stg { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 16px; align-items: start; }
+.stg.solo { grid-template-columns: minmax(0, 1fr); }
+.stg.solo .st-box { width: min(100%, calc((100vh - var(--used, 378px) - 60px) * 16 / 9)); }
 .st-view { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 /* As large as fits both ways, always 16:9. */
 .st-box { position: relative; aspect-ratio: 16 / 9; width: min(100%, calc((100vh - var(--used, 378px)) * 16 / 9)); min-width: min(100%, 400px); margin: 0 auto; border-radius: 12px; overflow: hidden; background: var(--media); }

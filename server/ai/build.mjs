@@ -15,8 +15,8 @@ import { chat, route, safeJSON } from './providers.mjs';
 import { draft, drawSample, generateFor, pool } from './media.mjs';
 import { writePlaces } from './atlas.mjs';
 import { drawEmblem } from './emblems.mjs';
-import { drawTitle } from './titleart.mjs';
-import { titleOf } from '../../shared/title.js';
+import { drawCover } from './titleart.mjs';
+import { coverOf } from '../../shared/cover.js';
 import { writeProfile } from './profile.mjs';
 import { fillSimple } from './cast.mjs';
 import { isFiller, trackOf } from '../../shared/casting.js';
@@ -121,11 +121,9 @@ export async function build(sid, _, { signal, step }) {
         }
       });
       const places = all(sid).filter((e) => e.type === 'location'), art = pictures ? places.filter((l) => !artOf(l)) : [];
-      count(places.length + art.length + 1 + (pictures ? 3 : 0));
+      count(places.length + art.length + 1 + (pictures ? 2 : 0));
       // The style comes first: every other picture is drawn after it.
       if (pictures && !sampleOf(Series.get(sid).data, slot)) await each(['Art style'], 1, (x) => x, () => drawSample(sid, { slot }, signal)); else if (pictures) step({ done: ++done });
-      // The title on the book. Without it the book has the name in type, so a build never waits for one that won't come out.
-      if (pictures && !titleOf(Series.get(sid))) await each(['Title'], 1, () => 'The title on your book', async () => { try { await drawTitle(sid, {}, signal); } catch (err) { if (signal.aborted || dead(err)) throw err; } }); else if (pictures) step({ done: ++done });
       await Promise.all([
         each([world], 1, () => plan.world.name, (id) => fill(id)),
         writePlaces(sid, { world, scenes: true }, { signal, step: (p) => p.note && step({ note: p.note }) }).then((r) => { if (r.failed) { failed += r.failed; last = new Error(r.error); } done += places.length; step({ done }); }),
@@ -212,6 +210,8 @@ export async function build(sid, _, { signal, step }) {
       await each(['Stats'], 1, (x) => x, () => rateCast(sid, { ids: [...Object.values(made().cast), ...Object.values(made().faces || {}).filter((id) => got(id) && !isFiller(got(id)))] }, { signal }));
       // Gear the profiles came up with is drawn too, so nobody holds something nobody has seen.
       if (pictures) { const bare = all(sid).filter((e) => e.type === 'item' && !e.data.images?.length); step({ total: total += bare.length }); await each(bare, 3, (e) => e.name, (e) => generateFor(sid, { id: e.id }, signal)); }
+      // The book, now that the story and its people are known. Without it the book has its name in type and the cast.
+      if (pictures && !coverOf(Series.get(sid))) { step({ total: ++total }); await each(['Cover'], 1, () => 'The cover of your book', async () => { try { await drawCover(sid, { logo: true }, signal); } catch (err) { if (signal.aborted || dead(err)) throw err; } }); }
     },
 
     async script() {

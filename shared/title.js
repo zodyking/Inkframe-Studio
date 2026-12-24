@@ -1,13 +1,14 @@
 // Title art: the name of the series drawn as a manga logo, for its book.
-// series.data.titleArt = { asset, of, takes: [{ asset, of, says }], words, notes }   of: the name of the series it was
-// drawn for. says: what is on it, often shorter. words: what the author wants on it. A renamed series goes back to plain
+// series.data.titleArt = { asset, of, takes: [{ asset, of, says, idea }], words, notes }   of: the name of the series it was
+// drawn for. says: what is on it, often shorter. words: what the author wants on it. idea: its
+// concept in a line. A renamed series goes back to plain
 // type, unless its new name still holds what the logo says.
 import { ISOLATE, designNotes } from './charprompt.js';
 import { backgroundMask, contentBox, crop, keyOut } from './sheet.js';
+import { IDEAS, storyBrief, takenRule } from './cover.js';
 import { trace } from './trace.js';
 import { addTake, dropTake } from './style.js';
 
-const bare = (t) => String(t || '').trim().replace(/[.;,\s]+$/, '');
 const letters = (t) => String(t || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
 export const sameTitle = (a, b) => letters(a) === letters(b);
 export const titleTakes = (d) => (d?.titleArt?.takes || []).filter((x) => x?.asset);
@@ -31,33 +32,35 @@ export function shortTitle(name) {
   return main || full;
 }
 // What the designer settles before anything is drawn. words: what the author wants on the logo, or ''.
-export function designJob(series, { words, notes } = {}) {
-  const d = series.data || {}, name = series.name.trim();
+export function designJob(series, { words, notes, list, taken } = {}) {
   return {
-    system: `You are the logo designer of a manga publisher. Before drawing the title logo of a series you decide two things.
+    system: `You are the logo designer of a manga publisher. You design the title logo of one series so that a reader who sees only the lettering already feels this story.
+${IDEAS}
 "title": the words on the logo. ${words ? `The author chose them: exactly "${words}".` : `A logo that sells is short: one or two words, three at most, never more than ${MAX_LOGO} letters. A name that is already that short is used exactly as it is. From a longer one take its strongest words, spelled as they are in the name, the ones a reader would remember and ask for in a shop. Never use only words that belong to another famous series, and never invent a new name.`}
-"design": 3 to 5 sentences on how it is drawn, for an illustrator. The letterforms come from this story: decide what their strokes are made of or cut by, and how their ends finish. Say which word is big and which sits smaller on it, and how the two lock into one shape. Choose ONE simple symbol of the story and say exactly where it lives: inside a letter, as a stroke through one, or as a thin line around the words. Choose two or three flat inks by name: a bright one for the letters, a near-black one behind them, and at most one accent. No people, no scenes.
-Reply with JSON only: {"title":"","design":""}`,
-    user: [`Series: ${name}`, d.genre?.length && `Genre: ${d.genre.join(', ')}`, d.tone && `Mood: ${bare(d.tone)}`, d.logline && `Story: ${bare(d.logline)}`, d.coloring && `Colors of the series: ${bare(d.coloring)}`, notes && `The author asks for: ${notes}`].filter(Boolean).join('\n'),
+"design": 4 to 6 sentences for the illustrator who draws it, settling each of these from the story:
+- The hand behind the letters: who in this world would have made them, with what tool, on what. It can be a wet brush, a chisel, chalk, stitches, a stencil, bent wire, cut paper, a shop sign, a child's crayon, a seal, rope, circuitry, bone, soft round candy shapes, thin elegant pen strokes, or anything else that is true to this story. Spikes, scratches and slashes only when the story itself is made of them.
+- Weight, width and rhythm: heavy or thin, round or square, upright, leaning or tumbling, even or jumping.
+- The layout: one line, stacked, stepped, on an arch or a wave, around a shape, one giant letter that holds the rest, or a column of words. Say what is big and what is small.
+- One symbol from the story that replaces or lives inside a certain letter, and exactly where.
+- Two or three flat inks by name that belong to this story, one of them dark enough to be the shape behind the letters. It need not be black, and the letters need not be white, cream or gold.
+Every word stays readable at the size of a thumb. No people, no scenes.
+"idea": the lettering, layout, symbol and colors in one line of at most 25 words.
+Reply with JSON only: {"facts":["","",""],"ideas":["","",""],"title":"","design":"","idea":""}${takenRule(taken)}`,
+    user: [storyBrief(series, list), notes && `The author asks for: ${notes}`].filter(Boolean).join('\n'),
   };
 }
 export function cleanDesign(o, series, words) {
   const t = String(o?.title || '').replace(/["“”]/g, '').trim(), own = new Set(series.name.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)), known = t.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean).every((w) => own.has(w));
-  return { title: words || (known && fair(t) ? t : shortTitle(series.name)), design: String(o?.design || '').trim().slice(0, 1200) };
+  return { title: words || (known && fair(t) ? t : shortTitle(series.name)), design: String(o?.design || '').trim().slice(0, 1800), idea: String(o?.idea || '').trim().slice(0, 240) };
 }
 
-export function titleJob(series, { title = series.data?.titleArt?.words?.trim() || shortTitle(series.name), design, notes, strict } = {}) {
-  const d = series.data || {}, many = title.split(/\s+/).length > 1;
+export function titleJob(series, { title = series.data?.titleArt?.words?.trim() || shortTitle(series.name), design, notes, strict, list } = {}) {
   const prompt = [
     `Design the title logo of a manga series, the lettering printed on the cover of its books. It says exactly "${title}", spelled letter for letter like that, and nothing else.`,
-    design,
-    'Custom lettering drawn by hand for this one title, never a font: stems and crossbars drawn out into points, hooks or strokes that suit the story, letters that cut into and overlap their neighbours, a few sharp nicks where they were cut.',
-    many ? 'Two lines locked into one silhouette, about twice as wide as tall: the smaller word sits right on top of the bigger one and their strokes interlock.' : 'One wide silhouette, about twice as wide as tall, with the first and last letters drawn out beyond the rest.',
-    'Bright letters on one solid near-black shape that runs close around them and fills the gaps between them, so it reads on black, on white and on any color, at the size of a thumb.',
+    design || `Invent lettering that could only belong to this story. Take the tool that made the letters, their weight, the layout, one symbol inside a letter and the colors from it:\n${storyBrief(series, list)}`,
+    'Custom lettering drawn for this one title, never a font, as finished as the logo of a bestselling series. The letters belong together as one compact shape that is wider than tall.',
+    'The darkest ink forms one solid shape that runs close around the letters and fills the gaps between them, so the logo reads on black, on white and on any picture.',
     'Flat solid inks with crisp edges, like a screen print: two or three colors in all. No gradients, no glow, no bevel, no 3D, no blur.',
-    [d.genre?.length && `Genre: ${d.genre.join(', ')}`, d.tone && `Mood: ${bare(d.tone)}`].filter(Boolean).join('. '),
-    !design && d.logline && `The story, for ideas only, never written out: ${bare(d.logline)}`,
-    !design && d.coloring && `Colors taken from: ${bare(d.coloring)}`,
     designNotes(notes),
     strict && `The last attempt was misspelled. Write only these characters, in this order: ${[...title].map((c) => (c === ' ' ? '(space)' : c)).join(' ')}`,
     `Background: the lettering only, ${ISOLATE}.`,
