@@ -30,7 +30,7 @@ export default function Stage({ guide, plugs, light, mood, awake, onPlug }) {
 
   useEffect(() => {
     const s = S.current, el = root.current, svg = top.current, $ = (q) => svg.querySelector(q), $$ = (q) => [...svg.querySelectorAll(q)];
-    const ui = { pupils: $$('.wl-pupil'), mouth: $('.wl-mouth'), balls: [...el.querySelectorAll('.wl-ball')], bits: $('.wl-bits'), ...Object.fromEntries(IDS.map((id) => [id, { g: $(`.wl-plug.${id}`), c: $$(`.wl-cable.${id} path`) }])) };
+    const ui = { pupils: $$('.wl-pupil'), mouth: $('.wl-mouth'), balls: [...el.querySelectorAll('.wl-ball')], bits: $('.wl-bits'), ...Object.fromEntries(IDS.map((id) => [id, { g: $(`.wl-plug.is-${id}`), c: $$(`.wl-cable.is-${id} path`) }])) };
     const point = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
     // Sparks, stars and scraps of paper.
     const burst = (x, y, n, colors, force = 9) => { if (quiet) return; for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = force * (0.35 + Math.random()); const c = document.createElementNS('http://www.w3.org/2000/svg', 'path'); c.setAttribute('d', 'M0-13L3-3 13 0 3 3 0 13-3 3-13 0-3-3z'); c.setAttribute('fill', colors[i % colors.length]); ui.bits.append(c); s.bits.push({ c, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - force * 0.4, r: 0, life: 1, k: 0.6 + Math.random() }); } };
@@ -115,7 +115,7 @@ export default function Stage({ guide, plugs, light, mood, awake, onPlug }) {
     </svg>
     <div className="wl-dark" />
     <svg ref={top} className="wl-live" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMax slice">
-      {IDS.map((id) => <g key={id} className={`wl-cable ${id} ${plugs[id]}`}><path /><path /></g>)}
+      {IDS.map((id) => <g key={id} className={`wl-cable is-${id} is-${plugs[id]}`}><path /><path /></g>)}
       <g className="wl-arm left"><path d="M956 480C900 500 884 450 880 420" /><g transform="translate(878 380)"><g className="wl-hand"><Glove /></g></g></g>
       <g className="wl-arm right"><path d="M1404 480C1460 500 1476 450 1480 420" /><g transform="translate(1482 380)"><g className="wl-hand"><Glove flip><g transform="translate(-88 -112) scale(2.6) rotate(-18 32 32)"><path d={STROKE} fill="#ffd23f" stroke="#171a1b" strokeWidth="2" strokeLinejoin="round" /></g></Glove></g></g></g>
       <rect className="wl-screen" x="982" y="322" width="396" height="258" rx="16" />
@@ -123,8 +123,8 @@ export default function Stage({ guide, plugs, light, mood, awake, onPlug }) {
         {[-68, 68].map((x) => <g key={x} transform={`translate(${x} 0)`}><g className="wl-eye"><ellipse rx="31" ry="43" fill="#fff" /><g className="wl-pupil"><ellipse rx="14" ry="19" fill="#171a1b" /><circle cx="5" cy="-8" r="5" fill="#fff" /></g></g><path className={`wl-brow ${x < 0 ? 'l' : 'r'}`} d="M-28-58q28-14 56 0" /></g>)}
         <g transform="translate(0 72)"><path className="wl-mouth" /></g></g>
       <g className="wl-ideas" aria-hidden="true">{['!', '?', '★', '♥', '!?', '♪'].map((c, i) => <text key={i} x={1020 + i * 62} y="286" style={{ '--i': i }}>{c}</text>)}</g>
-      {IDS.map((id) => { const [x, y] = SOCKET[id]; return <g key={id} className={`wl-ring ${id} ${plugs[id]}`}><rect x={x - 74} y={y - 64} width="148" height="122" rx="22" /><path d={`M${x} ${y - 132}v34m-15-14l15 15 15-15`} /></g>; })}
-      {IDS.map((id) => <g key={id} className={`wl-plug ${id} ${plugs[id]}`} data-grab={id}>
+      {IDS.map((id) => { const [x, y] = SOCKET[id]; return <g key={id} className={`wl-ring is-${id} is-${plugs[id]}`}><rect x={x - 74} y={y - 64} width="148" height="122" rx="22" /><path d={`M${x} ${y - 132}v34m-15-14l15 15 15-15`} /></g>; })}
+      {IDS.map((id) => <g key={id} className={`wl-plug is-${id} is-${plugs[id]}`} data-grab={id}>
         <g stroke="#171a1b" strokeWidth="6" strokeLinejoin="round"><path className="wl-prong" d="M-24 52v42h12V52M12 52v42h12V52" fill="#cdd2d2" /><rect x="-12" y="-66" width="24" height="26" rx="6" fill="#566061" /><rect x="-44" y="-44" width="88" height="100" rx="24" className="wl-body" /></g><g className="wl-icon" transform="translate(0 5)">{ICON[id]}</g></g>)}
       <g className="wl-bits" />
     </svg>

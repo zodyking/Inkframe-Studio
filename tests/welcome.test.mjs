@@ -48,3 +48,20 @@ test('OpenRouter connects with a yes in the browser', async () => {
     Secrets.set('key:openrouter', 'sk-new'); await check();
   } finally { or.close(); }
 });
+
+test('a ChatGPT sign-in sealed for a vault that is gone makes way for a new one', async () => {
+  const { settle } = await import('../server/ai/chatgpt.mjs'), { seal } = await import('../server/db.mjs');
+  const { createChatGPT } = await import('../server/vendor/chatgpt-devkit/index.js');
+  const { mkdirSync, readFileSync, writeFileSync } = await import('node:fs'), dir = join(process.env.INKFRAME_STATE, 'account'); mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const file = join(dir, 'chatgpt-auth.json'), aside = join(dir, 'chatgpt-auth.other-vault.json');
+  const put = (f, bytes) => writeFileSync(f, JSON.stringify({ version: 3, provider: 'inkframe-aes-v1', ciphertext: Buffer.from(bytes).toString('base64') }), { mode: 0o600 });
+  const lost = Buffer.alloc(80, 7), mine = seal('{"version":2,"profiles":[],"pendingRegistrations":[]}');
+  settle(dir); put(file, mine); settle(dir); assert.ok(!existsSync(aside), 'a sign-in that opens stays');
+  put(file, lost); settle(dir); assert.ok(!existsSync(file)); assert.ok(existsSync(aside), 'kept, not deleted');
+  // The old vault is back: so is its sign-in.
+  put(aside, mine); put(file, lost); settle(dir); assert.equal(JSON.parse(readFileSync(file)).ciphertext, Buffer.from(mine).toString('base64')); assert.equal(JSON.parse(readFileSync(aside)).ciphertext, lost.toString('base64'));
+  // What the person met: the DevKit refuses an unreadable file until it is out of the way.
+  const { unseal } = await import('../server/db.mjs');
+  const kit = () => createChatGPT({ appId: 'inkframe-studio', appName: 'Test', redirectPort: 0, storageDir: dir, credentialEncryption: { id: 'inkframe-aes-v1', isAvailable: () => true, encrypt: seal, decrypt: unseal }, openBrowser() {} });
+  put(file, lost); await assert.rejects(kit().signIn(), /could not be decrypted/); settle(dir); assert.equal((await kit().getSession()).status, 'disconnected');
+});
