@@ -16,7 +16,7 @@ import (
 func TestBrowser(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
+	windows.NewLazySystemDLL("ole32.dll").NewProc("CoInitializeEx").Call(0, 2)
 	class, _ := windows.UTF16PtrFromString("STATIC")
 	owner, _, e := createWindow.Call(8, uintptr(unsafe.Pointer(class)), 0, 0x90000000, 40, 40, 900, 640, 0, 0, 0, 0) // topmost, WS_POPUP | WS_VISIBLE
 	if owner == 0 {
