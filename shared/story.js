@@ -4,6 +4,7 @@
 import { plain } from './rich.js';
 import { worldBook } from './world.js';
 import { castOrder, isFiller, waiting, trackOf } from './casting.js';
+import { isGone, statusAt } from './life.js';
 
 const clip = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
 const word = (e) => (e.type === 'chapter' ? 'Chapter' : 'Episode');
@@ -76,7 +77,8 @@ export function castFor(e, g, extra = '') {
   const text = [e.data.synopsis, ...(e.data.moments || []), e.data.hook, ...(e.data.script?.scenes || []).flatMap((s) => [s.summary, ...(s.beats || []).filter((b) => b.kind === 'action').map((b) => b.text)]), extra].filter(Boolean).join('\n');
   for (const c of chars) { const first = c.name.trim().split(/\s+/)[0]; if (has(text, c.name.trim()) || (first.length > 2 && has(text, first))) ids.add(c.id); }
   const point = { track: trackOf(e.type), at: +e.data.number || Infinity };
-  if (!ids.size) for (const c of castOrder(chars.filter((x) => ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival'].includes(x.data.role) && !waiting(x, point))).slice(0, 4)) ids.add(c.id);
+  const all = Object.values(g);
+  if (!ids.size) for (const c of castOrder(chars.filter((x) => !isGone(statusAt(x, all, point, { before: true })) && ['Protagonist', 'Deuteragonist', 'Antagonist', 'Rival'].includes(x.data.role) && !waiting(x, point))).slice(0, 4)) ids.add(c.id);
   return [...ids].slice(0, 12);
 }
 
@@ -85,6 +87,7 @@ export function castFor(e, g, extra = '') {
 export function roster(g, skip = [], point) {
   const all = Object.values(g), off = new Set(skip);
   const line = (e, kind) => `${e.name}${kind ? ` (${kind})` : ''}${e.data.summary ? `: ${clip(e.data.summary, 110)}` : ''}`;
+  const role = (c) => { const now = point && statusAt(c, all, point, { before: true }); return [isFiller(c) ? `${c.data.role}, small parts only` : c.data.role, now && now !== 'Alive' && now.toLowerCase()].filter(Boolean).join(', '); };
   const chars = castOrder(all.filter((x) => x.type === 'character' && !off.has(x.id) && !waiting(x, point))).slice(0, 40), places = worldBook(g, { point });
-  return [chars.length && `${off.size ? 'OTHER CHARACTERS' : 'CHARACTERS'}:\n${chars.map((c) => line(c, isFiller(c) ? `${c.data.role}, small parts only` : c.data.role)).join('\n')}`, places].filter(Boolean).join('\n\n');
+  return [chars.length && `${off.size ? 'OTHER CHARACTERS' : 'CHARACTERS'}:\n${chars.map((c) => line(c, role(c))).join('\n')}`, places].filter(Boolean).join('\n\n');
 }
