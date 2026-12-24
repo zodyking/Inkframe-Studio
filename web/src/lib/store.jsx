@@ -24,7 +24,7 @@ export function StudioProvider({ children }) {
   const [assistant, setAssistant] = useState(() => localStorage.getItem('ink.assistant') === '1');
   const [settings, setSettings] = useState(null);
   const timers = useRef({}), pending = useRef({}), live = useRef({}), synced = useRef({}), saving = useRef({}), missed = useRef({});
-  const dirty = useRef(null), sending = useRef(false); // series edits not on the server yet
+  const dirty = useRef(null), sending = useRef(false), touched = useRef(new Set()); // series edits not on the server yet
   const renaming = useRef(Promise.resolve()), seriesNow = useRef(null);
   live.current = ents; seriesNow.current = series;
 
@@ -136,12 +136,13 @@ export function StudioProvider({ children }) {
   }, [route.sid, load]);
   const again = useRef(); again.current = () => refresh().catch(() => {});
   const flushSeries = useCallback(async () => {
-    const n = dirty.current; if (!n) return;
-    dirty.current = null; sending.current = true;
-    try { await api.put(`/series/${n.id}`, { name: n.name, data: n.data }); } catch (e) { toast(e.message, 'error'); } finally { sending.current = false; }
+    const n = dirty.current, keys = [...touched.current]; if (!n) return;
+    dirty.current = null; sending.current = true; touched.current = new Set();
+    // Only what changed here is sent: tasks write to the series at the same time.
+    try { await api.put(`/series/${n.id}`, { ...(keys.includes('/name') ? { name: n.name } : {}), data: Object.fromEntries(keys.filter((k) => k !== '/name').map((k) => [k, n.data[k]])), keys: keys.filter((k) => k !== '/name') }); } catch (e) { toast(e.message, 'error'); } finally { sending.current = false; }
   }, [toast]);
   const saveSeries = useCallback((patch) => {
-    setSeries((s) => { if (s?.id !== route.sid) return s; const p = typeof patch === 'function' ? patch(s) : patch, n = { ...s, ...p, data: { ...s.data, ...(p.data || {}) } }; dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
+    setSeries((s) => { if (s?.id !== route.sid) return s; const p = typeof patch === 'function' ? patch(s) : patch, n = { ...s, ...p, data: { ...s.data, ...(p.data || {}) } }; for (const k of [...Object.keys(p.data || {}), ...('name' in p ? ['/name'] : [])]) touched.current.add(k); dirty.current = n; clearTimeout(timers.current.__s); timers.current.__s = setTimeout(flushSeries, 450); return n; });
   }, [flushSeries, route.sid]);
   // Resolves once everything typed is on the server, so AI work starts from what is on screen.
   const settle = useCallback(async (id) => {

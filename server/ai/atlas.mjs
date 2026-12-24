@@ -8,7 +8,7 @@ import { mentionContext } from '../../shared/mentions.js';
 import { chat, safeJSON } from './providers.mjs';
 import { eyes } from './takes.mjs';
 import { fitDrafts, generateFor } from './media.mjs';
-import { normalizeRead } from './worldplan.mjs';
+import { normalizeRead } from '../../shared/worldplan.js';
 
 const json = (r) => safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, '')) || {};
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e]));

@@ -46,3 +46,6 @@ export function normalizeRead(raw, box) {
   for (const r of [...regions, ...places]) r.parent = r.parent.toLowerCase() === r.name.toLowerCase() ? '' : names.get(r.parent.toLowerCase()) || r.parent;
   return { regions, places, water: (Array.isArray(raw?.water) ? raw.water : []).map(spot).filter(Boolean).slice(0, 12) };
 }
+
+// The map settings a model may choose from, as shown to it.
+export const WORLD_KINDS = `{"shape":"${SHAPES.join('|')}","climate":"${CLIMATES.join('|')}","style":"${STYLES.join('|')}","sea":0.35-0.66 (higher = more ocean),"rough":0-1,"coast":0-1,"relief":0-1,"scale":0-1}`;
