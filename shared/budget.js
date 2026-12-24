@@ -9,11 +9,12 @@ export const TIERS = {
 };
 
 // e.data.plan: { tier, model, sound, speech, grid, limit, thrift }  thrift: plan shots the way TV anime saves drawings
+// block: stage new scenes as code before drawing them. guide: clips of coded scenes follow their motion film
 // check: look at every finished picture and clip. reshoot: buy a new clip when one comes out broken
 export function planOf(e) {
   const p = e?.data?.plan || {}, anime = mediumOf(e) === 'anime';
   const tier = TIERS[p.tier] ? p.tier : 'standard';
-  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, speech: anime && p.sound !== false && p.speech !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0), thrift: p.thrift !== false, check: p.check !== false, reshoot: p.reshoot === true };
+  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, speech: anime && p.sound !== false && p.speech !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0), thrift: p.thrift !== false, check: p.check !== false, reshoot: p.reshoot === true, guide: p.guide !== false, block: p.block !== false };
 }
 
 // USD per second: [without sound, with sound]
@@ -32,6 +33,7 @@ const VIDEO = {
   'google/veo-3.1': { '720p': [0.2, 0.4], '1080p': [0.2, 0.4] },
   'google/veo-3.1-fast': { '720p': [0.08, 0.1], '1080p': [0.1, 0.12] },
   'google/veo-3.1-lite': { '720p': [0.03, 0.05], '1080p': [0.05, 0.08] },
+  'google/gemini-omni-1.2-flash': { '720p': [0.0695, 0.0695], '1080p': [0.1043, 0.1043] },
   'runway/gen-4.5': { '720p': [0.12, 0.12] },
 };
 // USD per standard (1K) image.
@@ -102,5 +104,10 @@ export function pickClipModel(tier, models) {
   }
   return null;
 }
+
+// Models that take a video as a guide straight from this PC; the others only fetch one from a public address.
+const FOLLOWS = /^google\/gemini-omni-[\d.]+-flash$/;
+export const follows = (m) => FOLLOWS.test(m?.id || '') || !!m?.follows;
+export const pickGuided = (models) => (models || []).filter(follows).sort((a, b) => (b.created || 0) - (a.created || 0) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))[0] || null;
 
 export const usd = (n) => (n == null ? '' : n > 0 && n < 0.01 ? 'under 1¢' : n < 100 ? `$${n.toFixed(2)}` : `$${Math.round(n)}`);

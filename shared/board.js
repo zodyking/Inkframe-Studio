@@ -58,6 +58,8 @@ export function keepBoard(before, after) {
     if (!taken.has(from.id)) { taken.add(from.id); next.id = from.id || next.id; }
     // The set is still right while the place, time and light are.
     if (from.plate && !next.plate && setKey(from) === setKey(next)) next.plate = from.plate;
+    // The code of a scene goes with its shots; new ones are framed by it until their camera is set.
+    if (from.blocking && !next.blocking && next.id === from.id && from.location === next.location) next.blocking = from.blocking;
     if (from.sun !== undefined && next.sun === undefined) next.sun = from.sun;
     return next;
   };

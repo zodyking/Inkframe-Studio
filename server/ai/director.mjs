@@ -3,18 +3,20 @@ import { Entities, Series, Assets, uid } from '../db.mjs';
 import { formatOf } from '../../shared/schema.js';
 import { planJobs, frames, mediumOf, timeline, clipLines } from '../../shared/director.js';
 import { planOf, pickSeconds, usd } from '../../shared/budget.js';
-import { gridGroups, motionPrompt } from '../../shared/shots.js';
+import { gridGroups, labelledRefs, motionPrompt } from '../../shared/shots.js';
 import { chat, safeJSON, video, sound } from './providers.mjs';
 import { speak } from './voicebox.mjs';
 import { narrator } from './voiceuse.mjs';
 import { writeVoices } from './voices.mjs';
 import { extraLabel } from '../../shared/filler.js';
-import { picturePlan, clipPlan, clipSeconds, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
+import { picturePlan, clipPlan, clipSeconds, clipOf, imageTaskOf, aspectOf, learn, clipKey, keepEngine, spend, spentOn, soundPrice } from './costs.mjs';
 import { mentionContext } from '../../shared/mentions.js';
-import { generateFor, generateGrid, drawPlate, attach, framePath } from './media.mjs';
+import { generateFor, generateGrid, drawPlate, attach, framePath, refData } from './media.mjs';
+import { blockAll, toBlock } from './blocking.mjs';
 import { look, settleTake, peopled } from './takes.mjs';
 import { flagged, remedy, addReel } from '../../shared/takes.js';
-import { settle, linkedNext, clipSig, pictureSig, pointOf } from '../../shared/continuity.js';
+import { film } from './film.mjs';
+import { settle, tall, linkedNext, clipSig, pictureSig, pointOf } from '../../shared/continuity.js';
 
 const names = (sid) => Object.fromEntries(Entities.all(sid).map((e) => [e.id, e.name]));
 
@@ -45,7 +47,7 @@ async function lanes(list, n, fn) {
 // Produce every unfinished job (or only the given ids): stills, then clips, with voices and sound alongside.
 // Stops before the chapter or episode goes over its spending limit.
 export async function run(sid, { id, only, emit, signal }) {
-  const e = Entities.get(id);
+  let e = Entities.get(id);
   if (!e || !['chapter', 'episode'].includes(e.type)) throw new Error('Open a chapter or episode');
   const plan = planOf(e);
   // Drawing some shots of a scene draws its set first, asked for or not.
@@ -85,6 +87,14 @@ export async function run(sid, { id, only, emit, signal }) {
 
   const of = (...kinds) => todo.filter((j) => kinds.includes(j.kind));
   const picture = async () => {
+    // Scenes nobody has drawn yet are staged as code first, so every picture and clip of them agrees.
+    const ahead = toBlock(e, new Set(of('image').map((j) => j.frameId)));
+    if (ahead.length && !(plan.limit && spentOn(id) >= plan.limit)) {
+      emit({ type: 'note', note: 'Staging scenes' });
+      await blockAll(sid, { id, keys: ahead.map((s) => s.key) }, { signal, spent: (cost) => spend(id, cost), step: (p) => p.done && emit({ type: 'note', note: `Staging scenes, ${p.done} of ${ahead.length}` }) });
+      emit({ type: 'note', note: 'Pictures' });
+      if (signal?.aborted) return; e = Entities.get(id);
+    }
     const sets = of('set');
     if (sets.length) { const pic = await picturePlan(e); 
       // Every shot of the scene leans on its set, so a failed one is tried again before they are drawn.
@@ -128,7 +138,7 @@ export async function run(sid, { id, only, emit, signal }) {
     if (!clips.length || stop) return repeat();
     const c = await clipPlan(e), at = Object.fromEntries(frames(e).map((x) => [x.path, x.f]));
     if (c?.speaks) await describeVoices(sid, e, clips.map((j) => at[j.path]), signal);
-    const price = (j) => (c?.rate == null ? null : c.rate * pickSeconds(clipSeconds(e, at[j.path], c).want, c.durations));
+    const price = (j) => { const x = clipOf(e, at[j.path], c); return x?.rate == null ? null : x.rate * pickSeconds(clipSeconds(e, at[j.path], x).want, x.durations); };
     const filmed = async (j, each) => {
       const where = { id, frame: j.path, frameId: j.frameId }, make = () => makeClip(sid, where, signal, 'videoBulk'), r = await make();
       const v = await settleTake(sid, where, 'video', { signal, lines: r.lines, again: plan.reshoot && room(each) ? make : null });
@@ -185,20 +195,37 @@ export async function makeClip(sid, { id, frame, frameId }, signal, task = 'vide
   const e = Entities.get(id), f = framePath(e, frame, frameId);
   if (!f) throw new Error('That shot was deleted');
   if (!f.image) throw new Error('Needs a still first');
-  const c = await clipPlan(e, task), still = Assets.get(f.image);
+  const plan = await clipPlan(e, task), still = Assets.get(f.image);
   const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
-  const { lines, want } = clipSeconds(e, f, c);
-  const scene = e.data.scenes?.find((s) => s.shots?.includes(f)), whole = settle(e, scene, f);
-  // A shot that runs into the next one ends on the next one's opening picture, so the join doesn't show.
-  const next = c?.ends && linkedNext(scene, f), last = next?.image && next.image !== f.image ? Assets.get(next.image) : null;
-  const prompt = motionPrompt(g, { frame: whole, sound: c?.sound, lines, model: c?.model, ends: !!last, point: pointOf(e) }) + (f.filmed === clipSig(e, scene, f) && flagged(f, 'video') ? `.\n${remedy(flagged(f, 'video'))}` : ''), made = clipSig(e, scene, f);
-  const r = await video({ task, provider: c?.provider, model: c?.model, resolution: c?.res, sound: c?.sound, prompt, duration: want, image: still ? { mime: still.mime, b64: Assets.b64(still.id) } : null, last: last ? { mime: last.mime, b64: Assets.b64(last.id) } : null, signal });
+  const scene = e.data.scenes?.find((s) => s.shots?.includes(f)), whole = settle(e, scene, f), made = clipSig(e, scene, f);
+  const again = f.filmed === made && flagged(f, 'video') ? `.\n${remedy(flagged(f, 'video'))}` : '', opening = still ? { mime: still.mime, b64: Assets.b64(still.id) } : null;
+  const shoot = async (c) => {
+    const { lines, want } = clipSeconds(e, f, c), common = { task, provider: c?.provider, model: c?.model, resolution: c?.res, sound: c?.sound, duration: want, signal };
+    if (c?.film) {
+      // The model is shown the scene moving, how it is drawn, and everybody's design.
+      const seconds = pickSeconds(want, c.durations), guide = await film(filmJob(whole, g, seconds), signal);
+      const cast = refData(labelledRefs(g, [whole], { point: pointOf(e) }).slice(0, 4));
+      return { c, lines, prompt: motionPrompt(g, { frame: whole, sound: c.sound, lines, model: c.model, film: true, point: pointOf(e) }) + again, ask: { ...common, guide: { mime: 'video/mp4', b64: guide.buf.toString('base64') }, refs: [opening, ...cast].filter(Boolean) } };
+    }
+    // A shot that runs into the next one ends on the next one's opening picture, so the join doesn't show.
+    const next = c?.ends && linkedNext(scene, f), last = next?.image && next.image !== f.image ? Assets.get(next.image) : null;
+    return { c, lines, last, prompt: motionPrompt(g, { frame: whole, sound: c?.sound, lines, model: c?.model, ends: !!last, point: pointOf(e) }) + again, ask: { ...common, image: opening, last: last ? { mime: last.mime, b64: Assets.b64(last.id) } : null } };
+  };
+  let x = await shoot(clipOf(e, f, plan)), r;
+  try { r = await video({ ...x.ask, prompt: x.prompt }); } catch (err) {
+    // A film this model would not take: the shot is made from its picture and words instead.
+    if (!x.c?.film || signal?.aborted || ![400, 404, 413, 415, 422].includes(err.status)) throw err;
+    x = await shoot({ ...plan, guided: null }); r = await video({ ...x.ask, prompt: x.prompt });
+  }
+  const { c, lines, last, prompt } = x;
   if (c) learn(clipKey(r.model, c.res, c.sound), r.seconds, r.cost);
   const a = Assets.add(sid, { kind: 'video', mime: r.mime, buf: r.buf, name: `${e.name} ${frame}`, meta: { model: r.model, prompt } });
   patchEntity(id, (d, cur) => { const x = framePath({ ...cur, data: d }, frame, f.id); if (!x) return; x.reels = addReel(x, { video: a.id, spoken: lines.length > 0, filmed: made }); x.video = a.id; delete x.seek; delete x.spoken; x.filmed = made; if (last) x.duration = r.seconds; if (lines.length) { x.spoken = a.id; x.duration = Math.max(+x.duration || 3, r.seconds); } });
-  if (e.type === 'episode') keepEngine(id, 'clip', c, r.model);
+  if (e.type === 'episode' && !c?.film) keepEngine(id, 'clip', c, r.model);
   return { ...a, cost: r.cost, lines };
 }
+// What the motion film of a shot shows. It runs on past the cut when the clip is sold longer than the shot.
+export const filmJob = (whole, g, seconds, more = {}) => ({ b: whole.staged.b, frames: whole.staged.frames, ids: [whole.staged.id], seconds, sun: whole.sun, heights: Object.fromEntries(Object.keys(whole.staged.b.people || {}).map((id) => [id, tall(g[id])])), ...more });
 // One picture or clip made by hand is looked at too, and only flagged: whether to try again is up to the user.
 export const looked = async (sid, b, kind, r, signal) => { const v = await look(sid, b, kind, { signal, lines: r.lines }); return { ...r, cost: (r.cost || 0) + (v?.cost || 0) }; };
 

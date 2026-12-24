@@ -2,8 +2,11 @@
 // It goes to the image model as a reference, so blocking and framing done by eye reach the picture.
 import { PNG } from 'pngjs';
 import { cameraAt, projector, seen, restAt } from '../../shared/stage.js';
+import { openStaged, stillOf } from '../../shared/blocking.js';
+import { drawView, FIGURES } from '../../shared/raster.js';
+import { figuresIn } from '../../shared/scenewords.js';
 
-const COLORS = [['orange', [236, 132, 36]], ['blue', [58, 112, 210]], ['green', [52, 160, 92]], ['purple', [142, 82, 190]], ['red', [205, 58, 58]], ['yellow', [226, 192, 44]]];
+const COLORS = FIGURES;
 export const figureColor = (i) => COLORS[i % COLORS.length][0];
 
 // Fill every pixel of the box that test() accepts.
@@ -24,6 +27,7 @@ function bar(png, a, b, ra, rb, color) {
 
 // f: a settled shot. people: from peopleIn. order: ids in the order colors are given out.
 export function drawGuide(f, people, { w = 960, h = 540, order = people.map((p) => p.id) } = {}) {
+  if (f.staged) return drawCoded(f, people, { w, h, order });
   const png = new PNG({ width: w, height: h }), at = projector(cameraAt(f, people, restAt(f)));
   const px = (q) => ({ x: w / 2 + q.x * h, y: h / 2 + q.y * h, d: q.d });
   fill(png, 0, 0, w, h, [226, 230, 233], () => true);
@@ -45,15 +49,26 @@ export function drawGuide(f, people, { w = 960, h = 540, order = people.map((p) 
   return png;
 }
 
-export function guideRef(f, people, name) {
+// A coded shot is drawn from its code: the real poses, the set and whatever they hold.
+export function drawCoded(f, people, { w, h, order }) {
+  const sc = openStaged(f.staged, people), id = f.staged.id, png = new PNG({ width: w, height: h });
+  drawView(sc, sc.look(id, stillOf(sc, id)), { w, h, sun: f.sun, order: order?.length ? [...new Set([...order, ...sc.ids])] : sc.ids, data: png.data });
+  return png;
+}
+const sizeFor = (aspect = '16:9', area = 520000) => { const [a, b] = String(aspect).split(':').map(Number), r = a && b ? a / b : 16 / 9, k = Math.sqrt(area / r); return { w: Math.round((k * r) / 2) * 2, h: Math.round(k / 2) * 2 }; };
+export function guideRef(f, people, name, aspect) {
+  if (f.staged) {
+    const who = figuresIn(f.staged, people, name), set = (f.staged.b.set || []).map((s) => s.name).filter((n) => !/^(box|wall|pillar|platform|ball) \d+$/.test(n)).slice(0, 8);
+    return { mime: 'image/png', b64: PNG.sync.write(drawCoded(f, people, sizeFor(aspect))).toString('base64'), note: `the exact 3D layout of this picture${who.length ? `: ${who.map((p) => `the ${p.color} figure is ${p.name}`).join(', ')}` : ''}${set.length ? `. The grey shapes stand for ${set.join(', ')}` : ''}. Copy its composition precisely: the camera height, perspective and lens, every figure's place, size, pose and facing, what they hold, and where the walls and objects are. It is only a blocking model: never copy its flat colors, plain bodies, grey shapes or floor grid` };
+  }
   const png = drawGuide(f, people);
   return { mime: 'image/png', b64: PNG.sync.write(png).toString('base64'), note: note(people, name, 'this shot') };
 }
 const note = (people, name, what) => `a layout sketch of ${what}${people.length ? `: ${people.map((p, i) => `the ${figureColor(i)} figure is ${name(p.id)}`).join(', ')}` : ''}. Match the camera height, the tilt of the horizon, and each figure's place, size and direction in the frame. It is only a diagram: never copy its flat colors, grid or blank background, and pose the bodies naturally for the action`;
 
 // One sketch for four shots that share a drawing. list: settled shots or undefined for a spare cell.
-export function gridGuideRef(list, peopleOf, name) {
-  const w = 640, h = 360, gap = 12, sheet = new PNG({ width: w * 2 + gap, height: h * 2 + gap });
+export function gridGuideRef(list, peopleOf, name, aspect) {
+  const { w, h } = sizeFor(aspect, 230400), gap = 12, sheet = new PNG({ width: w * 2 + gap, height: h * 2 + gap });
   sheet.data.fill(255);
   const all = [...new Map(list.filter(Boolean).flatMap(peopleOf).map((p) => [p.id, p])).values()], order = all.map((p) => p.id);
   for (let i = 0; i < 4; i++) PNG.bitblt(drawGuide(list[i] || {}, list[i] ? peopleOf(list[i]) : [], { w, h, order }), sheet, 0, 0, w, h, (i % 2) * (w + gap), (i >> 1) * (h + gap));

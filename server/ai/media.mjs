@@ -35,6 +35,7 @@ import { samplePrompt, withStyle, styleSig, addTake, SLOTS } from '../../shared/
 import { POWER_RULE } from '../../shared/showrunner.js';
 import { cutGrid } from './grid.mjs';
 import { guideRef, gridGuideRef } from './guide.mjs';
+import { stagedOf } from '../../shared/blocking.js';
 import { learn, imageKey, engineFor, keepEngine } from './costs.mjs';
 
 // Shots name only the story's own cast; anyone else is an anonymous extra.
@@ -73,17 +74,17 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
-  let prompt, refs = [], aspect = '1:1', transparent = false, sketch, look = 'anime';
+  let prompt, refs = [], aspect = '1:1', transparent = false, sketch, coded, look = 'anime';
   if (frame) {
     const f = framePath(e, frame, frameId); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
-    const scene = sceneOf(e, f), whole = settle(e, scene, f);
+    const scene = sceneOf(e, f), whole = settle(e, scene, f); coded = !!whole.staged;
     const fmt = formatOf(medium, e.data.format);
     prompt = shotPrompt(g, { series, e, scene, frame: f, color: !!fmt.color });
     refs = labelledRefs(g, [whole], medium === 'anime' && scene ? carried(e, scene, f) : { point: pointOf(e) });
-    if (guide && whole.placed) sketch = guideRef(whole, peopleIn(g, whole), (id) => g[id].name);
     if (medium === 'manga' && !fmt.color) look = 'manga';
     aspect = frameAspect(e, f);
+    if (guide && whole.placed) sketch = guideRef(whole, peopleIn(g, whole), (id) => speakerName(g, id), aspect);
   } else if (slot === 'Emblem') {
     ({ prompt, refs, aspect, transparent } = emblemJob(e, g, series, { brief, notes, strict }));
   } else if (e.type === 'character') {
@@ -108,7 +109,8 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
   if (notes && !['character', 'item', 'uniform'].includes(e.type)) prompt += `\n${designNotes(notes)}`;
   // An emblem is a flat mark, not a drawing in the series style.
   if (slot !== 'Emblem') ({ prompt, refs } = withStyle({ prompt, refs }, s, look));
-  if (sketch) refs.push(sketch);
+  // The layout of a coded picture goes first, so no model runs out of room for it.
+  if (sketch) refs[coded ? 'unshift' : 'push'](sketch);
   return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
 }
 
@@ -118,7 +120,7 @@ export async function generateFor(sid, args, signal, task) {
   const frameId = args.frame && (args.frameId || framePath(Entities.get(args.id), args.frame)?.id);
   const job = buildImageJob(sid, { ...args, guide: true });
   const e = Entities.get(args.id), anime = args.frame && e.type === 'episode';
-  const rt = anime ? await engineFor(e, 'image') : null, f0 = anime && framePath(e, args.frame, frameId), sig = anime && pictureSig(e, sceneOf(e, f0), f0);
+  const rt = anime ? await engineFor(e, 'image') : null, f0 = args.frame && framePath(e, args.frame, frameId), sig = f0 && (anime || stagedOf(e, f0)) && pictureSig(e, sceneOf(e, f0), f0);
   const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame, frameId), args.prompt, orderOf(Series.get(sid), e) === 'rtl') : args.prompt;
   // Drawn again because the last take was broken: say what to put right, unless the set-up has changed since.
   const fix = anime && f0.drawn === sig ? remedy(flagged(f0, 'image')) : '';
@@ -126,7 +128,7 @@ export async function generateFor(sid, args, signal, task) {
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
   learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
-  attach({ ...args, frameId, ...(anime ? { drawn: sig, by: r.model } : {}) }, asset.id);
+  attach({ ...args, frameId, ...(sig ? { drawn: sig, by: r.model } : {}) }, asset.id);
   if (anime) keepEngine(e.id, 'image', rt, r.model);
   return { ok: true, asset: asset.id, cost: r.cost };
 }
@@ -135,11 +137,11 @@ export async function generateFor(sid, args, signal, task) {
 export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   const g = graphOf(sid), e = g[id], series = Series.get(sid), medium = mediumOf(e);
   const raw = shots.map(({ path, frameId }) => framePath(e, path, frameId)), anime = medium === 'anime';
-  const list = raw.map((f) => settle(e, sceneOf(e, f), f)), sigs = anime ? raw.map((f) => pictureSig(e, sceneOf(e, f), f)) : [];
+  const list = raw.map((f) => settle(e, sceneOf(e, f), f)), sigs = raw.map((f) => (anime || stagedOf(e, f)) && pictureSig(e, sceneOf(e, f), f));
   const prompt = gridPrompt(g, { series, list, medium, color: !!formatOf(medium, e.data.format).color, point: pointOf(e), opens: (i) => animated(e, raw[i]) });
   const color = !!formatOf(medium, e.data.format).color;
   const { refs } = withStyle({ prompt: '', refs: labelledRefs(g, list, anime ? carried(e, sceneOf(e, raw[0]), raw[0]) : { point: pointOf(e) }) }, series.data, anime || color ? 'anime' : 'manga');
-  if (anime && list.some((f) => f.placed)) refs.push(gridGuideRef(list, (f) => peopleIn(g, f), (x) => g[x].name));
+  if (list.some((f) => f.placed)) refs[list.some((f) => f.staged) ? 'unshift' : 'push'](gridGuideRef(list, (f) => peopleIn(g, f), (x) => speakerName(g, x), aspect));
   const rt = anime ? await engineFor(e, 'image') : null;
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(refs), aspect, resolution: '2K', signal });
   learn(imageKey(r.model, '2K', r.quality), 1, r.cost);
@@ -147,7 +149,7 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   try { cells = cutGrid(r.images[0], aspect); } catch (err) { throw Object.assign(err, { code: 'grid', cost: r.cost }); }
   shots.forEach(({ path, frameId }, i) => {
     const asset = Assets.add(sid, { kind: 'image', mime: 'image/png', buf: cells[i], name: `${e.name} ${path}`, meta: { prompt, provider: r.provider, model: r.model, grid: i + 1, target: { id, frame: path } } });
-    attach({ id, frame: path, frameId, ...(anime ? { drawn: sigs[i], by: r.model } : {}) }, asset.id);
+    attach({ id, frame: path, frameId, ...(sigs[i] ? { drawn: sigs[i], by: r.model } : {}) }, asset.id);
   });
   if (anime) keepEngine(id, 'image', rt, r.model);
   return { ok: true, cost: r.cost };
@@ -436,7 +438,7 @@ async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
 }
 
 // Names instead of ids, no media, for compact prompts.
-const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt', 'bank', 'plate', 'drawn', 'filmed', 'by', 'marks', 'view', 'sun', 'check', 'reels', 'fine', 'seek'].includes(k) ? undefined : v)));
+const strip = (x) => JSON.parse(JSON.stringify(x, (k, v) => (['id', 'image', 'video', 'audio', 'takes', 'prompt', 'bank', 'plate', 'drawn', 'filmed', 'by', 'marks', 'view', 'sun', 'check', 'reels', 'fine', 'seek', 'blocking'].includes(k) ? undefined : v)));
 
 // The same for storyboards and shot lists, with people, places and clothes by the names writers answer with.
 const nameIn = (g) => (x) => (isExtra(x) ? `Extra: ${speakerName(g, x).toLowerCase()}` : g[x]?.name || x);
