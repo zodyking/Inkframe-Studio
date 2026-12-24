@@ -8,8 +8,8 @@ import { createWriteStream, existsSync, mkdirSync, openSync, closeSync, readFile
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { STATE, Assets, Usage } from '../db.mjs';
-import { MODELS } from '../../shared/narrator.js';
-import { ENGINES } from '../../shared/voices.js';
+import { MODELS, SAMPLES } from '../../shared/narrator.js';
+import { CARRIER, DESIGNER, ENGINES, LANGS, cleanVoice, codeOf, designPrompt, homeOf, hzOf, nativePrompt } from '../../shared/voices.js';
 import { pitchOf, readWav, semitones, writeWav } from '../../shared/wave.js';
 import { dress, tune } from '../../shared/sfx.js';
 import { inAccent } from './sounds.mjs';
@@ -293,7 +293,7 @@ export const speak = ({ text, direction = '', voice, signal, note }) => {
   if (signal?.aborted) throw fail('Cancelled');
   return next(async () => {
     if (signal?.aborted) throw fail('Cancelled');
-    const line = voice.accent && voice.lang === 'en' && voice.model === 'kokoro' ? inAccent(text, voice.accent) : text;
+    const line = voice.accent && voice.lang === 'en' && voice.model === 'kokoro' ? inAccent(text, voice.accent, voice.strength) : text;
     let sound = readWav(await generate(voice, line, direction, { signal, note }));
     if (voice.hz) { // tuned to the pitch that was asked for, as far as it still sounds like a person
       const mid = pitchOf(sound).mid, by = mid ? Math.max(-6, Math.min(7, semitones(mid, voice.hz))) : 0;
@@ -304,6 +304,19 @@ export const speak = ({ text, direction = '', voice, signal, note }) => {
     return { mime: 'audio/wav', buf, provider: 'voicebox', model: voice.model, cost: 0 };
   });
 };
+// One try at a voice made from its description: { take, ref, text }. ref is the recording its lines will be copied from,
+// text the words in it. With an accent from another language the voice first speaks that language, and take is that same
+// voice in English. save(sound, text) keeps a sound and returns its id.
+export async function audition({ traits, text, seed, save, signal, note = () => {} }) {
+  const t = cleanVoice({ src: 'design', traits }).traits, home = homeOf(t), lang = home ? home.lang : codeOf(t.lang), said = home ? SAMPLES[LANGS[lang]] : text;
+  const ask = (seed) => speak({ text: said, signal, note, voice: { model: DESIGNER, lang, prompt: home ? nativePrompt(t) : designPrompt(t), seed, pace: 1, fx: [], style: '' } });
+  const off = (r) => { const mid = pitchOf(readWav(r.buf)).mid; return mid ? Math.abs(semitones(mid, hzOf(t))) : 99; };
+  // The Designer sometimes misses the pitch by a mile. One more try, and the closer one counts.
+  let r = await ask(seed); if (off(r) > 4) { const two = await ask(seed + 1); if (off(two) < off(r)) r = two; }
+  const ref = save(r, said); if (!home) return { take: ref, ref, text: said };
+  const line = await speak({ text, signal, note, voice: { model: CARRIER, lang: 'en', samples: [{ asset: ref, text: said }], seed, pace: 1, fx: [], style: '' } });
+  return { take: save(line, text), ref, text: said };
+}
 // Writes down what is said in a recording.
 export const hear = ({ asset, lang, signal, note = () => {} }) => next(async () => {
   const a = Assets.get(asset); if (!a) throw fail('That recording is gone.');

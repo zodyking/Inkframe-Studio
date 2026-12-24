@@ -1,5 +1,5 @@
 // Sets up the real narrator from nothing and records a line with it. Downloads about 1 GB, so it is run by hand or
-// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|accents|native-<design|clone|clone17|chatter|actor>-<language>|languages|own|expressive|design|laughs|guide|pitches> [output folder]
+// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|accents|native-<design|clone|clone17|chatter|actor>-<language>|languages|own|expressive|design|laughs|audition-<accent>|guide|pitches> [output folder]
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,8 +44,14 @@ if (part === 'presets') {
 } else if (part === 'accents') {
   // Words spelled out in sounds have to reach the engine as sounds: heard as the same words, and not as American.
   const plain = S.cleanRequest({ model: 'kokoro', preset: 'kokoro:am_michael', lang: 'en' }), flat = await add('plain', plain);
-  for (const accent of ['British RP', 'Scottish', 'Irish', 'Australian', 'Southern American', 'Indian', 'French', 'German', 'Russian']) await add(accent, S.cleanRequest(S.quickRequest({ ...S.NEUTRAL, accent }, 'a')));
+  for (const accent of ['British RP', 'Scottish', 'Irish', 'Australian', 'Southern American', 'Indian', 'French', 'German', 'Russian', 'Japanese', 'Korean', 'Chinese', 'Italian']) await add(accent, S.cleanRequest(S.quickRequest({ ...S.NEUTRAL, accent }, 'a')));
   assert.notDeepEqual(await add('same-voice', { ...plain, accent: 'Scottish' }), flat, 'the accent changes the sound');
+} else if (part.startsWith('audition')) {
+  // The way the page makes a voice: one audition, then a new line in the chosen voice.
+  const accent = part.split('-')[1] || '', sid = Series.create('Live', {}).id, traits = { ...S.NEUTRAL, accent }, save = (r, said) => Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: said }).id;
+  const a = await V.audition({ traits, text, seed: 7, save }), first = pitchOf(readWav(Assets.bytes(a.take))).mid; log('audition', `${Math.round(first)} Hz, asked ${S.hzOf(traits)}`, a.text);
+  await add('chosen', S.request(S.cleanVoice({ id: 'x', src: 'own', samples: [{ asset: a.ref, text: a.text }], model: S.copierFor(traits), traits, was: {} })), other);
+  if (Math.abs(12 * Math.log2(all.at(-1).hz / first)) > 3) all.at(-1).ok = false; // still the same speaker
 } else if (part.startsWith('native')) {
   // Which way of making a voice gives a believable accent? One Japanese speaker of English, made every way there is, and
   // heard twice: as English (is every word there?) and with no language given (is it taken for a Japanese speaker?).
