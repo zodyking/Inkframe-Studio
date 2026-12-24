@@ -8,7 +8,7 @@ export const INSTANT = 'kokoro';
 export const VOICE_USES = {
   aloud: { label: 'Read aloud and guides', fixed: true },
   draft: { label: 'Voice Studio drafts', fixed: true },
-  take: { label: 'Voice Studio final voices' },
+  take: { label: 'Voice Studio takes' },
   line: { label: 'Narrator, single lines' },
   episode: { label: 'Narrator, whole episodes' },
   motion: { label: 'Narrator, motion comics' },

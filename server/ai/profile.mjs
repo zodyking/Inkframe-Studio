@@ -11,6 +11,8 @@ import { entityBlock } from '../../shared/compile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { draft, fitDraft } from './media.mjs';
 import { autoSheet, canDraw } from './sheets.mjs';
+import { rateCast } from './stats.mjs';
+import { unrated } from '../../shared/stats.js';
 
 // Abilities are left to the user: the Abilities tab writes them on request.
 const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['forms'], ['story', 'voice'], ['bonds']];
@@ -81,7 +83,7 @@ async function writeExtras(sid, id, about, signal) {
 
 // sheet: also draw the character sheet and split it into views, once the look and outfit are written.
 // Someone the AI places in a group with uniforms is left undressed and undrawn until the user picks (data.outfitAsk).
-export async function writeProfile(sid, { id, concept = '', sheet, batch }, { signal, step }) {
+export async function writeProfile(sid, { id, concept = '', sheet, batch, stats: rates = true }, { signal, step }) {
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
   const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
@@ -91,6 +93,8 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
     const all = Object.values(g0), early = all.some((x) => x.type === 'uniform') && (openParams(start, g0).some(isRankParam) || all.some((x) => x.type === 'faction' && x.data.ranks?.length));
     todo.splice(early ? +!!todo[0]?.includes('core') : todo.length, 0, 'extras');
   }
+  // Last, when there is a past, a rank and a role to judge from. stats: false when the caller rates a whole cast at once.
+  if (rates && unrated(start, g0).length) todo.push('stats');
   const about = [
     concept.trim() && `Concept: ${concept.trim()}`,
     start.data.likeness?.length && 'Based on the attached likeness photo',
@@ -137,10 +141,11 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
   let waited = false;
   for (const ids of todo) {
     waited ||= ids.includes('outfits') && waits();
-    const extras = ids === 'extras';
-    step({ current: extras ? 'extras' : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : ids.map((x) => secs[x].label).join(', ') });
+    const extras = ids === 'extras', stats = ids === 'stats';
+    step({ current: extras || stats ? ids : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : stats ? 'Stats' : ids.map((x) => secs[x].label).join(', ') });
     try {
       if (extras) { if (!(await writeExtras(sid, id, about, signal))) throw blank('The reply had no weapons or tools.'); }
+      else if (stats) await rateCast(sid, { ids: [id] }, { signal });
       else {
         const blanks = () => { const g = graphOf(sid); return blanksIn(g[id] || { data: {} }, ids, g); };
         const got = await write(ids, blanks());
@@ -158,7 +163,7 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
       failed++; last = err; if (err.blank && (ids === 'extras' || ids[0] === 'forms')) skipped++;
     }
     step({ current: '', done: ++done, failed });
-    if (ids !== 'extras' && ids.includes('look')) startArt();
+    if (Array.isArray(ids) && ids.includes('look')) startArt();
   }
   if (waits()) {
     const e = Entities.get(id);

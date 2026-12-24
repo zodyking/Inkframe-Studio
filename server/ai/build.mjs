@@ -15,6 +15,7 @@ import { draft, drawSample, generateFor, pool } from './media.mjs';
 import { writePlaces } from './atlas.mjs';
 import { drawEmblem } from './emblems.mjs';
 import { writeProfile } from './profile.mjs';
+import { rateCast, setUpStats } from './stats.mjs';
 import { writeStory } from './story.mjs';
 import { makeEpisode } from './episode.mjs';
 import * as director from './director.mjs';
@@ -126,8 +127,10 @@ export async function build(sid, _, { signal, step }) {
       keep('codex', ids);
       const list = Object.values(ids).map(got).filter(Boolean);
       const wants = (e) => pictures && (e.type === 'faction' ? !e.data.crest?.length : ['power', 'item', 'creature'].includes(e.type) && !e.data.images?.length);
-      count(list.length * 2);
+      count(list.length * 2 + 1);
       await each(list, 3, (e) => e.name, (e) => fill(e.id));
+      // What decides a fight here, read from the world and powers just written.
+      await each(['Stats'], 1, (x) => x, () => setUpStats(sid, { signal }));
       await each(list, 3, (e) => e.name, async (e) => { const now = got(e.id); if (now && wants(now)) await (now.type === 'faction' ? drawEmblem(sid, { id: e.id }, signal) : generateFor(sid, { id: e.id }, signal)); });
     },
 
@@ -151,16 +154,18 @@ export async function build(sid, _, { signal, step }) {
     async cast() {
       await consult('cast', 'the full profiles of the cast: who they are, their pasts and what ties them together');
       const ready = { ...made().ready }, list = Object.values(made().cast).map(got).filter((e) => e && !ready[e.id]);
-      count(list.length);
+      count(list.length + 1);
       // The leads come first, so the others are written around them.
       const [first, rest] = [list.filter((e) => e.data.role === 'Protagonist'), list.filter((e) => e.data.role !== 'Protagonist')];
       const write = async (e) => {
-        const r = await writeProfile(sid, { id: e.id, concept: [e.data.concept, spec()].filter(Boolean).join('. '), sheet: pictures && !hasArt(e) }, { signal, step: (p) => p.note && step({ note: `${e.name}: ${p.note}` }) });
+        const r = await writeProfile(sid, { id: e.id, concept: [e.data.concept, spec()].filter(Boolean).join('. '), sheet: pictures && !hasArt(e), stats: false }, { signal, step: (p) => p.note && step({ note: `${e.name}: ${p.note}` }) });
         stop(); sheets.uncut.push(...(r.uncut || [])); Object.assign(sheets.problems, r.problems);
         if (r.failed > (r.skipped || 0)) throw new Error(r.error || `${e.name} is unfinished`);
         put((b) => { b.made.ready = { ...b.made.ready, [e.id]: true }; });
       };
       await each(first, 2, (e) => e.name, write); await each(rest, 3, (e) => e.name, write);
+      // Everyone in one go, so the numbers are right against each other.
+      await each(['Stats'], 1, (x) => x, () => rateCast(sid, { ids: Object.values(made().cast) }, { signal }));
       // Gear the profiles came up with is drawn too, so nobody holds something nobody has seen.
       if (pictures) { const bare = all(sid).filter((e) => e.type === 'item' && !e.data.images?.length); step({ total: total += bare.length }); await each(bare, 3, (e) => e.name, (e) => generateFor(sid, { id: e.id }, signal)); }
     },

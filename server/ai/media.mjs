@@ -20,6 +20,7 @@ import { mentionContext } from '../../shared/mentions.js';
 import { labelledRefs, gridPrompt } from '../../shared/shots.js';
 import { EXPAND_RULE, keepWritten, stampOf } from '../../shared/expand.js';
 import { readLife } from './life.mjs';
+import { draftStats } from './stats.mjs';
 import { castBook, standing, CASTING_RULE } from '../../shared/casting.js';
 import { FILLER_RULE, readExtra, isExtra, speakerName } from '../../shared/filler.js';
 import { bible as bibleOf, storyContext, castFor, roster, planText, STORY_RULE } from '../../shared/story.js';
@@ -212,6 +213,8 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   const units = Object.values(g).filter((x) => x.type === e.type), who = ['chapter', 'episode'].includes(e.type) ? castFor(e, g, instruction) : [];
   // The timeline is read out of the story, never made up.
   if (kind === 'section' && section === 'life') return readLife(sid, e, { instruction, signal });
+  // Stats are judged against the rest of the cast.
+  if (kind === 'section' && section === 'stats') return draftStats(sid, e, { instruction, signal });
   let system, user, task = 'write', sec, shown = [], seen = false, rt, thrift = false, stock = [];
   const asked = !!instruction.trim(), one = only?.length === 1 && !isEmpty(e.data[only[0]]);
   // What is on the record now, so the app can tell later whether the user changed it meanwhile.

@@ -12,6 +12,7 @@ import { placeArt } from './world.js';
 import { extraLines, extraLabel } from './filler.js';
 import { styleWords } from './style.js';
 import { lifeText, statusAt, storyOf } from './life.js';
+import { growthOf, statGuide, statText } from './stats.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -37,6 +38,8 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
       if (want(f)) for (const x of storyOf(e, who, point).filter((x) => x.event)) { const at = [x.at.manga && `chapter ${x.at.manga}`, x.at.anime && `episode ${x.at.anime}`].filter(Boolean).join(', '); out.push(['Life event', `${at ? `${at}: ` : ''}${lifeText(x, g)}`]); }
       continue;
     }
+    if (who && f.k === 'stats') { const s = want(f) && statText(e, g, point); if (s) out.push(['Stats', s]); continue; }
+    if (who && f.k === 'growth') { if (focus === 'all') for (const x of growthOf(e, g)) out.push(['Stats grow', [[x.unlock?.manga && `chapter ${x.unlock.manga}`, x.unlock?.anime && `episode ${x.unlock.anime}`].filter(Boolean).join(', '), x.detail].filter(Boolean).join(': ')]); continue; }
     if (!want(f) || isEmpty(d[f.k]) || f.t === 'images' || f.k === 'unlock') continue;
     if (f.t === 'list') {
       let items = (d[f.k] || []).filter((x) => revealed(x.unlock, point));
@@ -113,6 +116,7 @@ export function sceneContext(g, { series, cast = [], loc, focus = 'story', point
   if (focus !== 'visual') {
     const rel = bondLines([...present], g, point);
     if (rel.length) parts.push(`## Relationships\n${rel.join('\n')}`);
+    if (focus === 'story' && series) parts.push(statGuide(cast.map((c) => g[c.id]).filter(Boolean), g, point));
   }
   if (loc && g[loc]) {
     const [here, ...up] = locationChain(loc, g);

@@ -5,11 +5,12 @@ import { normalizeParam } from './params.js';
 import { assignParts } from './palette.js';
 import { RELATION_KINDS, normalizeRelations } from './relations.js';
 import { EVENTS, STATUSES, eventOf } from './life.js';
+import { cleanStats } from './stats.js';
 
 // One schema drives the editor, the wiki view, AI tools and the context compiler.
 // Field: { k, label, t, opts?, ref?, of?, visual?, voice?, story?, manual? } (manual: AI writers leave it to the user)
 // edit: a label for the editor only.
-// t: text | long | num | select | tags | ref | refs | colors | list | images | unlock
+// t: text | long | num | select | tags | ref | refs | colors | list | images | unlock | stats
 // parts (on colors): each color belongs to a body part, see palette.js.
 // Tags on a field say which AI tasks it matters to: visual (art), voice (speech), story (writing).
 
@@ -126,6 +127,11 @@ export const TYPES = {
           { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Description', t: 'long' },
           { k: 'colors', label: 'Colors', t: 'colors' }, { k: 'image', label: 'Image', t: 'images' }, unlock ] },
         { k: 'wearStyle', label: 'Uniform worn', t: 'text', manual: 1 }, // personal touch on any uniform; data.dress holds the default clothes
+      ] },
+      { id: 'stats', label: 'Stats', fields: [ // which stats there are is up to the series, see stats.js
+        { k: 'stats', label: 'Stats', t: 'stats', story: 1, manual: 1 },
+        { k: 'growth', label: 'Growth', t: 'list', manual: 1, of: [ // new values from a chapter or episode on
+          { k: 'detail', label: 'What changed', t: 'text' }, { k: 'stats', label: 'Stats', t: 'stats' }, { k: 'unlock', label: 'From', t: 'unlock' } ] },
       ] },
       { id: 'abilities', label: 'Abilities', fields: [
         { k: 'abilities', label: 'Abilities', t: 'list', story: 1, of: [
@@ -456,6 +462,7 @@ function coerce(f, v) {
       return c && typeof c === 'object' ? colorOf({ ...c, name: str(c.name) }) : null;
     }).filter(Boolean);
     case 'images': return arr(v).filter((x) => x && typeof x === 'object');
+    case 'stats': return cleanStats(v);
     case 'unlock': return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined;
     case 'list': {
       const first = f.of.find((s) => s.t === 'text' || s.t === 'long' || s.t === 'ref')?.k;

@@ -19,16 +19,16 @@ const server = createServer(async (q, r) => {
   const chunks = []; for await (const c of q) chunks.push(c);
   const raw = Buffer.concat(chunks), body = /json/.test(q.headers['content-type'] || '') ? JSON.parse(raw) : raw, send = (x, s = 200) => { r.writeHead(s, { 'content-type': 'application/json' }); r.end(JSON.stringify(x)); };
   if (q.url === '/health') return send({ status: 'healthy' });
-  if (q.url === '/models/status') return send({ models: ['kokoro', 'qwen-tts-0.6B', 'qwen-custom-voice-1.7B', 'qwen-voice-design-1.7B'].map((m) => ({ model_name: m, downloaded: have.has(m), downloading: false })) });
+  if (q.url === '/models/status') return send({ models: ['kokoro', 'qwen-tts-0.6B', 'qwen-custom-voice-1.7B', 'qwen-voice-design-1.7B', 'chatterbox-tts'].map((m) => ({ model_name: m, downloaded: have.has(m), downloading: false })) });
   if (q.url === '/models/download') { seen.downloads.push(body.model_name); if (flaky) { flaky--; broken = 'Connection error'; } else if (/^Conn/.test(broken)) broken = ''; if (!broken) have.add(body.model_name); return send({}); }
   if (q.url === '/models/download/cancel') return send({});
   if (q.url === '/tasks/active') return send({ downloads: broken ? [{ model_name: seen.downloads.at(-1), status: 'error', error: broken }] : [] });
   if (q.url === '/profiles' && q.method === 'GET') return send(seen.profiles.filter((p) => !p.gone));
   if (q.url === '/profiles') { const p = { id: `p${seen.profiles.length}`, sample_count: 0, ...body }; seen.profiles.push(p); return send(p); }
   if (/^\/profiles\/p\d+$/.test(q.url) && q.method === 'DELETE') { seen.profiles[+q.url.slice(11)].gone = true; return send({}); }
-  if (/samples$/.test(q.url)) { seen.samples++; seen.profiles.at(-1).sample_count++; assert.match(raw.toString('latin1'), /name="reference_text"\r\n\r\nHello from me/); return send({}); }
+  if (/samples$/.test(q.url)) { seen.samples++; seen.profiles.at(-1).sample_count++; seen.words = raw.toString().match(/name="reference_text"\r\n\r\n(.*)/)?.[1]; return send({}); }
   if (q.url === '/generate') {
-    const model = { kokoro: 'kokoro', qwen: `qwen-tts-${body.model_size}`, qwen_custom_voice: `qwen-custom-voice-${body.model_size}`, qwen_voice_design: 'qwen-voice-design-1.7B' }[body.engine];
+    const model = { kokoro: 'kokoro', qwen: `qwen-tts-${body.model_size}`, qwen_custom_voice: `qwen-custom-voice-${body.model_size}`, qwen_voice_design: 'qwen-voice-design-1.7B', chatterbox: 'chatterbox-tts' }[body.engine];
     if (!have.has(model)) return send({ detail: { code: 'speech_missing', message: 'not downloaded' } }, 409);
     seen.speech.push({ ...body, profile: seen.profiles[+body.profile_id.slice(1)] }); most = Math.max(most, ++active); const id = `g${seen.speech.length}`; states[id] = 0; setTimeout(() => { active--; states[id] = 1; }, 20); return send({ id, status: 'generating' });
   }
@@ -64,7 +64,7 @@ test('a recording becomes one saved voice, and a failed download says why withou
   const s = Series.create('S', {}), a = Assets.add(s.id, { kind: 'audio', mime: 'audio/wav', buf: Buffer.from('RIFFme'), name: 'me' }).id, mine = of({ voiceId: 'own', own: { asset: a, text: 'Hello from me' } }), n = seen.profiles.length;
   broken = 'no disk space'; await assert.rejects(V.speak({ text: 'x', voice: mine }), /no disk space/); broken = '';
   await V.speak({ text: 'x', voice: mine }); await V.speak({ text: 'y', voice: mine });
-  assert.equal(seen.profiles.length, n + 1); assert.equal(seen.samples, 1); assert.equal(seen.speech.at(-1).model_size, '0.6B'); assert.equal(seen.speech.at(-1).profile.voice_type, 'cloned');
+  assert.equal(seen.profiles.length, n + 1); assert.equal(seen.samples, 1); assert.equal(seen.words, 'Hello from me'); assert.equal(seen.speech.at(-1).model_size, '0.6B'); assert.equal(seen.speech.at(-1).profile.voice_type, 'cloned');
 });
 test('a designed voice is spoken from its description, shaped afterwards, and a crash is said plainly', async () => {
   const v = S.cleanVoice({ id: 'a', name: 'Oni', src: 'design', traits: { gender: 'Male', age: 'Elderly', pitch: 'Very low', accent: 'Kansai', tone: ['Very gravelly'], pace: 'Slow' }, seed: 42, style: 'Solemn', fx: [{ type: 'reverb', params: { room_size: 9 } }, { type: 'nope' }] });
@@ -128,4 +128,21 @@ test('the empty Japanese dictionary is pointed at the one that is there, and cra
   const crash = "Internal error: Failed initializing MeCab. arguments: [b'-r', b'C:\\Users\\Me\\AppData\\Local\\Temp\\_MEI1\\unidic']"; const err = console.error; console.error = () => {}; const said = V.plain(crash, 500); console.error = err;
   assert.doesNotMatch(said, /MeCab|Users/); assert.equal(V.plain('Voice not found', 404), 'Voice not found'); assert.equal(V.plain(null, 502), 'Voicebox error 502');
   assert.ok(VOICES.every((v) => SAMPLES[S.langOfPreset(v.id)]));
+});
+
+test('an accent can be light or strong, and a described voice with one is born in that language', async () => {
+  const say = (n) => inAccent('The river village', 'Japanese', n); assert.notEqual(say(1), say(2)); assert.notEqual(say(2), say(3)); assert.equal(inAccent('The river village', 'Japanese'), say(2), 'medium unless asked');
+  assert.deepEqual(S.strengths('Japanese'), [1, 2, 3]); assert.deepEqual(S.strengths('Scottish'), [], 'only one way: nothing to set');
+  const v = (x) => S.cleanVoice({ id: 'x', src: 'preset', preset: 'kokoro:am_michael', accent: 'Japanese', ...x }); assert.equal(S.request(v({ strength: 3 })).strength, 3); assert.equal(S.request(v({ strength: 9 })).strength, 2); assert.equal(S.cleanRequest(S.request(v({ strength: 1 }))).strength, 1);
+  const t = { ...S.NEUTRAL, accent: 'Japanese' }; assert.equal(S.homeOf(t).lang, 'ja'); assert.equal(S.homeOf({ ...t, strength: 1 }), null); assert.equal(S.homeOf({ ...t, lang: 'French' }), null); assert.equal(S.homeOf({ ...t, accent: 'Irish' }), null);
+  for (const [k, l] of Object.entries(S.HOMES)) { assert.ok(SAMPLES[S.LANGS[l]], k); assert.ok(S.ENGINES[S.DESIGNER].langs.includes(l), k); }
+  const sid = Series.create('A', {}).id, kept = [], save = (r, text) => { kept.push(text); return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: text }).id; }, n = () => seen.speech.length;
+  let at = n(); const a = await V.audition({ traits: t, text: 'The gate opens at dawn.', seed: 5, save }), spoken = seen.speech.slice(at);
+  assert.equal(spoken[0].language, 'ja'); assert.match(spoken[0].profile.design_prompt, /^A native Japanese speaker/); assert.equal(spoken.at(-1).engine, 'chatterbox'); assert.equal(spoken.at(-1).language, 'en'); assert.equal(spoken.at(-1).text, 'The gate opens at dawn.');
+  assert.deepEqual(kept, [SAMPLES.Japanese, 'The gate opens at dawn.']); assert.equal(seen.words, SAMPLES.Japanese); assert.notEqual(a.take, a.ref); assert.equal(a.text, SAMPLES.Japanese);
+  at = n(); const b = await V.audition({ traits: S.NEUTRAL, text: 'The gate opens at dawn.', seed: 5, save }); assert.equal(b.take, b.ref); assert.ok(seen.speech.slice(at).every((x) => x.engine === 'qwen_voice_design')); assert.ok(n() - at <= 2, 'at most one more try');
+});
+
+test('the page only offers what a model can do', () => {
+  assert.ok(S.can('chatterbox-turbo', 'tags')); assert.ok(!S.can('chatterbox-tts', 'tags')); assert.ok(S.can('kokoro', 'accent')); assert.ok(!S.can('kokoro', 'act')); assert.ok(!S.can('qwen-tts-1.7B', 'accent')); assert.ok(S.can('qwen-tts-1.7B', 'copy'));
 });

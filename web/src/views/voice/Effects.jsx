@@ -47,16 +47,16 @@ export default function Effects({ v, set, mine, onSave }) {
   const base = name && (presetFx(name) || mine.find((m) => m.name === name)?.fx), pick = (n, fx, k = 1) => set({ fx: strength(fx, k), look: [n, k] });
   const tile = (n, fx, Icon, m) => <div key={n + !!m} className={'fx-t' + (n === name ? ' on' : '')}><button aria-pressed={n === name} onClick={() => pick(n, fx)}><Icon size={19} /><span>{n}</span></button>{m && <button className="fx-x" aria-label={`Remove ${n}`} onClick={() => onSave(null, m)}><X size={12} /></button>}</div>;
   return (<>
-    <section className="vcard">
+    <div>
       <div className="row fx-bar"><b>{name || (list.length ? 'Your own mix' : 'No effect')}</b>
         {base && <label className="fx-much"><span>Strength</span><input type="range" min="0.2" max="1.5" step="0.05" value={much} onChange={(e) => pick(name, base, +e.target.value)} /><i>{Math.round(much * 100)}%</i></label>}<span className="sp" />
         {list.length > 0 && <button className="btn ghost sm" onClick={() => onSave(list)}><Star size={13} />Save</button>}
         <button className={'btn sm' + (fine ? ' on' : '')} aria-expanded={fine} onClick={() => setFine(!fine)}><SlidersHorizontal size={14} />Fine-tune</button></div>
       {fine && <Rack list={list} save={(fx) => set({ fx, look: undefined })} />}
-    </section>
-    <section className="vcard">
+    </div>
+    <div>
       {Object.entries({ ...(mine.length ? { Saved: mine.map((m) => [m.name, m.fx, m]) } : {}), ...FX_PRESETS }).map(([group, l], i) => <div key={group} className="fx-g"><h4>{group}</h4><div>{i === 0 && <div className={'fx-t' + (list.length ? '' : ' on')}><button aria-pressed={!list.length} onClick={() => set({ fx: [], look: undefined })}><Ban size={19} /><span>None</span></button></div>}{l.map(([n, fx, m]) => tile(n, fx, m ? Star : ICON[n], m))}</div></div>)}
-    </section>
+    </div>
   </>);
 }
 

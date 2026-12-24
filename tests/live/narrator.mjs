@@ -1,5 +1,5 @@
 // Sets up the real narrator from nothing and records a line with it. Downloads about 1 GB, so it is run by hand or
-// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|accents|languages|own|expressive|design|laughs|guide|pitches> [output folder]
+// by the "Narrator" workflow, never by npm test. Usage: node tests/live/narrator.mjs <presets|accents|native-<design|clone|clone17|chatter|actor>-<language>|languages|own|expressive|design|laughs|audition-<accent>|guide|pitches> [output folder]
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -44,8 +44,35 @@ if (part === 'presets') {
 } else if (part === 'accents') {
   // Words spelled out in sounds have to reach the engine as sounds: heard as the same words, and not as American.
   const plain = S.cleanRequest({ model: 'kokoro', preset: 'kokoro:am_michael', lang: 'en' }), flat = await add('plain', plain);
-  for (const accent of ['British RP', 'Scottish', 'Irish', 'Australian', 'Southern American', 'Indian', 'French', 'German', 'Russian']) await add(accent, S.cleanRequest(S.quickRequest({ ...S.NEUTRAL, accent }, 'a')));
+  for (const accent of ['British RP', 'Scottish', 'Irish', 'Australian', 'Southern American', 'Indian', 'French', 'German', 'Russian', 'Japanese', 'Korean', 'Chinese', 'Italian']) await add(accent, S.cleanRequest(S.quickRequest({ ...S.NEUTRAL, accent }, 'a')));
   assert.notDeepEqual(await add('same-voice', { ...plain, accent: 'Scottish' }), flat, 'the accent changes the sound');
+} else if (part.startsWith('audition')) {
+  // The way the page makes a voice: one audition, then a new line in the chosen voice.
+  const accent = part.split('-')[1] || '', sid = Series.create('Live', {}).id, traits = { ...S.NEUTRAL, accent }, save = (r, said) => Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: said }).id;
+  const a = await V.audition({ traits, text, seed: 7, save }), first = pitchOf(readWav(Assets.bytes(a.take))).mid; log('audition', `${Math.round(first)} Hz, asked ${S.hzOf(traits)}`, a.text);
+  await add('chosen', S.request(S.cleanVoice({ id: 'x', src: 'own', samples: [{ asset: a.ref, text: a.text }], model: S.copierFor(traits), traits, was: {} })), other);
+  if (Math.abs(12 * Math.log2(all.at(-1).hz / first)) > 3) all.at(-1).ok = false; // still the same speaker
+} else if (part.startsWith('native')) {
+  // Which way of making a voice gives a believable accent? One Japanese speaker of English, made every way there is, and
+  // heard twice: as English (is every word there?) and with no language given (is it taken for a Japanese speaker?).
+  const how = part.split('-')[1], accent = part.split('-')[2] || 'Japanese', code = S.codeOf(accent), lines = ['I heard the bell last night. Three times it rang, and then the whole village fell silent.', other];
+  const sid = Series.create('Live', {}).id, hear = async (buf, lang) => { const f = new FormData(); f.set('file', new Blob([buf], { type: 'audio/wav' }), 'a.wav'); f.set('model', 'base'); if (lang) f.set('language', lang); return (await V.call('/transcribe', { form: f })).text.trim(); };
+  const tell = async (name, voice, l = lines) => { for (const [i, line] of l.entries()) { try { const a = Date.now(), r = await V.speak({ text: line, voice }), w = words(line), h = new Set(words(await hear(r.buf, voice.said || 'en'))); if (out) writeFileSync(join(out, `${accent} ${name} ${i}.wav`), r.buf); log('NATIVE', accent, name, i, `${((Date.now() - a) / 1000).toFixed(0)}s for ${seconds(r.buf).toFixed(1)}s, ${Math.round(w.filter((x) => h.has(x)).length / w.length * 100)}% heard, ${Math.round(pitchOf(readWav(r.buf)).mid)} Hz | ${await hear(r.buf)}`); if (!i) tell.last = r.buf; } catch (e) { log('NATIVE', name, 'FAILED', e.message); } } };
+  for (const gender of ['Male', 'Female']) {
+    const t = { ...S.NEUTRAL, gender, accent }, plain = S.designPrompt({ ...t, accent: '' }), g = gender[0], home = SAMPLES[accent];
+    const design = (prompt, lang = 'en') => ({ model: S.DESIGNER, prompt, lang, seed: 7, fx: [], pace: 1, style: '' });
+    if (how === 'actor') { for (const id of { Japanese: ['Ono_Anna'], Korean: ['Sohee'] }[accent] || []) if (g === 'F') await tell(`actor ${id}`, { model: 'qwen-custom-voice-0.6B', preset: `qwen_custom_voice:${id}`, lang: 'en', seed: 7, fx: [], pace: 1, style: '' }); continue; }
+    if (how === 'design') {
+      await tell(`${g} draft`, { ...S.cleanRequest(S.quickRequest(t, 'a')), pace: 1 });
+      await tell(`${g} prompt`, design(S.designPrompt(t))); await tell(`${g} prompt, ${code} mode`, design(S.designPrompt(t), code)); await tell(`${g} native ${code} mode`, design(`A native ${accent} speaker. ${plain}`, code)); continue;
+    }
+    // The voice first speaks its own language, and that recording is what the English copies.
+    await V.speak({ text: home, voice: design(`A native ${accent} speaker. ${plain}`, code) }).then((r) => { tell.last = r.buf; }); log('home', g, await hear(tell.last, code));
+    const asset = Assets.add(sid, { kind: 'audio', mime: 'audio/wav', buf: tell.last, name: g }).id, own = (model, lang) => ({ model, lang, samples: [{ asset, text: home }], seed: 7, fx: [], pace: 1, style: '' });
+    if (how === 'clone') { await tell(`${g} clone`, own('qwen-tts-0.6B', 'en')); await tell(`${g} clone, ${code} mode`, own('qwen-tts-0.6B', code)); }
+    if (how === 'clone17') await tell(`${g} clone 1.7`, own('qwen-tts-1.7B', 'en'));
+    if (how === 'chatter') await tell(`${g} chatterbox`, own('chatterbox-tts', 'en'));
+  }
 } else if (part === 'languages') {
   for (const [id, lang] of [['jm_kumo', 'ja'], ['jf_alpha', 'ja'], ['ef_dora', 'es'], ['ff_siwis', 'fr'], ['if_sara', 'it'], ['pf_dora', 'pt'], ['hf_alpha', 'hi'], ['zf_xiaoxiao', 'zh']]) {
     const voice = VOICES.find((v) => v.id === `kokoro:${id}`); await add(id, { voiceId: voice.id }, SAMPLES[voice.lang], lang).catch((e) => { log(id, 'FAILED', e.message); all.push({ name: id, ok: false }); });
