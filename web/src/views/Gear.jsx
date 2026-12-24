@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Plus, Link2, ArrowUpRight, X } from 'lucide-react';
 import { TYPES, isId } from '@shared/schema.js';
+import { isGear } from '@shared/audit.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Picker, useMenu, AutoText } from '../ui/kit.jsx';
@@ -18,6 +19,9 @@ export function gearOf(e, ents) {
 }
 
 export const picOf = (it) => it.data.images?.find((x) => x.asset)?.asset;
+
+// Split by kind: a letter or a lunchbox is a belonging, not a weapon.
+export const sorted = (list) => [{ label: 'Tools and Weapons', list: list.filter(isGear) }, { label: 'Belongings', list: list.filter((x) => !isGear(x)) }].filter((x) => x.list.length);
 
 export function GearTab({ e }) {
   const { ents, byType, create, setField, update, nav } = useStudio();
@@ -46,7 +50,7 @@ export function GearTab({ e }) {
         {others.length > 0 && <button className="btn" onClick={m.open}><Link2 size={14} />Link existing</button>}
         {m.anchor && <Picker anchor={m.anchor} onClose={m.close} items={others} onPick={(i) => { link(i.id); m.close(); }} />}
       </div>
-      {list.map((it) => (
+      {sorted(list).map((s) => <Fragment key={s.label}>{s.label === 'Belongings' && <h3 className="h2">Belongings</h3>}{s.list.map((it) => (
         <div key={it.id} className="gear-card">
           <div className="gear-h">
             <TypeIcon type="item" size={15} className="mute" />
@@ -58,7 +62,7 @@ export function GearTab({ e }) {
           <AutoText value={it.data.summary || ''} onChange={(v) => setField(it.id, 'summary', v)} placeholder="Summary" />
           <Images f={GALLERY} value={it.data.images || []} onChange={(v) => setField(it.id, 'images', v)} entity={it} />
         </div>
-      ))}
+      ))}</Fragment>)}
     </div>
   );
 }
@@ -67,10 +71,9 @@ export function GearTab({ e }) {
 export function GearWiki({ e }) {
   const { ents, nav } = useStudio();
   const list = gearOf(e, ents);
-  if (!list.length) return null;
-  return (
-    <section className="wsec"><h2>Tools and Weapons</h2>
-      <div className="gear-wiki">{list.map((it) => {
+  return sorted(list).map((s) => (
+    <section key={s.label} className="wsec"><h2>{s.label}</h2>
+      <div className="gear-wiki">{s.list.map((it) => {
         const pic = picOf(it), abil = (it.data.abilities || []).map((a) => a.name).filter(Boolean);
         return (
           <a key={it.id} className="gear-w" onClick={() => nav('codex', it.id)}>
@@ -82,7 +85,7 @@ export function GearWiki({ e }) {
         );
       })}</div>
     </section>
-  );
+  ));
 }
 
 // On an item's page: who carries it.

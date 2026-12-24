@@ -28,13 +28,15 @@ import Anime from './views/Anime.jsx';
 import { animeMode, hasDirector } from './views/Episode.jsx';
 import Voice from './views/voice/Voice.jsx';
 import Settings from './views/Settings.jsx';
+import Checks from './views/Checks.jsx';
+import { ChecksProvider, useChecks } from './lib/checks.jsx';
 import Wizard from './views/wizard/Wizard.jsx';
 
 const NAV = [
   ['Plan', [['story', 'story', 'Story'], ['characters', 'character', 'Characters'], ['world', 'world', 'World'], ['codex', 'codex', 'Codex']]],
   ['Make', [['manga', 'chapter', 'Manga'], ['anime', 'episode', 'Anime'], ['voice', 'voice', 'Voices']]],
 ];
-const LABEL = { home: 'Home', assets: 'Media', settings: 'Settings', ...Object.fromEntries(NAV.flatMap(([, items]) => items.map(([v, , l]) => [v, l]))) };
+const LABEL = { home: 'Home', assets: 'Media', settings: 'Settings', checks: 'Checks', ...Object.fromEntries(NAV.flatMap(([, items]) => items.map(([v, , l]) => [v, l]))) };
 
 function SeriesSwitcher({ series }) {
   const m = useMenu();
@@ -77,6 +79,12 @@ function usePlace(key) {
   return ref;
 }
 
+// How many flags are open, red while any of them is a mistake.
+function ChecksNav({ on, go }) {
+  const { open } = useChecks(), n = open.length;
+  return <button className={'nav' + (on ? ' on' : '')} onClick={go} title={n ? `Checks: ${n} open` : 'Checks'}><TypeIcon type="checks" size={17} /><span className="lbl">Checks</span>{n > 0 && <span className={'n chk-badge' + (open.some((f) => f.group === 'wrong') ? ' hot' : '')}>{n > 99 ? '99+' : n}</span>}</button>;
+}
+
 function Shell() {
   const { route, nav, series, byType, assistant, setAssistant, ents } = useStudio();
   const [palette, setPalette] = useState(false);
@@ -108,6 +116,7 @@ function Shell() {
   else if (view === 'story') body = <Story />;
   else if (view === 'voice') body = <Voice id={id} />;
   else if (view === 'assets') body = <Assets />;
+  else if (view === 'checks') body = <Checks />;
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
   const full = (view === 'manga' || view === 'anime') && id;
@@ -129,6 +138,7 @@ function Shell() {
         {item('home', 'home', 'Home')}
         {NAV.map(([h, items]) => <div key={h} className="nav-g"><div className="nav-h">{h}</div>{items.map(([v, icon, label]) => item(v, icon, label, steps[v]))}</div>)}
         <div className="grow" />
+        <ChecksNav on={view === 'checks'} go={() => nav('checks')} />
         {item('assets', 'assets', 'Media')}
         <div className="rail-f">
           <button className={'nav' + (view === 'settings' ? ' on' : '')} onClick={() => nav('settings')} title="Settings"><TypeIcon type="settings" /><span className="lbl">Settings<small className="ver">v{__VERSION__}</small></span></button>
@@ -156,4 +166,4 @@ function Shell() {
   );
 }
 
-export default function App() { return <><StudioProvider><JobsProvider><UpdateProvider><Shell /></UpdateProvider></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }
+export default function App() { return <><StudioProvider><JobsProvider><UpdateProvider><ChecksProvider><Shell /></ChecksProvider></UpdateProvider></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }

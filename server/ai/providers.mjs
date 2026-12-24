@@ -14,6 +14,8 @@ export const TASKS = {
   agent: { label: 'Assistant chat', cap: 'text', group: 'Assistant', sub: 'Chat' },
   write: { label: 'All writing', cap: 'text', group: 'Writing', sub: 'Defaults' },
   quick: { label: 'Small helpers', cap: 'text', group: 'Writing', sub: 'Defaults' },
+  audit: { label: 'Checking records', cap: 'text', like: 'quick', group: 'Assistant', sub: 'Checks' },
+  auditPlot: { label: 'Checking the story', cap: 'text', like: 'check', group: 'Assistant', sub: 'Checks' },
   storyScript: { label: 'Story script and arcs', cap: 'text', like: 'write', group: 'Writing', sub: 'Story' },
   storyPlan: { label: 'Chapter and episode summaries', cap: 'text', like: 'write', group: 'Writing', sub: 'Story' },
   scriptOutline: { label: 'Scene outline', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },

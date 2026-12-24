@@ -4,7 +4,7 @@ import { crestOf } from '@shared/emblem.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Say } from '../ui/names.jsx';
-import { gearOf, picOf } from './Gear.jsx';
+import { gearOf, picOf, sorted } from './Gear.jsx';
 import { lookRows, LookColor, portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
 import { Wielders } from './Gear.jsx';
 import { UniformsWiki, Wearers } from './Uniforms.jsx';
@@ -164,11 +164,10 @@ function PModelSheet({ views, sheet, H }) {
 
 function PGear({ e, ents, H }) {
   const list = gearOf(e, ents);
-  if (!list.length) return null;
-  return (
-    <section className="ps-sec">
-      <H>Tools and weapons</H>
-      <div className="ps-gear">{list.map((it) => {
+  return sorted(list).map((s) => (
+    <section key={s.label} className="ps-sec">
+      <H>{s.label === 'Belongings' ? s.label : 'Tools and weapons'}</H>
+      <div className="ps-gear">{s.list.map((it) => {
         const pic = picOf(it), abil = (it.data.abilities || []).map((a) => a.name).filter(Boolean);
         return (
           <div key={it.id} className="ps-gi">
@@ -178,5 +177,5 @@ function PGear({ e, ents, H }) {
         );
       })}</div>
     </section>
-  );
+  ));
 }

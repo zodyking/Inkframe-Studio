@@ -28,6 +28,7 @@ import { JobBar } from '../ui/Tasks.jsx';
 import { autoRelations } from '@shared/bonds.js';
 import { WikiAuto, WikiRelations, relationsOf } from '../ui/Relations.jsx';
 import { missingSections, nameTaken } from '@shared/profile.js';
+import { RecordChecks } from './Checks.jsx';
 import { hasArt } from '@shared/charprompt.js';
 
 export function portraitOf(e) {
@@ -88,6 +89,7 @@ export default function Record({ id }) {
       </div>
 
       {e.type === 'character' && <OutfitOffer key={id} e={e} />}
+      <RecordChecks e={e} />
       {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
         <>
           {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}

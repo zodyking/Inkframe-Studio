@@ -329,7 +329,7 @@ const LEN = {
     concept: '1 sentence', height: '1-3 words, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words',
     traits: '4-6 items, 1-2 words each', goals: '1-2 words, e.g. Avenge Father', fears: '1-2 words, e.g. Deep water', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '1-2 words, e.g. Blunt', catchphrases: '1-2 lines, 2-5 words each',
     backstory: '4-8 sentences in 1-2 short paragraphs', voiceAccent: '1-3 words, e.g. British RP, Kansai, Neutral American', voiceTone: '2-4 items, 1-2 words each, from Warm, Rich, Gravelly, Husky, Breathy, Soft, Bright, Nasal, Crisp, Sharp, with Slightly or Very in front where it fits', voiceDesc: '8-18 words on texture, rhythm and habits; no gender, age, pitch or accent, they have their own fields',
-    outfits: '1 item', abilities: '3-4 items', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
+    outfits: '1 item', abilities: '3-4 items, powers or fighting techniques, never chores, hobbies or everyday tasks', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
     'outfits.name': '2-4 words', 'outfits.description': '1-2 sentences',
     'abilities.name': '1-4 words', 'abilities.rank': '1 word, e.g. S', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-6 words', 'abilities.chant': '1-5 words',
     'forms.name': '1-4 words', 'forms.trigger': '1-5 words', 'forms.appearance': '1-2 sentences', 'forms.effects': '1 sentence', 'forms.cost': '1-5 words',
