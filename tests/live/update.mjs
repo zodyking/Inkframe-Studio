@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -84,5 +84,13 @@ open(newer, PORT + 1); assert.equal((await until('the newer version next to it',
 kill('older.exe'); kill('newer.exe'); await wait(3000);
 open(older, PORT); assert.equal((await until('the older version again', on(PORT))).version, now);
 console.log('Opens again after another version ran next to it');
+// A folder that lost files is put right without help, and a deleted library folder is made anew.
+const state = join(process.env.LOCALAPPDATA, 'InkFrame Studio'), docs = join(process.env.USERPROFILE, 'Documents', 'InkFrame Studio');
+kill('older.exe'); await wait(3000);
+for (const d of readdirSync(state).filter((f) => f.startsWith('app-'))) rmSync(join(state, d, 'server'), { recursive: true });
+assert.ok(existsSync(join(docs, 'InkFrame Studio.vault'))); rmSync(docs, { recursive: true });
+open(older, PORT); assert.equal((await until('the repaired version', on(PORT))).version, now);
+assert.deepEqual(await call('GET', '/series'), []); assert.ok(existsSync(join(docs, 'InkFrame Studio.vault')));
+console.log('Repaired itself, and started without its Documents folder');
 kill('older.exe');
 process.exit(0);
