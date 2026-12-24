@@ -2,7 +2,7 @@ name: Build
 permissions:
   contents: write
 on:
-  push: { branches: [main], paths-ignore: ['**.md', 'docs/**', '.github/**'] }
+  push: { branches: [main], paths-ignore: ['**.md', 'docs/**', 'ScreenShots/**', '.github/**'] }
   pull_request:
   workflow_dispatch:
 # One release at a time, so each gets its own number.
