@@ -50,11 +50,15 @@ jobs:
             npm version "$V" --no-git-tag-version --allow-same-version
           fi
           echo "version=$V" >> "$GITHUB_OUTPUT"
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/news.json" -o "$RUNNER_TEMP/last.json" || rm -f "$RUNNER_TEMP/last.json"
+          mkdir notes && node desktop/notes.mjs "$V" "$RUNNER_TEMP/last.json" notes
         env:
           GH_TOKEN: ${{ github.token }}
       - run: sh desktop/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: InkframeStudio-windows-x64, path: dist/InkframeStudio.exe }
+      - uses: actions/upload-artifact@v4
+        with: { name: notes, path: notes }
       # The same app under a higher number, for the update test.
       - run: |
           sed -i '0,/"version": "[^"]*"/s//"version": "99.0.0"/' package.json
@@ -84,10 +88,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: InkframeStudio-windows-x64, path: dist }
+      - uses: actions/download-artifact@v4
+        with: { name: notes, path: . }
       - name: Publish release
         run: |
           # No --target: GitHub refuses a tag on a commit that another merge has already followed with a workflow change.
-          gh release create "$TAG" --title "Inkframe Studio $TAG" --notes "Windows 10/11 x64. Portable: download and run." --latest || gh release view "$TAG"
+          gh release create "$TAG" --title "Inkframe Studio $TAG" --notes-file notes.md --latest || gh release view "$TAG"
+          gh release upload "$TAG" news.json --clobber # before the exe, so it is there once the app looks
           gh release upload "$TAG" dist/InkframeStudio.exe --clobber
           # The app reads this when GitHub's API is not available to it.
           jq -n --arg t "$TAG" --arg u "https://github.com/$GH_REPO/releases/download/$TAG/InkframeStudio.exe" --arg d "sha256:$(sha256sum dist/InkframeStudio.exe | cut -d' ' -f1)" --argjson s "$(stat -c %s dist/InkframeStudio.exe)" \
