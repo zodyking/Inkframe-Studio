@@ -44,7 +44,10 @@ func TestBrowser(t *testing.T) {
 		c, _, _ := windows.NewLazySystemDLL("gdi32.dll").NewProc("GetPixel").Call(screen, uintptr(x), uintptr(y))
 		return c
 	}
-	empty := pixel(40+450, 40+320)
+	painted := time.Now().Add(time.Second)
+	pump(func() bool { return time.Now().After(painted) })
+	empty := pixel(150, 590)
+	t.Logf("empty is %x", empty)
 	data, _ := os.MkdirTemp("", "ink-browser-") // Edge still holds it when the test ends
 	var said []string
 	os.Setenv("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF123456")
@@ -67,9 +70,10 @@ func TestBrowser(t *testing.T) {
 	if !pump(func() bool { return pixel(150, 590) != empty && pixel(730, 130) != empty }) {
 		t.Fatalf("nothing is drawn: %x, empty is %x", pixel(150, 590), empty)
 	}
+	t.Logf("drawn: %x", pixel(150, 590))
 	b.act("close", [4]int{})
 	if !pump(func() bool { return pixel(150, 590) == empty }) {
-		t.Fatal("still there after closing")
+		t.Fatalf("still there after closing: %x", pixel(150, 590))
 	}
 	send("https://localhost:1/again")
 	b.act("place", [4]int{100, 80, 600, 480})
