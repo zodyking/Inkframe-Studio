@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal, Play } from 'lucide-react';
+import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal, Play, Lock, BookOpen, PencilLine, Trash2, History, Download, KeyRound, Fingerprint } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
-import { guarded } from '../lib/guard.jsx';
+import { guarded, newPin } from '../lib/guard.jsx';
 import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 import { UpdateCard } from '../ui/Update.jsx';
 import VoiceModels from './VoiceModels.jsx';
@@ -133,7 +133,7 @@ function Provider({ id, p, chatgpt, reload }) {
   const { toast, nav } = useStudio(), { wallet } = useWallet();
   const [key, setKey] = useState('');
   const [busy, run] = useAsync();
-  const put = (b, msg) => run(async () => { await api.put(`/providers/${id}`, b); if (b.key) { try { const t = await api.post(`/providers/${id}/test`); toast(`${p.name} connected · ${t.models} models`, 'ok'); } catch (e) { toast(`${p.name}: ${e.message}`, 'error'); } } else if (msg) toast(msg); setKey(''); reload(); });
+  const put = (b, msg) => run(async () => { await guarded('keys', p.name, (way) => api.put(`/providers/${id}`, b, way)); if (b.key) { try { const t = await api.post(`/providers/${id}/test`); toast(`${p.name} connected · ${t.models} models`, 'ok'); } catch (e) { toast(`${p.name}: ${e.message}`, 'error'); } } else if (msg) toast(msg); setKey(''); reload(); });
   return (
     <div className="card">
       <div className="row" style={{ marginBottom: 10 }}>
@@ -141,7 +141,7 @@ function Provider({ id, p, chatgpt, reload }) {
       <div className="row wrap" style={{ gap: 6, marginBottom: 14 }}>{p.caps.map((c) => <span key={c} className="chip" style={{ fontSize: 11, padding: '1px 8px' }}>{CAP[c]}</span>)}</div>
       {p.signin ? (
         chatgpt.status === 'unavailable' ? <p className="small mute">Not included in this build.</p> :
-        p.connected ? <div className="row"><span className="small dim sp">{chatgpt.identity?.email || chatgpt.identity?.name || 'Signed in'}</span><button className="btn sm" disabled={busy} onClick={() => run(async () => { await api.post('/chatgpt/signout'); reload(); })}><LogOut size={14} />Sign out</button></div>
+        p.connected ? <div className="row"><span className="small dim sp">{chatgpt.identity?.email || chatgpt.identity?.name || 'Signed in'}</span><button className="btn sm" disabled={busy} onClick={() => run(async () => { await guarded('keys', p.name, (way) => api.post('/chatgpt/signout', {}, way)); reload(); })}><LogOut size={14} />Sign out</button></div>
           : <div className="row"><span className="small dim sp">Use your ChatGPT plan.</span><button className="btn sm pri" disabled={busy} onClick={() => run(async () => { await api.post('/chatgpt/signin'); reload(); }, 'Signed in to ChatGPT')}>{busy ? <Spinner /> : <LogIn size={14} />}Sign in</button></div>
       ) : (
         <div className="row">
@@ -155,19 +155,22 @@ function Provider({ id, p, chatgpt, reload }) {
   );
 }
 
-// What Windows has to confirm. Turning one off needs a confirmation too.
+// What asks for the PIN. Turning one off needs the PIN too.
+const PROTECT = [['open', 'Opening a series', BookOpen], ['edit', 'Editing a wiki page', PencilLine], ['remove', 'Deleting', Trash2], ['restore', 'Restoring an old version', History], ['backup', 'Backing up a series', Download], ['keys', 'Changing connections', KeyRound]];
 function Protection() {
-  const { toast } = useStudio(), [g, setG] = useState(null);
+  const { toast, loadSettings } = useStudio(), [g, setG] = useState(null);
   useEffect(() => { api.get('/guard').then(setG).catch((e) => toast(e.message, 'error')); }, []);
   if (!g) return <Spinner />;
-  const set = (patch) => guarded('change', 'Protection', (way) => api.put('/guard', patch, way)).then(setG).catch((e) => !e.cancelled && toast(e.message, 'error'));
+  const done = (next) => { setG(next); loadSettings(); }, failed = (e) => !e.cancelled && toast(e.message, 'error');
+  const set = (patch) => guarded('change', 'Protection', (way) => api.put('/guard', patch, way)).then(done).catch(failed);
+  const pin = () => newPin(g.pin).then((next) => { done(next); toast(g.pin ? 'PIN changed' : 'PIN created', 'ok'); }).catch(failed);
   return (
     <div className="sec">
-      <div className="sec-h"><h3>Ask for Windows sign-in</h3></div>
+      <div className="sec-h"><h3>Ask for your PIN</h3></div>
       {!g.can && <p className="dim">Available in the Windows app.</p>}
       <div className="card" style={{ padding: 0 }}>
-        {[['open', 'Opening a series'], ['remove', 'Deleting']].map(([k, l]) => <label key={k} className="sw-row"><b className="sp">{l}</b><input type="checkbox" disabled={!g.can} checked={g[k]} onChange={(e) => set({ [k]: e.target.checked })} /></label>)}
-        <label className="sw-row"><b className="sp">Confirm with</b><select className="sel" style={{ width: 260 }} disabled={!g.can} value={g.way} onChange={(e) => set({ way: e.target.value })}><option value="hello">PIN, face, fingerprint or password</option><option value="password">Always the password</option></select></label>
+        <div className="sw-row"><Lock size={18} /><b className="sp">PIN</b><button className={'btn sm' + (g.pin ? '' : ' pri')} disabled={!g.can} onClick={pin}>{g.pin ? 'Change' : 'Create PIN'}</button></div>
+        {[...PROTECT, ['hello', 'Allow Windows face or fingerprint', Fingerprint]].map(([k, l, Icon]) => <label key={k} className="sw-row"><Icon size={18} /><b className="sp">{l}</b><input type="checkbox" disabled={!g.can} checked={g[k]} onChange={(e) => set({ [k]: e.target.checked })} /></label>)}
       </div>
     </div>
   );

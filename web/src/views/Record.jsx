@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ResearchButton } from '../ui/Research.jsx';
 import { crestOf } from '@shared/emblem.js';
-import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Eye, FileDown } from 'lucide-react';
+import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Eye, FileDown, Lock } from 'lucide-react';
 import { CORE_PARTS, lockedOf, missingParts, partLabel } from '@shared/palette.js';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
 import { paramFacts } from '@shared/params.js';
@@ -9,6 +9,7 @@ import { relationText } from '@shared/relations.js';
 import { ParamsTab } from './Params.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
+import { guarded, useEditLock } from '../lib/guard.jsx';
 import { Field } from '../ui/fields.jsx';
 import { DraftSlot } from '../ui/Draft.jsx';
 import { Modal, Menu, useMenu, useAsync, Spinner, Confirm, Lightbox } from '../ui/kit.jsx';
@@ -49,10 +50,14 @@ const PLACES = ['', 'Continent', 'Nation', 'Region', 'Province', 'City', 'Town',
 export default function Record({ id }) {
   const { ents, update, rename, setField, remove, nav, route } = useStudio();
   const e = ents[id];
-  const [mode, setMode] = useState(() => (route.sub ? 'edit' : localStorage.getItem('ink.mode') || 'wiki'));
+  const lock = useEditLock();
+  const [mode, setMode] = useState(() => (lock.now() ? 'wiki' : route.sub ? 'edit' : localStorage.getItem('ink.mode') || 'wiki'));
   const [tab, setTab] = useState(route.sub || 'core');
   // A link to a tab of the page already open.
-  useEffect(() => { if (route.sub) { setMode('edit'); setTab(route.sub); } }, [route.sub]);
+  useEffect(() => { if (route.sub) lock.open(e?.name).then((ok) => { if (ok) { setMode('edit'); setTab(route.sub); } }); }, [route.sub]);
+  useEffect(() => { if (lock.known && !lock.on && localStorage.getItem('ink.mode') === 'edit') setMode('edit'); }, [lock.known]);
+  // Left alone long enough, the page goes back to reading.
+  useEffect(() => (mode === 'edit' ? lock.watch(() => setMode('wiki')) : undefined), [mode, lock.on]);
   const [hist, setHist] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [draft, setDraft] = useState(null); // character name being typed
@@ -60,6 +65,8 @@ export default function Record({ id }) {
   if (!e) return <div className="empty"><h3>Not found</h3><p>This record was deleted.</p></div>;
   const T = TYPES[e.type];
   const setMode2 = (m) => { setMode(m); localStorage.setItem('ink.mode', m); };
+  const edit = async (t) => { if (mode !== 'edit' && !await lock.open(e.name)) return; setMode2('edit'); if (t) setTab(t); };
+  const shut = lock.on && mode === 'wiki'; // nothing on the page can be changed until Edit is unlocked
   // Places big enough to have a people of their own get tabs for their traits and uniforms.
   const big = PLACES.includes(e.data.kind || '');
   const tabs = e.type !== 'location' ? T.sections : [...T.sections.filter((s) => s.id !== 'traits' || big || e.data.sharedTraits?.length), ...(big || uniformsOfGroup(id, ents).length ? [{ id: 'uniforms', label: 'Uniforms', fields: [] }] : [])];
@@ -69,22 +76,22 @@ export default function Record({ id }) {
   return (
     <div className="page">
       <div className="rec-h">
-        {mode !== 'wiki' && <div className={'portrait' + (crestOf(e) ? ' crested' : '')} onClick={() => { setMode2('edit'); setTab(T.sections.find((s) => s.fields.some((f) => f.t === 'images'))?.id || 'core'); }}>
+        {mode !== 'wiki' && <div className={'portrait' + (crestOf(e) ? ' crested' : '')} onClick={() => edit(T.sections.find((s) => s.fields.some((f) => f.t === 'images'))?.id || 'core')}>
           {pic ? <img src={assetUrl(pic)} alt="" /> : <TypeIcon type={e.type} size={36} className="mute" />}
         </div>}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="epi">{[e.data.epithet, e.data.topic || e.data.kind || e.data.role || T.label].filter(Boolean).join(' · ')}</div>
           <div className="name-wrap">
-            {e.type === 'character' ? <CharacterName key={id} e={e} onDraft={setDraft} /> : <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />}
-            {e.type === 'character' && <NameGen id={id} onPick={(n) => rename(id, n)} />}
+            {shut ? <h1 className="name">{e.name}</h1> : e.type === 'character' ? <CharacterName key={id} e={e} onDraft={setDraft} /> : <input className="name" value={e.name} onChange={(ev) => update(id, { name: ev.target.value })} aria-label="Name" />}
+            {!shut && e.type === 'character' && <NameGen id={id} onPick={(n) => rename(id, n)} />}
           </div>
           {e.type === 'character' && nameTaken(draft ?? e.name, Object.values(ents).filter((x) => x.type === 'character'), id) && <div className="small warn-t">Another character has this name</div>}
           {e.type === 'character' && mode === 'wiki' && <Say e={e} />}
         </div>
-        <ResearchButton list={[e]} one />
+        {!shut && <ResearchButton list={[e]} one />}
         <div className="seg">
           <button className={mode === 'wiki' ? 'on' : ''} onClick={() => setMode2('wiki')}><BookOpenText size={15} />Wiki</button>
-          <button className={mode === 'edit' ? 'on' : ''} onClick={() => setMode2('edit')}><PencilLine size={15} />Edit</button>
+          <button className={mode === 'edit' ? 'on' : ''} onClick={() => edit()}>{shut ? <Lock size={15} /> : <PencilLine size={15} />}Edit</button>
         </div>
         <button className="btn icon ghost" onClick={more.open} aria-label="More"><MoreHorizontal size={18} /></button>
         {more.anchor && <Menu anchor={more.anchor} onClose={more.close}>
@@ -93,9 +100,9 @@ export default function Record({ id }) {
         </Menu>}
       </div>
 
-      {e.type === 'character' && <OutfitOffer key={id} e={e} />}
-      <RecordChecks e={e} />
-      {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
+      {!shut && e.type === 'character' && <OutfitOffer key={id} e={e} />}
+      {!shut && <RecordChecks e={e} />}
+      {mode === 'wiki' ? <Wiki e={e} onEdit={edit} /> : (
         <>
           {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.tab || s.label}{countOf(e, s, ents)}</button>)}</div>
@@ -191,7 +198,7 @@ export function HistoryModal({ e, onClose }) {
       {!list ? <Spinner /> : !list.length ? <p className="dim">No earlier versions yet.</p> : list.map((h) => (
         <div key={h.id} className="row" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
           <div className="sp"><b>{label[h.source] || h.source}</b><div className="small mute">{new Date(h.at).toLocaleString()}</div></div>
-          <button className="btn sm" disabled={busy} onClick={() => run(async () => { await api.post(`/entities/${e.id}/restore/${h.id}`); await refresh(); onClose(); }, 'Restored')}>Restore</button>
+          <button className="btn sm" disabled={busy} onClick={() => run(async () => { await guarded('restore', e.name || 'an earlier version', (way) => api.post(`/entities/${e.id}/restore/${h.id}`, {}, way)); await refresh(); onClose(); }, 'Restored')}>Restore</button>
         </div>
       ))}
     </Modal>

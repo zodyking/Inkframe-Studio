@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen, Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
+import { guarded } from '../lib/guard.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { fileToDataUrl, Confirm } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
@@ -95,7 +96,7 @@ export default function Assistant({ director }) {
       <div className="asst-h"><Face guide={guide} busy={busy} director={!!director} /><b>{director ? 'Director' : 'Assistant'}</b>
         <button className="btn ghost sm icon" aria-pressed={guide.auto} title={guide.auto ? 'Voice on' : 'Voice off'} aria-label="Voice" onClick={() => { guide.setAuto(!guide.auto); if (guide.auto) guide.stop(); }}>{guide.auto ? <Volume2 size={15} /> : <VolumeX size={15} />}</button>
         <button className="btn ghost sm icon" aria-pressed={sounds} title={sounds ? 'Effects on' : 'Effects off'} aria-label="Effects" onClick={() => setSounds(!sounds)}>{sounds ? <Bell size={14} /> : <BellOff size={14} />}</button>
-        {msgs.length > 0 && <button className="btn ghost sm icon" title="Clear chat" onClick={() => { guide.stop(); api.del(`/series/${sid}/chat`); setMsgs([]); }}><Eraser size={14} /></button>}
+        {msgs.length > 0 && <button className="btn ghost sm icon" title="Clear chat" onClick={() => guarded('remove', 'this chat', (way) => api.del(`/series/${sid}/chat`, way)).then(() => { guide.stop(); setMsgs([]); }).catch((e) => !e.cancelled && toast(e.message, 'error'))}><Eraser size={14} /></button>}
         <button className="btn ghost sm icon" onClick={() => setAssistant(false)} aria-label="Close"><X size={15} /></button></div>
       {!director && <div className="asst-ctx"><span className="chip" title="Open series"><BookOpen size={12} />{series.name}</span>{open && <span className="chip vi"><TypeIcon type={open.type} size={12} />{open.name}</span>}</div>}
       <div className="msgs" ref={box} data-stage="">

@@ -32,7 +32,7 @@ export default function Home() {
         <input className="ov-name" value={series.name} onChange={(e) => saveSeries({ name: e.target.value })} aria-label="Series name" />
         <button className="btn icon ghost" onClick={more.open} aria-label="More"><MoreHorizontal size={18} /></button>
         {more.anchor && <Menu anchor={more.anchor} onClose={more.close}>
-          <button onClick={() => { more.close(); location.href = `/api/series/${sid}/export`; }}><Download size={15} />Back up series</button>
+          <button onClick={() => { more.close(); guarded('backup', series.name, (way) => api.post(`/series/${sid}/export`, {}, way)).then((r) => { location.href = `/api/series/${sid}/export?pass=${r.pass}`; }).catch((e) => !e.cancelled && toast(e.message, 'error')); }}><Download size={15} />Back up series</button>
           <button onClick={() => { more.close(); setConfirm(true); }}><Trash2 size={15} />Delete series</button></Menu>}
       </div>
       <section className={'next' + (art.length ? ' has-art' : '')}>
