@@ -203,7 +203,7 @@ export async function makeClip(sid, { id, frame, frameId }, signal, task = 'vide
     const { lines, want } = clipSeconds(e, f, c), common = { task, provider: c?.provider, model: c?.model, resolution: c?.res, sound: c?.sound, duration: want, signal };
     if (c?.film) {
       // The model is shown the scene moving, how it is drawn, and everybody's design.
-      const seconds = pickSeconds(want, c.durations), size = c.film.size, guide = await film(filmJob(whole, g, seconds, size ? { w: size[0], h: size[1] } : {}), signal);
+      const seconds = pickSeconds(want, c.durations), size = c.film.size, guide = await film(filmJob(whole, g, seconds, { ...(size ? { w: size[0], h: size[1] } : {}), look: c.film.look }), signal);
       const cast = refData(labelledRefs(g, [whole], { point: pointOf(e) }).slice(0, 4));
       return { c, lines, prompt: motionPrompt(g, { frame: whole, sound: c.sound, lines, model: c.model, film: true, point: pointOf(e) }) + again, ask: { ...common, guide: { mime: 'video/mp4', buf: guide.buf, link: c.film.by === 'link' }, refs: [opening, ...cast].filter(Boolean) } };
     }

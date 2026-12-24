@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import * as comfy from './ai/comfy.mjs';
 import { stop as filmLinks } from './ai/host.mjs';
 import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync, openSync, writeSync, closeSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, dirname, resolve, sep } from 'node:path';
@@ -171,6 +172,10 @@ on('PUT', '/api/providers/:id', async ({ p, b, req }) => {
 });
 on('GET', '/api/providers/:id/models', ({ p, q }) => listModels(p.id, q.get('refresh'), TASKS[q.get('task')]?.cap || q.get('cap') || 'text'));
 on('POST', '/api/providers/:id/test', async ({ p }) => { if (p.id === 'openrouter') await openrouter.check(); const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
+on('GET', '/api/comfy', () => comfy.view());
+on('PUT', '/api/comfy', ({ b }) => comfy.connect(String(b.url || '').trim()));
+on('POST', '/api/comfy/flows', ({ b }) => comfy.add(b.name, b.graph));
+on('DELETE', '/api/comfy/flows/:id', ({ p }) => comfy.remove(p.id));
 on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/place-price', () => sheetRate('imageWorld'));
 on('GET', '/api/style-price', () => sheetRate('imageStyle'));

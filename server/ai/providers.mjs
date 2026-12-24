@@ -1,13 +1,15 @@
 import { Secrets, Settings, Usage } from '../db.mjs';
 import { share } from './host.mjs';
+import * as comfy from './comfy.mjs';
 import * as chatgpt from './chatgpt.mjs';
 import { payer } from '../meter.mjs';
 import { pickSeconds, pickRes } from '../../shared/budget.js';
 
-// The two connections. caps decides which tasks can route to each.
+// The two connections, and ComfyUI for people who run it, which is never used unless picked. caps decides which tasks can route to each.
 export const PROVIDERS = {
   openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', caps: ['text', 'image', 'video', 'music', 'sfx'], key: 'https://openrouter.ai/settings/keys' },
   chatgpt: { name: 'ChatGPT', caps: ['text'], signin: true },
+  comfyui: { name: 'ComfyUI', caps: ['image', 'video'], local: true },
 };
 
 // Every AI task the app runs. group/sub lay out Settings; like: a task with no pick of its own
@@ -98,6 +100,7 @@ export const keyOf = (id) => Secrets.get('key:' + id);
 
 export async function connected(id) {
   const p = cfg(id);
+  if (p.local) return comfy.connected();
   if (p.signin) return (await chatgpt.session()).status === 'connected';
   return !!keyOf(id);
 }
@@ -125,6 +128,7 @@ function makerOf(id, name) {
 const expired = (m) => m.expiration_date && Date.parse(m.expiration_date) < Date.now();
 
 export async function listModels(id, force, cap = 'text') {
+  if (PROVIDERS[id]?.local) return comfy.models(cap);
   const ck = `${id}:${cap}`, hit = modelCache.get(ck);
   if (hit && !force && Date.now() - hit.at < 36e5) return hit.list;
   const p = cfg(id), key = keyOf(id);
@@ -300,6 +304,11 @@ export async function image({ task = 'image', prompt, refs = [], aspect = '1:1',
   const alpha = !!info?.params?.background?.values?.includes?.('transparent');
   // Models without real alpha get a flat white backdrop that the importer keys out.
   if (transparent && !alpha) prompt = prompt.replace(/isolated on a transparent background( \(PNG with alpha channel\))?/g, `isolated on a ${plain} (no checkerboard pattern)`);
+  if (rt.provider === 'comfyui') {
+    const layout = refs.find((x) => x.layout), images = await comfy.run(rt.model, { prompt, layout, depth: layout?.depth?.(), references: refs.filter((x) => x !== layout), aspect }, signal);
+    Usage.log({ task, provider: rt.provider, model: rt.model, cost: 0 });
+    return { images, cost: 0, provider: rt.provider, model: rt.model };
+  }
   // Tell the model what each reference is for, counting only the ones it will receive.
   const explain = (n) => { const notes = refs.slice(0, n).map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); if (notes.length) prompt += `\n${notes.join('\n')}`; };
   try {
@@ -352,6 +361,11 @@ export async function video({ task = 'video', prompt, image: still, last, guide,
   if (!rt) throw Object.assign(new Error('Connect OpenRouter in Settings to make clips.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
   const key = keyOf(rt.provider);
+  if (rt.provider === 'comfyui') {
+    const [r] = await comfy.run(rt.model, { prompt, start: still || refs[0], film: guide, references: still ? refs : refs.slice(1), aspect, seconds: duration }, signal);
+    Usage.log({ task, provider: rt.provider, model: rt.model, cost: 0 });
+    return { ...r, cost: 0, seconds: duration, provider: rt.provider, model: rt.model };
+  }
   const first = still ? `data:${still.mime};base64,${still.b64}` : null;
   let res, cost = 0, seconds, link;
   try {

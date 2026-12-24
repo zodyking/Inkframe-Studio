@@ -3,7 +3,7 @@
 import { PNG } from 'pngjs';
 import { cameraAt, projector, seen, restAt } from '../../shared/stage.js';
 import { openStaged, stillOf } from '../../shared/blocking.js';
-import { drawView, FIGURES } from '../../shared/raster.js';
+import { depthPicture, drawView, FIGURES } from '../../shared/raster.js';
 import { figuresIn } from '../../shared/scenewords.js';
 
 const COLORS = FIGURES;
@@ -50,19 +50,20 @@ export function drawGuide(f, people, { w = 960, h = 540, order = people.map((p) 
 }
 
 // A coded shot is drawn from its code: the real poses, the set and whatever they hold.
-export function drawCoded(f, people, { w, h, order }) {
+export function drawCoded(f, people, { w, h, order, depth }) {
   const sc = openStaged(f.staged, people), id = f.staged.id, png = new PNG({ width: w, height: h });
-  drawView(sc, sc.look(id, stillOf(sc, id)), { w, h, sun: f.sun, order: order?.length ? [...new Set([...order, ...sc.ids])] : sc.ids, data: png.data });
-  return png;
+  const r = drawView(sc, sc.look(id, stillOf(sc, id)), { w, h, sun: f.sun, order: order?.length ? [...new Set([...order, ...sc.ids])] : sc.ids, data: png.data });
+  if (depth) png.data.set(depthPicture(r)); return png;
 }
 const sizeFor = (aspect = '16:9', area = 520000) => { const [a, b] = String(aspect).split(':').map(Number), r = a && b ? a / b : 16 / 9, k = Math.sqrt(area / r); return { w: Math.round((k * r) / 2) * 2, h: Math.round(k / 2) * 2 }; };
 export function guideRef(f, people, name, aspect) {
   if (f.staged) {
     const who = figuresIn(f.staged, people, name), set = (f.staged.b.set || []).map((s) => s.name).filter((n) => !/^(box|wall|pillar|platform|ball) \d+$/.test(n)).slice(0, 8);
-    return { mime: 'image/png', b64: PNG.sync.write(drawCoded(f, people, sizeFor(aspect))).toString('base64'), note: `the exact 3D layout of this picture${who.length ? `: ${who.map((p) => `the ${p.color} figure is ${p.name}`).join(', ')}` : ''}${set.length ? `. The grey shapes stand for ${set.join(', ')}` : ''}. Copy its composition precisely: the camera height, perspective and lens, every figure's place, size, pose and facing, what they hold, and where the walls and objects are. It is only a blocking model: never copy its flat colors, plain bodies, grey shapes or floor grid` };
+    const depth = () => ({ mime: 'image/png', buf: PNG.sync.write(drawCoded(f, people, { ...sizeFor(aspect), depth: true })) });
+    return { layout: true, depth, mime: 'image/png', b64: PNG.sync.write(drawCoded(f, people, sizeFor(aspect))).toString('base64'), note: `the exact 3D layout of this picture${who.length ? `: ${who.map((p) => `the ${p.color} figure is ${p.name}`).join(', ')}` : ''}${set.length ? `. The grey shapes stand for ${set.join(', ')}` : ''}. Copy its composition precisely: the camera height, perspective and lens, every figure's place, size, pose and facing, what they hold, and where the walls and objects are. It is only a blocking model: never copy its flat colors, plain bodies, grey shapes or floor grid` };
   }
   const png = drawGuide(f, people);
-  return { mime: 'image/png', b64: PNG.sync.write(png).toString('base64'), note: note(people, name, 'this shot') };
+  return { layout: true, mime: 'image/png', b64: PNG.sync.write(png).toString('base64'), note: note(people, name, 'this shot') };
 }
 const note = (people, name, what) => `a layout sketch of ${what}${people.length ? `: ${people.map((p, i) => `the ${figureColor(i)} figure is ${name(p.id)}`).join(', ')}` : ''}. Match the camera height, the tilt of the horizon, and each figure's place, size and direction in the frame. It is only a diagram: never copy its flat colors, grid or blank background, and pose the bodies naturally for the action`;
 
