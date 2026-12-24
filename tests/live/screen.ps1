@@ -26,10 +26,6 @@ function Shot($name) {
   $i = New-Object Drawing.Bitmap $screen.Width, $screen.Height
   [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
   $i.Save("$pwd\shots\$name.png")
-  if ($name -match 'stuck|welcome') { # temporary: the picture itself, in the log
-    $j = New-Object Drawing.Bitmap $i, 820, ([int](820 * $screen.Height / $screen.Width)); $m = New-Object IO.MemoryStream; $j.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($m.ToArray())
-    for ($k = 0; $k -lt $b.Length; $k += 4000) { Write-Host "IMG $name $($b.Substring($k, [Math]::Min(4000, $b.Length - $k)))" }
-  }
 }
 function Rect { $r = New-Object Box; [void][Win]::GetWindowRect($script:hwnd, [ref]$r); $r }
 # No frame, and exactly as large as the screen.
@@ -83,6 +79,7 @@ Close
 Open
 Until 'opens over the whole screen again after leaving it' { Full } 30
 
+if (-not $env:CI) { Close; return } # the rest starts from an empty library
 # The first launch, up to ChatGPT's sign-up page on the narrator's screen. What the site itself shows is only written
 # down: this must not fail because of somebody else's page.
 $ENTER = 0x0D
@@ -92,12 +89,17 @@ function Named($name) {
 }
 function Press($name) { (Named $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 function Page { [Win]::FindWindowEx($script:hwnd, [IntPtr]::Zero, 'Static', $null) }
+Close
+$docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'InkFrame Studio'
+if (Test-Path $docs) { Move-Item $docs "$docs before" }
+Open
+Until 'opens over the whole screen without a library' { Full } 30
 Start-Sleep 6
 [void][Win]::SetForegroundWindow($hwnd); Click $middle ([int]($screen.Height * 0.95))
 Until 'the welcome asks about a ChatGPT account' { if (Named 'No, make me one') { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 60
 Press 'No, make me one'
-Until 'the sign-up page opens inside the window' { [Win]::IsWindowVisible((Page)) } 40
-$r = New-Object Box; [void][Win]::GetWindowRect((Page), [ref]$r)
+$r = New-Object Box
+Until 'the sign-up page opens inside the window' { [void][Win]::GetWindowRect((Page), [ref]$r); [Win]::IsWindowVisible((Page)) -and $r.L -ge 0 } 40
 if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300 -or $r.R -gt $screen.Width -or $r.B -gt $screen.Height) { throw "The page is at $($r.L),$($r.T),$($r.R),$($r.B)" }
 Start-Sleep 8; Shot 'welcome-page'
 $all = [Windows.Automation.AutomationElement]::FromHandle((Page)).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
