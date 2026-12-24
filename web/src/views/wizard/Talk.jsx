@@ -1,7 +1,7 @@
 // The conversation: what was said, the question of the moment, and the answer.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, Clapperboard, Dices, RefreshCw, Wand2, X } from 'lucide-react';
-import { IDEAS, LENGTHS, headcount } from '@shared/wizard.js';
+import { IDEAS, LENGTHS, headcount, needOf } from '@shared/wizard.js';
 import { PRESETS } from '@shared/style.js';
 import { AutoText } from '../../ui/kit.jsx';
 import { Router } from './Ends.jsx';
@@ -106,7 +106,7 @@ export default function Talk({ w, guide, again, connect }) {
       {past.map((t) => <div key={t.id} className={`wz-past ${t.who}`}>{t.reply && <small>{t.reply}</small>}<p>{t.text}</p></div>)}
       {waiting ? <div className="wz-think" role="status">{busy ? <><Orb guide={guide} busy onClick={() => {}} /><span><i /><i /><i /></span><b>{busy === 'blueprint' ? 'Planning your first story' : 'Thinking'}</b></> : <><b>{problem?.message || 'That answer did not get through'}</b><button className="btn dark" onClick={w.retry}><RefreshCw size={15} />Try again</button></>}</div>
         : <div className="wz-now" key={now.id}>
-          <div className="wz-q"><Orb guide={guide} onClick={again} /><div>{reply && <p className="wz-reply">{reply}</p>}<Words text={now.text} guide={guide} id={now.line && `${now.line}`} /></div></div>
+          <div className="wz-q"><Orb guide={guide} onClick={again} /><div>{reply && <p className="wz-reply">{reply}</p>}{now.decides && <span className="wz-need">{needOf(now.decides)?.label}</span>}<Words text={now.text} guide={guide} id={now.line && `${now.line}`} /></div></div>
           {open && <Choices list={now.choices?.length ? now.choices : ideas} disabled={off} onPick={w.say} />}
           {now.kind === 'look' && <Looks disabled={off} onPick={(v, l) => pick('look', v, l)} />}
           {now.kind === 'medium' && <Media disabled={off} onPick={(v, l) => pick('medium', v, l)} />}

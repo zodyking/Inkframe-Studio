@@ -6,10 +6,10 @@ import { imageRate } from './costs.mjs';
 import { fieldOf } from '../../shared/schema.js';
 import { PRESETS, presetFields } from '../../shared/style.js';
 import { WORLD_KINDS } from '../../shared/worldplan.js';
-import { LINES, MAX_ASKED, PICKS, ROLES, TOPICS, UNNAMED, AUDIENCES, cleanPlan, cleanTurn, lengthOf } from '../../shared/wizard.js';
+import { LINES, MAX_ASKED, NEEDS, PICKS, ROLES, TOPICS, UNNAMED, AUDIENCES, cleanPlan, cleanTurn, lengthOf, openNeeds } from '../../shared/wizard.js';
 
 const key = (sid) => `setup:${sid}`;
-const fresh = () => ({ turns: [turn('ai', LINES.premise, { kind: 'ask', topic: 'premise', line: 'premise' })], brief: {}, known: {}, picks: {}, decisions: [] });
+const fresh = () => ({ turns: [turn('ai', LINES.premise, { kind: 'ask', topic: 'premise', line: 'premise' })], brief: {}, known: {}, settled: {}, picks: {}, decisions: [] });
 const turn = (who, text, more = {}) => ({ id: uid(), who, text, ...more });
 const say = (s, ...t) => { s.turns.push(turn(...t)); };
 const opts = (type, k) => fieldOf(type, k).opts.join('|');
@@ -21,15 +21,21 @@ export function saveSetup(sid, fn) {
 }
 const last = (s) => s.turns.at(-1);
 
+// ok: checks a reply. One with a fault (why) is asked for once more, told what was wrong, and shown as it is only if that does no better.
 async function ask(sid, { system, user, ok, signal, maxTokens }) {
+  let spare, why = '';
   for (let i = 0; i < 2 && !signal?.aborted; i++) {
-    const r = await chat({ task: 'interview', system, messages: [{ role: 'user', content: user }], json: true, signal, maxTokens });
+    const r = await chat({ task: 'interview', system, messages: [{ role: 'user', content: why ? `${user}\n\nYour last reply was not used. ${why}` : user }], json: true, signal, maxTokens });
     const out = ok(safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, '')));
-    if (out) return out;
+    if (out && !out.why) return out;
+    if (out?.question) spare = out;
+    why = out?.why || '';
   }
   if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });
+  if (spare) return spare;
   throw Object.assign(new Error('The AI sent nothing usable. Try again, or pick another model in Settings.'), { status: 502 });
 }
+const settledText = (s) => NEEDS.filter((n) => s.settled?.[n.id]).map((n) => `- ${n.id}: ${s.settled[n.id]}`).join('\n');
 const briefText = (s) => TOPICS.filter((t) => s.brief[t.id]).map((t) => `${t.label}: ${s.brief[t.id]}`).join('\n');
 // Only the newest part of the talk is sent again; the brief carries the rest.
 const talk = (s, n = 6) => s.turns.filter((t) => t.text).slice(-n).map((t) => `${t.who === 'ai' ? 'You' : 'Author'}: ${t.text}`).join('\n');
@@ -55,20 +61,37 @@ export async function interview(sid, { act = 'say', text = '', signal } = {}) {
   }
   if (act === 'enough') return saveSetup(sid, (x) => { x.enough = true; nextPick(x); });
   const asked = s.turns.filter((t) => t.kind === 'ask').length;
-  const system = `You are the showrunner of an anime and manga studio, interviewing an author about a new series. You are warm, quick and genuinely curious.
-Learn these, in this order, skipping what the author already told you:
-${TOPICS.map((t) => `- ${t.id}: ${t.ask}`).join('\n')}
-Ask ONE question at a time, under 25 words, plain and concrete, built on what the author said before. Never ask for a list, never ask two things at once, never repeat a question. Offer 3 or 4 choices: possible answers of 2 to 14 words, very different from each other, each specific to THIS story, never generic. If the author says to decide for them or has no idea, decide it boldly yourself, say what you chose in "reply", put it in the brief and move on. Every name you make up is original, never from an existing work.
-Keep a brief: for every topic touched, all facts so far in under 90 words, rewritten, losing nothing the author said and inventing nothing except what they asked you to decide. "known" says how settled each topic is, 0 to 1; 0.7 is enough to start writing. Set "enough" to true as soon as every topic is at 0.7. You have asked ${asked} questions; aim for 8 to 10 in all, and never go over ${MAX_ASKED}. Always write in the author's language.
-Reply with JSON only. Shape: {"reply":"one short sentence reacting to what they just said, specific, no flattery","question":"","topic":"${TOPICS.map((t) => t.id).join('|')}","choices":["",""],"brief":{${TOPICS.map((t) => `"${t.id}":""`).join(',')}},"known":{${TOPICS.map((t) => `"${t.id}":0`).join(',')}},"enough":false}
+  const open = openNeeds(s.settled);
+  const system = `You are the head writer of an anime and manga studio, in the first meeting with an author. You are finding the story, not collecting trivia: every question settles something the first episode cannot be written without.
+
+THE DECISIONS TO SETTLE
+${NEEDS.map((n) => `- ${n.id}: ${n.ask}`).join('\n')}
+
+HOW TO ASK
+1. First read the author's last answer. In "settled", write every decision it makes, one concrete sentence each, including ones you did not ask about. Count only what the author said or accepted. A mood or a vague idea settles nothing: "she is brave" is no goal, "the kingdoms are at war" is no reason.
+2. Then ask ONE question about a decision still open, normally the first in the list, or the one their answer has just made urgent. Put its id in "decides".
+3. Build it on what they said: name their people, places and events, and follow the consequence. If the hero sells memories, do not ask "What is the cost of magic?", ask "When Iri sells a memory, who notices first that something is missing from her?"
+4. Test it before you send it: would two different answers give two different first episodes? If not, ask something else.
+5. Push on weak spots. If an answer is thin, contradicts an earlier one, or makes things easy for the hero, the next question goes there.
+Never ask about names, colors, looks, clothes, food, weather, moods, themes, genre, music or "what should people feel". Never ask what the author already answered. Never ask two things at once. Never ask in the abstract ("What is the conflict?"). Under 30 words, plain, spoken language.
+
+CHOICES: 3 or 4 answers of 4 to 18 words. Each is a real story decision with a consequence in it, leads somewhere different, and fits everything settled so far. At least one is a harder road than the author would expect. No jokes, no filler, no "something else".
+
+If the author says to decide for them or has no idea, decide it yourself: the choice that costs the hero most. Say what you chose in "reply", write it in "settled", and move on. Names you make up are original, never from an existing work.
+
+"brief": for each topic touched, all facts so far in under 90 words, rewritten, losing nothing the author said and adding nothing except what they asked you to decide.
+You have asked ${asked} of at most ${MAX_ASKED} questions and ${open.length} decisions are open. Aim to be done after about 10: choose questions whose answer settles two decisions at once where that comes naturally. When all are settled, leave "question" empty. Write in the author's language.
+
+Reply with JSON only. Shape: {"reply":"one short sentence on what their answer means for the story, specific, no praise","settled":{"${open[0]?.id || 'hook'}":"only decisions that are new or changed"},"question":"","decides":"${open.map((n) => n.id).join('|')}","choices":["",""],"brief":{${TOPICS.map((t) => `"${t.id}":""`).join(',')}}}
 In "brief", give only the topics that changed.`;
-  const user = `${briefText(s) ? `BRIEF SO FAR:\n${briefText(s)}\nKNOWN: ${JSON.stringify(s.known)}\n\n` : ''}THE TALK:\n${talk(s)}`;
-  const t = await ask(sid, { system, user, signal, maxTokens: 2500, ok: (o) => cleanTurn(o, { known: s.known }) });
+  const user = `${briefText(s) ? `BRIEF SO FAR:\n${briefText(s)}\n\n` : ''}${settledText(s) ? `ALREADY SETTLED:\n${settledText(s)}\n\n` : ''}STILL OPEN: ${open.map((n) => n.id).join(', ')}\n\nTHE TALK:\n${talk(s)}`;
+  const past = s.turns.filter((t) => t.kind === 'ask').map((t) => t.text);
+  const t = await ask(sid, { system, user, signal, maxTokens: 2500, ok: (o) => cleanTurn(o, { known: s.known, settled: s.settled, asked: past }) });
   if (signal?.aborted) throw new Error('Stopped');
   return saveSetup(sid, (x) => {
-    Object.assign(x.brief, t.brief); x.known = t.known;
+    Object.assign(x.brief, t.brief); x.known = t.known; x.settled = t.settled;
     if (t.enough || asked >= MAX_ASKED) { x.enough = true; if (t.reply) say(x, 'ai', t.reply, { kind: 'note' }); nextPick(x); }
-    else say(x, 'ai', t.question, { kind: 'ask', topic: t.topic, reply: t.reply, choices: t.choices });
+    else say(x, 'ai', t.question, { kind: 'ask', topic: t.topic, decides: t.decides, reply: t.reply, choices: t.choices });
   });
 }
 
@@ -98,12 +121,12 @@ export async function makePlan(sid, { change = '', signal } = {}) {
   if (change) s = saveSetup(sid, (x) => { if (last(x).who === 'me') x.turns.pop(); say(x, 'me', change); });
   const type = s.picks.medium, unit = type === 'episode' ? 'anime episode' : 'manga chapter', series = Series.get(sid), old = s.plan;
   const system = `You are the showrunner of an anime and manga studio. From the interview, plan everything the FIRST ${unit} of the series needs, and nothing beyond it: a firm foundation, not an encyclopedia.
-Keep everything the author said. Decide what they left open, boldly and specifically; avoid stock names and stock plots. Every name is original, never from an existing work, and names fit the setting.
+Keep everything the author said, and make every settled decision matter in the story. Decide what they left open, boldly and specifically; avoid stock names and stock plots. Every name is original, never from an existing work, and names fit the setting.
 - nations: 2 to 4, the ones this story stands on, each with 1 or 2 places. At least one place is where the first ${unit} happens. x and y are map positions from 0 to 1, spread out.
 - groups: 1 to 3 clans, guilds, orders or crews the cast belongs to. powers: 0 to 3, only if the world has them. items: 0 to 4 real objects someone holds or uses; never a skill, habit or place. creatures: 0 to 2. lore: 1 to 3 things people in this world know or believe.
 - cast: the named characters the first ${unit} needs, usually 4 to 7: the lead, the people around them, supporting roles, and an antagonist only if one is already at work. Everyone has a job in the story.
 - extras: nameless background and filler people the first ${unit} shows, such as "gate guard".
-- first: the plan of the first ${unit}, using only this cast and these places.
+- first: the plan of the first ${unit}, using only this cast and these places. Something goes wrong, the lead makes a choice they cannot take back, it costs them, and the last moment makes the next one necessary. Each moment is caused by the one before it.
 Reply with JSON only. Shape: {"title":"series title, 1-4 words","logline":"one gripping sentence","genre":["2-4"],"tone":"2-5 words","audience":"${AUDIENCES.join('|')}",
 "world":{"name":"","summary":"2-3 sentences","era":"1-4 words","powerSystem":"1-3 sentences, or empty"},"map":${WORLD_KINDS},
 "nations":[{"name":"","kind":"Nation|Realm|Region|Wilderness","color":"#rrggbb","summary":"1-2 sentences","climate":"","government":"","culture":"1 sentence","x":0.3,"y":0.4,"places":[{"name":"","kind":"City|Town|Village|Landmark|Building|Wilderness","summary":"1 sentence","x":0.3,"y":0.4}]}],
@@ -111,7 +134,8 @@ Reply with JSON only. Shape: {"title":"series title, 1-4 words","logline":"one g
 "cast":[{"name":"","role":"${ROLES.join('|')}","gender":"${opts('character', 'gender')}","age":"number","nation":"","group":"","concept":"1-2 sentences: who they are, what they want, what sets them apart"}],"extras":["gate guard"],
 "story":{"opening":"1-2 sentences","turn":"1-2 sentences: what changes everything","ending":"1-2 sentences"},
 "first":{"title":"2-6 words","summary":"4-6 sentences: what happens, start to finish","moments":["4-6 key moments in order, one sentence each"],"hook":"the last image or line","cast":["names"]}}`;
-  const user = [`INTERVIEW:\n${briefText(s) || talk(s, 12)}`, decisionsText(s), series.name !== UNNAMED && `The author already named the series "${series.name}". Use that title.`,
+  const left = openNeeds(s.settled);
+  const user = [`INTERVIEW:\n${briefText(s) || talk(s, 12)}`, settledText(s) && `SETTLED BY THE AUTHOR:\n${settledText(s)}`, left.length && `LEFT TO YOU, decide each before planning:\n${left.map((n) => `- ${n.ask}`).join('\n')}`, decisionsText(s), series.name !== UNNAMED && `The author already named the series "${series.name}". Use that title.`,
     old && `CURRENT PLAN:\n${JSON.stringify(old)}`, change && `The author wants this changed, and everything else kept as it is: ${change}`].filter(Boolean).join('\n\n');
   const plan = await ask(sid, { system, user, signal, maxTokens: 9000, ok: cleanPlan });
   return saveSetup(sid, (x) => { x.plan = plan; x.size = lengthOf(type, x.size); if (!old) say(x, 'ai', LINES.plan, { kind: 'plan', line: 'plan' }); else say(x, 'ai', 'Changed. Look it over.', { kind: 'plan' }); });

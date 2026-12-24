@@ -6,20 +6,37 @@ import { normalizePlan } from './worldplan.js';
 
 export const UNNAMED = 'Untitled series';
 
-// What the interview has to find out, in the order it is asked. ask: what the AI should learn there.
+// What the interview has to settle, in the order it is asked. needs: the decisions a story cannot be written without,
+// [id, short name on the page, what the AI has to learn]. A question that settles none of them is never shown.
 export const TOPICS = [
-  { id: 'premise', label: 'Premise', ask: 'the idea of the series: who it follows, what happens to them, why it is worth telling' },
-  { id: 'world', label: 'World', ask: 'the world it plays in: what it is like to live there, the era or technology, what is wrong in it' },
-  { id: 'nations', label: 'Nations', ask: 'the nations, cities, clans or groups that share this world, and who stands against whom' },
-  { id: 'rules', label: 'Powers and rules', ask: 'powers, magic, technology or special skills and what they cost, or that there are none' },
-  { id: 'lead', label: 'Lead', ask: 'the main character: age, what they want, what holds them back' },
-  { id: 'circle', label: 'People close to them', ask: 'the friends, family, rivals or mentors who matter from the start' },
-  { id: 'foe', label: 'What stands in the way', ask: 'who or what works against them; there may be no villain yet' },
-  { id: 'opening', label: 'How it opens', ask: 'what the very first episode or chapter shows, and how it should leave people feeling' },
+  { id: 'premise', label: 'Premise', needs: [
+    ['hook', 'What sets it off', 'the event that breaks the normal life of the lead and leaves them no way back'],
+    ['question', 'The big question', 'the one question the whole series makes people wait for, such as whether someone is saved or who is lying'] ] },
+  { id: 'world', label: 'World', needs: [
+    ['wrong', 'What is wrong with the world', 'what is broken or unfair in this world, who pays for it every day and who lives well from it'] ] },
+  { id: 'nations', label: 'Nations', needs: [
+    ['conflict', 'What they fight over', 'the nations, cities or groups that matter, the one thing they cannot all have, and why neither can give way'] ] },
+  { id: 'rules', label: 'Powers and rules', needs: [
+    ['power', 'What powers can do', 'what the powers, technology or skills of this story can do and who gets them, or that there are none'],
+    ['cost', 'What power costs', 'the limit or the price of using them, one that hurts and cannot be dodged; without powers, what every use of force or skill risks'] ] },
+  { id: 'lead', label: 'Lead', needs: [
+    ['want', 'What the lead wants', 'who the lead is and the concrete thing they are after, something the audience can see them win or lose'],
+    ['stakes', 'What they stand to lose', 'what happens to them or someone they love if they fail or walk away'],
+    ['flaw', 'What holds them back', 'the fear, lie or habit of their own that keeps making things worse, and where it comes from'] ] },
+  { id: 'circle', label: 'People close to them', needs: [
+    ['ally', 'Who stands with them', 'the person who matters most to them from the start, and what the two disagree about'] ] },
+  { id: 'foe', label: 'What stands in the way', needs: [
+    ['foe', 'Who stands in the way', 'the person or force working against the lead, what they want, and why they believe they are right'] ] },
+  { id: 'opening', label: 'How it opens', needs: [
+    ['trouble', 'What goes wrong first', 'what goes wrong in the first episode or chapter, and the choice it forces on the lead'],
+    ['last', 'How the first one ends', 'what has changed for good when the first episode or chapter ends, and what makes people need the next one'] ] },
 ];
+export const NEEDS = TOPICS.flatMap((t) => t.needs.map(([id, label, ask]) => ({ id, label, ask, topic: t.id })));
+export const needOf = (id) => NEEDS.find((n) => n.id === id);
+export const openNeeds = (settled = {}) => NEEDS.filter((n) => !settled[n.id]);
 // Asked by the app itself after the AI has what it needs, answered with one click.
 export const PICKS = [{ id: 'look', label: 'Art style' }, { id: 'medium', label: 'Manga or anime' }];
-export const MAX_ASKED = 14;
+export const MAX_ASKED = 15;
 const topicIds = TOPICS.map((t) => t.id);
 
 // Recorded once in the default narrator's voice, so a first series is guided before any voice is downloaded.
@@ -58,14 +75,22 @@ const opts = (type, k) => fieldOf(type, k).opts;
 
 // ---------- The interview ----------
 export const choicesOf = (v) => [...new Set(list(v).map((x) => str(x, 140)).filter(Boolean))].slice(0, 4);
-// One reply of the interviewer, checked. Returns null when there is nothing to show.
-export function cleanTurn(o, { known = {} } = {}) {
+const wordsOf = (v) => new Set(str(v).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
+const alike = (a, b) => { const x = wordsOf(a), y = wordsOf(b); if (x.size < 3 || y.size < 3) return str(a).toLowerCase() === str(b).toLowerCase(); let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.min(x.size, y.size) > 0.75; };
+// One reply of the interviewer, checked. null: nothing to show. why: what is wrong with the question, so it can be asked for again.
+// How much is known is counted from the decisions made, never taken from the model's word.
+export function cleanTurn(o, { known = {}, settled = {}, asked = [] } = {}) {
   if (!o || typeof o !== 'object') return null;
-  const brief = {}, now = { ...known };
-  for (const k of topicIds) { const v = str(o.brief?.[k], 700); if (v) brief[k] = v; const n = Number(o.known?.[k]); if (Number.isFinite(n)) now[k] = Math.max(+known[k] || 0, Math.min(1, Math.max(0, n > 1 ? n / 100 : n))); }
-  const question = str(o.question, 400), enough = o.enough === true || topicIds.every((k) => now[k] >= 0.7);
-  if (!question && !enough) return null;
-  return { reply: str(o.reply, 400), question: enough ? '' : question, topic: topicIds.includes(o.topic) ? o.topic : topicIds.find((k) => !(now[k] >= 0.7)) || 'premise', choices: choicesOf(o.choices), brief, known: now, enough };
+  const brief = {}, now = { ...settled };
+  for (const k of topicIds) { const v = str(o.brief?.[k], 700); if (v) brief[k] = v; }
+  for (const n of NEEDS) { const v = str(o.settled?.[n.id], 300); if (v.length > 5) now[n.id] = v; }
+  const share = Object.fromEntries(TOPICS.map((t) => [t.id, Math.max(+known[t.id] || 0, t.needs.filter(([id]) => now[id]).length / t.needs.length)]));
+  const open = openNeeds(now), enough = !open.length, question = str(o.question, 400), choices = choicesOf(o.choices), aim = open.find((n) => n.id === o.decides);
+  const out = { reply: str(o.reply, 400), question: enough ? '' : question, decides: enough ? '' : (aim || open[0]).id, topic: enough ? '' : (aim || open[0]).topic, choices, brief, settled: now, known: share, enough };
+  if (enough) return out;
+  const why = !question ? `These are still open: ${open.map((n) => n.id).join(', ')}. Ask about one of them.` : !aim ? `"decides" has to be one of the decisions still open: ${open.map((n) => n.id).join(', ')}.`
+    : asked.some((q) => alike(q, question)) ? 'That question was already asked. Ask about something still open.' : choices.length < 2 ? 'Give 3 or 4 choices.' : '';
+  return why ? { ...out, why } : out;
 }
 // A decision the build needs from the author, or null.
 export function cleanQuestion(o) {
