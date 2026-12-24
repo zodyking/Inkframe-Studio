@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FEELS, clockOf, feelOf, lettersAt, wordsOf } from '../shared/living.js';
+import { FEELS, clockOf, cued, feelOf, lettersAt, plain, wordsOf } from '../shared/living.js';
 
 const feels = (t) => wordsOf(t).filter((w) => w.feel).map((w) => `${w.t}:${w.feel}`);
 
@@ -29,3 +29,11 @@ test('words follow the pauses of the recording', () => {
   assert.equal(lettersAt(c, 0), 0); assert.equal(lettersAt(c, 1), 1); assert.equal(lettersAt(c, 9), c.at(-1).from + 1);
 });
 test('silence and empty text have no clock to fail on', () => { assert.deepEqual(clockOf(new Float32Array(0), 8000, 'a b').map((x) => x.at), [0, 0]); assert.deepEqual(clockOf(voice([[1, 1]]), 8000, ''), []); assert.equal(clockOf(new Float32Array(8000), 8000, 'a').length, 1); });
+
+test('the voice directs itself with cues that are never seen', () => {
+  const { text, cues } = cued('And then the ~quake~ tower ~slam~ falls, about ~5 km ~nonsense~ down.');
+  assert.equal(text, 'And then the tower falls, about ~5 km down.'); assert.deepEqual(cues, [[13, 'quake'], [19, 'slam']]);
+  const w = wordsOf(text, cues); assert.deepEqual(w.filter((x) => x.feel || x.screen).map((x) => [x.t, x.feel, x.screen]), [['tower', '', 'quake'], ['falls,', 'slam', undefined]]);
+  assert.deepEqual(cued(undefined), { text: '', cues: [] }); assert.equal(cued('~glow~ Yes').text, 'Yes');
+  const said = cued(plain('It is **bad**, ~quake~ **very** bad.')); assert.equal(said.text, 'It is bad, very bad.'); assert.deepEqual(said.cues, [[11, 'quake']]); assert.equal(plain(said.text), said.text);
+});

@@ -51,7 +51,8 @@ export function useSetup() {
     enough: () => { mine("That's enough. Build it."); return work('interview', { act: 'enough' }); },
     retry: () => work(due ? 'blueprint' : 'interview', due ? {} : { act: 'retry' }),
     change: (text) => { mine(text); return work('blueprint', { change: text }); },
-    pick: async (pick, value, label) => { await saved(); await post({ pick, value, label }); refresh(); },
+    // Own words or pictures for the look are read by the AI first, which takes a moment.
+    pick: async (pick, value, label, assets) => { const reads = pick === 'look' && label === undefined; if (reads) setPending('style'); await saved(); const ok = await post({ pick, value, label, assets }); refresh(); if (reads) setPending(''); return !!ok; },
     edit: post, start,
     answer: async (text) => { if (await post({ answer: text })) await start(); },
     pause: () => build && cancel(build.id),

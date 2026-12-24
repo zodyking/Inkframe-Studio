@@ -7,11 +7,12 @@ import { studio, PLAN, TALK } from './lib/studio.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-wizard-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
-const { Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
+const { Assets, Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
 const { choose, editPlan, getSetup, interview, makePlan, quote } = await import('../server/ai/setup.mjs');
 const { build, decide } = await import('../server/ai/build.mjs');
 const { LINES, NEEDS, PHASES, cleanPlan, cleanTurn, doorOf, headcount, progressOf } = await import('../shared/wizard.js');
 const { nextUp } = await import('../shared/workflow.js');
+const { styleRef } = await import('../shared/style.js');
 const { frames } = await import('../shared/director.js');
 
 let broken = null, open = null;
@@ -23,7 +24,7 @@ const ctx = (ac = new AbortController()) => { const seen = []; return { signal: 
 const talkTo = async (sid, medium) => {
   await interview(sid, { text: 'A girl finds a memory of the end of the world.' });
   for (let i = 0; i < 20 && !getSetup(sid).enough; i++) await interview(sid, { text: `Answer ${i}` });
-  choose(sid, { pick: 'look', value: 'action' }); choose(sid, { pick: 'medium', value: medium });
+  await choose(sid, { pick: 'look', value: 'action' }); await choose(sid, { pick: 'medium', value: medium });
   await makePlan(sid);
 };
 const start = (routing) => { Settings.set('routing', routing); return Series.create('Untitled series', { wizard: {} }).id; };
@@ -46,7 +47,7 @@ test('a question that settles nothing is asked for again, told why', async () =>
   const s = await interview(sid, { text: 'A girl finds a memory.' }); TALK[0][0] = real;
   assert.equal(ai.log.length, n + 2); assert.match(ai.log.at(-1).usr, /Your last reply was not used\. "decides"/); assert.equal(s.turns.at(-1).kind, 'ask');
   // Whatever the author leaves open is handed to the plan.
-  await interview(sid, { act: 'enough' }); choose(sid, { pick: 'look', value: 'action' }); choose(sid, { pick: 'medium', value: 'chapter' }); await makePlan(sid);
+  await interview(sid, { act: 'enough' }); await choose(sid, { pick: 'look', value: 'action' }); await choose(sid, { pick: 'medium', value: 'chapter' }); await makePlan(sid);
   assert.match(ai.log.at(-1).usr, /SETTLED BY THE AUTHOR:\n- hook/); assert.match(ai.log.at(-1).usr, /LEFT TO YOU[^]*the lead stands|LEFT TO YOU[^]*working against the lead/);
 });
 
@@ -55,7 +56,7 @@ test('a failed answer is kept and sent again once, and the author can stop the q
   await assert.rejects(interview(sid, { text: 'One' })); assert.equal(getSetup(sid).turns.at(-1).text, 'One'); broken = null;
   let s = await interview(sid, { act: 'retry' }); assert.deepEqual(s.turns.map((t) => t.who), ['ai', 'me', 'ai']);
   s = await interview(sid, { act: 'enough' }); assert.ok(s.enough); assert.equal(s.turns.at(-1).kind, 'look');
-  assert.throws(() => choose(sid, { pick: 'medium', value: 'film' })); await assert.rejects(makePlan(sid), /Answer the questions/);
+  await assert.rejects(choose(sid, { pick: 'medium', value: 'film' })); await assert.rejects(makePlan(sid), /Answer the questions/);
 });
 
 test('replies and plans from the model are checked before they are shown', () => {
@@ -75,7 +76,7 @@ test('without an image service everything is written and nothing is drawn', asyn
   const sid = start({ ...text, image: { provider: 'chatgpt' } }); await talkTo(sid, 'chapter');
   assert.deepEqual(await quote(sid), { pictures: false });
   const n = ai.images.length, c = ctx(), r = await build(sid, {}, c), s = getSetup(sid), of = (t) => Entities.byType(sid, t);
-  assert.equal(r.type, 'chapter'); assert.equal(s.build.state, 'done'); assert.equal(progressOf(s), 1); assert.equal(ai.images.length, n);
+  assert.equal(r.type, 'chapter'); assert.equal(s.build.state, 'done'); assert.equal(progressOf(s), 1); assert.match(s.build.recap.text, /^In the dark under the sea/); assert.deepEqual(s.build.recap.cues.map((x) => x[1]), ['blackout', 'quake', 'slam', 'wave', 'zoom']); assert.equal(ai.images.length, n);
   const now = Series.get(sid); assert.equal(now.name, 'Salt Memory'); assert.match(now.data.story, /a week old/); assert.equal(now.data.arcs.length, 2); assert.ok(now.data.artStyle);
   assert.equal(of('location').length, 4); assert.ok(of('location').every((l) => l.data.history && l.data.scenes.length && l.data.pin)); assert.equal(of('map').length, 1);
   assert.deepEqual(of('character').map((x) => x.name), ['Cael Morrow', 'Iri Vantell', 'Mother Lune', 'Oshen Daur']);
@@ -133,6 +134,26 @@ test('the plan can be changed by asking and by hand', async () => {
 test('home offers to finish the setup until it is done or skipped', () => {
   assert.equal(nextUp({ data: { wizard: { step: 'cast' } } }, {})[0].view, 'start');
   for (const data of [{ wizard: { done: true } }, {}]) assert.notEqual(nextUp({ data }, {})[0].view, 'start');
+});
+
+test('the look can be sample art, words, or both, and guides every picture', async () => {
+  const sid = start({ ...text, ...art }), pic = (n) => Assets.add(sid, { kind: 'image', mime: 'image/png', buf: Buffer.from(`png${n}`), name: `${n}` }).id, ids = [pic(1), pic(2)];
+  await interview(sid, { act: 'enough' }); const n = ai.log.length;
+  await assert.rejects(choose(sid, { pick: 'look', value: '', assets: ['nothing'] }), /Choose a style/);
+  const s = await choose(sid, { pick: 'look', value: '', assets: ids }), d = Series.get(sid).data;
+  assert.equal(ai.log.length, n + 1); assert.equal(ai.log.at(-1).pictures, 2); assert.match(d.artStyle, /wet brush/); assert.equal(d.coloring, 'teal, rust, bone');
+  assert.deepEqual(s.turns.at(-2).pics, ids); assert.equal(s.turns.at(-2).text, 'Salt ink'); assert.equal(s.turns.at(-1).kind, 'medium');
+  for (const slot of ['anime', 'manga']) { assert.equal(styleRef(d, slot).asset, ids[0]); assert.equal(d.styleArt[slot].takes.length, 2); }
+  // Nobody to look at them: the pictures still guide, next to the author's own words.
+  broken = () => [500, 'down']; await choose(sid, { pick: 'look', value: 'Like old ink', assets: [ids[1]] }); broken = null;
+  const now = Series.get(sid).data; assert.equal(now.artStyle, 'Like old ink'); assert.equal(styleRef(now, 'manga').asset, ids[1]);
+  // A picture of another series is not taken.
+  const other = Series.create('Other', {}).id; await assert.rejects(choose(other, { pick: 'look', value: '', assets: ids }), /Choose a style/);
+});
+
+test('cues are taken out of what is shown and kept beside it', async () => {
+  const sid = start(text), s = await interview(sid, { text: 'A girl finds a memory.' }), t = s.turns.at(-1);
+  assert.match(t.text, /^The world ended a week/); assert.deepEqual(t.cues.text, [[10, 'quake']]);
 });
 
 test('every fixed line has a recording', () => { for (const id of Object.keys(LINES)) assert.ok(existsSync(new URL(`../web/public/guide/${id}.mp3`, import.meta.url)), id); });

@@ -1,4 +1,5 @@
 import './assistant.css';
+import { Brain } from './Brain.jsx';
 import { SmartText } from './SmartText.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen, Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
@@ -11,6 +12,7 @@ import { ReadButton } from './Reader.jsx';
 import { play, useSounds } from '../lib/foley.js';
 import { useGuide } from '../lib/guide.js';
 import { Living } from './living/Living.jsx';
+import { plain } from '../../../shared/living.js';
 import { burst } from './living/sparks.js';
 import { viewFor } from './fields.jsx';
 
@@ -27,8 +29,6 @@ function suggestions(e, view) {
   return ['Create a rival for the protagonist', 'Outline chapters 2–5', 'Who is in the most scenes?'];
 }
 
-// Shown and said without the marks some models put around words.
-const tidy = (t) => String(t || '').replace(/\r/g, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,4} /gm, '').replace(/`([^`\n]+)`/g, '$1').trim();
 const near = (el) => el && el.scrollHeight - el.scrollTop - el.clientHeight < 140;
 
 // Who is talking: it moves with the voice, scribbles while it works, and can be poked.
@@ -40,7 +40,7 @@ function Face({ guide, busy, director }) {
     step(); return () => cancelAnimationFrame(f);
   }, [guide.key, guide]);
   const poke = (e) => { if (guide.key) return guide.stop(); play('string', Math.floor(Math.random() * 8)); burst('ink', e.currentTarget.getBoundingClientRect(), 0.7); };
-  return <button ref={ref} className={'asst-face' + (busy ? ' busy' : '')} onClick={poke} title={guide.key ? 'Stop' : undefined} aria-label={guide.key ? 'Stop the voice' : director ? 'Director' : 'Assistant'}>{director ? <Clapperboard size={17} /> : <svg viewBox="10 10 44 44" aria-hidden="true"><path d="M14.2 46.8c-1.6 2.6.4 5.6 3.6 4.4 3-1.2 5.2-3.4 7.8-6C33 37.4 41 27.5 48.6 17.2c1.1-1.5-.6-3-2-1.8C37.2 23.6 28 31.8 19.6 40.6c-2.2 2.2-4.1 4-5.4 6.2z" /></svg>}</button>;
+  return <button ref={ref} className={'asst-face' + (director ? ' dir' : '') + (busy ? ' racing' : '')} onClick={poke} title={guide.key ? 'Stop' : undefined} aria-label={guide.key ? 'Stop the voice' : director ? 'Director' : 'Assistant'}>{director ? <Clapperboard size={17} /> : <Brain busy={busy} />}</button>;
 }
 
 export default function Assistant({ director }) {
@@ -82,8 +82,8 @@ export default function Assistant({ director }) {
         if (ev.type === 'error') reply = { text: ev.error, error: true, code: ev.code };
       });
     } catch (e) { reply = { text: e.message, error: true }; }
-    const words = tidy(reply?.text);
-    setSteps((s) => { setMsgs((m) => { setFresh({ i: m.length }); return [...m, { role: 'assistant', content: reply?.text || '', changes: reply?.changes, steps: s, error: reply?.error }]; }); return []; });
+    const words = plain(reply?.text);
+    setSteps((s) => { setMsgs((m) => { setFresh({ i: m.length }); return [...m, { role: 'assistant', content: reply?.text || '', cues: reply?.cues, changes: reply?.changes, steps: s, error: reply?.error }]; }); return []; });
     if (words && !reply.error) { play('arrive'); if (guide.auto) guide.read(words); }
     if (changed) refresh();
     setBusy(false);
@@ -102,7 +102,7 @@ export default function Assistant({ director }) {
         {!msgs.length && <div className="dim" style={{ padding: '30px 6px', textAlign: 'center' }}><Sparkles size={26} className="ai" /><p>{director ? 'Tell me what the cut needs.' : 'Ask for anything in your series. I can read, write, organize and illustrate it.'}</p></div>}
         {msgs.map((m, i) => (
           <div key={i} className={'msg ' + m.role} style={m.error ? { borderColor: 'var(--bad)' } : null}>
-            {m.error ? m.content : <Living text={tidy(m.content)} said={fresh?.i !== i} quick={m.role === 'user'} guide={m.role === 'assistant' && fresh?.i === i ? guide : undefined} grow onWord={follow} onDone={() => setFresh((f) => (f?.i === i ? { ...f, all: true } : f))} />}
+            {m.error ? m.content : <Living text={plain(m.content)} cues={plain(m.content) === m.content ? m.cues : undefined} said={fresh?.i !== i} quick={m.role === 'user'} guide={m.role === 'assistant' && fresh?.i === i ? guide : undefined} grow onWord={follow} onDone={() => setFresh((f) => (f?.i === i ? { ...f, all: true } : f))} />}
             {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
             {m.steps?.filter((s) => !HIDDEN.has(s.name)).length > 0 && <div className="steps">{m.steps.filter((s) => !HIDDEN.has(s.name)).map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
             {m.role === 'assistant' && !m.error && (fresh?.i !== i || fresh.all || !m.content) && (m.content || m.changes?.length > 0) && <div className="msg-f">{m.content && <ReadButton text={m.content} id={`chat${i}`} title={director ? 'Director' : 'Assistant'} />}{!m.changes?.length ? null : m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}

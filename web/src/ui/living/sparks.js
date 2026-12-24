@@ -43,6 +43,7 @@ const RECIPE = {
   twist: [{ n: 16, shape: 'dot', col: ['#a05cc4', '#ffd23f', '#1f66cc'], size: [4, 8], x: [0.5, 0.5], y: [0.5, 0.5], orbit: true, life: [0.7, 1.1] }],
   grow: [{ n: 14, shape: 'line', col: ['#ffd23f', '#f7c41f'], size: [18, 40], x: [0.5, 0.5], y: [0.5, 0.5], burst: [120, 340], drag: 2.4, life: [0.3, 0.6] }],
   tiny: [{ n: 8, shape: 'dot', col: ['#8f9a9a', '#ffd23f'], size: [3, 5], vx: [-30, 30], vy: [-60, -20], life: [0.3, 0.7] }],
+  rain: [{ n: 26, shape: 'line', col: ['#82b1ff', '#4f9fe0'], size: [26, 60], x: [0, 1], y: [0, 1], vx: [-60, -40], vy: [700, 1100], angle: 1.65, life: [0.7, 1.2], late: 0.2, fade: 0.8 }],
   ink: [{ n: 1, shape: 'blot', col: ['#171a1b'], ink: true, size: [20, 38], x: [0.5, 0.5], y: [0.5, 0.5], life: [1, 1.5] }, { n: 9, shape: 'dot', col: ['#171a1b', '#ffd23f'], ink: true, size: [4, 10], x: [0.5, 0.5], y: [0.5, 0.5], burst: [90, 330], drag: 5, life: [0.6, 1.3] }],
 };
 RECIPE.boom = [...RECIPE.slam, ...RECIPE.burn, { ...RECIPE.grow[0], n: 26, size: [30, 90], burst: [300, 900] }];

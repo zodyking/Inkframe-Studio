@@ -1,11 +1,9 @@
 /* The assistant and the director while they talk */
-.asst-face { --v: 0; position: relative; isolation: isolate; flex: none; width: 32px; height: 32px; padding: 6px; border: 0; border-radius: 50%; background: #171a1b; color: #ffd23f; cursor: pointer; display: grid; place-items: center; }
-.asst-face::before, .asst-face::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; } .asst-face::after { background: inherit; }
-.asst-face::before { background: var(--hi); transform: scale(calc(1 + var(--v) * .55)); }
-.asst-face svg { width: 100%; transform: rotate(calc(var(--v) * -14deg)) scale(calc(1 + var(--v) * .16)); } .asst-face path { fill: #ffd23f; } .asst-face .lucide path { fill: none; }
-.asst > .asst-h { position: relative; z-index: 1; } .asst.dir .asst-face { margin-right: auto; } .asst.dir .asst-face::before { transform: scale(calc(1 + var(--v) * .3)); }
-.asst-face:hover svg { transform: scale(1.1) rotate(-6deg); }
-.asst-face.busy svg { animation: asst-scribble 1s ease-in-out infinite alternate; }
+.asst-face { --v: 0; position: relative; isolation: isolate; flex: none; width: 36px; height: 36px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; }
+.asst-face::before { content: ''; position: absolute; inset: 3px; z-index: -1; border-radius: 50%; background: var(--hi); opacity: .35; transform: scale(calc(.8 + var(--v) * .8)); }
+.asst > .asst-h { position: relative; z-index: 1; } .asst-face:hover .brain { animation-duration: .7s; }
+.asst-face.dir { width: 34px; height: 34px; border-radius: 50%; background: #171a1b; color: #ffd23f; margin-right: auto; } .asst-face.dir::before { inset: 0; opacity: 1; transform: scale(calc(1 + var(--v) * .3)); } .asst-face.dir::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; background: inherit; }
+.asst-face.dir svg { transform: rotate(calc(var(--v) * -14deg)); } .asst-face.dir.racing svg { animation: asst-scribble 1s ease-in-out infinite alternate; }
 .asst .btn[aria-pressed=false] { color: var(--mute); }
 .asst .msg { animation: asst-in .38s cubic-bezier(.2, 1.15, .35, 1) both; transform-origin: 0 100%; } .asst .msg.user { transform-origin: 100% 100%; }
 .asst .msg .lw[data-feel] { font-weight: 750; }

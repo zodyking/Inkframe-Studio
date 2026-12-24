@@ -28,6 +28,7 @@ import { EVENTS } from '../../shared/life.js';
 import { cleanStats, findStat, statList, statsAt, statsFor, rated } from '../../shared/stats.js';
 import { rateCast } from './stats.mjs';
 import { writeStory, planUnits, writeSummary } from './story.mjs';
+import { CUE_RULE, cued, plain } from '../../shared/living.js';
 import { FORMATS } from '../../shared/schema.js';
 import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
 
@@ -192,6 +193,7 @@ Rules:
 - Stories grow out of the characters that exist: read their records, let their goals, pasts, ties and storylines drive events, and bring them in when the story needs them, not all at once. Small parts go to unnamed filler people, never to a new named character unless the user asks.
 - Chapters follow script → storyboard → production → delivery; episodes follow script → Storyboard (every shot as a panel: camera, staging, light and its picture) → Shoot (clips and sound) → Edit (the cut, exported from there). Write the script first, build the storyboard from the approved script, then direct production. When the user edits an earlier stage, offer to update later stages.
 - Never invent ids. Keep replies short: say what you changed, no markdown headings.
+- ${CUE_RULE} Cues go only in your final reply, never in a tool call or in anything you save.
 ${storyDigest(series, graph)}User is viewing: ${focus?.view || 'home'}${focus?.track ? ` (${focus.track})` : ''}${focus?.stage ? `, ${focus.stage} stage` : ''}
 ${editing ? editorBrief(open, graph, focus) + `\nEPISODE [${open.id}] ${open.name}: ${open.data.synopsis || ''}` : open ? `OPEN RECORD [${open.id}]:\n${!TYPES[open.type] ? JSON.stringify(open.data).slice(0, 6000) : entityBlock(open, graph, { focus: 'all' })}` : `No single record is open, only the series "${series.name}".`}
 INDEX of "${series.name}":\n${indexOf(seriesId)}
@@ -201,7 +203,7 @@ SCHEMA:\n${schemaDigest()}`;
   const changes = [];
   for (let step = 0; step < 24; step++) {
     const r = await chat({ task: 'agent', system, messages: convo, tools: TOOLS, signal, maxTokens: 8000 });
-    if (!r.toolCalls.length) { emit({ type: 'reply', text: r.text, model: r.model, changes }); return { text: r.text, changes }; }
+    if (!r.toolCalls.length) { const said = cued(plain(r.text)); emit({ type: 'reply', ...said, model: r.model, changes }); return { ...said, changes }; }
     convo.push({ role: 'assistant', content: r.text, toolCalls: r.toolCalls });
     if (r.text) emit({ type: 'thinking', text: r.text });
     for (const call of r.toolCalls) {

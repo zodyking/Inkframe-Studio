@@ -35,12 +35,35 @@ export function feelOf(word) {
   return exact.get(w) || starts.find(([s]) => w.startsWith(s))?.[1] || (/[\p{L}]!+["'”’)]*$/u.test(word) ? 'hop' : '');
 }
 
-// text -> [{ t, from, to, feel }], one per word. Few enough feelings that each one lands: never two side by side,
+// What the whole screen can do.
+export const SCREENS = ['quake', 'flash', 'blackout', 'zoom', 'tilt', 'glitch', 'rain', 'party', 'pulse'];
+// Formatting marks out: chats show plain text. Take them out before cued(), or the places of the cues move.
+export const plain = (t) => String(t || '').replace(/\r/g, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,4} /gm, '').replace(/`([^`\n]+)`/g, '$1').trim();
+
+// The AI directs its own voice with cues such as ~quake~ in front of a word. They are taken out before anything is shown,
+// said or kept: { text, cues: [[letter, name]] }.
+export function cued(raw) {
+  const cues = []; let text = '', at = 0;
+  const s = String(raw ?? '');
+  for (const m of s.matchAll(/ ?~\s?([a-z]{3,9})\s?~ ?/gi)) {
+    text += s.slice(at, m.index); at = m.index + m[0].length;
+    const name = m[1].toLowerCase(), lead = /^ | $/.test(m[0]) && text && !/\s$/.test(text) && /^[\p{L}\p{N}"'“‘([]/u.test(s.slice(at)) ? ' ' : '';
+    text += lead; if ((FEELS.includes(name) || SCREENS.includes(name)) && cues.length < 24) cues.push([text.length, name]);
+  }
+  return { text: text + s.slice(at), cues };
+}
+export const CUE_RULE = `You are heard and seen: what you write is spoken aloud and performed on screen. Direct it yourself with cues written as ~name~ right before the word they belong to, as in "and then the ~quake~ tower ~slam~ falls".
+On one word: ${FEELS.join(', ')}. On the whole screen: ${SCREENS.join(', ')}.
+Use them like a storyteller, where the meaning earns it: one or two word cues in a sentence that has something to act out, a screen cue only for a real blow, turn or joke, and none in a plain sentence. Never mention the cues, and never use ~ for anything else.`;
+
+// text -> [{ t, from, to, feel, screen }], one per word. Few enough feelings that each one lands: never two side by side,
 // never the same one over and over, and none for what is said not to be.
-export function wordsOf(text) {
+export function wordsOf(text, cues = []) {
   const out = [...String(text ?? '').matchAll(/\S+/g)].map((m) => ({ t: m[0], from: m.index, to: m.index + m[0].length, feel: '' }));
+  for (const [at, name] of cues) { const w = out.find((x) => x.to > at); if (w) { if (SCREENS.includes(name)) w.screen = name; else w.feel = name; w.cued = true; } }
   const most = Math.min(14, Math.max(2, Math.ceil(out.length / 5))), used = {}; let last = -9, n = 0;
   out.forEach((w, i) => {
+    if (w.cued) { last = i; return; }
     const feel = feelOf(w.t); if (!feel || n >= most || (i - last < 3 && !/!/.test(w.t)) || i - last < 2 || (used[feel] || 0) >= 2) return;
     if (out.slice(Math.max(0, i - 2), i).some((x) => NOT.test(bare(x.t)) && !/[.!?,;:]$/.test(x.t))) return;
     w.feel = feel; last = i; n++; used[feel] = (used[feel] || 0) + 1;

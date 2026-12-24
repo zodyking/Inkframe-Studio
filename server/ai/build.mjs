@@ -9,7 +9,8 @@ import { arcsOf, unitName } from '../../shared/story.js';
 import { approve, builtFrom, planJobs, writtenFrom } from '../../shared/director.js';
 import { hasArt } from '../../shared/charprompt.js';
 import { sampleOf } from '../../shared/style.js';
-import { UNNAMED, cleanQuestion, lengthOf, phasesOf, storyText } from '../../shared/wizard.js';
+import { CUE_RULE, cued } from '../../shared/living.js';
+import { UNNAMED, cleanQuestion, lengthOf, phasesOf, recapOf, storyText } from '../../shared/wizard.js';
 import { chat, route, safeJSON } from './providers.mjs';
 import { draft, drawSample, generateFor, pool } from './media.mjs';
 import { writePlaces } from './atlas.mjs';
@@ -76,13 +77,28 @@ export async function build(sid, _, { signal, step }) {
     try {
       const series = Series.get(sid);
       const r = await chat({ task: 'interview', json: true, signal, maxTokens: 500,
-        system: 'You are the showrunner building an author\'s series. Before the next part is made, decide whether there is one open choice that changes the whole story, that only the author should make, and that nothing below settles. Different answers must lead to different scenes, and the question names the people it is about. Usually there is none. Never ask about names, looks or details you can decide yourself. Write in the author\'s language. Reply with JSON only: {"question":null} or {"question":{"text":"one question, under 25 words","choices":["3 answers, 2-14 words, very different from each other"]}}',
+        system: 'You are the showrunner building an author\'s series. Before the next part is made, decide whether there is one open choice that changes the whole story, that only the author should make, and that nothing below settles. Different answers must lead to different scenes, and the question names the people it is about. Usually there is none. Never ask about names, looks or details you can decide yourself. Write in the author\'s language. Reply with JSON only: {"question":null} or {"question":{"text":"one question, under 25 words","choices":["3 answers, 2-14 words, very different from each other"]}}' + `\nIn "text" only: ${CUE_RULE}`,
         messages: [{ role: 'user', content: `Next part: ${about}\n\nINTERVIEW:\n${Object.values(s.brief).join('\n')}\n${spec()}\n\nCAST:\n${plan.cast.map((c) => `${c.name} (${c.role}): ${c.concept}`).join('\n')}\n\nSTORY:\n${String(series.data.story || storyText(plan.story)).slice(0, 5000)}\n\nFIRST: ${plan.first.summary}` }] });
       q = cleanQuestion(safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, '')));
     } catch (err) { stop(); if (dead(err)) throw err; } // the build does not need it
     stop();
-    put((b, x) => { b.asked = { ...b.asked, [id]: true }; if (q) { b.state = 'waiting'; x.turns.push({ id: `q-${id}`, who: 'ai', kind: 'question', line: 'question', text: q.text, choices: q.choices }); } });
+    put((b, x) => { b.asked = { ...b.asked, [id]: true }; if (q) { b.state = 'waiting'; x.turns.push({ id: `q-${id}`, who: 'ai', kind: 'question', line: 'question', text: q.text, choices: q.choices, cues: { text: q.cues } }); } });
     if (q) throw Object.assign(new Error('waiting'), { waiting: true });
+  };
+
+  // The finished story, told back to the author by the narrator. It never holds up a build that is done.
+  const recap = async () => {
+    if (getSetup(sid).build.recap) return;
+    step({ note: 'Your story, start to finish' });
+    let out = null;
+    try {
+      const d = Series.get(sid).data, unit = got(made().unit), scenes = (unit?.data.script?.scenes || []).map((s) => [s.heading || s.title, s.summary || s.synopsis || s.action].filter((x) => typeof x === 'string').join(': ')).join('\n').slice(0, 6000);
+      const r = await chat({ task: 'interview', signal, maxTokens: 900,
+        system: `You are the narrator of an anime and manga studio. The author's series has just been made. Tell it back to them in 90 to 140 words, spoken aloud, like the opening of a great trailer that knows the whole story: who it is about, what their world is, what goes wrong, who stands with them and against them, what it costs, and how the first ${type} ends. Use the real names. Short spoken sentences, no headings, no lists, no praise, no questions to the author, nothing that is not in the material. End on the line that makes them want the next one. Write in the language of the material.\n\n${CUE_RULE}`,
+        messages: [{ role: 'user', content: `SERIES: ${Series.get(sid).name}\n${d.logline || ''}\n\nSTORY:\n${String(d.story || storyText(plan.story)).slice(0, 7000)}\n\nCAST:\n${plan.cast.map((c) => `${c.name} (${c.role}): ${c.concept}`).join('\n')}\n\nFIRST ${type.toUpperCase()}: ${unit?.name || plan.first.title}\n${unit?.data.synopsis || plan.first.summary}\n${scenes}\nLast moment: ${plan.first.hook}` }] });
+      const c = cued(String(r.text || '').replace(/[*#_`]+/g, '').replace(/\s+/g, ' ').trim().slice(0, 1800)); if (c.text.length > 80) out = c;
+    } catch (err) { stop(); }
+    stop(); put((b) => { b.recap = out || { text: recapOf(plan), cues: [] }; });
   };
 
   // ---------- The parts ----------
@@ -223,6 +239,7 @@ export async function build(sid, _, { signal, step }) {
       if (failed && ['script', 'board'].includes(p.id)) throw last;
     }
     const open = phasesOf(getSetup(sid).build).some((p) => !getSetup(sid).build.done[p.id]);
+    if (!open) await recap();
     put((b, s) => { b.state = open ? 'partly' : 'done'; b.phase = ''; if (!open) { b.error = ''; s.turns.push({ id: 'ready', who: 'ai', kind: 'ready', line: 'ready', text: '' }); } });
     return { ok: true, partly: open, unit: made().unit, type, sheets };
   } catch (err) {

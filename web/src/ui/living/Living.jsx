@@ -3,7 +3,8 @@
 import './living.css';
 import { useEffect, useMemo, useRef } from 'react';
 import { beatOf, wordsOf } from '@shared/living.js';
-import { play } from '../../lib/foley.js';
+import { play, soundsOn } from '../../lib/foley.js';
+import { perform } from './screen.js';
 import { burst } from './sparks.js';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -11,8 +12,11 @@ const MOOD = { burn: '#ff7a2b', zap: '#82b1ff', slam: '#ffd23f', cut: '#e0412a',
 const JOLT = { slam: [[0, 9], [0, -5], [0, 2]], rage: [[-6, 2], [6, -2], [-3, 1]], zap: [[4, -3], [-3, 3], [2, 0]], shake: [[-3, 0], [3, 0], [-2, 0]] };
 
 // A word doing what it means. The page around it, marked data-stage, feels the heavy ones.
-export function act(el, feel, { big = 1, sound = true } = {}) {
-  if (!el?.isConnected) return;
+// screen: something for the whole app to do at that word.
+export function act(el, feel, { big = 1, sound = true, screen } = {}) {
+  if (!el?.isConnected || !soundsOn()) return;
+  if (screen && !still.matches) perform(screen, el);
+  if (!feel) return;
   if (sound) play(feel);
   if (still.matches) return;
   el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); clearTimeout(el.calm); el.calm = setTimeout(() => el.classList.remove('go'), 2400);
@@ -31,12 +35,12 @@ const Coming = ({ text, words }) => words.map((w, i) => <span key={i} className=
 // joined by line breaks. said: nothing left to wait for. quick: the author's own words. grow: takes up room as it comes.
 function Speech({ list, full, guide, onDone, onWord, said, quick, grow, as: Box, className }) {
   const root = useRef(), st = useRef({ shown: 0, voice: -1, done: said }), call = useRef({}); call.current = { onDone, onWord, guide };
-  const parts = useMemo(() => { let at = 0; return list.map((p) => { if (p.node !== undefined) return p; const words = wordsOf(p.text), r = { ...p, words, at }; at += p.text.length + 1; return r; }); }, [full]);
+  const parts = useMemo(() => { let at = 0; return list.map((p) => { if (p.node !== undefined) return p; const words = wordsOf(p.text, p.cues), r = { ...p, words, at }; at += p.text.length + 1; return r; }); }, [full]);
   const words = useMemo(() => parts.flatMap((p) => (p.words || []).map((w) => ({ ...w, from: w.from + p.at }))), [parts]);
   const show = (n, quietly) => {
     if (!root.current) return;
     const s = st.current, els = root.current.querySelectorAll('.lw-w');
-    for (; s.shown < n; s.shown++) { const el = els[s.shown], w = words[s.shown]; el?.classList.remove('wait'); if (quietly) el?.classList.add('at-once'); else if (w.feel && el && s.voice < 0) act(el.lastElementChild, w.feel, { big: quick ? 0.7 : 1 }); }
+    for (; s.shown < n; s.shown++) { const el = els[s.shown], w = words[s.shown]; el?.classList.remove('wait'); if (quietly) el?.classList.add('at-once'); else if ((w.feel || w.screen) && el && s.voice < 0) act(el.lastElementChild, w.feel, { big: quick ? 0.7 : 1, screen: w.screen }); }
     root.current.querySelectorAll('[data-after]').forEach((el) => { if (+el.dataset.after <= s.shown) el.classList.remove('wait'); });
     call.current.onWord?.();
     if (s.shown >= words.length && !s.done) { s.done = true; call.current.onDone?.(); }
@@ -52,7 +56,7 @@ function Speech({ list, full, guide, onDone, onWord, said, quick, grow, as: Box,
         if (els.length) els[s.voice]?.classList.remove('now');
         const from = s.voice + 1; s.voice = v; moved = t; show(Math.max(s.shown, v + 1));
         const said = els.length ? els : null;
-        for (let i = from; i <= v; i++) if (words[i].feel) { const el = said ? said[i]?.lastElementChild : root.current.querySelectorAll('[data-feel]')[words.slice(0, i).filter((w) => w.feel).length]; if (v - i < 3) act(el, words[i].feel); }
+        for (let i = from; i <= v; i++) if (words[i].feel || words[i].screen) { const el = said ? said[i]?.lastElementChild : root.current.querySelectorAll('[data-feel]')[words.slice(0, i).filter((w) => w.feel).length]; if (v - i < 3) act(el, words[i].feel, { screen: words[i].screen }); }
         els[v]?.classList.add('now');
       }
       // No voice, or one that keeps everybody waiting: the words go on by themselves.
@@ -79,8 +83,9 @@ function Speech({ list, full, guide, onDone, onWord, said, quick, grow, as: Box,
     after += p.words.length; const As = p.as || 'p'; return <As key={i} className={p.className}>{body(p)}</As>;
   })}</Box>;
 }
-export function Living({ text = '', parts, as = 'div', ...rest }) {
-  const list = (parts || [{ text }]).filter((p) => p && (p.node !== undefined || p.text)), full = list.filter((p) => p.node === undefined).map((p) => p.text).join('\n');
+// cues: where the AI wants which effect, [[letter, name]], next to a text or in one of the parts.
+export function Living({ text = '', cues, parts, as = 'div', ...rest }) {
+  const list = (parts || [{ text, cues }]).filter((p) => p && (p.node !== undefined || p.text)), full = list.filter((p) => p.node === undefined).map((p) => p.text).join('\n');
   return <Speech key={full + (rest.said ? '|' : '')} list={list} full={full} as={as} {...rest} />;
 }
 // What the narrator has to be given so that it says exactly what is shown.

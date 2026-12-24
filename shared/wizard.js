@@ -1,6 +1,7 @@
 // The new series wizard: an interview with the AI, a plan of what the first episode or chapter needs, then the build.
 // The conversation is kept apart from the series (server/ai/setup.mjs). series.data.wizard is {} until the setup is
 // finished or skipped, then { done: true }.
+import { cued } from './living.js';
 import { fieldOf } from './schema.js';
 import { normalizePlan } from './worldplan.js';
 
@@ -41,16 +42,20 @@ const topicIds = TOPICS.map((t) => t.id);
 
 // Recorded once in the default narrator's voice, so a first series is guided before any voice is downloaded.
 // After changing a line, run the Narrator workflow with part "guide": it saves them to web/public/guide.
-export const LINES = {
-  hello: "Welcome. I'm your narrator. Tell me about the series in your head, and together we'll build it, all the way to its first episode.",
+const SCRIPT = {
+  hello: "~glow~ Welcome. I'm your narrator. Tell me about the series in your head, and together we'll build it, all the ~dash~ way to its first episode.",
   premise: 'Do you have an idea for your series? Tell me what it is about. One line is enough.',
   look: 'What should it look like? The style you choose here guides every picture we draw.',
   medium: 'One more thing. Do we begin with the manga, or the anime?',
-  plan: "I know enough. Here is everything your first story needs. Look it over, and I'll build it.",
-  build: "Now watch. I'm building your world, your people, and your first story.",
-  question: 'Before I go on, I need a decision only you can make.',
-  ready: 'It is done. Your series is ready, and the first story is waiting for you.',
+  plan: "I know enough. Here is ~grow~ everything your first story needs. Look it over, and I'll build it.",
+  build: "Now watch. I'm ~quake~ building your world, your people, and your first story.",
+  question: 'Before I go on, I need a decision only ~zoom~ you can make.',
+  ready: 'It is ~party~ done. Your series is ready, and the first story is waiting for you.',
 };
+
+// What is said, and where it acts. Cues never reach the recordings.
+export const LINES = Object.fromEntries(Object.entries(SCRIPT).map(([k, v]) => [k, cued(v).text]));
+export const cuesOf = (line) => { const v = Object.values(SCRIPT).find((x) => cued(x).text === line); return v ? cued(v).cues : undefined; };
 
 export const IDEAS = [
   'A salvager girl finds a memory of the end of the world, and it is only a week old.',
@@ -74,7 +79,7 @@ const rows = (v, max, fn) => { const seen = new Set(); return list(v).map((x) =>
 const opts = (type, k) => fieldOf(type, k).opts;
 
 // ---------- The interview ----------
-export const choicesOf = (v) => [...new Set(list(v).map((x) => str(x, 140)).filter(Boolean))].slice(0, 4);
+export const choicesOf = (v) => [...new Set(list(v).map((x) => str(cued(x).text, 140)).filter(Boolean))].slice(0, 4);
 const wordsOf = (v) => new Set(str(v).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
 const alike = (a, b) => { const x = wordsOf(a), y = wordsOf(b); if (x.size < 3 || y.size < 3) return str(a).toLowerCase() === str(b).toLowerCase(); let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.min(x.size, y.size) > 0.75; };
 // One reply of the interviewer, checked. null: nothing to show. why: what is wrong with the question, so it can be asked for again.
@@ -85,8 +90,8 @@ export function cleanTurn(o, { known = {}, settled = {}, asked = [] } = {}) {
   for (const k of topicIds) { const v = str(o.brief?.[k], 700); if (v) brief[k] = v; }
   for (const n of NEEDS) { const v = str(o.settled?.[n.id], 300); if (v.length > 5) now[n.id] = v; }
   const share = Object.fromEntries(TOPICS.map((t) => [t.id, Math.max(+known[t.id] || 0, t.needs.filter(([id]) => now[id]).length / t.needs.length)]));
-  const open = openNeeds(now), enough = !open.length, question = str(o.question, 400), choices = choicesOf(o.choices), aim = open.find((n) => n.id === o.decides);
-  const out = { reply: str(o.reply, 400), question: enough ? '' : question, decides: enough ? '' : (aim || open[0]).id, topic: enough ? '' : (aim || open[0]).topic, choices, brief, settled: now, known: share, enough };
+  const open = openNeeds(now), enough = !open.length, raw = cued(str(o.question, 500)), line = cued(str(o.reply, 500)), question = raw.text, choices = choicesOf(o.choices), aim = open.find((n) => n.id === o.decides);
+  const out = { reply: line.text, cues: { reply: line.cues, text: raw.cues }, question: enough ? '' : question, decides: enough ? '' : (aim || open[0]).id, topic: enough ? '' : (aim || open[0]).topic, choices, brief, settled: now, known: share, enough };
   if (enough) return out;
   const why = !question ? `These are still open: ${open.map((n) => n.id).join(', ')}. Ask about one of them.` : !aim ? `"decides" has to be one of the decisions still open: ${open.map((n) => n.id).join(', ')}.`
     : asked.some((q) => alike(q, question)) ? 'That question was already asked. Ask about something still open.' : choices.length < 2 ? 'Give 3 or 4 choices.' : '';
@@ -94,8 +99,8 @@ export function cleanTurn(o, { known = {}, settled = {}, asked = [] } = {}) {
 }
 // A decision the build needs from the author, or null.
 export function cleanQuestion(o) {
-  const text = str(o?.question?.text ?? o?.question, 400), choices = choicesOf(o?.question?.choices ?? o?.choices);
-  return text && choices.length > 1 ? { text, choices } : null;
+  const { text, cues } = cued(str(o?.question?.text ?? o?.question, 500)), choices = choicesOf(o?.question?.choices ?? o?.choices);
+  return text && choices.length > 1 ? { text, choices, cues } : null;
 }
 
 // ---------- The plan ----------
@@ -148,6 +153,8 @@ export function progressOf(s, live = 0) {
 }
 
 export const inWizard = (series) => !!series?.data?.wizard && !series.data.wizard.done;
+// The finished story in the words of the plan, for when the AI can't tell it.
+export const recapOf = (plan) => [plan?.logline, plan?.first?.summary, plan?.first?.hook].filter(Boolean).join(' ');
 // Empty and never offered the wizard, like a series made before there was one.
 const untouched = ({ data: d = {}, counts = {} }) => !d.wizard && !['logline', 'artStyle', 'story'].some((k) => str(d[k])) && !d.arcs?.length && !Object.values(counts).some(Boolean);
 // The page a series from the list opens on.

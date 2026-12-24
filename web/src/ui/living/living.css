@@ -57,3 +57,11 @@
 @keyframes lw-grow { 45% { transform: scale(1.38); } }
 @keyframes lw-tiny { 35%, 65% { transform: scale(.5); } }
 @media (prefers-reduced-motion: reduce) { .lw, .lw i, .lw-n { animation: none !important; } }
+
+/* The whole screen */
+.lw-veil { position: fixed; inset: 0; z-index: 88; pointer-events: none; animation: lw-veil 1s ease-in-out both; }
+.v-flash { background: #fff; animation-name: lw-flash; } .v-blackout { background: radial-gradient(circle at var(--x) var(--y), #0000 90px, #000000e8 340px); }
+.v-focus { background: radial-gradient(circle at var(--x) var(--y), #0000 30%, #00000080 100%); } .v-pulse { background: radial-gradient(circle at 50% 50%, #0000 45%, #c6282870 100%); }
+.v-rain { background: linear-gradient(#1f3c6655, #1f3c6618); } .v-glitch { background: repeating-linear-gradient(#0000 0 6px, #82b1ff2e 6px 8px, #0000 8px 15px, #e0412a26 15px 17px); }
+@keyframes lw-veil { 0%, 100% { opacity: 0; } 18%, 72% { opacity: 1; } }
+@keyframes lw-flash { 0% { opacity: 0; } 12% { opacity: .85; } 100% { opacity: 0; } }

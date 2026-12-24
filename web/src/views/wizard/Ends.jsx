@@ -1,7 +1,7 @@
 // The first and the last page of the wizard.
 import { useState } from 'react';
 import { ArrowRight, BookOpen, Clapperboard, Compass, ExternalLink, LogIn, Users } from 'lucide-react';
-import { LINES, UNNAMED } from '@shared/wizard.js';
+import { LINES, UNNAMED, recapOf } from '@shared/wizard.js';
 import { cutout } from '@shared/workflow.js';
 import { useStudio } from '../../lib/store.jsx';
 import { api } from '../../lib/api.js';
@@ -34,16 +34,18 @@ export function Hello({ guide, begin, ai }) {
   </div>;
 }
 
-export function Ready({ guide, s, finish }) {
+// The finished story as the narrator tells it.
+export const tale = (s) => s.build?.recap || { text: recapOf(s.plan), cues: [] };
+export function Ready({ guide, again, s, finish }) {
   const { series, byType, nav } = useStudio(), n = (t) => (byType[t] || []).length, type = s.picks.medium, id = s.build.made.unit, cast = (byType.character || []).map(cutout).filter(Boolean).slice(0, 3), name = series.name === UNNAMED ? '' : series.name;
   const made = [[n('character'), 'character'], [n('location'), 'place'], [['faction', 'power', 'item', 'creature', 'lore'].reduce((a, t) => a + n(t), 0), 'codex entry', 'codex entries']].filter(([k]) => k).map(([k, l, m]) => [k, k === 1 ? l : m || `${l}s`]);
   const go = (...to) => { finish(); nav(...to); };
   return <div className={`wz-ready c${hue(series.id)}`}>
     <div className="rays" /><div className="wz-confetti" aria-hidden="true">{Array.from({ length: 26 }, (_, i) => <i key={i} style={{ '--i': i, '--x': (i * 37) % 100, '--r': (i * 73) % 360 }} />)}</div>
     <div className="wz-ready-v"><div className={`vol wz-vol big c${hue(series.id)}`}><span className="book"><span className="book-f"><b className={name.length > 16 ? 'long' : ''}>{name || 'Your series'}</b>{cast.length ? <Troupe ids={cast} /> : <Mark />}<small>{(series.data.genre || []).slice(0, 2).join(' · ')}</small><em>1</em></span></span></div></div>
-    <div className="wz-ready-t"><h2>{name || 'Your series'}</h2><p>{series.data.logline}</p>
+    <div className="wz-ready-t"><h2>{name || 'Your series'}</h2>
       <dl>{made.map(([k, l]) => <div key={l}><dt>{k}</dt><dd>{l}</dd></div>)}</dl>
-      <div className="wz-ready-s" data-stage=""><Orb guide={guide} onClick={() => (guide.key ? guide.stop() : guide.say('ready'))} /><Words as="p" text={LINES.ready} guide={guide} /></div>
+      <div className="wz-ready-s" data-stage=""><Orb guide={guide} onClick={again} /><Words as="p" text={tale(s).text} cues={{ text: tale(s).cues }} above={LINES.ready} guide={guide} /></div>
       <div className="wz-doors"><button className="first" onClick={() => go(type === 'chapter' ? 'manga' : 'anime', id)}>{type === 'chapter' ? <BookOpen size={24} /> : <Clapperboard size={24} />}<b>{type === 'chapter' ? 'Chapter 1' : 'Episode 1'}</b></button><button onClick={() => go('characters')}><Users size={24} /><b>Characters</b></button><button onClick={() => go('world')}><Compass size={24} /><b>World</b></button></div></div>
   </div>;
 }

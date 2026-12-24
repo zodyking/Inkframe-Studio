@@ -16,7 +16,8 @@ const recorded = (id) => {
 const ours = (k) => typeof k === 'string' && k.startsWith('guide:');
 const blocks = (text) => text.split('\n').map((t) => ({ text: t }));
 
-// say(id, extra, line): a recorded line, then anything made up on the spot. read(text): words the AI just wrote.
+// say(id, extra, line, any): a recorded line, then anything made up on the spot. any: too good to miss, so without the
+// narrator the voice built into the system reads that. read(text): words the AI just wrote.
 // heard(text): how many letters of that text have been said, or null when nobody is saying it.
 export function useGuide() {
   const a = useAloud(), { series } = useStudio(), [key, setKey] = useState(''), turn = useRef(0), live = useRef(), script = useRef(null);
@@ -24,12 +25,12 @@ export function useGuide() {
   const stop = useCallback(() => { turn.current++; script.current = null; if (ours(now.key)) stopTake(); if (ours(reading().key)) live.current.a.stop(); setKey(''); }, []);
   const begin = (k, s) => { stop(); script.current = s; setKey(k); return turn.current; };
   // A page being read aloud is not interrupted. A voice that takes too long to start stays silent: the words are read by then.
-  const aloud = useCallback(async (text, k, mine) => {
-    if (turn.current !== mine || !(await loadNarrator())?.ready || turn.current !== mine || reading().page) return false;
-    let begun = false; const late = setTimeout(() => { if (!begun && turn.current === mine) stop(); }, LATE), watch = setInterval(() => { begun ||= !!spot()?.live; }, 100);
+  const aloud = useCallback(async (text, k, mine, any) => {
+    if (turn.current !== mine || (!(await loadNarrator())?.ready && !any) || turn.current !== mine || reading().page) return false;
+    let begun = false; const late = setTimeout(() => { if (!begun && turn.current === mine) stop(); }, any ? 90e3 : LATE), watch = setInterval(() => { begun ||= !!spot()?.live; }, 100);
     await live.current.a.speak(blocks(text), { key: k, bar: false }); clearTimeout(late); clearInterval(watch); return true;
   }, [stop]);
-  const say = useCallback(async (id, extra = '', line = LINES[id]) => {
+  const say = useCallback(async (id, extra = '', line = LINES[id], any = false) => {
     const full = [line, extra].filter(Boolean).join('\n'), mine = begin(id, { full, from: 0, rec: `guide:${id}` });
     const { own } = live.current, take = own ? null : await recorded(id);
     if (turn.current !== mine) return;
@@ -37,7 +38,7 @@ export function useGuide() {
     else if (!reading().page) await live.current.a.speak(line, { key: `guide:${id}`, bar: false });
     if (turn.current !== mine) return;
     // Made up lines wait for the real narrator: a second voice taking over mid-sentence is worse than silence.
-    if (extra) { script.current = { full, from: line.length + 1 }; await aloud(extra, 'guide:extra', mine); }
+    if (extra) { script.current = { full, from: line.length + 1 }; await aloud(extra, 'guide:extra', mine, any); }
     if (turn.current === mine) { script.current = null; setKey(''); }
   }, [stop, aloud]);
   const read = useCallback(async (text) => {

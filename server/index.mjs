@@ -199,7 +199,7 @@ on('POST', '/api/series/:id/chat', async ({ p, b, req, res }) => {
   try {
     const turn = [...history.slice(-16).map(({ role, content }) => ({ role, content })), { role: 'user', content: b.text, images: b.images }];
     const r = await runAgent({ seriesId: p.id, messages: turn, focus: b.focus, emit, signal: ac.signal });
-    Chats.set(p.id, [...history, { role: 'user', content: b.text, at: msg.at }, { role: 'assistant', content: r.text, changes: r.changes, at: Date.now() }]);
+    Chats.set(p.id, [...history, { role: 'user', content: b.text, at: msg.at }, { role: 'assistant', content: r.text, cues: r.cues, changes: r.changes, at: Date.now() }]);
   } catch (e) { emit({ type: 'error', error: e.message, code: e.code }); }
   res.end();
 });
@@ -320,7 +320,7 @@ const setupOf = async (sid) => {
   return { ...s, price: s.plan ? await quote(sid) : null };
 };
 on('GET', '/api/series/:id/setup', ({ p }) => setupOf(p.id));
-on('POST', '/api/series/:id/setup', ({ p, b }) => { if (b.pick) choose(p.id, b); else if (b.answer != null) decide(p.id, b.answer); else editPlan(p.id, b); return setupOf(p.id); });
+on('POST', '/api/series/:id/setup', async ({ p, b }) => { if (b.pick) await choose(p.id, b); else if (b.answer != null) decide(p.id, b.answer); else editPlan(p.id, b); return setupOf(p.id); });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });
 on('POST', '/api/jobs/:id/close', ({ p }) => ({ ok: Jobs.close(p.id) }));

@@ -1,10 +1,12 @@
 // The new series interview: the AI asks one question at a time until it knows enough, then plans what the first
 // episode or chapter needs. Kept under its own key, so saving the series elsewhere never touches the conversation.
-import { Series, Settings, uid } from '../db.mjs';
+import { Assets, Series, Settings, uid } from '../db.mjs';
+import { eyes } from './takes.mjs';
 import { chat, route, safeJSON } from './providers.mjs';
 import { imageRate } from './costs.mjs';
 import { fieldOf } from '../../shared/schema.js';
-import { PRESETS, presetFields } from '../../shared/style.js';
+import { PRESETS, STYLE_KEYS, addTake, presetFields, styleSig } from '../../shared/style.js';
+import { CUE_RULE } from '../../shared/living.js';
 import { WORLD_KINDS } from '../../shared/worldplan.js';
 import { LINES, MAX_ASKED, NEEDS, PICKS, ROLES, TOPICS, UNNAMED, AUDIENCES, cleanPlan, cleanTurn, lengthOf, openNeeds } from '../../shared/wizard.js';
 
@@ -82,6 +84,8 @@ If the author says to decide for them or has no idea, decide it yourself: the ch
 "brief": for each topic touched, all facts so far in under 90 words, rewritten, losing nothing the author said and adding nothing except what they asked you to decide.
 You have asked ${asked} of at most ${MAX_ASKED} questions and ${open.length} decisions are open. Aim to be done after about 10: choose questions whose answer settles two decisions at once where that comes naturally. When all are settled, leave "question" empty. Write in the author's language.
 
+In "reply" and "question" only: ${CUE_RULE}
+
 Reply with JSON only. Shape: {"reply":"one short sentence on what their answer means for the story, specific, no praise","settled":{"${open[0]?.id || 'hook'}":"only decisions that are new or changed"},"question":"","decides":"${open.map((n) => n.id).join('|')}","choices":["",""],"brief":{${TOPICS.map((t) => `"${t.id}":""`).join(',')}}}
 In "brief", give only the topics that changed.`;
   const user = `${briefText(s) ? `BRIEF SO FAR:\n${briefText(s)}\n\n` : ''}${settledText(s) ? `ALREADY SETTLED:\n${settledText(s)}\n\n` : ''}STILL OPEN: ${open.map((n) => n.id).join(', ')}\n\nTHE TALK:\n${talk(s)}`;
@@ -90,24 +94,51 @@ In "brief", give only the topics that changed.`;
   if (signal?.aborted) throw new Error('Stopped');
   return saveSetup(sid, (x) => {
     Object.assign(x.brief, t.brief); x.known = t.known; x.settled = t.settled;
-    if (t.enough || asked >= MAX_ASKED) { x.enough = true; if (t.reply) say(x, 'ai', t.reply, { kind: 'note' }); nextPick(x); }
-    else say(x, 'ai', t.question, { kind: 'ask', topic: t.topic, decides: t.decides, reply: t.reply, choices: t.choices });
+    if (t.enough || asked >= MAX_ASKED) { x.enough = true; if (t.reply) say(x, 'ai', t.reply, { kind: 'note', cues: { text: t.cues.reply } }); nextPick(x); }
+    else say(x, 'ai', t.question, { kind: 'ask', topic: t.topic, decides: t.decides, reply: t.reply, choices: t.choices, cues: t.cues });
   });
 }
 
-// One of the app's own questions, answered: the art style or the medium.
-export function choose(sid, { pick, value, label = '' }) {
+// ---------- The look ----------
+// Words for a style, read from sample pictures, from the author's own description, or from both. null: nobody could.
+async function readStyle(own, files, signal) {
+  const rt = files.length ? await eyes('image', 'interview').catch(() => null) : undefined;
+  if (files.length && !rt && !own) return null;
+  const see = rt ? files : [];
+  const system = `You are the art director of an anime and manga studio. Turn what the author ${see.length ? 'shows' : 'describes'} into a style guide an image model can follow for every picture of the series.
+Describe only HOW things are drawn, never what: no people, places, objects or story from the pictures, and no artist, studio or title names. Be concrete about line weight and texture, shapes and proportions, how eyes and faces are drawn, shading, light, level of detail and finish.${see.length > 1 ? ' With several pictures, describe what they have in common.' : ''}${own ? ' What the author says in words wins over the pictures.' : ''}
+Reply with JSON only. Shape: {"name":"2-3 words for this look","artStyle":"2-4 sentences: lines, shapes, proportions, faces, backgrounds","coloring":"the palette in under 15 words","mangaStyle":"1 sentence: how it looks in black and white ink","animeStyle":"1 sentence: shading, light and finish in color"}`;
+  try {
+    const r = await chat({ task: 'interview', ...(rt ? { provider: rt.provider, model: rt.model } : {}), system, json: true, signal, maxTokens: 900,
+      messages: [{ role: 'user', content: own ? `The author says: ${own}` : 'These pictures show the look the author wants.', ...(see.length ? { images: see.map((f) => `data:${f.mime};base64,${f.b64}`) } : {}) }] });
+    const o = safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, '')), out = {};
+    for (const k of [...STYLE_KEYS, 'name']) if (typeof o?.[k] === 'string') out[k] = o[k].trim().slice(0, 700);
+    return out.artStyle ? out : null;
+  } catch (err) { if (signal?.aborted) throw err; return null; } // the author's words and pictures are used as they are
+}
+const READS = /^image\/(png|jpeg|webp)$/;
+
+// One of the app's own questions, answered: the art style (a preset, words, sample pictures) or the medium.
+export async function choose(sid, { pick, value, label = '', assets = [], signal } = {}) {
   if (!PICKS.some((p) => p.id === pick)) throw Object.assign(new Error('Unknown choice'), { status: 400 });
   if (pick === 'medium' && !['chapter', 'episode'].includes(value)) throw Object.assign(new Error('Choose manga or anime'), { status: 400 });
-  const style = pick === 'look' && PRESETS.find((p) => p.id === value), own = String(value || '').trim().slice(0, 600);
+  const style = pick === 'look' && PRESETS.find((p) => p.id === value), own = String(value || '').trim().slice(0, 1500);
+  let name = style?.name || String(label).slice(0, 60) || own, pics = [];
   if (pick === 'look') {
-    if (!own) throw Object.assign(new Error('Choose a style'), { status: 400 });
+    pics = (Array.isArray(assets) ? assets : []).slice(0, 4).map((id) => Assets.get(id)).filter((a) => a && a.series_id === sid && READS.test(a.mime)).map((a) => ({ id: a.id, mime: a.mime, b64: Assets.b64(a.id) })).filter((a) => a.b64);
+    if (!own && !pics.length) throw Object.assign(new Error('Choose a style'), { status: 400 });
+    const read = style ? null : await readStyle(own, pics, signal);
+    if (read?.name && !own) name = read.name;
     const cur = Series.get(sid); if (!cur) throw new Error('This series was deleted');
-    Series.update(sid, { data: { ...cur.data, ...(style ? presetFields(style) : { artStyle: own }) } });
+    const words = style ? presetFields(style) : read ? Object.fromEntries(STYLE_KEYS.map((k) => [k, read[k] || ''])) : { artStyle: own || 'Drawn exactly like the attached art style sample.', coloring: '', mangaStyle: '', animeStyle: '' };
+    const data = { ...cur.data, ...words, styleArt: {} };
+    // The author's own pictures are the sample every later picture is matched to, in color and in ink.
+    for (const slot of ['anime', 'manga']) for (const f of [...pics].reverse()) data.styleArt = addTake(data.styleArt, slot, { asset: f.id, of: styleSig(data, slot), own: true });
+    Series.update(sid, { data });
   }
   return saveSetup(sid, (s) => {
-    s.picks[pick] = own;
-    if (last(s).kind === pick) { say(s, 'me', style?.name || String(label).slice(0, 60) || own); if (!s.plan) nextPick(s); }
+    s.picks[pick] = own || name || 'sample';
+    if (last(s).kind === pick) { say(s, 'me', name || 'Like this', pics.length ? { pics: pics.map((f) => f.id) } : {}); if (!s.plan) nextPick(s); }
   });
 }
 
