@@ -2,7 +2,7 @@ import './footer.css';
 import { Star } from 'lucide-react';
 import { LINKS } from '@shared/links.js';
 import { api } from '../lib/api.js';
-
+import { useNews } from './Update.jsx';
 
 // Opens in the user's own browser, where they are signed in to GitHub, not in a window of the app.
 const Out = ({ to, children, ...p }) => <a href={LINKS[to]} target="_blank" rel="noreferrer" onClick={(e) => { e.preventDefault(); api.post('/open', { to }).catch(() => window.open(LINKS[to], '_blank', 'noreferrer')); }} {...p}>{children}</a>;
@@ -11,11 +11,12 @@ const GitHub = () => <svg viewBox="0 0 16 16" width="16" height="16" fill="curre
 
 // slim: under a page that fills the window.
 export default function Footer({ slim }) {
+  const showNews = useNews();
   return (
     <footer className={'foot' + (slim ? ' slim' : '')}>
       <img src="/logo.svg" width="22" height="22" alt="" />
       <span>Created by <Out to="repo" className="foot-by">Zody King</Out></span>
-      <nav><Out to="new">What’s new</Out><Out to="bug">Report a problem</Out></nav>
+      <nav><button onClick={showNews}>What’s new</button><Out to="bug">Report a problem</Out></nav>
       <Out to="repo" className="foot-star"><GitHub />Rate this repo<Star size={15} /></Out>
     </footer>
   );

@@ -3,7 +3,8 @@
 .foot { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; width: calc(100% - 80px); max-width: 1160px; margin: 0 auto; padding: 18px 0 22px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13.5px; }
 .foot a { text-decoration: none; }
 .foot-by { color: var(--text); font-weight: 650; }
-.foot-by:hover, .foot nav a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.foot-by:hover, .foot nav a:hover, .foot nav button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.foot nav button { padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
 .foot nav { display: flex; gap: 18px; margin-left: auto; margin-right: 10px; }
 .foot-star { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line2); color: var(--text); font-weight: 600; transition: background .15s, border-color .15s, color .15s; }
 .foot-star .lucide { transition: transform .35s cubic-bezier(.3, 1.6, .5, 1), fill .15s; }
