@@ -87,6 +87,10 @@ jobs:
         run: |
           gh release create "$TAG" --title "Inkframe Studio $TAG" --notes "Windows 10/11 x64. Portable: download and run." --target "$GITHUB_SHA" --latest || gh release view "$TAG"
           gh release upload "$TAG" dist/InkframeStudio.exe --clobber
+          # The app reads this when GitHub's API is not available to it.
+          jq -n --arg t "$TAG" --arg u "https://github.com/$GH_REPO/releases/download/$TAG/InkframeStudio.exe" --arg d "sha256:$(sha256sum dist/InkframeStudio.exe | cut -d' ' -f1)" --argjson s "$(stat -c %s dist/InkframeStudio.exe)" \
+            '[{tag_name: $t, assets: [{name: "InkframeStudio.exe", state: "uploaded", size: $s, digest: $d, browser_download_url: $u}]}]' > update.json
+          gh release upload "$TAG" update.json --clobber
         env:
           TAG: "v${{ needs.windows.outputs.version }}"
           GH_REPO: ${{ github.repository }}
