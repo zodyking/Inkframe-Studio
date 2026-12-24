@@ -28,6 +28,7 @@ import { EVENTS } from '../../shared/life.js';
 import { cleanStats, findStat, statList, statsAt, statsFor, rated } from '../../shared/stats.js';
 import { rateCast } from './stats.mjs';
 import { writeStory, planUnits, writeSummary } from './story.mjs';
+import { layPages, orderOf } from '../../shared/pages.js';
 import { FORMATS } from '../../shared/schema.js';
 import { applyOps, cutDigest, PRESETS, TRANSITIONS, TITLE_STYLES, CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_FONTS, CAPTION_POS } from '../../shared/editor.js';
 
@@ -36,14 +37,14 @@ const ALL_TYPES = [...CANON, 'chapter', 'episode', 'map', 'param', 'note'];
 const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fieldsOf(t).map((f) => f.k + (f.parts ? `[part(${PARTS.join('|')}),hex,name] (body colors only, never clothes)` : f.t === 'list' ? `[${f.of.map((s) => s.k).join(',')}]` : f.t === 'ref' || f.t === 'refs' ? `→${f.ref}${f.t === 'refs' ? '[]' : ''}` : f.t === 'select' ? `(${f.opts.slice(0, 4).join('|')}…)` : '')).join(', ')).join('\n')
   + `\nchapter & episode pipeline: format (manga: ${FORMATS.manga.map((f) => f.id).join('|')}; anime: ${FORMATS.anime.map((f) => f.id).join('|')}), targetPages / targetMinutes, script{scenes[{heading, location, time, summary, beats[{kind(action|line|thought|caption|sfx|music|transition), speaker, text, direction}]}]}, stages{script,board:{approved,sig}}, episode cues[{kind(music|ambience|sfx), label, at(shot id), offset, duration, prompt, volume, audio}]. plan{tier(saver|standard|showcase), model(clip model id), sound(clips keep their own sound), grid(four shots per drawing), limit(USD, production stops there)}. An anime shot's bank is the id of an earlier shot whose drawing it reuses. Stages: script → storyboard → production → delivery. Produce stills first, let the user look, then animate; production_status gives the price.`
   + `\nchapter & episode plan: synopsis (the summary: what happens), moments[] (key moments, one sentence each), hook (what it ends on), arc (arc id), cast[character ids], changes[{who(character id), text, event?}] (what is different for a character afterwards; later writers start from it. event marks a turning point in their life, from the same list as a character's life events).`
-  + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout('1'|'2h'|'3'|'4'|'5'|'6'|'splash'), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, or "extra:gate guard" for an unnamed filler person, kind(speech|thought|caption|sfx), text}]}]}]`
+  + `\nchapter (manga): number, title, synopsis, status(Idea|Script|Thumbnails|Pencils|Inks|Done), pages[{layout (leave it out and the app picks a pattern that suits the panels), feel(calm|talk|tense|action|reveal), focus(number of the panel that gets the most room), panels[{shot, angle, action, location→location, time, mood, cast[{id, outfit?, form?, abilities?[]}], dialogue[{speaker→character, or "extra:gate guard" for an unnamed filler person, kind(speech|thought|caption|sfx: the sound itself, like KRRSH, never a description), text}]}]}]`
   + `\nepisode (anime): number, title, synopsis, status, adapts[chapter ids], scenes[{location, time, mood, summary, shots[{shot, angle, move, duration(sec), action, cast[...], dialogue[{speaker, text, direction}]}]}]`
   + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts), rank(bool, its options are ranks uniforms can be assigned to; one named "Rank" counts by itself). Character values are set with set_param.`
   + `\nnote (a file on the Story page, for the author's own writing): name, text (markdown), folder(bool, makes it a folder), parent (where it sits: a folder note's id, a chapter or episode id, or series|manga|anime|notes). Scripts and summaries are not notes: they live on their chapter or episode.`
   + `\nuniform (clothing shared by many characters): assigned by factions[], places[] (a character's origin or anything around it), ranks[] (rank names) and wearers[]; everyone who matches may wear it, but nobody does until the user says so (dress_characters). Never copy it into a character's outfits. occasion says what it is for. A faction's ranks[] is its internal ladder, highest first; faction parent is the group it belongs to, whose uniforms and traits its members share. A faction's or location's sharedTraits[{name(Hair, Eyes, Skin, Marks or any feature), colors[allowed ones], detail}] are fixed for every member: write members' looks to match.`
   + `\ncharacter stats and growth: values by stat id, 0 to 100. Change them only with set_stats; choose which stats exist with define_stats.`
   + `\ncharacter extras: dress ('own' own clothes | uniform id worn by default) and uniforms[] (uniform ids they have), both set with dress_characters; entrance {manga: chapter number, anime: episode number} (where they are first introduced; writers keep them out before it); status is how they START the story; life[{event(${EVENTS.join('|')}), unlock{manga: chapter number, anime: episode number}, who(character id: by or with), place, group, detail}] is everything that happens to them later. To kill somebody off, append a Dies event with its chapter or episode, never change status. Writers read who is alive from it; traitsOff[] (ids of shared traits this member is an exception to); wearStyle (how they personally wear a uniform). In cast, outfit is an outfit's name or a uniform's id.`
-  + `\nseries bible (update_series): story (the story script of the whole series), arcs[{id, name, summary, cast[character ids who matter in it]}], logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative`;
+  + `\nseries bible (update_series): story (the story script of the whole series), arcs[{id, name, summary, cast[character ids who matter in it]}], logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative, reading (which way manga pages read: rtl Japanese, ltr American, scroll webtoon)`;
 
 const TOOLS = [
   { name: 'search', description: 'Find records by name, alias or content across the series. Use before acting on anything named by the user.', parameters: { type: 'object', properties: { query: { type: 'string' }, type: { type: 'string', enum: ALL_TYPES } }, required: ['query'] } },
@@ -119,9 +120,9 @@ const uniformRanks = (sid, type, d) => (type === 'uniform' && d.ranks ? { ...d, 
 const uniformNames = (sid, ids) => { const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x])); return [...new Set(ids.flatMap((id) => offersFor(g[id], g).map((u) => u.name)))]; };
 
 const withIds = (arr) => (arr || []).map((x) => (x && typeof x === 'object' && !x.id ? { id: uid(), ...x } : x));
-function fixProduction(type, d, sid) {
+function fixProduction(type, d, sid, was) {
   if (sid && Array.isArray(d.cast) && ['chapter', 'episode'].includes(type)) d.cast = d.cast.map((x) => resolveRef(sid, 'character', x));
-  if (type === 'chapter' && d.pages) d.pages = withIds(d.pages).map((p) => ({ layout: '4', ...p, panels: withIds(p.panels).map((f) => ({ ...f, dialogue: withIds(f.dialogue) })) }));
+  if (type === 'chapter' && d.pages) d.pages = layPages(withIds(d.pages).map((p) => ({ ...p, panels: withIds(p.panels).map((f) => ({ ...f, dialogue: withIds(f.dialogue) })) })), { vertical: orderOf(sid && Series.get(sid), { data: { ...was, ...d } }) === 'scroll' });
   if (type === 'episode' && d.scenes) d.scenes = withIds(d.scenes).map((s) => ({ ...s, shots: withIds(s.shots).map((f) => ({ ...f, dialogue: withIds(f.dialogue) })) }));
   return d;
 }
@@ -255,7 +256,7 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       const colors = e.type === 'character' && (a.set?.palette || a.append?.palette);
       if (colors) data.palette = changeColors(e.data.palette, assignParts(normalize(sid, e.type, 'palette', colors), data));
       if (e.type === 'character' && (a.set?.relations || a.append?.relations)) data.relations = realRelations(sid, e, data.relations, data.gender, missed);
-      const clean = e.type === 'param' ? normalizeParam(data) : uniformRanks(sid, e.type, materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid), 'ai'));
+      const clean = e.type === 'param' ? normalizeParam(data) : uniformRanks(sid, e.type, materializeRefs(sid, e.type, fixProduction(e.type, keepPictured(e.type, e.data, data), sid, e.data), 'ai'));
       Entities.update(e.id, { name: a.name, data: clean }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) });
       emit({ type: 'changed', id: e.id });

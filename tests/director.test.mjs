@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stageState, approve, builtFrom, planJobs, timeline, fitDurations, layoutFor, sig, scriptText, panelAspect } from '../shared/director.js';
+import { stageState, approve, builtFrom, planJobs, timeline, fitDurations, sig, scriptText, panelAspect } from '../shared/director.js';
 
 const ep = (data) => ({ id: 'e1', type: 'episode', name: 'Ep', data: { number: 1, ...data } });
 const script = { scenes: [{ id: 'a', heading: 'Harbor', beats: [{ id: 'b', kind: 'line', speaker: 'c1', text: 'Hello there' }] }] };
@@ -60,8 +60,6 @@ test('timeline places shots, lines and cues; fit stretches short shots', () => {
 });
 
 test('helpers', () => {
-  assert.equal(layoutFor(4), '4');
-  assert.equal(layoutFor(1), '1');
   assert.match(scriptText(script, (x) => (x === 'c1' ? 'Nami' : x)), /NAMI: Hello there/);
 });
 

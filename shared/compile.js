@@ -1,6 +1,7 @@
 // Context compiler + lossless prompt optimizer.
 // Picks only the facts a task needs (relevance), then packs them densely (compaction),
 // then proves nothing selected was dropped (verification).
+import { soundOf } from './onoma.js';
 import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
 import { colorFacts, isMono } from './palette.js';
 import { paramFacts, paramText } from './params.js';
@@ -177,27 +178,28 @@ export const castVisual = (g, cast, point, { mono } = {}) => cast.filter((c) => 
 // A panel's lines are instructions: the image model draws them into the art, word for word.
 const CLEAN_ART = 'No text, no speech balloons, no sound effects, no captions, no lettering, leave clear space for balloons added later';
 const letteringOf = (g, frame) => (frame.dialogue || []).filter((d) => d.text?.trim()).map((d) => {
+  // A described sound is lettered as the sound itself, or left out.
   const text = `"${d.text.trim().replace(/\s+/g, ' ').replace(/["“”]/g, "'")}"`;
-  if (d.kind === 'sfx') return `Sound effect lettering: ${text}`;
+  if (d.kind === 'sfx') { const sound = soundOf(d.text); return sound && `Sound effect drawn as large hand-inked manga lettering that is part of the art, following the action: "${sound}"`; }
   if (d.kind === 'caption') return `Caption box: ${text}`;
   return `${d.kind === 'thought' ? 'Thought' : 'Speech'} balloon${g[d.speaker] ? ` from ${g[d.speaker].name}` : extraLabel(d.speaker) ? ` from the ${extraLabel(d.speaker)}` : ''}: ${text}`;
-});
-const letteringLines = (said) => said.length
-  ? [...said, 'Draw this lettering into the art in reading order, spelled exactly as written, nothing else written', 'Keep balloons and boxes small, whole and inside the frame, over empty background, never covering faces, hands or the main action']
+}).filter(Boolean);
+const letteringLines = (said, rtl) => said.length
+  ? [...said, ...(said.length > 1 ? [`This page reads from ${rtl ? 'right to left: place the first line highest and furthest right, each next one lower or further left' : 'left to right: place the first line highest and furthest left, each next one lower or further right'}`] : []), 'Draw this lettering into the art in reading order, spelled exactly as written, nothing else written', 'Keep balloons and boxes small, whole and inside the frame, over empty background, never covering faces, hands or the main action']
   : ['No text, no speech balloons, no sound effects'];
 // "Never draw text" would contradict the lettering, so those words drop out of the avoid list.
 const TEXT_WORD = /^(any |no |all )?(text|words?|letters?|lettering|captions?|dialogue|typography|sound effects|sfx|((speech|thought|word|text) )?(balloons?|bubbles?))$/i;
 const allowText = (list) => String(list || '').split(/\s*,\s*/).filter((x) => x && !TEXT_WORD.test(x.trim())).join(', ');
 
 // Hand-edited panel prompts saved when balloons were laid over the art still ask for none: swap in the panel's lines.
-export function reletter(g, frame, prompt) {
+export function reletter(g, frame, prompt, rtl) {
   if (!prompt?.includes(CLEAN_ART)) return prompt;
   const said = letteringOf(g, frame);
-  const out = prompt.replace(CLEAN_ART, () => letteringLines(said).join('\n'));
+  const out = prompt.replace(CLEAN_ART, () => letteringLines(said, rtl).join('\n'));
   return said.length ? out.replace(/^Avoid: (.*)$/m, (m, list) => { const keep = allowText(list); return keep ? `Avoid: ${keep}` : ''; }).trim() : out;
 }
 
-export function framePrompt(g, { series, frame, medium = 'manga', point, color, staging = [] }) {
+export function framePrompt(g, { series, frame, medium = 'manga', point, color, staging = [], rtl }) {
   const s = series?.data || {};
   const style = styleWords(s, medium, { webtoon: color });
   const loc = frame.location && g[frame.location];
@@ -217,7 +219,7 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color, 
     frame.mood ? `Mood: ${frame.mood}` : '',
     named.length ? `Only named characters in this shot: ${named.join(', ')}` : 'No main characters in this shot',
     'Anyone else is an anonymous background extra: plain generic clothing, simple unremarkable faces, no distinctive hair, headbands or gear, never a character from an existing anime or manga',
-    ...(medium === 'manga' ? letteringLines(said) : ['No text, no speech balloons, no captions, no lettering']),
+    ...(medium === 'manga' ? letteringLines(said, rtl) : ['No text, no speech balloons, no captions, no lettering']),
     avoid ? `Avoid: ${avoid}` : '',
   ];
   return optimizePrompt(lines.filter(Boolean).join('\n')).text;

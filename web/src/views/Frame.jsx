@@ -1,7 +1,9 @@
 // Shared shot/panel inspector for manga panels and anime shots.
 import { useMemo, useRef, useState } from 'react';
 import { Plus, X, Sparkles, Copy, Upload, Play, Mic, Film, Trash2 } from 'lucide-react';
-import { SHOT_TYPES, ANGLES, MOVES } from '@shared/schema.js';
+import { SHOT_TYPES, ANGLES, MOVES, formatOf } from '@shared/schema.js';
+import { orderOf, shapeLines } from '@shared/pages.js';
+import { soundOf } from '@shared/onoma.js';
 import { framePrompt, reletter, tokens, sceneContext } from '@shared/compile.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
@@ -101,7 +103,8 @@ export function DialogueEditor({ lines, cast, medium, onChange, onVoice, reads }
               {medium === 'manga' && <select className="sel" style={{ width: 110 }} value={l.kind || 'speech'} onChange={(ev) => setL(i, 'kind', ev.target.value)}>{KINDS.map((k) => <option key={k} value={k}>{k[0].toUpperCase() + k.slice(1)}</option>)}</select>}
               <button className="btn ghost sm icon" onClick={() => onChange(lines.filter((_, j) => j !== i))}><Trash2 size={13} /></button>
             </div>
-            <SmartText className="ta" value={l.text} onChange={(v) => setL(i, 'text', v)} placeholder="Line" style={{ marginTop: 6 }} />
+            <SmartText className="ta" value={l.text} onChange={(v) => setL(i, 'text', v)} placeholder={l.kind === 'sfx' ? 'KRRSH' : 'Line'} style={{ marginTop: 6 }} />
+            {medium === 'manga' && l.kind === 'sfx' && l.text?.trim() && soundOf(l.text) !== l.text.trim() && <div className="small mute" style={{ marginTop: 4 }}>{soundOf(l.text) ? `Drawn as ${soundOf(l.text)}` : 'Not drawn'}</div>}
             {medium === 'anime' && <div className="row" style={{ marginTop: 6 }}>
               <input className="inp" value={l.direction || ''} onChange={(ev) => setL(i, 'direction', ev.target.value)} placeholder="Delivery — e.g. whispering, afraid" />
               {l.audio && <button className="btn sm icon" onClick={() => new Audio(assetUrl(l.audio)).play()} title="Play"><Play size={13} /></button>}
@@ -121,8 +124,9 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
   const [showP, setShowP] = useState(false);
   const inp = useRef();
   const point = { track: medium, at: e.data.number || 0 };
-  const prompt = useMemo(() => framePrompt(ents, { series, frame: { ...frame, location: frame.location || scene?.location, time: frame.time || scene?.time, mood: frame.mood || scene?.mood }, medium, point }), [ents, series, frame, scene, medium]);
-  const own = medium === 'manga' ? reletter(ents, frame, frame.prompt) : frame.prompt;
+  const order = orderOf(series, medium === 'manga' ? e : null);
+  const prompt = useMemo(() => framePrompt(ents, { series, frame: { ...frame, location: frame.location || scene?.location, time: frame.time || scene?.time, mood: frame.mood || scene?.mood }, medium, point, ...(medium === 'manga' ? { staging: shapeLines(e, frame, order), rtl: order === 'rtl', color: !!formatOf('manga', e.data.format).color } : {}) }), [ents, series, e, frame, scene, medium]);
+  const own = medium === 'manga' ? reletter(ents, frame, frame.prompt, order === 'rtl') : frame.prompt;
   const full = useMemo(() => sceneContext(ents, { series, cast: frame.cast || [], loc: frame.location || scene?.location, focus: 'all' }), [ents, series, frame, scene]);
   // Runs in the task queue: leaving the page doesn't stop it, and coming back shows it still going.
   const q = useJobs();
