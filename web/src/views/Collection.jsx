@@ -22,6 +22,7 @@ import { useJobs, LIVE } from '../lib/jobs.jsx';
 import { JobBar } from '../ui/Tasks.jsx';
 import { CastLineup } from '../ui/CastLineup.jsx';
 import { CodexHall, Garment } from '../ui/Showpiece.jsx';
+import { Door } from './wizard/Door.jsx';
 import { useFilters, FilterBar, Grouped } from '../ui/Filters.jsx';
 
 export default function Collection({ types, title }) {
@@ -35,7 +36,9 @@ export default function Collection({ types, title }) {
   const all = byType[type] || NOTHING, F = useFilters(type, all);
   const wide = type !== 'character', open = (id) => nav(viewFor(type), id);
   const casting = wide ? [] : Object.values(jobs.jobs).filter((j) => j.kind === 'cast' && j.sid === sid && LIVE(j));
-  const add = <div key="new" className="ecard new" onClick={() => setAdding(true)}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>;
+  // A character can be found by talking it through, or written by hand.
+  const start = () => setAdding(wide || 'ask');
+  const add = <div key="new" className="ecard new" onClick={start}><div className="col" style={{ alignItems: 'center' }}><Plus size={22} />New {T.label.toLowerCase()}</div></div>;
   return (
     <div className="page">
       <div className="page-h">
@@ -44,14 +47,14 @@ export default function Collection({ types, title }) {
         <span className="sp" />
         {!wide && ai && <button className="btn" onClick={() => setSeveral(true)}><Users size={16} />Create several</button>}
         {wide && <ResearchButton key={type} list={all} />}
-        <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button>
+        <button className="btn pri" onClick={start}><Plus size={16} />New {T.label.toLowerCase()}</button>
       </div>
       {all.length > 0 && (wide ? <CodexHall key={type} type={type} list={F.list.length ? F.list : all} onOpen={open} /> : <CastLineup chars={all} onOpen={open} />)}
       {casting.map((j) => <div key={j.id} className="todo-bar"><Spinner /><span className="dim small">Creating characters{j.note ? ` · ${j.note}` : ''}</span><JobBar job={j} /><button className="btn ghost sm" onClick={() => jobs.cancel(j.id)}>Stop</button></div>)}
       {wide && <ResearchBars />}
       {!wide && <WaitingBars chars={all} />}
       {!all.length ? (
-        <div className="empty"><div className="ico"><TypeIcon type={type} size={28} /></div><h3>No {T.plural.toLowerCase()} yet</h3><button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />New {T.label.toLowerCase()}</button></div>
+        <div className="empty"><div className="ico"><TypeIcon type={type} size={28} /></div><h3>No {T.plural.toLowerCase()} yet</h3><button className="btn pri" onClick={start}><Plus size={16} />New {T.label.toLowerCase()}</button></div>
       ) : <>
         <FilterBar key={type} F={F} noun={T.plural.toLowerCase()} />
         <Grouped F={F}>{(list, key) => (
@@ -64,7 +67,8 @@ export default function Collection({ types, title }) {
             {!key && !F.active && add}
           </div>)}</Grouped>
       </>}
-      {adding && <NewRecord type={type} onClose={() => setAdding(false)} />}
+      {adding === 'ask' && <Door onClose={() => setAdding(false)} manual={() => setAdding(true)} />}
+      {adding === true && <NewRecord type={type} onClose={() => setAdding(false)} />}
       {several && <NewCast onClose={() => setSeveral(false)} />}
     </div>
   );

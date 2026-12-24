@@ -25,13 +25,13 @@ export function saveSetup(sid, fn) {
 const last = (s) => s.turns.at(-1);
 
 // ok: checks a reply. One with a fault (why) is asked for once more, told what was wrong, and shown as it is only if that does no better.
-async function ask(sid, { system, user, ok, signal, maxTokens }) {
+export async function ask(sid, { system, user, ok, signal, maxTokens }) {
   let spare, why = '';
   for (let i = 0; i < 2 && !signal?.aborted; i++) {
     const r = await chat({ task: 'interview', system, messages: [{ role: 'user', content: why ? `${user}\n\nYour last reply was not used. ${why}` : user }], json: true, signal, maxTokens });
     const out = ok(safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, '')));
     if (out && !out.why) return out;
-    if (out?.question || out?.cast) spare = out;
+    if (out?.question || out?.cast || out?.name) spare = out;
     why = out?.why || '';
   }
   if (signal?.aborted) throw Object.assign(new Error('Stopped'), { name: 'AbortError' });

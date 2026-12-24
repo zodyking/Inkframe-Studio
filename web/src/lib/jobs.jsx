@@ -76,8 +76,10 @@ export function JobsProvider({ children }) {
     setSheetNotes((s) => ({ ...s, ...left }));
     const ids = Object.keys(left).filter((id) => left[id]);
     // Failed drawings are already in the task's own message.
-    if (ids.length && !(result.sheets || result).failed) ctx.current.toast(`${ids.length > 1 ? `${ids.length} character sheets need a look` : `Character sheet: ${left[ids[0]]}`}`, 'warn', { label: 'Open', run: () => { location.hash = `/s/${sid}/characters/${ids[0]}/look`; } });
+    if (ids.length && !shown(sid) && !(result.sheets || result).failed) ctx.current.toast(`${ids.length > 1 ? `${ids.length} character sheets need a look` : `Character sheet: ${left[ids[0]]}`}`, 'warn', { label: 'Open', run: () => { location.hash = `/s/${sid}/characters/${ids[0]}/look`; } });
   };
+  // The guided character creator says how its own character went.
+  const shown = (sid) => location.hash === `#/s/${sid}/create`;
   const answer = (j, w) => {
     if (j.state === 'done') w.ok(j.result);
     else if (j.state === 'cancelled') w.no(Object.assign(new Error('Cancelled'), { cancelled: true }));
@@ -92,6 +94,7 @@ export function JobsProvider({ children }) {
       const r = j.result || {};
       return toast(j.state === 'error' ? `Your series: ${j.error}` : r.waiting ? 'Your series needs a decision' : r.partly ? 'Your series is almost ready' : 'Your series is ready', j.state === 'error' ? 'error' : r.waiting || r.partly ? 'warn' : 'ok', { label: r.waiting ? 'Answer' : 'Open', run: () => { location.hash = door; } });
     }
+    if (['profile', 'dress'].includes(j.kind) && shown(j.sid)) return;
     if (j.keep && j.state === 'error') {
       const a = JSON.parse(j.key), again = j.sid !== ctx.current.sid ? undefined : j.code === 'no_provider' ? { label: 'Settings', run: () => { location.hash = `/s/${j.sid}/settings`; } } : { label: 'Try again', run: () => (a.auto ? start(j.kind, a) : ask({ kind: j.kind, args: a })) };
       toast(`${j.label}: ${j.error}`, 'error', again);

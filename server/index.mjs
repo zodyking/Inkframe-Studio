@@ -24,6 +24,7 @@ import { textSpec } from '../shared/expand.js';
 import { TYPES, fieldOf } from '../shared/schema.js';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
+import { editSheet, getCreator, makeCharacter, meet, restart } from './ai/creator.mjs';
 import { choose, editPlan, getSetup, interview, makePlan, quote } from './ai/setup.mjs';
 import { build, decide } from './ai/build.mjs';
 import { readMap, readPrompt, parseRead, writePlaces, drawPlaces } from './ai/atlas.mjs';
@@ -261,6 +262,7 @@ const WORK = {
   story: { lane: 'text', run: (sid, b, x) => writeStory(sid, { ...b, signal: x.signal }) },
   interview: { lane: 'text', run: (sid, b, x) => interview(sid, { ...b, signal: x.signal }) },
   blueprint: { lane: 'text', run: (sid, b, x) => makePlan(sid, { ...b, signal: x.signal }) },
+  creator: { lane: 'text', run: (sid, b, x) => meet(sid, { ...b, signal: x.signal }) },
   build: { lane: 'build', run: (sid, b, x) => build(sid, b, x) },
   plan: { lane: 'text', run: (sid, b, x) => planUnits(sid, { ...b, signal: x.signal }) },
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
@@ -293,7 +295,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', creator: 'New character', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -326,6 +328,9 @@ const setupOf = async (sid) => {
 };
 on('GET', '/api/series/:id/setup', ({ p }) => setupOf(p.id));
 on('POST', '/api/series/:id/setup', async ({ p, b }) => { if (b.pick) await choose(p.id, b); else if (b.answer != null) decide(p.id, b.answer); else editPlan(p.id, b); return setupOf(p.id); });
+// --- The guided character creator
+on('GET', '/api/series/:id/creator', ({ p }) => getCreator(p.id));
+on('POST', '/api/series/:id/creator', ({ p, b }) => (b.restart ? restart(p.id) : b.make ? makeCharacter(p.id) : editSheet(p.id, b)));
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });
 on('POST', '/api/jobs/:id/close', ({ p }) => ({ ok: Jobs.close(p.id) }));

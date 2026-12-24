@@ -35,11 +35,12 @@ export const TOPICS = [
 ];
 export const NEEDS = TOPICS.flatMap((t) => t.needs.map(([id, label, ask]) => ({ id, label, ask, topic: t.id })));
 export const needOf = (id) => NEEDS.find((n) => n.id === id);
-export const openNeeds = (settled = {}) => NEEDS.filter((n) => !settled[n.id]);
+export const openNeeds = (settled = {}, needs = NEEDS) => needs.filter((n) => !settled[n.id]);
 // Asked by the app itself after the AI has what it needs, answered with one click.
 export const PICKS = [{ id: 'look', label: 'Art style' }, { id: 'medium', label: 'Manga or anime' }];
 export const MAX_ASKED = 15;
 const topicIds = TOPICS.map((t) => t.id);
+const needsOf = (topics) => topics.flatMap((t) => t.needs.map(([id]) => ({ id, topic: t.id })));
 
 // Recorded once in the default narrator's voice, so a first series is guided before any voice is downloaded.
 // After changing a line, run the Narrator workflow with part "guide": it saves them to web/public/guide.
@@ -85,13 +86,14 @@ const wordsOf = (v) => new Set(str(v).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) 
 const alike = (a, b) => { const x = wordsOf(a), y = wordsOf(b); if (x.size < 3 || y.size < 3) return str(a).toLowerCase() === str(b).toLowerCase(); let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.min(x.size, y.size) > 0.75; };
 // One reply of the interviewer, checked. null: nothing to show. why: what is wrong with the question, so it can be asked for again.
 // How much is known is counted from the decisions made, never taken from the model's word.
-export function cleanTurn(o, { known = {}, settled = {}, asked = [] } = {}) {
+// topics: what this talk has to settle; the character creator has its own.
+export function cleanTurn(o, { known = {}, settled = {}, asked = [], topics = TOPICS } = {}) {
   if (!o || typeof o !== 'object') return null;
-  const brief = {}, now = { ...settled };
-  for (const k of topicIds) { const v = str(o.brief?.[k], 700); if (v) brief[k] = v; }
-  for (const n of NEEDS) { const v = str(o.settled?.[n.id], 300); if (v.length > 5) now[n.id] = v; }
-  const share = Object.fromEntries(TOPICS.map((t) => [t.id, Math.max(+known[t.id] || 0, t.needs.filter(([id]) => now[id]).length / t.needs.length)]));
-  const open = openNeeds(now), enough = !open.length, raw = cued(str(o.question, 500)), line = cued(str(o.reply, 500)), question = raw.text, choices = choicesOf(o.choices), aim = open.find((n) => n.id === o.decides);
+  const brief = {}, now = { ...settled }, needs = needsOf(topics);
+  for (const { id: k } of topics) { const v = str(o.brief?.[k], 700); if (v) brief[k] = v; }
+  for (const n of needs) { const v = str(o.settled?.[n.id], 300); if (v.length > 5) now[n.id] = v; }
+  const share = Object.fromEntries(topics.map((t) => [t.id, Math.max(+known[t.id] || 0, t.needs.filter(([id]) => now[id]).length / t.needs.length)]));
+  const open = openNeeds(now, needs), enough = !open.length, raw = cued(str(o.question, 500)), line = cued(str(o.reply, 500)), question = raw.text, choices = choicesOf(o.choices), aim = open.find((n) => n.id === o.decides);
   const out = { reply: line.text, cues: { reply: line.cues, text: raw.cues }, question: enough ? '' : question, decides: enough ? '' : (aim || open[0]).id, topic: enough ? '' : (aim || open[0]).topic, choices, brief, settled: now, known: share, enough };
   if (enough) return out;
   const why = !question ? `These are still open: ${open.map((n) => n.id).join(', ')}. Ask about one of them.` : !aim ? `"decides" has to be one of the decisions still open: ${open.map((n) => n.id).join(', ')}.`
