@@ -1,7 +1,7 @@
 // Studio assistant: an agent with tools over the whole database and UI.
 import { Entities, Series, History, Assets, uid, materializeRefs } from '../db.mjs';
 import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KINDS } from '../../shared/params.js';
-import { TYPES, CANON, fieldsOf, fieldOf } from '../../shared/schema.js';
+import { TYPES, CANON, fieldsOf, fieldOf, normalizeData } from '../../shared/schema.js';
 import { PARTS, assignParts, changeColors } from '../../shared/palette.js';
 import { entityBlock, tokens } from '../../shared/compile.js';
 import { keepToList, ownTypes, relationChoices } from '../../shared/relations.js';
@@ -14,7 +14,8 @@ import { Jobs } from '../jobs.mjs';
 import { drawEmblem, setCrest, mark } from './emblems.mjs';
 import { research, canResearch } from './research.mjs';
 import * as web from './web.mjs';
-import { writeCast } from './cast.mjs';
+import { fillFaces, writeCast } from './cast.mjs';
+import { POWER_RULE, PRODUCER_RULE, faceData } from '../../shared/showrunner.js';
 import { finishDressed } from './dress.mjs';
 import { overlong } from '../../shared/fit.js';
 import * as director from './director.mjs';
@@ -187,7 +188,8 @@ Rules:
 - How strong, fast or clever somebody is belongs in their stats (define_stats, set_stats), not in parameters or only in prose. Who wins a fight is judged from stats first, then abilities and weapons.
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Clothes a group shares are a uniform record assigned to that faction, place or rank, not outfits typed on each character. Check for an existing uniform before describing what someone wears. Never dress a character in one unless the user chose it.
-- A new character with no uniform gets one outfit and no abilities, unless the user asks for them.
+- ${PRODUCER_RULE}
+- ${POWER_RULE} A new character gets no abilities and no transformation unless the user asks for them, and one outfit if there is no uniform.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
 - The story goes from the top down: story script and arcs, then a summary for each chapter and episode, then scripts. Write a missing summary before its script, and keep both true to the story script.
 - Stories grow out of the characters that exist: read their records, let their goals, pasts, ties and storylines drive events, and bring them in when the story needs them, not all at once. Small parts go to unnamed filler people, never to a new named character unless the user asks.
@@ -373,7 +375,10 @@ async function exec(sid, name, a, { emit, changes, signal }) {
     }
     case 'plan_story_units': {
       const r = await planUnits(sid, { type: a.type, count: a.count, arc: a.arc, instruction: a.instruction, signal });
+      const met = new Map(), track = r.type === 'episode' ? 'anime' : 'manga';
       const made = r.units.map((u) => {
+        for (const f of u.faces || []) if (!met.has(f.name)) { const c = Entities.create(sid, 'character', f.name, normalizeData('character', faceData(f, track, u.number)), 'ai'); met.set(f.name, c.id); changes.push({ id: c.id, created: true }); }
+        if (u.faces) u.data.cast = [...new Set([...u.data.cast, ...u.faces.map((f) => met.get(f.name))])];
         const cur = u.id && Entities.get(u.id);
         const e = cur ? Entities.update(cur.id, { name: u.name, data: { ...cur.data, ...u.data } }, { source: 'ai' })
           : Entities.create(sid, r.type, u.name, { number: u.number, status: 'Idea', ...(r.type === 'chapter' ? { pages: [] } : { scenes: [] }), ...u.data }, 'ai');
@@ -381,7 +386,8 @@ async function exec(sid, name, a, { emit, changes, signal }) {
         emit({ type: 'changed', id: e.id });
         return { id: e.id, number: u.number, name: u.name, summary: u.data.synopsis };
       });
-      return { ok: true, planned: made };
+      if (met.size) await fillFaces(sid, { ids: [...met.values()] }, { signal }).catch((err) => { if (signal?.aborted) throw err; });
+      return { ok: true, planned: made, ...(met.size ? { new_characters: [...met.keys()] } : {}) };
     }
     case 'write_summary': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid || !['chapter', 'episode'].includes(e.type)) return { error: 'not a chapter or episode' };

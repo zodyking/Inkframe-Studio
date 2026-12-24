@@ -77,6 +77,7 @@ export function Plan({ s, edit, build, busy, connect }) {
     <p className="wz-log">{plan.logline}</p>
     <h3>Characters <span>{headcount(plan).map(([r, n]) => <i key={r} style={{ '--t': TINT[r] || '#8f9a9a' }}>{n} {r.toLowerCase()}</i>)}</span></h3>
     <div className="wz-cast">{plan.cast.map((c, i) => <article key={c.name} style={{ '--t': TINT[c.role] || '#8f9a9a', '--i': i }}><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c-13 0-21 9-21 22 0 8 3 15 8 20l-1 8c-14 3-25 9-28 22v14h84V86c-3-13-14-19-28-22l-1-8c5-5 8-12 8-20 0-13-8-22-21-22z" /></svg><div><b>{c.name}</b><small>{[c.role, c.age].filter(Boolean).join(', ')}</small><p>{c.concept}</p></div>{plan.cast.length > 1 && <Drop part="cast" name={c.name} />}</article>)}</div>
+    {plan.recurring?.length > 0 && <div className="wz-codex">{plan.recurring.map((c) => <span key={c.name} title={[c.concept, c.thread].filter(Boolean).join(' ')}><b>{c.name}</b>{c.enters > 1 ? `from ${UNIT[type][0].toLowerCase()} ${c.enters}` : c.role.toLowerCase()}<Drop part="recurring" name={c.name} /></span>)}</div>}
     {plan.extras.length > 0 && <p className="wz-extras">{plan.extras.join(', ')}</p>}
     <h3>{plan.world.name}</h3>
     <div className="wz-lands">{plan.nations.map((n) => <div key={n.name} style={{ '--t': n.color }}><b>{n.name}</b><small>{n.places.map((p) => p.name).join(', ')}</small></div>)}</div>

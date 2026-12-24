@@ -14,6 +14,7 @@ import { traitRule, withTraits } from '../../shared/kin.js';
 import { chat, safeJSON } from './providers.mjs';
 import { fitDrafts, pool } from './media.mjs';
 import { writeProfile } from './profile.mjs';
+import { POWER_RULE } from '../../shared/showrunner.js';
 import { autoSheet, canDraw } from './sheets.mjs';
 
 export const MAX_CAST = 30;
@@ -39,7 +40,7 @@ async function planRoster(sid, { prompt, count, full }, signal) {
   for (let i = 0; i < 2 && (!i || found.length < want || !found.length); i++) {
     const more = want ? `exactly ${want - found.length}` : `as many as the brief asks for, or 5 if it gives no number (never more than ${MAX_CAST})`;
     const r = await chat({ task: 'records', json: true, signal, maxTokens: 8000,
-      system: `You cast an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''} Tone: ${s.data?.tone || ''}\nPlan new characters from the brief: ${more}. ${PLAIN}\nNames fit the setting and the group, and none is already used. If the brief names a clan, group or place, put it in "affiliation" or "origin", using the exact existing name when it exists. ${ranks.length ? 'Give a "rank" when the brief names one or their role clearly has one. ' : ''}Give relations only when the brief asks for them; "is" says what this character is to target, and is one of these words, copied exactly: ${[...new Set(relationChoices('none', '', ownTypes(s)).map((x) => x.word))].join('|')}. Sharing a group already makes people clanmates, teammates and so on, so leave that out.\nReply with JSON only.\nShape: {"affiliation":"group they all belong to, or empty","origin":"existing location, or empty","characters":[{"name":"","gender":"${fieldOf('character', 'gender').opts.join('|')}","age":"number","role":"${fieldOf('character', 'role').opts.join('|')}","concept":"1 sentence: who they are and what sets them apart",${ranks.length ? `"rank":"one of ${ranks.join('|')}, or empty",` : ''}"relations":[{"target":"name","is":""}]}]}`,
+      system: `You cast an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''} Tone: ${s.data?.tone || ''}\nPlan new characters from the brief: ${more}. ${PLAIN} Where the brief leaves it open, cast like a producer: different ages, jobs and standing, each with a reason to be in this story and a tie to its world, and roles from Supporting down to Background. ${POWER_RULE}\nNames fit the setting and the group, and none is already used. If the brief names a clan, group or place, put it in "affiliation" or "origin", using the exact existing name when it exists. ${ranks.length ? 'Give a "rank" when the brief names one or their role clearly has one. ' : ''}Give relations only when the brief asks for them; "is" says what this character is to target, and is one of these words, copied exactly: ${[...new Set(relationChoices('none', '', ownTypes(s)).map((x) => x.word))].join('|')}. Sharing a group already makes people clanmates, teammates and so on, so leave that out.\nReply with JSON only.\nShape: {"affiliation":"group they all belong to, or empty","origin":"existing location, or empty","characters":[{"name":"","gender":"${fieldOf('character', 'gender').opts.join('|')}","age":"number","role":"${fieldOf('character', 'role').opts.join('|')}","concept":"1 sentence: who they are and what sets them apart",${ranks.length ? `"rank":"one of ${ranks.join('|')}, or empty",` : ''}"relations":[{"target":"name","is":""}]}]}`,
       messages: [{ role: 'user', content: `Brief: ${prompt}\n\nExisting groups: ${of('faction').map((x) => x.name).join('; ') || 'none'}\nExisting locations: ${of('location').map((x) => x.name).slice(0, 60).join('; ') || 'none'}\nNames already used: ${[...of('character'), ...found].map((x) => x.name).slice(0, 200).join('; ') || 'none'}${refs ? `\n\n${refs}` : ''}` }] });
     const out = json(r);
     affiliation ||= str(out.affiliation); origin ||= str(out.origin);
@@ -88,7 +89,7 @@ function groupContext(sid, ids) {
   return [entityBlock(g[aff], g, { focus: 'all' }), traitRule(g[ids[0]], g, 'each of them'), look.length && `Members so far (share the group's common traits, not their personal ones):\n${look.join('\n')}`].filter(Boolean).join('\n');
 }
 
-async function fillSimple(sid, ids, { prompt, group }, signal) {
+export async function fillSimple(sid, ids, { prompt, group }, signal) {
   const g = graphOf(sid), s = Series.get(sid), people = ids.map((id) => g[id]).filter(Boolean);
   if (!people.length) return 0;
   const world = Object.values(g).find((x) => x.type === 'world');
@@ -115,6 +116,20 @@ async function fillSimple(sid, ids, { prompt, group }, signal) {
     Entities.update(e.id, { data: withTraits({ ...cur, data: { ...cur.data, ...add } }, graphOf(sid)) }, { source: 'ai' });
     return n + 1;
   }, 0));
+}
+
+// Light records for people a chapter plan brought in: a name and a reason become somebody who can be written and drawn.
+export async function fillFaces(sid, { ids = [] }, { signal, step = () => {} } = {}) {
+  const left = () => ids.filter((id) => { const e = Entities.get(id); return e?.seriesId === sid && e.type === 'character' && isEmpty(e.data.summary); });
+  const total = left().length; step({ total, done: 0 });
+  for (let pass = 0; pass < 2 && left().length; pass++) for (const all = left(); all.length;) {
+    await fillSimple(sid, all.splice(0, PER), { prompt: 'People who come into the story here. Ordinary, each with a job and a small story of their own.' }, signal);
+    if (signal?.aborted) return { ok: 0, failed: 0 };
+    step({ done: total - left().length });
+  }
+  const failed = left().length;
+  if (total && failed === total) throw new Error('The AI left them out. Try again.');
+  return { ok: total - failed, failed };
 }
 
 export async function writeCast(sid, { prompt = '', count, full, sheets, outfits }, { signal, step }) {

@@ -75,13 +75,14 @@ const KINFOLK = ['Clan', 'Family']; // groups that are nothing without members
 const labelOf = (type, k) => low(fieldsOf(type).find((f) => f.k === k)?.label || k).replace(/^part of$/, 'parent');
 
 // Labels of what a record still lacks, with the field to start at: [{ label, key }]
-export function gaps(e, g) {
+// light: somebody who has only been seen once or twice, who can do without a drawing and written ties.
+export function gaps(e, g, { light } = {}) {
   const d = e.data, out = [], say = (key, label = labelOf(e.type, key)) => out.push({ key, label });
   if (e.type === 'character') {
     const dressed = dutyUniform(e, g) || undecided(e, g), alone = Object.values(g).filter((x) => x.type === 'character').length < 2;
     const keys = isFiller(e) ? PLAIN_CAST : Object.values(ESSENTIALS).flat();
-    for (const k of keys) if (isEmpty(d[k]) && !(k === 'outfits' && dressed) && !(k === 'relations' && alone)) say(k);
-    if (!isFiller(e) && !hasArt(e)) say('views', 'character sheet');
+    for (const k of keys) if (isEmpty(d[k]) && !(k === 'outfits' && dressed) && !(k === 'relations' && (alone || light))) say(k);
+    if (!isFiller(e) && !light && !hasArt(e)) say('views', 'character sheet');
     return out;
   }
   for (const n of NEEDS[e.type] || []) {
@@ -108,7 +109,7 @@ export function audit(series, ents) {
     if (!TYPES[e.type]) continue;
     const d = e.data, fields = fieldsOf(e.type);
     // Unfinished. One flag per record, however much it lacks.
-    const lacks = gaps(e, g);
+    const lacks = gaps(e, g, { light: d.role === 'Supporting' && Math.max(seen.manga[e.id]?.times || 0, seen.anime[e.id]?.times || 0) < 3 });
     if (KINFOLK.includes(d.kind) && e.type === 'faction' && !members.get(e.id)) lacks.push({ key: 'leader', label: 'members' });
     const weak = arr(d.abilities).filter((a) => a.name && isEmpty(a.description));
     if (weak.length) lacks.push({ key: 'abilities', label: `effect of ${listed(weak.map((a) => a.name), 3)}` });
