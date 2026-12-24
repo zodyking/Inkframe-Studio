@@ -1,0 +1,15 @@
+/* The assistant and the director while they talk */
+.asst-face { --v: 0; position: relative; isolation: isolate; flex: none; width: 32px; height: 32px; padding: 6px; border: 0; border-radius: 50%; background: #171a1b; color: #ffd23f; cursor: pointer; display: grid; place-items: center; }
+.asst-face::before, .asst-face::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; } .asst-face::after { background: inherit; }
+.asst-face::before { background: var(--hi); transform: scale(calc(1 + var(--v) * .55)); }
+.asst-face svg { width: 100%; transform: rotate(calc(var(--v) * -14deg)) scale(calc(1 + var(--v) * .16)); } .asst-face path { fill: #ffd23f; } .asst-face .lucide path { fill: none; }
+.asst-face:hover svg { transform: scale(1.1) rotate(-6deg); }
+.asst-face.busy svg { animation: asst-scribble 1s ease-in-out infinite alternate; }
+.asst .btn[aria-pressed=false] { color: var(--mute); }
+.asst .msg { animation: asst-in .38s cubic-bezier(.2, 1.15, .35, 1) both; transform-origin: 0 100%; } .asst .msg.user { transform-origin: 100% 100%; }
+.asst .msg .lw[data-feel] { font-weight: 750; }
+.asst-dots { display: flex; gap: 4px; } .asst-dots i { width: 7px; height: 18px; border-radius: 9px; background: var(--text); transform: rotate(24deg); animation: asst-dots .8s ease-in-out infinite alternate; } .asst-dots i:nth-child(2) { animation-delay: .14s; } .asst-dots i:nth-child(3) { animation-delay: .28s; background: var(--hi); }
+@keyframes asst-scribble { from { transform: rotate(-16deg) translate(-2px, 1px); } to { transform: rotate(14deg) translate(2px, -1px); } }
+@keyframes asst-in { from { opacity: 0; transform: translateY(16px) scale(.92); } }
+@keyframes asst-dots { from { transform: rotate(24deg) scaleY(.4); } }
+@media (prefers-reduced-motion: reduce) { .asst .msg, .asst-face svg, .asst-dots i { animation: none !important; } }
