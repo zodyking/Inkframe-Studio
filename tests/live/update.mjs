@@ -71,5 +71,18 @@ await alone();
 assert.ok(!existsSync(`${exe}:Zone.Identifier`), 'Windows would warn about the new file');
 assert.ok((await call('GET', '/series')).some((x) => x.id === series.id), 'the library did not survive');
 await wait(4000); shot('updated'); console.log('Same name, nothing left behind, library intact');
-spawnSync('taskkill', ['/F', '/T', '/IM', 'InkframeStudio (9).exe']);
+
+// Two versions open at once. The older one used to be left with half its files, and never opened again.
+const kill = (name) => spawnSync('taskkill', ['/F', '/T', '/IM', name]);
+const open = (file, port) => spawn(file, [], { env: { ...process.env, PORT: String(port), INKFRAME_TOKEN: TOKEN, INKFRAME_UPDATE_FEED: `${at}/feed` }, detached: true, stdio: 'ignore' }).unref();
+const on = (port) => async () => (await fetch(`http://127.0.0.1:${port}/api/update`, { headers: { 'x-inkframe': TOKEN } })).json();
+kill('InkframeStudio (9).exe'); await wait(3000);
+const older = join(dir, 'older.exe'), newer = join(dir, 'newer.exe'); copyFileSync(one, older); copyFileSync(two, newer);
+offer = null;
+open(older, PORT); assert.equal((await until('the older version', on(PORT))).version, now);
+open(newer, PORT + 1); assert.equal((await until('the newer version next to it', on(PORT + 1))).version, '99.0.0');
+kill('older.exe'); kill('newer.exe'); await wait(3000);
+open(older, PORT); assert.equal((await until('the older version again', on(PORT))).version, now);
+console.log('Opens again after another version ran next to it');
+kill('older.exe');
 process.exit(0);

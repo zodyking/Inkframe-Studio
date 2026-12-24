@@ -3,15 +3,11 @@
 package main
 
 import (
-	"archive/zip"
 	"bufio"
-	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -119,51 +115,15 @@ func deviceKey(dir string) (string, error) {
 	return hex.EncodeToString(k), nil
 }
 
-func unpack(root string) (string, error) {
-	dir := filepath.Join(root, fmt.Sprintf("app-%x", sha256.Sum256(payload))[:16])
-	if _, e := os.Stat(filepath.Join(dir, "runtime", "node.exe")); e == nil {
-		return dir, nil
-	}
-	tmp, e := os.MkdirTemp(root, "unpack-")
-	if e != nil {
-		return "", e
-	}
-	defer os.RemoveAll(tmp)
-	z, e := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
-	if e != nil {
-		return "", e
-	}
-	for _, f := range z.File {
-		if !filepath.IsLocal(f.Name) {
-			return "", fmt.Errorf("bad package entry")
-		}
-		p := filepath.Join(tmp, f.Name)
-		if f.FileInfo().IsDir() {
-			continue
-		}
-		if e = os.MkdirAll(filepath.Dir(p), 0755); e != nil {
-			return "", e
-		}
-		src, e := f.Open()
-		if e != nil {
-			return "", e
-		}
-		dst, e := os.Create(p)
-		if e == nil {
-			_, e = io.Copy(dst, src)
-			dst.Close()
-		}
-		src.Close()
-		if e != nil {
-			return "", e
+// cause is the line of the log that says what went wrong.
+func cause(log string) string {
+	b, _ := os.ReadFile(log)
+	for _, l := range strings.Split(string(b), "\n") {
+		if l = strings.TrimSpace(l); strings.HasPrefix(l, "Error: ") {
+			return "\n\n" + strings.TrimPrefix(l, "Error: ")
 		}
 	}
-	// remove older app versions
-	old, _ := filepath.Glob(filepath.Join(root, "app-*"))
-	for _, o := range old {
-		os.RemoveAll(o)
-	}
-	return dir, os.Rename(tmp, dir)
+	return ""
 }
 
 // opened: a file to make once the window is open, when an update started this copy. failed: a version that did not open.
@@ -182,7 +142,7 @@ func run(u *update, opened, failed string) error {
 	if e != nil {
 		return e
 	}
-	app, e := unpack(data)
+	app, e := unpack(data, payload)
 	if e != nil {
 		return e
 	}
@@ -255,7 +215,7 @@ func run(u *update, opened, failed string) error {
 	case <-time.After(180 * time.Second):
 	}
 	if url == "" {
-		return fmt.Errorf("Inkframe Studio could not start. Details are in %s", filepath.Join(data, "startup.log"))
+		return fmt.Errorf("Inkframe Studio could not start.%s\n\nDetails are in %s", cause(filepath.Join(data, "startup.log")), filepath.Join(data, "startup.log"))
 	}
 	// Old folders whose library has been moved into the vault only hold caches now.
 	for _, l := range legacy {

@@ -53,6 +53,7 @@ const LEGACY = [...new Set([
 ].filter(Boolean).map((d) => resolve(d)))].filter((d) => d.toLowerCase() !== resolve(HOME).toLowerCase() && existsSync(join(d, 'studio.db')));
 
 export const db = new DatabaseSync(VAULT);
+db.exec('PRAGMA busy_timeout=10000'); // another copy of the app may be saving
 db.exec(`
 PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v BLOB);
