@@ -1,6 +1,6 @@
 {
   "name": "inkframe-studio",
-  "version": "1.78.2",
+  "version": "1.79.0",
   "private": true,
   "type": "module",
   "description": "Inkframe Studio — an AI production studio for anime and manga series.",
@@ -11,7 +11,7 @@
     "test": "node --test tests/*.test.mjs"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.16"
   },
   "dependencies": {
     "h264-mp4-encoder": "^1.0.12",

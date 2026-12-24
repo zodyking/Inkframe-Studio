@@ -2,7 +2,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -19,7 +19,7 @@ test('files leave lists, takes and fields, and nothing else changes', () => {
 });
 
 const PIN = 'pin:2580';
-const root = mkdtempSync(join(tmpdir(), 'ink-wipe-')), vault = join(root, 'home', 'InkFrame Studio.vault');
+const root = mkdtempSync(join(tmpdir(), 'ink-wipe-')), vault = join(root, 'home', 'Series', 'Tide.vault');
 const asked = []; let reply = 'ok', base, cookie, child, sayUrl;
 async function boot() {
   const url = new Promise((ok) => { sayUrl = ok; });
@@ -194,7 +194,5 @@ test('leftovers are listed first, and the vault gets smaller', async () => {
   await call('POST', `/series/${sid}/assets/remove`, { ids: [old[1]] }, PIN);
   assert.ok(now - statSync(vault).size > 2.5e6);
   await call('DELETE', `/series/${sid}`, undefined, PIN);
-  const db = new DatabaseSync(vault, { readOnly: true });
-  for (const t of ['series', 'entities', 'history', 'assets', 'asset_chunks']) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0, t);
-  db.close();
+  assert.deepEqual(readdirSync(join(root, 'home', 'Series')), [], 'its file is gone');
 });

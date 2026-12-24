@@ -8,6 +8,8 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import * as guard from './guard.mjs';
 import * as update from './update.mjs';
+import * as backup from './backup.mjs';
+import { troubles } from './vault.mjs';
 import { auditSeries, due } from './ai/audit.mjs';
 import { settle, startFrom } from './ai/ripple.mjs';
 import { Series, Entities, Assets, Audits, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
@@ -414,26 +416,33 @@ on('POST', '/api/open', async ({ b }) => {
 });
 
 // --- Backup
-on('POST', '/api/series/:id/export', async ({ p, req }) => { await guard.check('backup', `Back up ${nameOf(Series.get(p.id))}`, wayOf(req)); return { pass: guard.pass([p.id]) }; });
-on('GET', '/api/series/:id/export', ({ p, q, res }) => {
-  if (guard.protects('backup') && !guard.spendPass(q.get('pass')).includes(p.id)) throw Object.assign(new Error('Start the backup from the app.'), { status: 403 });
-  const s = Series.get(p.id), ents = Entities.all(p.id);
-  const assets = Assets.list(p.id).map((a) => ({ ...a, b64: Assets.b64(a.id) }));
-  res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${s.name.replace(/[^\w -]/g, '')}.inkframe"` });
-  res.end(JSON.stringify({ format: 'inkframe', version: 1, series: s, entities: ents, assets }));
+// Made when the PIN is entered, then downloaded with a pass that counts once.
+async function backUp(ids, message, req) {
+  await guard.check(guard.protects('open') && ids.some(guard.locked) ? 'open' : 'backup', message, wayOf(req));
+  const path = await backup.makeBackup(ids);
+  setTimeout(() => rmSync(path, { force: true }), 600e3).unref();
+  return { pass: guard.pass([path]) };
+}
+const handOver = (res, pass, name) => {
+  const [path] = guard.spendPass(pass); if (!path || !existsSync(path)) throw Object.assign(new Error('Start the backup from the app.'), { status: 403 });
+  res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': statSync(path).size, 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${name.replace(/[^\w -]/g, '').trim() || 'Series'}.inkframe"; filename*=UTF-8''${encodeURIComponent(`${clean(name)}.inkframe`)}` });
+  createReadStream(path).pipe(res).on('close', () => rmSync(path, { force: true }));
+};
+on('POST', '/api/series/:id/export', ({ p, req }) => backUp([p.id], `Back up ${nameOf(Series.get(p.id))}`, req));
+on('GET', '/api/series/:id/export', ({ p, q, res }) => handOver(res, q.get('pass'), Series.get(p.id)?.name || ''));
+on('POST', '/api/backup', ({ b, req }) => { const ids = listed(b); if (!ids.length) throw Object.assign(new Error('Pick a series first.'), { status: 400 }); return backUp(ids, `Back up ${ids.length} series`, req); });
+on('GET', '/api/backup', ({ q, res }) => handOver(res, q.get('pass'), `Inkframe backup ${new Date().toLocaleDateString('sv')}`));
+// Looking into a backup changes nothing. What comes in, and whether it replaces what is here, is picked after.
+on('POST', '/api/import', ({ req }) => backup.look(req));
+on('DELETE', '/api/import/:id', ({ p }) => (backup.drop(p.id), { ok: true }));
+on('POST', '/api/import/:id', async ({ p, b, req }) => {
+  const w = backup.waitingFor(p.id), picks = Array.isArray(b.picks) ? b.picks : [], over = picks.filter((x) => x.replace === true && Series.get(x.id));
+  if (over.length && (guard.protects('restore') || !w.device)) await guard.check('restore', `Replace ${over.length === 1 ? nameOf(Series.get(over[0].id)) : `${over.length} series`}`, wayOf(req));
+  else if (w.device) await guard.check('open', 'Import a series file', wayOf(req)); // a copied series file is no way around the PIN
+  const r = await backup.take(p.id, picks); r.ids.forEach(guard.unlock);
+  return r;
 });
-on('POST', '/api/import', async ({ req }) => {
-  const b = await body(req);
-  if (b.format !== 'inkframe') throw Object.assign(new Error('Not an Inkframe Studio backup'), { status: 400 });
-  const s = Series.create(b.series.name + (Series.list().some((x) => x.name === b.series.name) ? ' (imported)' : ''), b.series.data);
-  const amap = {}, emap = {};
-  for (const a of b.assets || []) amap[a.id] = Assets.add(s.id, { kind: a.kind, mime: a.mime, buf: Buffer.from(a.b64, 'base64'), name: a.name, meta: a.meta }).id;
-  for (const e of b.entities) emap[e.id] = Entities.create(s.id, e.type, e.name, {}).id;
-  const remap = (v) => (typeof v === 'string' ? emap[v] || amap[v] || v : Array.isArray(v) ? v.map(remap) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [emap[k] || k, remap(x)])) : v);
-  for (const e of b.entities) Entities.update(emap[e.id], { data: remap(e.data) }, { source: 'import' });
-  // The series record points at characters, pictures and recordings too.
-  return mine(Series.update(s.id, { data: remap(b.series.data) }));
-});
+on('GET', '/api/library', () => ({ trouble: troubles() }));
 
 const server = createServer(async (req, res) => {
   const host = (req.headers.host || '').split(':')[0];
@@ -482,7 +491,7 @@ server.listen(PORT, '127.0.0.1', () => {
   update.start();
   const url = `http://127.0.0.1:${server.address().port}/?t=${TOKEN}`;
   console.log(`INKFRAME_URL ${url}`);
-  console.log(`Data: ${VAULT}`);
+  console.log(`Data: ${dirname(VAULT)}`);
   if (!process.env.INKFRAME_DESKTOP && !process.env.INKFRAME_NO_OPEN) {
     const c = process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
     try { spawn(c[0], c[1], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch {}

@@ -3,10 +3,11 @@ import { doorOf } from '@shared/wizard.js';
 import { SAMPLE, firstTime, untouched } from '@shared/welcome.js';
 import './library.css';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight, Plus, Upload } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Download, Plus, Upload } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
 import { Spinner, ThemeToggle } from '../ui/kit.jsx';
+import { BackUp, Import, Trouble, readBackup } from '../ui/Backup.jsx';
 import Footer from '../ui/Footer.jsx';
 import { UpdateButton } from '../ui/Update.jsx';
 import { ScreenToggle } from '../ui/Screen.jsx';
@@ -91,10 +92,10 @@ export default function Library() {
   const { toast, route, settings } = useStudio();
   const [list, setList] = useState(null), [first, setFirst] = useState(null);
   const [at, setAt] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [found, setFound] = useState(null), [saving, setSaving] = useState(false), [trouble, setTrouble] = useState([]);
   const file = useRef(), wait = useRef(), root = useRef();
   useEffect(() => {
-    api.get('/series').then(setList).catch((e) => { setList([]); toast(e.message, 'error'); });
+    api.get('/series').then(setList).catch((e) => { setList([]); toast(e.message, 'error'); }).then(() => api.get('/library')).then((r) => setTrouble(r.trouble)).catch(() => {});
     return () => clearTimeout(wait.current);
   }, []);
   // Only someone with nothing but the demo may be new here, so only they wait for the connections to be known.
@@ -106,7 +107,8 @@ export default function Library() {
   const run = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
   const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series', data: { wizard: {} } }), 'start'));
   const sample = () => run(async () => open(await api.post('/series', { sample: true }), 'home'));
-  const imp = (f) => run(async () => open(await api.post('/import', JSON.parse(await f.text())), 'home'));
+  const imp = (f) => run(async () => setFound(await readBackup(f)));
+  const came = async (ids) => { const l = await api.get('/series'), s = l.find((x) => x.id === ids[0]); setFound(null); setList(l); if (ids.length === 1 && s) open(s, 'home'); else { setAt(ids[0]); toast(`${ids.length} series imported`, 'ok'); } };
   // Passing over a volume on the way elsewhere should not change the stage.
   const look = (s, ms) => { clearTimeout(wait.current); wait.current = setTimeout(() => setAt(s.id), ms); };
   const now = list?.find((s) => s.id === at) || list?.[0];
@@ -126,8 +128,11 @@ export default function Library() {
     <div ref={root} className={`lib home${shown && !now ? ' home-empty' : ''}`} onPointerMove={move}>
       {shown ? <Stage show={show} only={!now} /> : <div className="lib-wait"><Spinner /></div>}
       <header className={`lib-h${shown ? ` c${show.color}${show.cover ? ' drawn' : ''}` : ''}`}><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
-        <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ScreenToggle /><ThemeToggle /></header>
-      <input ref={file} type="file" accept=".inkframe,application/json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) imp(f); }} />
+        {!!list?.length && <button className="btn ghost" onClick={() => setSaving(true)}><Download size={15} />Back up</button>}<button className="btn ghost" disabled={busy} onClick={() => file.current.click()}>{busy ? <Spinner /> : <Upload size={15} />}Import</button><ScreenToggle /><ThemeToggle /></header>
+      <input ref={file} type="file" accept=".inkframe,.vault,application/json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) imp(f); }} />
+      {shown && trouble.length > 0 && <Trouble list={trouble} />}
+      {saving && <BackUp list={list} onClose={() => setSaving(false)} />}
+      {found && <Import found={found} onDone={came} onClose={() => setFound(null)} />}
       {shown && now && <div className="lib-low">
         <Shelf at={list.indexOf(now)}>
           {list.map((s, i) => <button key={s.id} className={`vol c${hue(s.id)}${s === now ? ' on' : ''}`} style={{ '--i': Math.min(i, 10) }} title={s.name} onClick={() => open(s)} onPointerEnter={() => look(s, 160)} onPointerLeave={() => clearTimeout(wait.current)} onFocus={(e) => e.target.matches(':focus-visible') && look(s, 0)}>
