@@ -21,7 +21,7 @@ function noiseBuffer(ctx, sec, fall = 0) {
   return buf;
 }
 
-function kit(ctx) {
+export function kit(ctx) {
   const master = ctx.createGain(), squeeze = ctx.createDynamicsCompressor(), room = ctx.createConvolver(), wet = ctx.createGain();
   master.gain.value = 0.6; wet.gain.value = 0.34;
   squeeze.threshold.value = -12; squeeze.ratio.value = 4; squeeze.attack.value = 0.004; squeeze.release.value = 0.2;

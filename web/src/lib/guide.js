@@ -1,12 +1,14 @@
 // The narrator guiding the wizard. Its fixed lines come recorded with the app, so they play before any voice is set up;
 // everything else, and every line of a series with another narrator, is read live.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LINES } from '@shared/wizard.js';
+import { LINES as SETUP } from '@shared/wizard.js';
+import { WELCOME } from '@shared/welcome.js';
 import { useStudio } from './store.jsx';
 import { loadNarrator } from './narrator.js';
 import { useAloud, level as liveLevel } from './aloud.js';
 import { decodeSound, now, playTake, stopTake } from './voiceplay.js';
 
+const LINES = { ...SETUP, ...WELCOME };
 const opened = new Map();
 const recorded = (id) => {
   if (!opened.has(id)) opened.set(id, fetch(`/guide/${id}.mp3`).then(async (r) => (r.ok && /audio/.test(r.headers.get('content-type')) ? decodeSound(await r.arrayBuffer()) : null)).catch(() => null));
