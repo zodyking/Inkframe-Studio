@@ -26,6 +26,10 @@ function Shot($name) {
   $i = New-Object Drawing.Bitmap $screen.Width, $screen.Height
   [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
   $i.Save("$pwd\shots\$name.png")
+  if ($name -match 'stuck|welcome') { # temporary: the picture itself, in the log
+    $j = New-Object Drawing.Bitmap $i, 820, ([int](820 * $screen.Height / $screen.Width)); $m = New-Object IO.MemoryStream; $j.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($m.ToArray())
+    for ($k = 0; $k -lt $b.Length; $k += 4000) { Write-Host "IMG $name $($b.Substring($k, [Math]::Min(4000, $b.Length - $k)))" }
+  }
 }
 function Rect { $r = New-Object Box; [void][Win]::GetWindowRect($script:hwnd, [ref]$r); $r }
 # No frame, and exactly as large as the screen.
@@ -38,6 +42,7 @@ function Until($what, $test, $sec = 8, $again = $null) {
     Start-Sleep -Milliseconds 150
   }
   Shot 'screen-stuck'
+  try { [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Select-Object -First 40 | ForEach-Object { Write-Host "    $($_.Current.ClassName) | $($_.Current.Name)" } } catch { Write-Host $_ }
   $r = Rect; Write-Host "window $($script:hwnd) $($r.L),$($r.T),$($r.R),$($r.B) of $screen, in front: $([Win]::GetForegroundWindow()), ended: $($script:app.HasExited)"
   Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Select-Object -First 3 | ForEach-Object { Write-Host $_.CommandLine }
   Get-Content "$env:LOCALAPPDATA\InkFrame Studio\startup.log" -ErrorAction SilentlyContinue | Write-Host
@@ -95,9 +100,6 @@ Until 'the sign-up page opens inside the window' { [Win]::IsWindowVisible((Page)
 $r = New-Object Box; [void][Win]::GetWindowRect((Page), [ref]$r)
 if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300 -or $r.R -gt $screen.Width -or $r.B -gt $screen.Height) { throw "The page is at $($r.L),$($r.T),$($r.R),$($r.B)" }
 Start-Sleep 8; Shot 'welcome-page'
-# temporary: the picture itself, in the log
-$i = New-Object Drawing.Bitmap ([Drawing.Image]::FromFile("$pwd\shots\welcome-page.png")), 820, ([int](820 * $screen.Height / $screen.Width)); $m = New-Object IO.MemoryStream; $i.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
-$b = [Convert]::ToBase64String($m.ToArray()); for ($k = 0; $k -lt $b.Length; $k += 4000) { Write-Host "IMG $($b.Substring($k, [Math]::Min(4000, $b.Length - $k)))" }
 $all = [Windows.Automation.AutomationElement]::FromHandle((Page)).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
 $all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 40 | ForEach-Object { Write-Host "    $_" }
 Press 'Close'
