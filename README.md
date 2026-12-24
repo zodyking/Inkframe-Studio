@@ -26,22 +26,31 @@ Inkframe Studio keeps the whole series in one place. Your characters, your world
 
 <br>
 
-## Take the tour
+## From one idea to episode one
 
-<img src="docs/promo/tour.webp" alt="A slideshow of the app: direct every shot by eye, change the light in one click, make the episode with one button, lay out every manga page, see your cast to scale, and always know what is next." width="100%">
+<img src="docs/promo/tour.webp" alt="A slideshow of the app: start with one idea, watch your series come to life, open episode one, follow every life, know who wins the fight, see the whole episode at a glance, direct every shot by eye, change the light in one click, make a voice from scratch, and catch plot holes before readers do." width="100%">
 
 <div align="center">
 
-<a href="docs/promo/tour/direct.webp"><img src="docs/promo/tour/direct-small.webp" width="15%" alt="Direct every shot by eye"></a>
-<a href="docs/promo/tour/light.webp"><img src="docs/promo/tour/light-small.webp" width="15%" alt="Change the light in one click"></a>
-<a href="docs/promo/tour/shoot.webp"><img src="docs/promo/tour/shoot-small.webp" width="15%" alt="One button makes the episode"></a>
-<a href="docs/promo/tour/board.webp"><img src="docs/promo/tour/board-small.webp" width="15%" alt="Lay out every manga page"></a>
-<a href="docs/promo/tour/cast.webp"><img src="docs/promo/tour/cast-small.webp" width="15%" alt="See your cast to scale"></a>
-<a href="docs/promo/tour/home.webp"><img src="docs/promo/tour/home-small.webp" width="15%" alt="Always know what is next"></a>
+<a href="docs/promo/tour/idea.webp"><img src="docs/promo/tour/idea-small.webp" width="18%" alt="Start with one idea"></a>
+<a href="docs/promo/tour/build.webp"><img src="docs/promo/tour/build-small.webp" width="18%" alt="Watch your series come to life"></a>
+<a href="docs/promo/tour/ready.webp"><img src="docs/promo/tour/ready-small.webp" width="18%" alt="Open episode one"></a>
+<a href="docs/promo/tour/life.webp"><img src="docs/promo/tour/life-small.webp" width="18%" alt="Follow every life"></a>
+<a href="docs/promo/tour/stats.webp"><img src="docs/promo/tour/stats-small.webp" width="18%" alt="Know who wins the fight"></a>
+
+<a href="docs/promo/tour/boards.webp"><img src="docs/promo/tour/boards-small.webp" width="18%" alt="See the whole episode at a glance"></a>
+<a href="docs/promo/tour/direct.webp"><img src="docs/promo/tour/direct-small.webp" width="18%" alt="Direct every shot by eye"></a>
+<a href="docs/promo/tour/light.webp"><img src="docs/promo/tour/light-small.webp" width="18%" alt="Change the light in one click"></a>
+<a href="docs/promo/tour/voice.webp"><img src="docs/promo/tour/voice-small.webp" width="18%" alt="Make a voice from scratch"></a>
+<a href="docs/promo/tour/checks.webp"><img src="docs/promo/tour/checks-small.webp" width="18%" alt="Catch plot holes before readers do"></a>
 
 <sub>Pick a slide to see it full size.</sub>
 
 </div>
+
+- **Start with a chat.** Say your idea in one line. The AI asks what the story still needs, then shows you the plan and the estimated price before it draws anything.
+- **Get a full start.** World, cast, script, storyboard and pictures for your first chapter or episode, ready to change.
+- **Keep the story straight.** Timelines and stats follow every character, and Checks points out plot holes while you work.
 
 <br>
 
