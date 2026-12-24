@@ -8,11 +8,11 @@ const pts = (list, r) => list.map((v, i) => corner(i, list.length, v ?? 0, r).ma
 const nearest = (n, x, y) => { let best = 0, top = -Infinity; for (let i = 0; i < n; i++) { const [ux, uy] = corner(i, n, 100, 1), d = x * ux + y * uy; if (d > top) { top = d; best = i; } } return best; };
 
 // axes: [{ id, name, hint, value, open }] · was, other: more shapes, as lists of values · onChange(id, value) makes it draggable
-export function Radar({ axes, was, other, scale, onChange, width = 480, font = 14, values, label }) {
+export function Radar({ axes, was, other, scale, onChange, width = 500, font = 15, values, label }) {
   const svg = useRef(), [held, setHeld] = useState(-1), n = axes.length;
   if (n < 3) return <Bars axes={axes} scale={scale} />;
   // As large as the longest names leave room for.
-  const r = Math.max(56, Math.min(width * .36, ...axes.map((a, i) => { const [c] = corner(i, n, 100, 1), w = a.name.length * font * .56, side = Math.abs(c) > .1; return side ? (width / 2 - 4 - w) / Math.abs(c) - GAP : Infinity; })));
+  const r = Math.max(56, Math.min(width * .37, ...axes.map((a, i) => { const [c] = corner(i, n, 100, 1), w = a.name.length * font * .56, side = Math.abs(c) > .1; return side ? (width / 2 - 4 - w) / Math.abs(c) - GAP : Infinity; })));
   const line = values ? font * 2.3 : font, height = r * 2 + GAP * 2 + line * 2 + 4, cy = GAP + line + r + 2;
   const read = (e) => { const b = svg.current.getBoundingClientRect(), k = width / b.width; return [(e.clientX - b.left) * k - width / 2, (e.clientY - b.top) * k - cy]; };
   const put = (i, x, y) => onChange(axes[i].id, kept(shown(along(i, n, x, y, r), scale), scale));

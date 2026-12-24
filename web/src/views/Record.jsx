@@ -369,7 +369,7 @@ function Wiki({ e, onEdit }) {
             gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
             ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td><ParamValue p={p} value={value} /></td></tr>),
           ])}
-          {isChar && hasStats(e, ents, pt || undefined) && <><tr><td colSpan={2} className="grp">Stats</td></tr><tr><td colSpan={2} className="st-wiki"><StatChart e={e} point={pt || undefined} /></td></tr></>}
+          {isChar && hasStats(e, ents, pt || undefined) && <><tr><td colSpan={2} className="grp">Stats</td></tr><tr><td colSpan={2} className="stat-wiki"><StatChart e={e} point={pt || undefined} /></td></tr></>}
           {dates.length > 0 && <><tr><td colSpan={2} className="grp">Timeline</td></tr>{dates.map((r) => <tr key={r.k}><th>{r.label}</th><td>{r.value}</td></tr>)}</>}
           {(debutM || debutA) && <><tr><td colSpan={2} className="grp">Debut</td></tr>
             {debutM && <tr><th>Manga</th><td>Chapter {debutM.data.number}: <Ref id={debutM.id} /></td></tr>}

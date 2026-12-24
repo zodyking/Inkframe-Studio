@@ -130,6 +130,7 @@ export const Series = {
   remove: (id) => tx(() => {
     db.prepare('DELETE FROM assets WHERE series_id=?').run(id);
     db.prepare('DELETE FROM chats WHERE series_id=?').run(id);
+    db.prepare('DELETE FROM settings WHERE key=?').run(`setup:${id}`);
     db.prepare('DELETE FROM series WHERE id=?').run(id);
   }),
 };

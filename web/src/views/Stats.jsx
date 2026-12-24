@@ -32,30 +32,30 @@ export function StatsTab({ e }) {
 
   if (!statList(ents).length) return <><FirstSet onPick={setSetup} />{setup && <StatSetup from={setup} onClose={() => setSetup(null)} />}</>;
   return (
-    <div className="st-tab">
-      <div className="st-bar">
-        <div className="st-steps" role="tablist">
+    <div className="stat-tab">
+      <div className="stat-bar">
+        <div className="stat-steps" role="tablist">
           <button role="tab" aria-selected={!here} className={here ? '' : 'on'} onClick={() => setAt('')}>Start</button>
           {growth.map((x) => <button key={x.id} role="tab" aria-selected={x.id === at} className={x.id === at ? 'on' : ''} onClick={() => setAt(x.id)}>{unlockText(x.unlock) || 'No chapter yet'}</button>)}
-          {stats.length > 0 && <button className="st-add" onClick={add}><Plus size={14} />Growth</button>}
+          {stats.length > 0 && <button className="stat-add" onClick={add}><Plus size={14} />Growth</button>}
         </div>
         <span className="sp" />
         {job ? <span className="row small dim"><Spinner />Rating the cast<JobBar job={job} /></span> : ai && left.length > 1 && <button className="btn sm ai-btn" onClick={() => run(async () => { await saveAll(); await jobs.run('stats', {}); }, 'Cast rated')}><Sparkles size={14} />Rate all {left.length} unrated</button>}
         <button className="btn sm" onClick={() => setSetup({ edit: true })}><Settings2 size={14} />Choose stats</button>
       </div>
-      {here && <div className="st-when"><When value={here.unlock} onChange={(unlock) => saveGrowth(here.id, { unlock })} />
+      {here && <div className="stat-when"><When value={here.unlock} onChange={(unlock) => saveGrowth(here.id, { unlock })} />
         <input value={here.detail || ''} onChange={(ev) => saveGrowth(here.id, { detail: ev.target.value })} placeholder="What made them grow" aria-label="What made them grow" />
         <button className="btn ghost sm icon" title="Remove" aria-label="Remove growth" onClick={() => { setField(e.id, 'growth', e.data.growth.filter((x) => x.id !== here.id)); setAt(''); }}><Trash2 size={14} /></button></div>}
-      {!stats.length ? <p className="dim">None of this series' stats apply to {e.name}.</p> : <div className="st-main">
-        <div className="st-chart">
+      {!stats.length ? <p className="dim">None of this series' stats apply to {e.name}.</p> : <div className="stat-main">
+        <div className="stat-chart">
           <Radar axes={stats.map((p) => ({ id: p.id, name: p.name, hint: p.data.meaning, value: now[p.id] }))} was={was && stats.map((p) => was[p.id])} other={theirs && stats.map((p) => theirs[p.id])} scale={scale} onChange={set} />
-          <div className="st-key">
+          <div className="stat-key">
             {(other || here) && <span><i className="a" />{e.name}</span>}{here && <span><i className="was" />Before</span>}
-            {other ? <span><i className="b" />{other.name}<button aria-label="Stop comparing" onClick={() => setFoe('')}><X size={13} /></button></span> : <button className="st-vs" onClick={vs.open}><Swords size={14} />Compare</button>}
+            {other ? <span><i className="b" />{other.name}<button aria-label="Stop comparing" onClick={() => setFoe('')}><X size={13} /></button></span> : <button className="stat-vs" onClick={vs.open}><Swords size={14} />Compare</button>}
           </div>
           {vs.anchor && <Picker anchor={vs.anchor} onClose={vs.close} placeholder="Search characters…" items={(byType.character || []).filter((c) => c.id !== e.id && rated(statsAt(c, ents)).length).map((c) => ({ id: c.id, label: c.name, hint: c.data.role }))} onPick={(x) => { setFoe(x.id); vs.close(); }} />}
         </div>
-        <ul className="st-list">{stats.map((p) => <Row key={p.id} p={p} value={now[p.id]} was={was?.[p.id]} other={theirs?.[p.id]} scale={scale} onChange={(v) => set(p.id, v)} />)}</ul>
+        <ul className="stat-list">{stats.map((p) => <Row key={p.id} p={p} value={now[p.id]} was={was?.[p.id]} other={theirs?.[p.id]} scale={scale} onChange={(v) => set(p.id, v)} />)}</ul>
       </div>}
       {setup && <StatSetup from={setup} onClose={() => setSetup(null)} />}
     </div>
@@ -68,8 +68,8 @@ function Row({ p, value, was, other, scale, onChange }) {
   return (
     <li>
       <label htmlFor={`st-${p.id}`}><b>{p.name}</b>{p.data.meaning && <small>{p.data.meaning}</small>}</label>
-      <div className="st-slide"><input id={`st-${p.id}`} type="range" min="0" max={scale} step={stepOf(scale)} value={v || 0} className={value == null ? 'none' : ''} style={{ '--v': `${value || 0}%` }} onChange={(ev) => onChange(kept(+ev.target.value, scale))} />{other != null && <i className="st-mark" style={{ '--v': other / 100 }} />}</div>
-      <span className="st-n"><input inputMode="decimal" aria-label={`${p.name}, 0 to ${scale}`} value={typed ?? v} placeholder="–" onChange={(ev) => setTyped(ev.target.value.replace(',', '.').replace(/[^\d.]/g, '').slice(0, 5))} onBlur={done} onKeyDown={(ev) => ev.key === 'Enter' && ev.target.blur()} />{up !== 0 && <small className={up > 0 ? 'up' : 'down'}>{up > 0 ? '+' : '−'}{Math.abs(up)}</small>}</span>
+      <div className="stat-slide"><input id={`st-${p.id}`} type="range" min="0" max={scale} step={stepOf(scale)} value={v || 0} className={value == null ? 'none' : ''} style={{ '--v': `${value || 0}%` }} onChange={(ev) => onChange(kept(+ev.target.value, scale))} />{other != null && <i className="stat-mark" style={{ '--v': other / 100 }} />}</div>
+      <span className="stat-n"><input inputMode="decimal" aria-label={`${p.name}, 0 to ${scale}`} value={typed ?? v} placeholder="–" onChange={(ev) => setTyped(ev.target.value.replace(',', '.').replace(/[^\d.]/g, '').slice(0, 5))} onBlur={done} onKeyDown={(ev) => ev.key === 'Enter' && ev.target.blur()} />{up !== 0 && <small className={up > 0 ? 'up' : 'down'}>{up > 0 ? '+' : '−'}{Math.abs(up)}</small>}</span>
     </li>
   );
 }
@@ -80,10 +80,10 @@ const SHAPE = [88, 62, 78, 55, 92, 48, 70, 60];
 function FirstSet({ onPick }) {
   const { sid } = useStudio(), ai = useConnected('text'), [busy, run] = useAsync();
   return (
-    <div className="st-first">
+    <div className="stat-first">
       <h4>What decides a fight in this series?</h4>
-      <div className="st-sets">
-        {PRESETS.map((s) => <button key={s.id} className="st-set" onClick={() => onPick({ stats: s.stats })}>
+      <div className="stat-sets">
+        {PRESETS.map((s) => <button key={s.id} className="stat-set" onClick={() => onPick({ stats: s.stats })}>
           <Radar axes={s.stats.map((x, i) => ({ id: x.name, name: '', value: SHAPE[i] }))} scale={10} width={150} label={s.label} /><b>{s.label}</b><span>{s.stats.map((x) => x.name).join(', ')}</span></button>)}
       </div>
       <div className="row">{ai && <button className="btn ai-btn" disabled={busy} onClick={() => run(async () => { const r = await api.post(`/series/${sid}/stats/suggest`, {}); onPick({ stats: r.stats }); })}>{busy ? <Spinner /> : <Sparkles size={15} />}Suggest from my story</button>}
@@ -116,10 +116,10 @@ export function StatSetup({ from, onClose }) {
       {ai && <button className="btn ghost ai-btn" disabled={asking} onClick={suggest}>{asking ? <Spinner /> : <Sparkles size={15} />}Suggest</button>}
       <span className="sp small warn-t">{twice ? `“${twice}” is there twice` : lost.length ? `Deletes everyone's ${lost.map((p) => p.name).join(', ')}` : ''}</span>
       <button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={busy || !!twice || !named.length} onClick={save}>{busy ? <Spinner /> : <Check size={15} />}Save</button></>}>
-      <div className="row st-scale"><span>Out of</span><div className="seg">{SCALES.map((n) => <button key={n} className={n === scale ? 'on' : ''} onClick={() => setScale(n)}>{n}</button>)}</div></div>
-      <ol className="st-rows">{rows.map((x, i) => (
+      <div className="row stat-scale"><span>Out of</span><div className="seg">{SCALES.map((n) => <button key={n} className={n === scale ? 'on' : ''} onClick={() => setScale(n)}>{n}</button>)}</div></div>
+      <ol className="stat-rows">{rows.map((x, i) => (
         <li key={x.key} onDragOver={(ev) => { ev.preventDefault(); if (drag.current && drag.current !== x.key) move(drag.current, i); }}>
-          <button className="st-grip" draggable aria-label={`Move ${x.name || 'stat'}`} title="Drag, or use the arrow keys" onDragStart={(ev) => { drag.current = x.key; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', x.name); }} onDragEnd={() => { drag.current = null; }}
+          <button className="stat-grip" draggable aria-label={`Move ${x.name || 'stat'}`} title="Drag, or use the arrow keys" onDragStart={(ev) => { drag.current = x.key; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', x.name); }} onDragEnd={() => { drag.current = null; }}
             onKeyDown={(ev) => { const d = { ArrowUp: -1, ArrowDown: 1 }[ev.key]; if (d) { ev.preventDefault(); move(x.key, i + d); } }}><GripVertical size={15} /></button>
           <input className="nm" value={x.name} onChange={(ev) => edit(x.key, { name: ev.target.value })} placeholder="Name" aria-label="Name" autoFocus={!x.name && i === rows.length - 1} />
           <input className="mn" value={x.meaning} onChange={(ev) => edit(x.key, { meaning: ev.target.value })} placeholder="What it measures" aria-label="What it measures" />
@@ -135,7 +135,7 @@ export function StatSetup({ from, onClose }) {
 function Who({ x, onChange }) {
   const { ents, byType } = useStudio(), m = useMenu();
   const items = [{ id: '', label: 'Everyone' }, ...(byType.faction || []).map((f) => ({ id: f.id, label: f.name, hint: f.data.kind })), ...(byType.character || []).map((c) => ({ id: c.id, label: c.name, hint: 'Character' }))];
-  return <><button className="st-who ell" onClick={m.open}>{x.target ? ents[x.target]?.name || 'Deleted' : 'Everyone'}</button>
+  return <><button className="stat-who ell" onClick={m.open}>{x.target ? ents[x.target]?.name || 'Deleted' : 'Everyone'}</button>
     {m.anchor && <Picker anchor={m.anchor} onClose={m.close} items={items} selected={[x.target || '']} placeholder="Who has it…" onPick={(it) => { onChange(it.id ? { scope: ents[it.id].type, target: it.id } : { scope: 'series', target: '' }); m.close(); }} />}</>;
 }
 
