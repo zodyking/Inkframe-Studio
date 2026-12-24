@@ -3,6 +3,7 @@
 .asst-face::before, .asst-face::after { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: 50%; } .asst-face::after { background: inherit; }
 .asst-face::before { background: var(--hi); transform: scale(calc(1 + var(--v) * .55)); }
 .asst-face svg { width: 100%; transform: rotate(calc(var(--v) * -14deg)) scale(calc(1 + var(--v) * .16)); } .asst-face path { fill: #ffd23f; } .asst-face .lucide path { fill: none; }
+.asst > .asst-h { position: relative; z-index: 1; } .asst.dir .asst-face { margin-right: auto; } .asst.dir .asst-face::before { transform: scale(calc(1 + var(--v) * .3)); }
 .asst-face:hover svg { transform: scale(1.1) rotate(-6deg); }
 .asst-face.busy svg { animation: asst-scribble 1s ease-in-out infinite alternate; }
 .asst .btn[aria-pressed=false] { color: var(--mute); }
