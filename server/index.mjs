@@ -26,7 +26,7 @@ import { generateFor, drawPlate, drawSample, styleScene, buildImageJob, draft, q
 import { writeStory, planUnits, writeSummary, writeText } from './ai/story.mjs';
 import { textSpec } from '../shared/expand.js';
 import { TYPES, fieldOf } from '../shared/schema.js';
-import { seed } from './seed.mjs';
+import { seed, renewSample } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
 import { editSheet, getCreator, makeCharacter, meet, restart } from './ai/creator.mjs';
 import { choose, editPlan, getSetup, interview, makePlan, quote } from './ai/setup.mjs';
@@ -474,6 +474,7 @@ const server = createServer(async (req, res) => {
 try { Settings.set('routing', cleanRouting(Settings.get('routing', { mode: 'balanced' }))); } catch {}
 try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`); } catch (e) { console.error('Record repair failed:', e.message); }
 try { linkAllRelations(); wordRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }
+try { renewSample(); } catch (e) { console.error('Example series failed:', e.message); }
 
 Usage.onSpend = (cost) => Jobs.tell({ type: 'spent', cost });
 
