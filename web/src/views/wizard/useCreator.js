@@ -24,11 +24,14 @@ export function useCreator() {
   const busy = pending || (talk ? 'say' : ''), due = !!s && s.enough && !s.sheet;
   useEffect(() => { if (due && !busy && !problem) work({ act: 'sheet' }); }, [due, busy, problem, work]);
 
+  // The page may have brought the first stats of the series with it.
+  const paged = !!s?.sheet; useEffect(() => { if (paged) refresh().catch(() => {}); }, [paged]);
+
   // The profile being written, or how it went. After an outfit is picked, that task finishes the job.
   const mineOf = (kind) => Object.values(jobs).filter((j) => j.sid === sid && s?.made && (kind === 'profile' ? j.kind === kind && j.target?.id === s.made : j.kind === kind && j.key.includes(s.made))).sort((a, b) => b.created - a.created)[0];
   const job = mineOf('dress') || mineOf('profile'), live = !!job && LIVE(job);
   useTick(live, 700);
-  const write = useCallback((x) => api.post(`/series/${sid}/jobs`, { kind: 'profile', args: { id: x.made, concept: briefOf(x), sheet: true } }), [sid]);
+  const write = useCallback((x) => api.post(`/series/${sid}/jobs`, { kind: 'profile', args: { id: x.made, concept: briefOf(x), sheet: true, gear: false } }), [sid]);
   return useMemo(() => ({
     s, busy, problem, job, live, part: job ? (live ? progressOf(job) : 1) : pending === 'make' ? 0 : 1,
     say: (text) => { mine(text || 'They look like the photo.'); return work({ act: 'say', text }); },

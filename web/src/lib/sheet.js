@@ -1,5 +1,6 @@
 // Browser side of character sheet splitting: load, cut, and hand back PNG files.
 import { backgroundMask, findCuts, contentBox, keyOut, crop, cutViews, splitViews, splitProblem, SHEET_VIEWS } from '../../../shared/sheet.js';
+import { cutTitle, vectorTitle } from '../../../shared/title.js';
 import { api, assetUrl } from './api.js';
 
 export { SHEET_VIEWS };
@@ -25,6 +26,14 @@ const toBlob = ({ data, width, height }, type = 'image/png') => {
 // Cut a sheet into transparent PNG blobs, one per segment.
 export const cutSheet = (img, a, cuts) => Promise.all(cutViews(img, a, cuts).map(toBlob));
 
+// A logo made elsewhere: cut from its backdrop, and in vector shapes when its inks are flat.
+export async function titleFile(file, name) {
+  const url = URL.createObjectURL(file), cut = await loadImage(url).then(cutTitle).finally(() => URL.revokeObjectURL(url));
+  if (!cut) throw new Error('Use lettering on a plain or transparent background');
+  const svg = vectorTitle(cut);
+  return svg ? new File([svg], `${name}.svg`, { type: 'image/svg+xml' }) : new File([await toBlob(cut)], `${name}.png`, { type: 'image/png' });
+}
+
 // Split a sheet the server could not read (WebP) and fill the character's views. Returns what is wrong with it, if anything.
 export async function splitInto(sid, id, asset) {
   const { views, found } = splitViews(await loadImage(assetUrl(asset)));
@@ -35,10 +44,9 @@ export async function splitInto(sid, id, asset) {
   return splitProblem(found);
 }
 
-// One figure: key out and trim. cutter: a cut of its own, null when the picture has nothing to cut.
-export async function cutout(url, cutter) {
+// One figure: key out and trim.
+export async function cutout(url) {
   const img = await loadImage(url);
-  if (cutter) { const c = cutter(img); return c && toBlob(c); }
   const a = backgroundMask(img);
   keyOut(img, a.bg, a.color);
   return toBlob(crop(img, contentBox(a.bg, img.width, img.height, 0, img.width)));

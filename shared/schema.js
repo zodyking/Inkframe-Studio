@@ -134,6 +134,7 @@ export const TYPES = {
           { k: 'detail', label: 'What changed', t: 'text' }, { k: 'stats', label: 'Stats', t: 'stats' }, { k: 'unlock', label: 'From', t: 'unlock' } ] },
       ] },
       { id: 'abilities', label: 'Abilities', fields: [
+        { k: 'fighting', label: 'Fighting style', t: 'long', story: 1 },
         { k: 'abilities', label: 'Abilities', t: 'list', story: 1, of: [
           { k: 'name', label: 'Name', t: 'text' },
           { k: 'type', label: 'Type', t: 'select', opts: ['Offensive', 'Defensive', 'Support', 'Movement', 'Sensory', 'Transformation', 'Passive', 'Ultimate', 'Skill'] },
@@ -340,10 +341,10 @@ const KIN = { sharedTraits: '2-5 items', 'sharedTraits.name': '1-2 words, a body
 const LEN = {
   character: {
     epithet: '2-4 words', aliases: '0-3 items, 1-3 words each', species: '1-2 words', age: '1-2 words, a number', birthday: '1-3 words, month and day', occupation: '1-3 words', summary: '2-3 sentences',
-    concept: '1 sentence', height: '1-3 words, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words',
+    concept: '1 sentence', height: '1-3 words, always a number, never a word like tall, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words',
     traits: '4-6 items, 1-2 words each', goals: '1-2 words, e.g. Avenge Father', fears: '1-2 words, e.g. Deep water', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '1-2 words, e.g. Blunt', catchphrases: '1-2 lines, 2-5 words each',
     backstory: '4-8 sentences in 1-2 short paragraphs', voiceAccent: '1-3 words, e.g. British RP, Kansai, Neutral American', voiceTone: '2-4 items, 1-2 words each, from Warm, Rich, Gravelly, Husky, Breathy, Soft, Bright, Nasal, Crisp, Sharp, with Slightly or Very in front where it fits', voiceDesc: '8-18 words on texture, rhythm and habits; no gender, age, pitch or accent, they have their own fields',
-    outfits: '1 item', abilities: '1-4 items, only what their part in the story needs: powers or fighting techniques where this world has them, else trained skills that decide a scene, never chores, hobbies or everyday tasks', forms: '1 item', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
+    outfits: '1 item', fighting: '1-2 sentences on stance, range, rhythm and what they do under pressure; for someone who does not fight, how they handle danger', abilities: '1-4 items, only what their part in the story needs: powers or fighting techniques where this world has them, else trained skills that decide a scene, never chores, hobbies or everyday tasks', forms: '1 item', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
     'outfits.name': '2-4 words', 'outfits.description': '1-2 sentences',
     'abilities.name': '1-4 words', 'abilities.rank': '1 word, e.g. S', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-6 words', 'abilities.chant': '1-5 words',
     'forms.name': '1-4 words', 'forms.trigger': '1-5 words', 'forms.appearance': '1-2 sentences', 'forms.effects': '1 sentence', 'forms.cost': '1-5 words',

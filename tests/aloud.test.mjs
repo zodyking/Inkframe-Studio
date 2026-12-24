@@ -51,6 +51,7 @@ test('server: refuses before setup, then speaks once and remembers', async () =>
     const a = await aloud(s.id, { text: 'Hello.' }), b = await aloud(s.id, { text: 'Hello.' }); assert.equal(a, b); assert.equal(lines.length, 1); assert.equal(lines[0].text, '[Hello](/həlˈQ/).', 'George is British');
     Series.update(s.id, { data: { ...Series.get(s.id).data, narrator: { voiceId: 'v:x' }, voices: [{ id: 'x', name: 'X', src: 'design', traits: { gender: 'Male', accent: 'Scottish', pace: 'Slow' } }] } });
     const c = await aloud(s.id, { text: 'Hello.' }); assert.match(lines[1].text, /^\[Hello\]\(\/h.*oː\/\)/); assert.ok(c.length > a.length * 1.25, 'a slow narrator reads slowly'); lines.length = 1;
+    assert.equal(await aloud(s.id, { text: 'Hello.', guide: true }), a, 'the wizards keep their own voice whatever the series chose'); assert.equal(lines.length, 1);
     Settings.set('voiceUses', { episode: { design: 'kokoro' } }); assert.deepEqual(['aloud', 'line', 'episode'].map((u) => narrator(Series.get(s.id), u).model), ['kokoro', DESIGNER, 'kokoro']);
     const ac = new AbortController(); ac.abort(); await assert.rejects(async () => aloud(s.id, { text: 'Gone.' }, ac.signal)); assert.equal(lines.length, 1);
     await assert.rejects(aloud(s.id, { text: ' ' }), /Nothing/);

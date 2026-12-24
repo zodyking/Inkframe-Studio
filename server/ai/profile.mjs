@@ -17,7 +17,7 @@ import { autoSheet, canDraw } from './sheets.mjs';
 import { rateCast } from './stats.mjs';
 import { unrated } from '../../shared/stats.js';
 
-// Abilities are left to the user: the Abilities tab writes them on request. A transformation is only written once
+// Abilities are left to the user: the Abilities tab writes them on request, and the guided creator asks about them. A transformation is only written once
 // the story turns out to need one (see writeExtras).
 const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['story', 'voice'], ['bonds']];
 // Rightly empty for some characters, so not worth asking for twice.
@@ -46,9 +46,9 @@ function powersHere(e, g) {
 
 // Weapons and tools are records of their own, and Smart Parameters are the story's own fields. Here it is also decided
 // whether the story needs this character to have a transformation. Returns { change }: why it does, or ''.
-async function writeExtras(sid, id, about, { change, signal }) {
+async function writeExtras(sid, id, about, { change, gear: arm, signal }) {
   const g = graphOf(sid), e = g[id];
-  const wantGear = !armed(e, g) && !isFiller(e), wantChange = asksChange(e, change), params = openParams(e, g), ladders = openLadders(e, g);
+  const wantGear = arm && !armed(e, g) && !isFiller(e), wantChange = asksChange(e, change), params = openParams(e, g), ladders = openLadders(e, g);
   const items = Object.values(g).filter((x) => x.type === 'item');
   const len = (k) => lenOf('item', k, fieldOf('item', k));
   const kinds = fieldOf('item', 'kind').opts;
@@ -100,13 +100,14 @@ async function writeExtras(sid, id, about, { change, signal }) {
 
 // sheet: also draw the character sheet and split it into views, once the look and outfit are written.
 // Someone the AI places in a group with uniforms is left undressed and undrawn until the user picks (data.outfitAsk).
+// gear: false when what they carry is settled already, even if that is nothing.
 // change: the transformation already planned for them, '' for none. Left out, it is decided here.
-export async function writeProfile(sid, { id, concept = '', change, sheet, batch, stats: rates = true }, { signal, step }) {
+export async function writeProfile(sid, { id, concept = '', change, sheet, batch, stats: rates = true, gear = true }, { signal, step }) {
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
   const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
   const todo = BATCHES.map((ids) => ids.filter((x) => (x !== 'bonds' || !alone) && blanksIn(start, [x], g0).some((k) => !OPTIONAL.has(k) || ESSENTIALS[x]?.includes(k)))).filter((b) => b.length);
-  const wantsGear = !armed(start, g0) && !isFiller(start);
+  const wantsGear = gear && !armed(start, g0) && !isFiller(start);
   if (wantsGear || asksChange(start, change) || openParams(start, g0).length || openLadders(start, g0).length) {
     // Rank decides the uniform, so where there are uniforms it is settled right after the profile, before the look and the sheet.
     const all = Object.values(g0), early = all.some((x) => x.type === 'uniform') && (openParams(start, g0).some(isRankParam) || all.some((x) => x.type === 'faction' && x.data.ranks?.length));
@@ -166,7 +167,7 @@ export async function writeProfile(sid, { id, concept = '', change, sheet, batch
     const extras = ids === 'extras', stats = ids === 'stats';
     step({ current: extras || stats ? ids : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : stats ? 'Stats' : ids.map((x) => secs[x].label).join(', ') });
     try {
-      if (extras) { const r = await writeExtras(sid, id, about, { change, signal }); if (formsFor(r.change)) { todo.splice(todo.indexOf(ids) + 1, 0, ['forms']); step({ total: ++total }); } }
+      if (extras) { const r = await writeExtras(sid, id, about, { change, gear, signal }); if (formsFor(r.change)) { todo.splice(todo.indexOf(ids) + 1, 0, ['forms']); step({ total: ++total }); } }
       else if (stats) await rateCast(sid, { ids: [id] }, { signal });
       else {
         const blanks = () => { const g = graphOf(sid); return blanksIn(g[id] || { data: {} }, ids, g); };

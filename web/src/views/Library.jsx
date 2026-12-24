@@ -11,6 +11,7 @@ import Footer from '../ui/Footer.jsx';
 import { UpdateButton } from '../ui/Update.jsx';
 import { ScreenToggle } from '../ui/Screen.jsx';
 import { BRUSH } from '../ui/Launch.jsx';
+import { titleOf } from '@shared/title.js';
 import { BookTitle } from '../ui/TitleArt.jsx';
 import Welcome from './welcome/Welcome.jsx';
 
@@ -112,7 +113,7 @@ export default function Library() {
   // The page shifts slightly in depth as the pointer moves.
   const move = (e) => { const st = root.current.style; st.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3)); st.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3)); };
   const show = now ? { key: now.id, color: hue(now.id), art: now.cast.length ? <Troupe ids={now.cast} /> : <Mark />, body: <>
-    <Title name={now.name} />
+    {titleOf(now) ? <h1 className="stage-logo"><img src={assetUrl(titleOf(now))} alt={now.name} draggable={false} /></h1> : <Title name={now.name} />}
     {now.data.logline && <p>{now.data.logline}</p>}
     <button className="btn lg dark" onClick={() => open(now)}>{doorOf(now) === 'start' ? 'Set up' : 'Continue'}<ArrowRight size={18} /></button>
     <small>{[edited(now.updated), made(now)].filter(Boolean).join(' · ')}</small>

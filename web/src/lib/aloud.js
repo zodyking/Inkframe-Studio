@@ -21,12 +21,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- The narrator's voice ----------
 const made = new Map(); // what is asked for -> { sound: promise of an AudioBuffer, ac, held }
-const keyOf = ({ sid, series }, text) => JSON.stringify([sid, narratorVoice(series), text]);
+// who.guide: the app itself talking, in the one voice its recorded lines have. It keeps its own pace.
+const voiceOf = ({ series, guide }) => narratorVoice(guide ? null : series);
+const keyOf = (who, text) => JSON.stringify([who.sid, voiceOf(who), text]);
 function get(who, text, held) {
   const key = keyOf(who, text); let x = made.get(key);
   if (!x) {
     const ac = new AbortController();
-    x = { ac, sound: fetch(`/api/series/${who.sid}/aloud`, { method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).then(async (r) => {
+    x = { ac, sound: fetch(`/api/series/${who.sid}/aloud`, { method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, guide: who.guide }) }).then(async (r) => {
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new ApiError(d.error || 'The narrator could not read that.', r.status, d); }
       const b = await decodeSound(await r.arrayBuffer()); x.done = true; return b;
     }) };
@@ -38,8 +40,8 @@ function get(who, text, held) {
 }
 // Pieces nobody will hear any more, so the next ones don't wait behind them.
 const dropUnheard = (keep) => { for (const [k, x] of made) if (!x.done && !x.held && !keep?.has(k)) { made.delete(k); x.ac.abort(); } };
-function paced(b) {
-  if (S.rate === 1) return b;
+function paced(b, who) {
+  if (S.rate === 1 || who.guide) return b;
   const { rate, data } = stretch({ rate: b.sampleRate, data: b.getChannelData(0) }, S.rate), out = new AudioBuffer({ length: Math.max(1, data.length), numberOfChannels: 1, sampleRate: rate });
   out.copyToChannel(data, 0); return out;
 }
@@ -100,7 +102,8 @@ export function skip(by) {
 }
 
 // text: words, or [{ text, pause }] per paragraph. onPiece(piece | null) follows along on the page.
-async function speak(who, text, { key = 'text', title = '', bar = true, onPiece } = {}) {
+async function speak(by, text, { key = 'text', title = '', bar = true, guide = false, onPiece } = {}) {
+  const who = { ...by, guide };
   stop(); const me = ++run, gone = () => me !== run;
   const blocks = Array.isArray(text) ? text : plain(text).split(/\n+/).map((t) => ({ text: t })), list = pieces(blocks);
   if (!list.length) return 'done';
@@ -124,7 +127,7 @@ async function speak(who, text, { key = 'text', title = '', bar = true, onPiece 
         if (gone()) return 'stopped'; if (jump != null) { i = jump; continue; }
         if (held) { await held.p; if (gone()) return 'stopped'; if (jump != null) { i = jump; continue; } }
         onPiece?.(p); set({ phase: 'playing' }); const from = at; at = 0;
-        heard = await new Promise((ok) => { playTake('aloud', paced(sound), from, ok).then(() => { if (gone() || held) hush(); }, () => ok(false)); });
+        heard = await new Promise((ok) => { playTake('aloud', paced(sound, who), from, ok).then(() => { if (gone() || held) hush(); }, () => ok(false)); });
       }
       if (gone()) return 'stopped';
       if (jump != null) { i = jump; continue; }
@@ -158,7 +161,7 @@ const expect = (who) => { if (early || !pref('used', false)) return; early = tru
 export function useAloud() {
   const { sid, series } = useStudio(), s = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => S);
   const calls = useMemo(() => { const who = { sid, series }; return {
-    speak: (text, o) => (series ? speak(who, text, o) : Promise.resolve('error')), prepare: (text) => (series ? prepare(who, text).catch(() => {}) : Promise.resolve()), warm: () => series && warm(who), expect: () => series && expect(who),
+    speak: (text, o) => (series ? speak(who, text, o) : Promise.resolve('error')), prepare: (text) => (series ? prepare(who, text).catch(() => {}) : Promise.resolve()), warm: (guide) => series && warm({ ...who, guide }), expect: (guide) => series && expect({ ...who, guide }),
     stop, pause, resume, skip, setAuto: (v) => keepPref('auto', !!v), setRate: (v) => keepPref('rate', v),
   }; }, [sid, series]);
   return { ...s, ...calls };

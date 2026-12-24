@@ -14,7 +14,7 @@ import { RichText, ScriptText, SCENE_ICONS } from '../ui/RichText.jsx';
 import { Tags, RefField } from '../ui/fields.jsx';
 import { StepBar } from '../ui/Flow.jsx';
 import { StylePicker } from '../ui/Style.jsx';
-import { TitleStudio } from '../ui/TitleArt.jsx';
+import SeriesBanner from '../ui/SeriesBanner.jsx';
 import { InText, NameLayer } from '../ui/Mentions.jsx';
 import { castOrder } from '@shared/casting.js';
 import { arcsOf, arcOf, hasStory, hasSummary, siblings, unitName, gist, castFor } from '@shared/story.js';
@@ -266,7 +266,7 @@ function SeriesScript() {
   const { series, byType, saveSeries, nav } = useStudio(), { ask } = useJobs(), api = useRef();
   const d = series.data, told = hasStory(series), arcs = arcsOf(series);
   const segs = useMemo(() => paras(d.story), [d.story]), leads = useMemo(() => castOrder((byType.character || []).filter((c) => LEADS.includes(c.data.role))).slice(0, 6).map((c) => c.id), [byType.character]);
-  return <Page title="Story script" top={<InText label="In the story" segs={segs} expected={leads} api={api} />} side={<>
+  return <Page title="Story script" top={<><SeriesBanner /><InText label="In the story" segs={segs} expected={leads} api={api} /></>} side={<>
     <Outline text={d.story} api={api} />
     {arcs.length > 0 && <Part title="Arcs"><ol className="st-toc num">{arcs.map((a, i) => <li key={a.id}><button onClick={() => nav('story', a.id)}><span className="ell">{arcName(a, i)}</span></button></li>)}</ol></Part>}
     {(told || arcs.length > 0) && <Part title="Next"><PlanButton sm type="chapter" /><PlanButton sm type="episode" /></Part>}
@@ -284,13 +284,13 @@ function useSeriesField() {
 }
 function PremiseDoc() {
   const { d, set, line, at } = useSeriesField();
-  return <Page title="Premise"><div className="grid2 two st-form">
+  return <Page title="Premise" top={<SeriesBanner />}><div className="grid2 two st-form">
     <div className="wide"><Label text={at('logline')}>Logline</Label><AutoText className="ta big" value={d.logline} onChange={(v) => set('logline', v)} placeholder="A salvager girl finds a memory of the end of the world" aria-label="Logline" /></div>
     <div className="wide"><Label text={at('genre')}>Genre</Label><Tags value={d.genre || []} onChange={(v) => set('genre', v)} /></div>
     {line('audience', 'Audience', 'Shonen')}{line('tone', 'Tone', 'Wistful, bright, with sudden dread')}
   </div></Page>;
 }
-const LookDoc = () => <div className="st-scroll"><div className="st-look"><h1 className="st-title">Art style</h1><StylePicker /><TitleStudio /></div></div>;
+const LookDoc = () => <div className="st-scroll"><SeriesBanner /><div className="st-look"><h1 className="st-title">Art style</h1><StylePicker /></div></div>;
 
 function ArcDoc({ a }) {
   const { series, saveSeries, byType, nav } = useStudio(), newUnit = useNewUnit(), arcs = arcsOf(series), i = arcs.indexOf(a), api = useRef(), segs = useMemo(() => paras(a.summary), [a.summary]);
