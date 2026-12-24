@@ -2,7 +2,8 @@
 // Everything here is worked out from the records alone, so it runs on every edit and costs nothing. What needs
 // judgment (is "Boil rice" a power?) is asked of the AI in server/ai/audit.mjs, which returns flags of the same shape.
 //
-// Flag: { id, group: wrong|missing|plot, weight 1-3, about: record id or '', text, sig?, go: { view, id, sub }, fix?: { label, ops }, fill?, ai? }
+// Flag: { id, group: wrong|missing|plot|change, weight 1-3, about: record id or '', text, sig?, go: { view, id, sub }, fix?: { label, ops }, fill?, ai? }
+// group change: a place an edit broke, listed under that edit. change: the edited record, at: the place, where: its name.
 // sig: what the flag was raised about. An ignored flag comes back only when that changes.
 import { TYPES, CODEX, fieldsOf, isEmpty, isId } from './schema.js';
 import { ESSENTIALS, placeholder } from './profile.js';
@@ -18,6 +19,7 @@ import { roleOf } from './relations.js';
 import { sig } from './director.js';
 import { statsFor } from './stats.js';
 import { artOf } from './world.js';
+import { quoteCount, swapped, textAt, withSeries } from './ripple.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const low = (s) => String(s ?? '').trim().toLowerCase();
@@ -25,6 +27,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 export const listed = (l, max = 4) => { const x = l.length > max ? [...l.slice(0, max - 1), `${l.length - max + 1} more`] : l; return x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x.at(-1)}`; };
 
 export const GROUPS = [{ id: 'wrong', label: 'Mistakes' }, { id: 'missing', label: 'Unfinished' }, { id: 'plot', label: 'Story' }];
+export const BROKEN = { id: 'change', label: 'Broken by edits' };
 export const viewOfType = (t) => (t === 'character' ? 'characters' : t === 'world' || t === 'location' ? 'world' : CODEX.includes(t) ? 'codex' : t === 'chapter' || t === 'episode' ? 'story' : 'codex');
 // Where a flag about a record is dealt with. key: the field in question.
 export function goTo(e, key) {
@@ -218,7 +221,9 @@ export function audit(series, ents) {
 // ---------- Flags from the AI, and flags waved through ----------
 // A flag of the AI's stands until what it is about changes: fixing the field clears it at once, without asking again.
 export const watched = (e, keys) => sig(keys.map((k) => (k === 'name' ? e?.name : e?.data?.[k]) ?? ''));
-export function stands(f, ents) {
+// edits: the open ones from breaks.js. A broken place stands while its edit does and the words in question are still there.
+export function stands(f, ents, edits) {
+  if (f.change) return arr(edits).some((c) => c.about === f.change) && !!ents[f.at.id] && (f.at.quote ? quoteCount(ents, f.at, f.at.quote) > 0 : sig(textAt(ents, f.at)) === f.at.was);
   const e = f.about && ents[f.about];
   if (f.about && !e) return false;
   if (f.keys) return arr(f.keys).every(([id, keys, was]) => ents[id] && watched(ents[id], keys) === was);
@@ -228,11 +233,14 @@ export function stands(f, ents) {
 }
 export const isIgnored = (f, ignored) => !!ignored?.[f.id] && (ignored[f.id].sig || '') === (f.sig || '');
 
-const RANK = { wrong: 0, plot: 1, missing: 2 };
+const RANK = { change: -1, wrong: 0, plot: 1, missing: 2 };
 // Rules and AI together, most pressing first: { open, ignored }
-export function flags(series, ents, { flags: ai = [], ignored = {} } = {}) {
-  const by = new Map();
-  for (const f of [...audit(series, ents), ...ai.filter((x) => stands(x, ents))]) if (!by.has(f.id)) by.set(f.id, f);
+export function flags(series, ents, { flags: ai = [], ignored = {}, edits = [] } = {}) {
+  const by = new Map(), g = edits.length ? withSeries(series, ents) : ents;
+  const sure = edits.flatMap((c) => c.sure), dated = new Set(edits.filter((c) => c.sure.length && c.diff.some((d) => ['life', 'status', 'entrance'].includes(d.k))).map((c) => c.about));
+  // Somebody shown after dying is listed place by place under the edit, when an edit caused it.
+  const rules = audit(series, ents).filter((f) => !(dated.has(f.about) && /^(after|early):/.test(f.id)));
+  for (const f of [...sure, ...rules, ...ai.filter((x) => stands(x, g, edits))]) if (!by.has(f.id)) by.set(f.id, f);
   const list = [...by.values()].sort((a, b) => b.weight - a.weight || RANK[a.group] - RANK[b.group] || a.text.localeCompare(b.text));
   return { open: list.filter((f) => !isIgnored(f, ignored)), ignored: list.filter((f) => isIgnored(f, ignored)) };
 }
@@ -245,6 +253,7 @@ export function applyFix(fix, ents) {
     const d = at(o.id);
     if (o.op === 'set') d[o.k] = o.v;
     if (o.op === 'merge') d[o.k] = { ...(d[o.k] || {}), ...o.v };
+    if (o.op === 'swap') d[o.k] = swapped(d, o);
     if (o.op === 'drop') d[o.k] = arr(d[o.k]).filter((x) => x !== o.item && x?.id !== o.item);
     if (o.op === 'trivia') {
       const a = arr(d.abilities).find((x) => x.id === o.item); if (!a) continue;

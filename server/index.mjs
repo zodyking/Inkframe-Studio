@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import * as guard from './guard.mjs';
 import * as update from './update.mjs';
 import { auditSeries, due } from './ai/audit.mjs';
+import { settle, startFrom } from './ai/ripple.mjs';
 import { Series, Entities, Assets, Audits, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
 import { fillFaces, writeCast } from './ai/cast.mjs';
@@ -201,9 +202,11 @@ on('DELETE', '/api/series/:id/takes/:asset', ({ p }) => {
 });
 
 // --- Checks
-const checks = (sid) => { const { seen, ...a } = Audits.get(sid); return { ...a, due: due(sid) }; };
-on('GET', '/api/series/:id/audit', ({ p }) => checks(p.id));
-on('POST', '/api/series/:id/audit/ignore', ({ p, b }) => { Audits.change(p.id, (v) => { if (b.off) delete v.ignored[b.id]; else v.ignored[String(b.id)] = { sig: b.sig || '', text: String(b.text || '').slice(0, 200), about: b.about || '' }; }); return checks(p.id); });
+// have: the version of the starting point the page already holds, which is only sent when it is another one.
+const checks = (sid, have) => { startFrom(sid); const { seen, ...a } = Audits.get(sid), f = Audits.facts(sid); return { ...a, due: due(sid), v: f?.v || 0, ...(f && f.v !== +have ? { base: f.of } : {}) }; };
+on('GET', '/api/series/:id/audit', ({ p, q }) => checks(p.id, q.get('v')));
+on('POST', '/api/series/:id/audit/settle', ({ p, b }) => { settle(p.id, { ai: !!b.ai, quiet: b.quiet }); return checks(p.id, b.v); });
+on('POST', '/api/series/:id/audit/ignore', ({ p, b }) => { Audits.change(p.id, (v) => { if (b.off) delete v.ignored[b.id]; else v.ignored[String(b.id)] = { sig: b.sig || '', text: String(b.text || '').slice(0, 200), about: b.about || '' }; }); return checks(p.id, b.v); });
 
 // --- AI
 on('GET', '/api/series/:id/chat', ({ p }) => Chats.get(p.id));

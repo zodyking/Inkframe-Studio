@@ -32,3 +32,21 @@
 .nav .chk-badge { min-width: 20px; justify-content: center; padding: 1px 6px; border-radius: 99px; background: var(--panel2); color: var(--text2); font-weight: 600; }
 .nav .chk-badge.hot { background: var(--acc); color: #fff; }
 @media (max-width: 900px) { .flag { flex-wrap: wrap; } .flag-a { width: 100%; justify-content: flex-end; } .chk-n { padding: 12px; } }
+/* An edit and the places it broke. */
+.g-change { --tone: var(--acc-ink); }
+.chk-sum.four { grid-template-columns: repeat(4, 1fr); }
+.edit { margin: 0 0 18px; border: 1px solid var(--acc); border-radius: var(--r2); background: var(--panel); overflow: hidden; }
+.edit header { display: flex; align-items: center; gap: 12px; padding: 14px; flex-wrap: wrap; }
+.edit-t { flex: 1; min-width: 180px; } .edit-t h2 { margin: 0; font-size: 17px; } .edit-t span { color: var(--acc-ink); font-weight: 600; font-size: 13.5px; }
+.edit-d { margin: 0; padding: 0 14px 12px 66px; display: grid; gap: 5px; font-size: 13.5px; justify-items: start; }
+.edit-d > div { display: grid; grid-template-columns: 110px 1fr; gap: 10px; width: 100%; } .edit-d dt { color: var(--mute); } .edit-d dd { margin: 0; overflow-wrap: anywhere; }
+.edit del, .flag-fix del { color: var(--mute); text-decoration-color: var(--acc); } .edit ins, .flag-fix ins { text-decoration: none; background: var(--hi); color: var(--hi-ink); border-radius: 4px; padding: 0 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.edit .flags { border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.edit .chk-more { margin: 4px auto 14px; }
+.flag-t small { display: block; color: var(--mute); font-size: 12.5px; } .flag-fix { margin: 3px 0 0; font-size: 13.5px; overflow-wrap: anywhere; } .flag-fix q { color: var(--dim); }
+.chk-strip.hot { border-color: var(--acc); }
+.page > .chk-strip.hot + .flags, .chk-strip + .flags.on-rec { margin-top: 12px; }
+::highlight(spot) { background-color: var(--hi); color: var(--hi-ink); }
+@media (max-width: 900px) { .chk-sum.four { grid-template-columns: repeat(2, 1fr); } .edit-d { padding-left: 14px; } }
+.edit.soft { border-color: var(--line); } .edit.soft .edit-t span { color: var(--dim); }
+.edit-m > .btn { margin: 8px 12px; }
