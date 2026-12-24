@@ -1,6 +1,6 @@
 // The page that introduces somebody: each panel is one thing the talk settles, and the figure in the middle is only an
 // outline until the character is known. The real drawing steps into it.
-import { ASPECTS } from '@shared/creator.js';
+import { ASPECTS, WANTS } from '@shared/creator.js';
 import { portraitOf } from '../Record.jsx';
 import { useStudio } from '../../lib/store.jsx';
 import { assetUrl } from '../../lib/api.js';
@@ -20,7 +20,7 @@ const FOLD = 'M92 88l20 30 20-30M112 118l-8 62-14 140M112 118l9 62 15 138M78 190
 export default function Portrait({ s, active, front, going }) {
   const { ents } = useStudio(), p = s.sheet, text = `${s.settled.tie || ''} ${p?.relations.map((r) => r.target).join(' ') || ''}`.toLowerCase();
   const tied = Object.values(ents).filter((e) => e.type === 'character' && e.id !== s.made && portraitOf(e) && e.name && text.includes(e.name.split(' ')[0].toLowerCase())).slice(0, 2).map((e) => assetUrl(portraitOf(e)));
-  const known = (id) => !!p || !!s.settled[id];
+  const told = (id) => WANTS.filter((n) => n.topic === id && s.settled[n.id]), known = (id) => !!p || told(id).length > 0;
   const ART = {
     part: <><path d={lines(300, 90, 130, 110, 3)} fill="#ffd23f" /></>,
     look: <><path d={lines(176, 420, 170, 90, 6)} fill="#ffd23f" /><rect x="0" y="600" width="370" height="260" fill="url(#cpt)" /></>,
@@ -40,7 +40,7 @@ export default function Portrait({ s, active, front, going }) {
         <clipPath id="cp-fill"><rect className="cp-rise" x="0" y={-10 + 560 * (1 - share)} width="240" height="600" /></clipPath></defs>
       <rect width={W} height={H} rx="6" fill="#fff" />
       {ASPECTS.map((a, i) => { const on = known(a.id), b = box(SHAPE[a.id]), now = active === a.id, big = a.id === 'part' && name; return <g key={a.id} className={'wzp-p' + (on ? ' known' : '')} style={{ '--i': i }}>
-        <title>{s.settled[a.id] || a.label}</title>
+        <title>{told(a.id).map((n) => s.settled[n.id]).join(' ') || a.label}</title>
         <polygon className="wzp-bed" points={pts(SHAPE[a.id])} />
         <g clipPath={`url(#cp-${a.id})`}><g className="wzp-art" style={{ opacity: on ? 1 : 0 }}>{ART[a.id]}</g>
           {a.id === 'tie' && tied.map((src, n) => <image key={src} className="wzp-img" href={src} x={b.x + (b.width / tied.length) * n - 10} y={b.y + 6} width={b.width / tied.length + 20} height={b.height * 2.4} preserveAspectRatio="xMidYMin meet" />)}

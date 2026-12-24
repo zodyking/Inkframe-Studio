@@ -12,6 +12,7 @@ import { hasArt, hasLook } from '@shared/charprompt.js';
 import { TypeIcon } from './icons.jsx';
 import { isRegion, colorOf } from '../lib/regions.js';
 import { pronounce } from '@shared/pronounce.js';
+import { BoostInput } from '../views/Gifts.jsx';
 import { RankField, OutfitSelect, hasChoice } from '../views/Uniforms.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { JobBar } from './Tasks.jsx';
@@ -41,6 +42,7 @@ export function FieldInput({ f, value, onChange, entity, part }) {
     case 'colors': return f.parts ? <PartColors value={value || []} onChange={onChange} entity={entity} /> : <Colors value={value || []} onChange={onChange} />;
     case 'list': return f.k === 'relations' && entity ? <RelationsField value={value || []} onChange={onChange} entity={entity} /> : <ListField f={f} value={value || []} onChange={onChange} entity={entity} />;
     case 'images': if (f.emblem && entity) return <Crest value={value} onChange={onChange} entity={entity} />; return <Images f={f} value={value || []} onChange={onChange} entity={entity} part={part} />;
+    case 'stats': return <BoostInput value={value} onChange={onChange} />;
     case 'unlock': return <Unlock value={value || {}} onChange={onChange} />;
     default: return <input className="inp" value={value || ''} onChange={(e) => onChange(e.target.value)} onBlur={f.measure && ((e) => { const v = f.measure(e.target.value); if (v !== e.target.value) onChange(v); })} placeholder={f.auto === 'say' && entity ? autoSay(entity) : '—'} />;
   }
@@ -203,7 +205,7 @@ function ListField({ f, value, onChange, entity }) {
           </div>
         );
       })}
-      <div className="row fld"><button className="btn sm" onClick={() => { const n = { id: uid() }; setOpen((s) => new Set(s).add(n.id)); onChange([...value, n]); }}><Plus size={14} />Add {f.label.replace(/s$/, '').replace(/ies$/, 'y').toLowerCase()}</button><FieldAi f={f} entity={entity} value={value} /></div>
+      <div className="row fld"><button className="btn sm" onClick={() => { const n = { id: uid() }; setOpen((s) => new Set(s).add(n.id)); onChange([...value, n]); }}><Plus size={14} />Add {f.label.replace(/ies$/, 'y').replace(/s$/, '').toLowerCase()}</button><FieldAi f={f} entity={entity} value={value} /></div>
     </div>
   );
 }

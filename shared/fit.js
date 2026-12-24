@@ -1,6 +1,7 @@
 // Keeps AI-written values to the length each field asks for (LEN in schema.js). The same words that tell
 // the model the length are read here as the limit, so the two can't drift apart.
 import { fieldsOf, lenOf } from './schema.js';
+import { realHeight } from './height.js';
 
 // Limits read from a length text such as "4-6 items, 1-2 words each".
 export const limitsIn = (t) => ({ text: t, items: top(t, '(?:items?|lines)'), words: top(t, 'words?'), sentences: top(t, 'sentences?') });
@@ -81,5 +82,7 @@ export function fitPatch(type, patch, cur = {}, { tidy, list = overlong(type, pa
     const uniq = [...new Map(out[f.k].map((x) => [String(x).trim().toLowerCase(), x])).values()].filter(Boolean);
     out[f.k] = items ? uniq.slice(0, Math.max(items, mine.length)) : uniq;
   }
+  // "Tall" is no height.
+  if (type === 'character' && plain(out.height) && out.height !== cur.height) { const d = { ...cur, ...out }; out.height = realHeight(out.height, { age: d.age, gender: d.gender, seed: `${d.hair || ''}${d.concept || ''}` }); }
   return out;
 }

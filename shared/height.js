@@ -44,3 +44,18 @@ export function heightText(text) {
   const end = m.index + m[0].trimEnd().length;
   return `${raw.slice(0, m.index)}${out}${raw.slice(end).replace(/^"/, '')}`;
 }
+
+// ---------- A number where only a word came back ----------
+export const yearsOf = (age) => { const m = /\d+/.exec(String(age ?? '')); return m ? +m[0] : null; };
+const GROWN = { Male: 176, Female: 163 }, GROWING = [[0, 50], [1, 75], [2, 87], [4, 102], [6, 116], [8, 128], [10, 139], [12, 151], [14, 163], [16, 171], [18, 176]];
+const SIZES = [[/\b(gigantic|giant|colossal|towering|huge|enormous)\b/, 26], [/\b(very|extremely|unusually|remarkably) tall\b/, 20], [/\btall(ish)?\b|\blanky\b/, 10], [/\b(tiny|minuscule|very short|diminutive)\b/, -20], [/\b(short|small|petite|little)\b/, -11]];
+// Always a height that can be measured: what was written when it holds one, else one that fits the words, the age and
+// the gender. seed keeps two tall people from being exactly the same height, and gives the same person the same one.
+export function realHeight(text, { age, gender, seed = '' } = {}) {
+  if (heightCm(text)) return heightText(text);
+  const s = norm(text), years = yearsOf(age), grown = GROWN[gender] || 170, up = GROWING.findIndex(([y]) => y > (years ?? 99));
+  const base = up < 1 ? grown : (() => { const [a, x] = GROWING[up - 1], [b, y] = GROWING[up]; return (x + (y - x) * (years - a) / (b - a)) * (years < 11 ? 1 : 1 + (grown / 176 - 1) * (years - 10) / 8); })();
+  const size = SIZES.find(([re]) => re.test(s))?.[1] || (/\btaller\b/.test(s) ? 8 : /\bshorter\b/.test(s) ? -8 : 0);
+  let n = 7; for (const c of String(seed)) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return both(base * (1 + size / 176) + (n % 7) - 3);
+}

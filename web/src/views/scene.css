@@ -7,6 +7,7 @@
 .sx-scenes { max-height: 420px; overflow: auto; } .sx-scenes button b { width: 22px; }
 .sx-live { display: flex; align-items: center; gap: 8px; min-width: 220px; }
 .sx-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 348px; }
+.sx-grid.wide { grid-template-columns: minmax(0, 1fr) 470px; }
 .sx-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 16px 12px; }
 .sx-view { flex: 1; min-height: 160px; position: relative; display: grid; place-items: center; overflow: hidden; }
 .sx-screen { position: absolute; border-radius: 10px; overflow: hidden; background: var(--media); }
@@ -55,5 +56,5 @@
 .sx-ed textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; padding: 8px 10px; background: none; color: var(--code-text); white-space: pre; tab-size: 2; } .sx-ed:focus-within { border-color: var(--acc2); }
 .sx-nums { flex: none; width: 32px; overflow: hidden; text-align: right; color: var(--mute); user-select: none; } .sx-nums span { display: block; padding-right: 7px; } .sx-nums .bad { background: var(--bad); color: #fff; }
 .sx-errs { flex: none; display: flex; flex-direction: column; gap: 4px; } .sx-errs button { border: 0; background: none; text-align: left; font: inherit; font-size: 12.5px; color: var(--bad); cursor: pointer; display: flex; gap: 8px; padding: 2px 0; }
-@media (max-width: 1180px) { .sx-grid { grid-template-columns: minmax(0, 1fr) 290px; } }
+@media (max-width: 1180px) { .sx-grid { grid-template-columns: minmax(0, 1fr) 290px; } .sx-grid.wide { grid-template-columns: minmax(0, 1fr) 380px; } }
 @media (max-height: 760px) { .sx-thumbs { display: none; } }

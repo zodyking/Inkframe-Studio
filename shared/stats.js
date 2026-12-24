@@ -49,7 +49,7 @@ export const rated = (list) => list.filter((x) => x.value != null);
 // Always out of 100, so a prompt reads the same in every series.
 export const statText = (c, g, point) => rated(statsAt(c, g, point)).map(({ p, value }) => `${p.name} ${value}`).join(', ');
 
-export const FIGHT_RULE = 'Every fight, chase, duel and contest is decided by STATS first. Compare the stats that matter in that moment, as they are now; then condition, place and numbers; only then abilities and weapons, which are as strong as the stats behind them. A gap under 10 is an even match. A gap of 20 shows in every exchange. A gap of 40 or more is never beaten head-on: it takes a plan, surprise, terrain, help or a price that is shown on the page. Let each person fight to their high stats and get caught by their low ones. Show it in what they do. Never write a number or talk about stats in dialogue, captions or narration.';
+export const FIGHT_RULE = 'Every fight, chase, duel and contest is decided by STATS first. Compare the stats that matter in that moment, as they are now; then condition, place and numbers; only then abilities and weapons, which are as strong as the stats behind them. A gap under 10 is an even match. A gap of 20 shows in every exchange. A gap of 40 or more is never beaten head-on: it takes a plan, surprise, terrain, help or a price that is shown on the page. Somebody using a special ability fights with the stats listed for it, and only while it lasts. Let each person fight to their high stats and get caught by their low ones. Show it in what they do. Never write a number or talk about stats in dialogue, captions or narration.';
 
 // What the stats mean and how to use them, once somebody in the scene has any.
 export function statGuide(people, g, point) {

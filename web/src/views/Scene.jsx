@@ -84,7 +84,7 @@ export default function Scene({ e, pick, onPick, save, setFrame, hist }) {
   const zoom = (mm) => { const c = hold || straight(sc.camera(f.id, local)); setPlaying(false); setHold({ ...c, fov: fovOf(mm) }); };
   return (
     <div className="sx">{head}
-      <div className="sx-grid">
+      <div className={'sx-grid' + (tab === 'code' ? ' wide' : '')}>
         <section className="sx-main">
           <View sc={sc} f={f} s={s} e={e} local={local} hold={hold} setHold={setHold} stop={() => setPlaying(false)} playing={playing} dark={dark} picture={look === 'picture' && f.image} name={name} live={live} write={(instruction, at) => write({ key: s.key, instruction, at }, 'Scene changed')} canWrite={canWrite}
             onTap={(id) => { if (id) { setSel({ who: id }); setTab('plan'); } }}

@@ -208,7 +208,7 @@ function makeScene(b, frames, heights, still, shapes) {
     if (len && drift > 0.22 * start.wide) {
       // Somebody covers ground: the camera goes along with them, or turns to keep them if it is meant to stand still.
       const n = 5, go = Array.from({ length: n }, (_, i) => { const q = put(clamp(t + (i - 2) * 0.18, cut, clock.get(id).to)); return raise(cameraFor(g, q), q).aim; }), aim = [0, 1, 2].map((j) => go.reduce((a, q) => a + q[j], 0) / n);
-      if (['Static', 'Handheld', 'Tilt up', 'Tilt down', 'Crane up', 'Crane down'].includes(move.id)) c = { ...aimed(eye(start).pos, aim, start.fov, start.roll), wide: start.wide };
+      if (['Static', 'Handheld', 'Tilt up', 'Tilt down', 'Crane up', 'Crane down'].includes(move.id)) c = { ...aimed(eye(start).pos, aim, start.fov, start.roll), wide: start.wide, hide: start.hide };
       else c = { ...start, aim };
       // It already travels: sliding as well would outrun them.
       if (move.id === 'Tracking') return { ...c, ...(s.roll != null ? { roll: s.roll } : {}) };

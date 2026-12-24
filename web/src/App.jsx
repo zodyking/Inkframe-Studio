@@ -85,10 +85,10 @@ function usePlace(key) {
   return ref;
 }
 
-// How many flags are open, red while any of them is a mistake.
+// What needs a decision: places an edit broke, in red, or else mistakes and story holes. Blanks are only counted on the page.
 function ChecksNav({ on, go }) {
-  const { open } = useChecks(), n = open.length;
-  return <button className={'nav' + (on ? ' on' : '')} onClick={go} title={n ? `Checks: ${n} open` : 'Checks'}><TypeIcon type="checks" size={17} /><span className="lbl">Checks</span>{n > 0 && <span className={'n chk-badge' + (open.some((f) => f.group === 'wrong') ? ' hot' : '')}>{n > 99 ? '99+' : n}</span>}</button>;
+  const { open } = useChecks(), broken = open.filter((f) => f.group === 'change').length, n = broken || open.filter((f) => f.group !== 'missing').length;
+  return <button className={'nav' + (on ? ' on' : '')} onClick={go} title={broken ? `Checks: ${broken} broken by edits` : n ? `Checks: ${n} to look at` : 'Checks'}><TypeIcon type="checks" size={17} /><span className="lbl">Checks</span>{n > 0 && <span className={'n chk-badge' + (broken ? ' hot' : '')}>{n > 99 ? '99+' : n}</span>}</button>;
 }
 
 function Shell() {

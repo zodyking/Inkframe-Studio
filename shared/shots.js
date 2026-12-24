@@ -1,5 +1,6 @@
 // Prompts for production pictures: labelled references, shot grids and clip motion.
 import { extraLabel, extraLines, extrasOf, extraVoice } from './filler.js';
+import { awake, giftLook, lit } from './gifts.js';
 import { castVisual, entityFacts, optimizePrompt, refImages } from './compile.js';
 import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
@@ -78,11 +79,13 @@ export function gridPrompt(g, { series, list, medium, color, point, opens = () =
     return `Setting ${g[id].name}: ${facts.join(', ')}`;
   });
   const extras = [...new Set(list.flatMap((f) => extraLines(f, point?.at)))];
+  // Which of the four pictures somebody uses their special ability in.
+  const using = (f) => lit(g, f.cast, f.action, point).flatMap((c) => awake(g[c.id] || {}, g, point).filter((x) => (c.abilities || []).includes(x.p.name) && giftLook(x)).map((x) => `${g[c.id].name} using ${x.p.name}: ${giftLook(x)}`));
   const cells = SPOT.map((where, i) => {
     const f = list[i];
     if (!f) return `Picture ${i + 1} (${where}): a quiet detail of the setting, no characters`;
     const who = (f.cast || []).map((c) => g[c.id]?.name).filter(Boolean);
-    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}${extrasOf(f).length ? ` with the ${extrasOf(f).join(' and the ')}` : ''}` : extrasOf(f).length ? `only the ${extrasOf(f).join(' and the ')}, no main characters` : 'no main characters', g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood, anime && opens(i) && OPENING, ...(anime || f.staged ? stagingLines(g, f) : [])].filter(Boolean).join('. ')}`;
+    return `Picture ${i + 1} (${where}): ${[framing(f), f.action, who.length ? `showing only ${who.join(' and ')}${extrasOf(f).length ? ` with the ${extrasOf(f).join(' and the ')}` : ''}` : extrasOf(f).length ? `only the ${extrasOf(f).join(' and the ')}, no main characters` : 'no main characters', ...using(f), g[f.location] && places.length > 1 ? `at ${g[f.location].name}` : '', f.time, f.mood, anime && opens(i) && OPENING, ...(anime || f.staged ? stagingLines(g, f) : [])].filter(Boolean).join('. ')}`;
   });
   return optimizePrompt([
     style.filter(Boolean).join(', '),
@@ -117,7 +120,7 @@ export function motionPrompt(g, { frame: f, sound = true, lines = [], model = ''
   });
   const speed = SPEEDS.find((x) => x.id === f.speed)?.say, fx = effectsOf(f.fx).map((x) => x.clip);
   // The first frame shows one side of everybody. Their design in words holds when they turn.
-  const stay = (f.cast || []).length < 4 ? castVisual(g, dressed(g, f, point), point).filter((x) => /: ./.test(x)) : [];
+  const stay = (f.cast || []).length < 4 ? castVisual(g, lit(g, dressed(g, f, point), f.action, point), point).filter((x) => /: ./.test(x)) : [];
   return [
     ...(film ? filmNote(f.staged, peopleIn(g, f), name) : ['Bring this exact frame to life as hand-drawn 2D TV anime. Keep the line art, cel shading, colors, faces, outfits and background exactly as drawn']),
     f.action ? `Action, from the first frame to the last: ${f.action}` : 'Action: subtle breathing, blinking, hair and cloth stirring',

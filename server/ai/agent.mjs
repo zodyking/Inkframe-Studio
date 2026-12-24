@@ -1,4 +1,6 @@
 // Studio assistant: an agent with tools over the whole database and UI.
+import { block } from './blocking.mjs';
+import { scenesOf } from '../../shared/blocking.js';
 import { spending, wallet } from './spending.mjs';
 import { Entities, Series, History, Assets, uid, materializeRefs } from '../db.mjs';
 import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KINDS } from '../../shared/params.js';
@@ -30,6 +32,7 @@ import { bible, hasStory, arcsOf, arcText, gist, titled, inOrder } from '../../s
 import { EVENTS } from '../../shared/life.js';
 import { cleanStats, findStat, statList, statsAt, statsFor, rated } from '../../shared/stats.js';
 import { rateCast } from './stats.mjs';
+import { GIFT_RULE, boostIds } from '../../shared/gifts.js';
 import { writeStory, planUnits, writeSummary } from './story.mjs';
 import { CUE_RULE, cued, plain } from '../../shared/living.js';
 import { layPages, orderOf } from '../../shared/pages.js';
@@ -46,8 +49,9 @@ const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fiel
   + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts), rank(bool, its options are ranks uniforms can be assigned to; one named "Rank" counts by itself). Character values are set with set_param.`
   + `\nnote (a file on the Story page, for the author's own writing): name, text (markdown), folder(bool, makes it a folder), parent (where it sits: a folder note's id, a chapter or episode id, or series|manga|anime|notes). Scripts and summaries are not notes: they live on their chapter or episode.`
   + `\nuniform (clothing shared by many characters): assigned by factions[], places[] (a character's origin or anything around it), ranks[] (rank names) and wearers[]; everyone who matches may wear it, but nobody does until the user says so (dress_characters). Never copy it into a character's outfits. occasion says what it is for. A faction's ranks[] is its internal ladder, highest first; faction parent is the group it belongs to, whose uniforms and traits its members share. A faction's or location's sharedTraits[{name(Hair, Eyes, Skin, Marks or any feature), colors[allowed ones], detail}] are fixed for every member: write members' looks to match.`
+  + `\nspecial abilities (an ability that runs in a clan, nation or other group and awakens in some members, like eyes that change): one power record, listed in the gifts[] of the faction or location. On the power: gained says what awakens it, stages[] are its levels weakest first, boosts {"stat name": points} is what it adds to stats while in use (a stage's own boosts replace that number for the stats it names), params {"parameter name": value} are parameter values that come with it. Members are not awakened by default. A character's gifts[{power, stage, unlock{manga: chapter number, anime: episode number}, detail(what awakened it)}] says when they awakened it and reached each stage; no unlock means before the story starts. Put the power's id in a character's traitsOff if they can never have it. Never copy it into abilities[].`
   + `\ncharacter stats and growth: values by stat id, 0 to 100. Change them only with set_stats; choose which stats exist with define_stats.`
-  + `\ncharacter extras: dress ('own' own clothes | uniform id worn by default) and uniforms[] (uniform ids they have), both set with dress_characters; entrance {manga: chapter number, anime: episode number} (where they are first introduced; writers keep them out before it); status is how they START the story; life[{event(${EVENTS.join('|')}), unlock{manga: chapter number, anime: episode number}, who(character id: by or with), place, group, detail}] is everything that happens to them later. To kill somebody off, append a Dies event with its chapter or episode, never change status. Writers read who is alive from it; traitsOff[] (ids of shared traits this member is an exception to); wearStyle (how they personally wear a uniform). In cast, outfit is an outfit's name or a uniform's id.`
+  + `\ncharacter extras: dress ('own' own clothes | uniform id worn by default) and uniforms[] (uniform ids they have), both set with dress_characters; entrance {manga: chapter number, anime: episode number} (where they are first introduced; writers keep them out before it); status is how they START the story; life[{event(${EVENTS.join('|')}), unlock{manga: chapter number, anime: episode number}, who(character id: by or with), place, group, detail}] is everything that happens to them later. To kill somebody off, append a Dies event with its chapter or episode, never change status. Writers read who is alive from it; traitsOff[] (ids of shared traits and special abilities this member is an exception to); wearStyle (how they personally wear a uniform). In cast, outfit is an outfit's name or a uniform's id.`
   + `\nseries bible (update_series): story (the story script of the whole series), arcs[{id, name, summary, cast[character ids who matter in it]}], logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative, mangaInk (color or bw: how manga pages are drawn; leave unset and the style words decide, color by default), reading (which way manga pages read: rtl Japanese, ltr American, scroll webtoon)`;
 
 const TOOLS = [
@@ -69,7 +73,7 @@ const TOOLS = [
   { name: 'web_read', description: 'Read a web page as text, with links to the pictures on it. pictures: search the wiki that page is on for picture files, for example "Uchiha symbol".', parameters: { type: 'object', properties: { url: { type: 'string' }, pictures: { type: 'string' } }, required: ['url'] } },
   { name: 'save_web_image', description: 'Download a picture from a link and put it on a record. slot: Emblem (faction; cut out on a transparent background), Likeness (character; the reference its art is drawn from), a character view (Front, Left, Right, Three-quarter, Back, Close-up), or Gallery.', parameters: { type: 'object', properties: { url: { type: 'string', description: 'direct link to a PNG, JPEG or WebP' }, id: { type: 'string' }, slot: { type: 'string' } }, required: ['url', 'id', 'slot'] } },
   { name: 'open', description: 'Show something in the app: a record id, or a view (home, story = every script, summary, arc and note as files, characters, world, manga, anime, voice, spending, library, settings). For a chapter, stage opens summary|script|board|production|delivery; for an episode, summary|script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
-  { name: 'draw_title', description: 'Draw the name of the series as a manga title logo for its book. Use it for title art, a title logo or the lettering on the cover.', parameters: { type: 'object', properties: { notes: { type: 'string', description: 'what the lettering should look like' } } } },
+  { name: 'draw_title', description: 'Draw the title logo of the series for its book covers and banner. A long name is shortened to its strongest words. Use it for title art, a title logo or the lettering on the cover.', parameters: { type: 'object', properties: { words: { type: 'string', description: 'the words on the logo, only when the user chose them' }, notes: { type: 'string', description: 'what the lettering should look like' } } } },
   { name: 'generate_image', description: 'Generate artwork for a record: character reference slot (Sheet: all six views in one image, split into their slots; or Front, Left, Right, Three-quarter, Back, Close-up, Expressions), Emblem for a faction (a flat mark on a transparent background; use it for any emblem, crest, symbol or logo), Gallery for scenes and concept art, one scene of a location (pass place: the id in its scenes list), or a manga panel / anime shot (pass frame path like "p0.f2" for page 0 panel 2 or "s1.f0" for scene 1 shot 0).', parameters: { type: 'object', properties: { id: { type: 'string' }, slot: { type: 'string' }, frame: { type: 'string' }, place: { type: 'string', description: 'scene id of a location' }, extra: { type: 'string', description: 'extra art direction' } }, required: ['id'] } },
   { name: 'write_story', description: 'Write the story script of the whole series and its arcs, or revise it (revise: true keeps what the instruction does not touch). Saves directly and replaces the current story script, so when there is one, only use it if the user asks.', parameters: { type: 'object', properties: { instruction: { type: 'string' }, revise: { type: 'boolean' } } } },
   { name: 'plan_story_units', description: 'Plan the next chapters or episodes from the story script: title, summary, key moments, ending, cast and arc for each. Fills blank ones first, then adds new ones.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ['chapter', 'episode'] }, count: { type: 'integer' }, arc: { type: 'string', description: 'arc id, to plan inside one arc' }, instruction: { type: 'string' } }, required: ['type', 'count'] } },
@@ -82,6 +86,7 @@ const TOOLS = [
   { name: 'editor', description: 'Video editor: move the playhead (seconds), select a shot/cue/title id, start or stop playback, or show a left panel (script|captions).', parameters: { type: 'object', properties: { seek: { type: 'number' }, select: { type: 'string' }, play: { type: 'boolean' }, panel: { type: 'string', enum: ['script', 'captions'] } } } },
   { name: 'spending', description: 'OpenRouter credit left, how long it lasts, and what AI work cost, by record, task and model. Use for any question about money, credit or tokens.', parameters: { type: 'object', properties: { range: { type: 'string', enum: ['today', 'week', 'month', 'year'] }, everything: { type: 'boolean', description: 'true: every series, false: only the open one' } } } },
   { name: 'make_episode', description: 'Make a whole anime episode in the background: writes the script if there is none, plans every shot, places sound cues, draws all key frames, animates the clips, in which characters speak, and records the narrator. Returns at once; progress shows under Tasks. Costs credits, so only when the user asks for it. until: stop after "shots" or "frames".', parameters: { type: 'object', properties: { id: { type: 'string' }, until: { type: 'string', enum: ['shots', 'frames'] } }, required: ['id'] } },
+  { name: 'stage_scene', description: 'Write a scene of a chapter or episode as code (its 3D set, where people stand and move second by second, and the camera of every shot or panel), or change one that is staged. instruction: what to change, in plain words. scene: its number, from 1. Use for camera, movement, position, pose and layout requests.', parameters: { type: 'object', properties: { id: { type: 'string' }, scene: { type: 'number' }, instruction: { type: 'string' } }, required: ['id', 'scene'] } },
   { name: 'run_director', description: 'Director: generate all missing media for a chapter/episode in order (panel/shot art, animation clips (characters speak in them), narration, music, SFX) and place it. Can be slow and costs credits; only when the user asks to produce/generate.', parameters: { type: 'object', properties: { id: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['set', 'image', 'video', 'voice', 'music', 'sfx'] } } }, required: ['id'] } },
 ];
 
@@ -91,7 +96,9 @@ function resolveRef(sid, refType, v) {
   return Entities.findByName(sid, refType, v) || v;
 }
 
+const inSeries = (sid) => Object.fromEntries(Entities.byType(sid, 'param').map((x) => [x.id, x]));
 function normalize(sid, type, k, v) {
+  if (type === 'power' && k === 'params' && v && typeof v === 'object') { const g = inSeries(sid); return Object.fromEntries(Object.entries(v).map(([n, x]) => [findParam(g, n)?.id, x]).filter(([id]) => id)); }
   const f = fieldOf(type, k);
   if (!f) return v;
   const norm = (fd, val) => {
@@ -100,6 +107,7 @@ function normalize(sid, type, k, v) {
     if (fd.t === 'ref') return resolveRef(sid, fd.ref, val);
     if (fd.t === 'refs') return (Array.isArray(val) ? val : [val]).map((x) => resolveRef(sid, fd.ref, x));
     if (fd.t === 'num') return Number(val);
+    if (fd.t === 'stats' && fd.k === 'boosts') { const g = inSeries(sid); return boostIds(val, (n) => findStat(g, n)); }
     if (fd.t === 'list') return (Array.isArray(val) ? val : [val]).map((it) => {
       const o = { id: it.id || uid() };
       for (const s of fd.of) if (it[s.k] !== undefined) o[s.k] = norm(s, it[s.k]);
@@ -194,6 +202,7 @@ Rules:
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Clothes a group shares are a uniform record assigned to that faction, place or rank, not outfits typed on each character. Check for an existing uniform before describing what someone wears. Never dress a character in one unless the user chose it.
 - ${PRODUCER_RULE}
+- ${GIFT_RULE}
 - ${POWER_RULE} A new character gets no abilities and no transformation unless the user asks for them, and one outfit if there is no uniform.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
 - The story goes from the top down: story script and arcs, then a summary for each chapter and episode, then scripts. Write a missing summary before its script, and keep both true to the story script.
@@ -453,6 +462,12 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       emit({ type: 'make', id: e.id, until: a.until });
       return { ok: true, started: true };
     }
+    case 'stage_scene': {
+      const e = Entities.get(a.id), s = e?.seriesId === sid && ['chapter', 'episode'].includes(e.type) && scenesOf(e)[(+a.scene || 1) - 1]; if (!s?.frames.length) return { error: 'No such scene, or it has no shots or panels yet' };
+      const before = lastHist(e.id), r = await block(sid, { id: e.id, key: s.key, instruction: a.instruction || '' }, { signal });
+      emit({ type: 'changed', id: e.id }); if (before) changes.push({ id: e.id, hist: lastHist(e.id) });
+      return { ok: true, scene: s.n, toCheck: r.notes };
+    }
     case 'run_director': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };
       const only = planJobs(e).filter((j) => !j.done && (!a.kinds?.length || a.kinds.includes(j.kind))).map((j) => j.id);
@@ -504,9 +519,9 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       return { ok: true };
     }
     case 'draw_title': {
-      const r = await drawTitle(sid, { notes: a.notes }, signal);
+      const r = await drawTitle(sid, { notes: a.notes, words: a.words }, signal);
       emit({ type: 'changed', series: true });
-      return { ok: true, asset: r.take.asset };
+      return { ok: true, asset: r.take.asset, says: r.take.says };
     }
     case 'generate_image': {
       const target = Entities.get(a.id); if (!target || target.seriesId !== sid) return { error: 'not found' };

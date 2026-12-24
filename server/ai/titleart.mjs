@@ -1,7 +1,8 @@
-// Draws the title of a series as a logo: cut out, read back, and drawn once more when it is misspelled.
+// Draws the title logo of a series: words and design first, then drawn, cut out, read back, drawn once more when it is
+// misspelled, and turned into vector shapes.
 import { PNG } from 'pngjs';
 import { Series, Assets } from '../db.mjs';
-import { PLAIN, addTitle, cutTitle, sameTitle, titleJob } from '../../shared/title.js';
+import { PLAIN, addTitle, cleanDesign, cutTitle, designJob, sameTitle, titleJob, vectorTitle } from '../../shared/title.js';
 import { decode } from './grid.mjs';
 import { chat, image, safeJSON } from './providers.mjs';
 import { eyes } from './takes.mjs';
@@ -21,20 +22,31 @@ async function spells(file, signal) {
   } catch (err) { if (signal?.aborted) throw err; return null; }
 }
 
-export async function drawTitle(sid, { notes } = {}, signal) {
-  const series = Series.get(sid), name = series.name.trim(); let cost = 0, why = '';
+// The words on the logo and its design. Without a text model the name is shortened by rule and the prompt stands alone.
+async function design(series, words, notes, signal) {
+  const job = designJob(series, { words, notes });
+  try {
+    const r = await chat({ task: 'interview', system: job.system, messages: [{ role: 'user', content: job.user }], json: true, signal, maxTokens: 1500 });
+    return cleanDesign(safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, '')), series, words);
+  } catch (err) { if (signal?.aborted) throw err; return cleanDesign(null, series, words); }
+}
+
+// words: what the logo should say; left out, what the author set before, else the AI picks.
+export async function drawTitle(sid, { notes, words } = {}, signal) {
+  const series = Series.get(sid), name = series.name.trim(), plan = await design(series, String(words ?? series.data.titleArt?.words ?? '').trim().slice(0, 60), notes, signal); let cost = 0, why = '';
   for (const strict of [false, true]) {
-    const job = titleJob(series, { notes, strict: strict && why === 'spelling' });
+    const job = titleJob(series, { ...plan, notes, strict: strict && why === 'spelling' });
     const r = await image({ task: 'imageItem', prompt: job.prompt, refs: [], aspect: job.aspect, transparent: true, plain: PLAIN, signal });
     learn(imageKey(r.model, '1K', r.quality), 1, r.cost); cost += r.cost || 0;
-    // A format only the app window can open is taken as it is.
-    const img = read(r.images[0]), cut = img && cutTitle(img), file = cut ? { mime: 'image/png', buf: png(cut) } : r.images[0];
-    const text = img && !cut ? null : await spells(file, signal);
-    const asset = Assets.add(sid, { kind: 'image', mime: file.mime, buf: file.buf, name: `${name} title`, meta: { prompt: job.prompt, provider: r.provider, model: r.model, title: true } }).id;
-    why = img && !cut ? 'background' : text !== null && !sameTitle(text, name) ? 'spelling' : '';
+    const img = read(r.images[0]);
+    if (!img) throw new Error("This model's pictures can't be cut out. Pick another model for Items and outfits in Settings.");
+    const cut = cutTitle(img), drawn = cut ? { mime: 'image/png', buf: png(cut) } : r.images[0], text = cut && await spells(drawn, signal);
+    why = !cut ? 'background' : text !== null && !sameTitle(text, job.title) ? 'spelling' : '';
+    const svg = !why && vectorTitle(cut), file = svg ? { mime: 'image/svg+xml', buf: Buffer.from(svg) } : drawn;
+    const asset = Assets.add(sid, { kind: 'image', mime: file.mime, buf: file.buf, name: `${job.title} title`, meta: { prompt: job.prompt, provider: r.provider, model: r.model, title: true } }).id;
     if (why) continue;
     const cur = Series.get(sid); if (!cur) throw new Error('This series was deleted');
-    const take = { asset, of: name };
+    const take = { asset, of: name, says: job.title };
     Series.update(sid, { data: { ...cur.data, titleArt: addTitle(cur.data.titleArt, take) } });
     return { ok: true, take, cost };
   }

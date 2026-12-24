@@ -7,6 +7,7 @@ import { fillColors, lockedOf, missingParts } from '../../shared/palette.js';
 import { ESSENTIALS, placeholder } from '../../shared/profile.js';
 import { dutyUniform, isRankParam, laddersOf, undecided } from '../../shared/uniforms.js';
 import { withTraits } from '../../shared/kin.js';
+import { giftsOf, stageNamed, stagesOf, withGift } from '../../shared/gifts.js';
 import { entityBlock } from '../../shared/compile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { draft, fitDraft } from './media.mjs';
@@ -17,7 +18,7 @@ import { autoSheet, canDraw } from './sheets.mjs';
 import { rateCast } from './stats.mjs';
 import { unrated } from '../../shared/stats.js';
 
-// Abilities are left to the user: the Abilities tab writes them on request. A transformation is only written once
+// Abilities are left to the user: the Abilities tab writes them on request, and the guided creator asks about them. A transformation is only written once
 // the story turns out to need one (see writeExtras).
 const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['story', 'voice'], ['bonds']];
 // Rightly empty for some characters, so not worth asking for twice.
@@ -33,6 +34,8 @@ const gone = () => new Error('This character was deleted');
 
 const armed = (e, g) => (e.data.gear || []).length > 0 || Object.values(g).some((x) => x.type === 'item' && x.data.owner === e.id);
 const asksChange = (e, change) => change === undefined && !isFiller(e) && isEmpty(e.data.forms);
+// Abilities of their clan nobody has said anything about yet. Small parts never have one awakened by the AI.
+const openGifts = (e, g) => (isFiller(e) ? [] : giftsOf(e, g).filter((x) => x.from && !x.off && !x.steps.length));
 const openLadders = (e, g) => laddersOf(e, g).filter((f) => !e.data.standing?.[f.id]);
 const openParams = (e, g) => paramsFor(e, g).filter((p) => !hasValue(paramValue(p, e.data.params?.[p.id])));
 
@@ -46,15 +49,16 @@ function powersHere(e, g) {
 
 // Weapons and tools are records of their own, and Smart Parameters are the story's own fields. Here it is also decided
 // whether the story needs this character to have a transformation. Returns { change }: why it does, or ''.
-async function writeExtras(sid, id, about, { change, signal }) {
+async function writeExtras(sid, id, about, { change, gear: arm, signal }) {
   const g = graphOf(sid), e = g[id];
-  const wantGear = !armed(e, g) && !isFiller(e), wantChange = asksChange(e, change), params = openParams(e, g), ladders = openLadders(e, g);
+  const wantGear = arm && !armed(e, g) && !isFiller(e), wantChange = asksChange(e, change), params = openParams(e, g), ladders = openLadders(e, g), gifts = arm ? openGifts(e, g) : [];
   const items = Object.values(g).filter((x) => x.type === 'item');
   const len = (k) => lenOf('item', k, fieldOf('item', k));
   const kinds = fieldOf('item', 'kind').opts;
   const shape = [
     wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}"}] (0-2 weapons or tools a scene will need in their hands; [] for most people. Never food, clothes, letters, photos, keepsakes, or things anybody in their job owns)`,
     wantChange && `"change": "empty for nearly everyone. Only if the story fails without this character taking a second form: 1 sentence on what it is and which turn of the story needs it"`,
+    gifts.length && `"awakened": [{"ability":"${gifts.map((x) => x.p.name).join('|')}","stage":"${[...new Set(gifts.flatMap((x) => stagesOf(x.p).map((s) => s.name)))].join('|')}","how":"3-10 words: what set it off"}] (special abilities that run in their group and had already awakened in them before the story starts. [] unless what is written about them says so or cannot be true without it: most members never awaken one, and an awakening during the story is worth more)`,
     params.length && `"params": {${params.map((p) => `"${p.name}": ${p.data.kind === 'many' ? '[strings]' : p.data.kind === 'number' ? 'number' : 'string, 1-3 words'}${p.data.options.length ? ` from ${p.data.options.join('|')}` : ''}`).join(', ')}}`,
     ladders.length && `"standing": {${ladders.map((f) => `"${f.name}": "one of ${f.data.ranks.map((r) => r.name).join('|')}"`).join(', ')}} (rank held in each group, fitting their age and role)`,
   ].filter(Boolean).join(',\n');
@@ -92,22 +96,26 @@ async function writeExtras(sid, id, about, { change, signal }) {
       const known = Entities.findByName(sid, 'item', it.name);
       return known || Entities.create(sid, 'item', it.name, { ...it.data, owner: id }, 'ai').id;
     });
-    const found = ids.length > (cur.data.gear || []).length || Object.keys(vals).length > Object.keys(cur.data.params || {}).length || placed;
-    if (found) Entities.update(id, { data: { ...cur.data, ...(ids.length ? { gear: ids } : {}), ...(Object.keys(vals).length ? { params: vals } : {}), ...(placed ? { standing } : {}) } }, { source: 'ai' });
+    const open = gifts.length ? openGifts(cur, now) : [], woke = [];
+    for (const x of Array.isArray(out.awakened) ? out.awakened : []) { const hit = open.find((y) => y.p.name.toLowerCase() === String(x?.ability ?? '').trim().toLowerCase()); if (hit && !woke.some((y) => y.p === hit.p)) woke.push({ p: hit.p, stage: stageNamed(hit.p, x.stage), detail: typeof x.how === 'string' ? x.how.trim().slice(0, 160) : '' }); }
+    const own = woke.reduce((data, x) => withGift({ data }, x.p, 'awake', { stage: x.stage, detail: x.detail }), cur.data);
+    const found = woke.length > 0 || ids.length > (cur.data.gear || []).length || Object.keys(vals).length > Object.keys(cur.data.params || {}).length || placed;
+    if (found) Entities.update(id, { data: { ...own, ...(ids.length ? { gear: ids } : {}), ...(Object.keys(vals).length ? { params: vals } : {}), ...(placed ? { standing } : {}) } }, { source: 'ai' });
   });
   return { change: why };
 }
 
 // sheet: also draw the character sheet and split it into views, once the look and outfit are written.
 // Someone the AI places in a group with uniforms is left undressed and undrawn until the user picks (data.outfitAsk).
+// gear: false when what they carry is settled already, even if that is nothing.
 // change: the transformation already planned for them, '' for none. Left out, it is decided here.
-export async function writeProfile(sid, { id, concept = '', change, sheet, batch, stats: rates = true }, { signal, step }) {
+export async function writeProfile(sid, { id, concept = '', change, sheet, batch, stats: rates = true, gear = true }, { signal, step }) {
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
   const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
   const todo = BATCHES.map((ids) => ids.filter((x) => (x !== 'bonds' || !alone) && blanksIn(start, [x], g0).some((k) => !OPTIONAL.has(k) || ESSENTIALS[x]?.includes(k)))).filter((b) => b.length);
-  const wantsGear = !armed(start, g0) && !isFiller(start);
-  if (wantsGear || asksChange(start, change) || openParams(start, g0).length || openLadders(start, g0).length) {
+  const wantsGear = gear && !armed(start, g0) && !isFiller(start);
+  if (wantsGear || asksChange(start, change) || openParams(start, g0).length || openLadders(start, g0).length || (gear && openGifts(start, g0).length)) {
     // Rank decides the uniform, so where there are uniforms it is settled right after the profile, before the look and the sheet.
     const all = Object.values(g0), early = all.some((x) => x.type === 'uniform') && (openParams(start, g0).some(isRankParam) || all.some((x) => x.type === 'faction' && x.data.ranks?.length));
     todo.splice(early ? +!!todo[0]?.includes('core') : todo.length, 0, 'extras');
@@ -166,7 +174,7 @@ export async function writeProfile(sid, { id, concept = '', change, sheet, batch
     const extras = ids === 'extras', stats = ids === 'stats';
     step({ current: extras || stats ? ids : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : stats ? 'Stats' : ids.map((x) => secs[x].label).join(', ') });
     try {
-      if (extras) { const r = await writeExtras(sid, id, about, { change, signal }); if (formsFor(r.change)) { todo.splice(todo.indexOf(ids) + 1, 0, ['forms']); step({ total: ++total }); } }
+      if (extras) { const r = await writeExtras(sid, id, about, { change, gear, signal }); if (formsFor(r.change)) { todo.splice(todo.indexOf(ids) + 1, 0, ['forms']); step({ total: ++total }); } }
       else if (stats) await rateCast(sid, { ids: [id] }, { signal });
       else {
         const blanks = () => { const g = graphOf(sid); return blanksIn(g[id] || { data: {} }, ids, g); };

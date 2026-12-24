@@ -203,6 +203,7 @@ export const Entities = {
     }
     Jobs.rename(seriesId, fn, (v) => renameIn(v, fn));
     if (Settings.get(`audit:${seriesId}`)) Audits.change(seriesId, (v) => renameIn(v, fn));
+    if (Audits.facts(seriesId)) Audits.setFacts(seriesId, renameIn(Audits.facts(seriesId).of, fn));
     return { ...out, linked: [...changed.values()] };
   }),
   // Write mirrored relationships; returns the changed records.
@@ -418,14 +419,18 @@ export const Settings = {
 
 // What the checker remembers about a series: { seen: { recordId: sig }, flags: [from the AI], ignored: { flagId: { sig, text, about } }, at, cost }
 export const Audits = {
-  get: (sid) => ({ seen: {}, flags: [], ignored: {}, ...Settings.get(`audit:${sid}`, {}) }),
+  get: (sid) => ({ seen: {}, flags: [], ignored: {}, read: {}, ...Settings.get(`audit:${sid}`, {}) }),
   set: (sid, v) => Settings.set(`audit:${sid}`, v),
   // Written inside one step, so waving a flag through while a check runs is not lost.
   change(sid, fn) { return tx(() => { const v = this.get(sid), next = fn(v) || v; this.set(sid, next); return next; }); },
-  remove: (sid) => db.prepare('DELETE FROM settings WHERE key=?').run(`audit:${sid}`),
+  // What every record said when the story was last held against it, see breaks.js: { v, of: { id: facts } }.
+  facts: (sid) => Settings.get(`facts:${sid}`),
+  setFacts: (sid, of) => Settings.set(`facts:${sid}`, { v: now(), of }),
+  remove: (sid) => db.prepare('DELETE FROM settings WHERE key IN (?,?)').run(`audit:${sid}`, `facts:${sid}`),
   forget(sid, id) {
+    const old = this.facts(sid)?.of; if (old?.[id]) { delete old[id]; this.setFacts(sid, old); }
     if (!Settings.get(`audit:${sid}`)) return;
-    this.change(sid, (v) => { delete v.seen[id]; v.flags = v.flags.filter((f) => f.about !== id && !(f.keys || []).some((k) => k[0] === id)); for (const k in v.ignored) if (v.ignored[k].about === id) delete v.ignored[k]; });
+    this.change(sid, (v) => { delete v.seen[id]; delete v.read[id]; v.flags = v.flags.filter((f) => f.about !== id && f.change !== id && !(f.keys || []).some((k) => k[0] === id)); for (const k in v.ignored) if (v.ignored[k].about === id) delete v.ignored[k]; });
   },
 };
 

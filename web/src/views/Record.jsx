@@ -4,7 +4,7 @@ import { crestOf } from '@shared/emblem.js';
 import { BookOpenText, PencilLine, Sparkles, History, Trash2, MoreHorizontal, Eye, FileDown, Lock } from 'lucide-react';
 import { CORE_PARTS, lockedOf, missingParts, partLabel } from '@shared/palette.js';
 import { TYPES, fieldsOf, isEmpty, revealed, isId } from '@shared/schema.js';
-import { paramFacts } from '@shared/params.js';
+import { awake, paramsWith } from '@shared/gifts.js';
 import { relationText } from '@shared/relations.js';
 import { ParamsTab } from './Params.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
@@ -25,7 +25,8 @@ import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
 import { LifeTab, lifeRows, useLife } from './Life.jsx';
 import { StatChart, StatRanking, StatsTab, hasStats } from './Stats.jsx';
-import { statsFor } from '@shared/stats.js';
+import { scaleOf, shown as onScale, statList, statsFor } from '@shared/stats.js';
+import { GiftHolders, GiftParams, GroupGifts, MemberGifts, WikiGifts } from './Gifts.jsx';
 import { peopleOf } from '@shared/casting.js';
 import { useJobs } from '../lib/jobs.jsx';
 import { useReadable } from '../lib/readable.js';
@@ -69,7 +70,7 @@ export default function Record({ id }) {
   const shut = lock.on && mode === 'wiki'; // nothing on the page can be changed until Edit is unlocked
   // Places big enough to have a people of their own get tabs for their traits and uniforms.
   const big = PLACES.includes(e.data.kind || '');
-  const tabs = e.type !== 'location' ? T.sections : [...T.sections.filter((s) => s.id !== 'traits' || big || e.data.sharedTraits?.length), ...(big || uniformsOfGroup(id, ents).length ? [{ id: 'uniforms', label: 'Uniforms', fields: [] }] : [])];
+  const tabs = e.type !== 'location' ? T.sections : [...T.sections.filter((s) => s.id !== 'traits' || big || e.data.sharedTraits?.length || e.data.gifts?.length), ...(big || uniformsOfGroup(id, ents).length ? [{ id: 'uniforms', label: 'Uniforms', fields: [] }] : [])];
   const sec = tabs.find((s) => s.id === tab) || T.sections[0];
   const pic = portraitOf(e);
 
@@ -107,15 +108,17 @@ export default function Record({ id }) {
           {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.tab || s.label}{countOf(e, s, ents)}</button>)}</div>
           {sec.id !== 'uniforms' && <div className="sec" data-form="" ref={form}>
-            <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} /></div>
-            {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : sec.id === 'life' ? <LifeTab key={id} e={e} /> : sec.id === 'stats' ? <StatsTab key={id} e={e} /> : sec.id === 'traits' ? <GroupTraits e={e} /> : <div className={sec.fields.length === 1 || sec.id === 'outfits' ? '' : 'grid2'}>
+            <div className="sec-h"><h3>{sec.id === 'traits' ? 'Special abilities' : sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} /></div>
+            {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : sec.id === 'life' ? <LifeTab key={id} e={e} /> : sec.id === 'stats' ? <StatsTab key={id} e={e} /> : sec.id === 'traits' ? <><GroupGifts e={e} /><div className="sec-h" style={{ marginTop: 28 }}><h3>Looks they share</h3></div><GroupTraits e={e} /></> : <div className={sec.fields.length === 1 || sec.id === 'outfits' ? '' : 'grid2'}>
               {sec.id === 'outfits' && <Wardrobe e={e} />}
               {e.type === 'character' && sec.id === 'look' && <MemberTraits e={e} />}
-              {sec.fields.filter((f) => f.k !== 'wearStyle').map((f) => (
+              {e.type === 'character' && sec.id === 'abilities' && <MemberGifts e={e} />}
+              {sec.fields.filter((f) => f.k !== 'wearStyle' && !(f.k === 'gifts' && e.type === 'character')).map((f) => (
                 <div key={f.k} style={f.t === 'long' || f.t === 'list' || f.t === 'images' || f.t === 'colors' ? { gridColumn: '1/-1' } : null}>
                   <Field f={f} value={e.data[f.k]} onChange={(v) => setField(id, f.k, v)} entity={e} />
                 </div>
               ))}
+              {e.type === 'power' && sec.id === 'rules' && <GiftParams p={e} />}
             </div>}
           </div>}
           {(sec.id === 'uniforms' || (e.type === 'faction' && sec.id === 'ranks')) && <GroupUniforms e={e} />}
@@ -149,7 +152,7 @@ function CharacterName({ e, onDraft }) {
 }
 
 const countOf = (e, s, ents) => {
-  const n = s.id === 'bonds' ? relationsOf(e, ents).length : s.id === 'gear' && e.type === 'character' ? gearOf(e, ents).length : s.fields.filter((f) => !f.manual).length === 1 && s.fields[0]?.t === 'list' ? (e.data[s.fields[0].k] || []).length : 0;
+  const n = s.id === 'bonds' ? relationsOf(e, ents).length : s.id === 'gear' && e.type === 'character' ? gearOf(e, ents).length : s.id === 'traits' ? (e.data.gifts || []).length + (e.data.sharedTraits || []).length : s.fields.filter((f) => !f.manual).length === 1 && s.fields[0]?.t === 'list' ? (e.data[s.fields[0].k] || []).length : 0;
   return n ? <span className="mute" style={{ marginLeft: 6 }}>{n}</span> : null;
 };
 
@@ -241,17 +244,18 @@ function useAppearances(id, pt) {
 
 // Short fields that sit in the side panel instead of the article.
 const CHAR_INFO = ['aliases', 'role', 'species', 'gender', 'age', 'birthday', 'status', 'origin', 'affiliation', 'occupation', 'height'];
-const SHORT = ['text', 'select', 'ref', 'refs', 'tags', 'num'];
+const SHORT = ['text', 'select', 'ref', 'refs', 'tags', 'num', 'stats'];
 const infoKeys = (type) => new Set(fieldsOf(type).filter((f) => (type === 'character' ? CHAR_INFO.includes(f.k) : [...SHORT, 'colors'].includes(f.t) && !f.quote)).map((f) => f.k));
 
 export function Value({ f, v }) {
-  const { ents } = useStudio();
+  const { ents, series } = useStudio();
   if (isEmpty(v)) return null;
   if (f.ranks) return v.map((r) => rankName(r, ents)).join(', ');
   if (f.t === 'ref') return <Ref id={v} />;
   if (f.t === 'refs') return <Refs ids={v} />;
   if (f.t === 'tags') return v.join(', ');
   if (f.t === 'colors') return <Swatches list={v} />;
+  if (f.t === 'stats') return statList(ents).filter((p) => v[p.id]).map((p) => `${p.name} +${onScale(v[p.id], scaleOf(series))}`).join(', ');
   if (f.t === 'select') return v;
   return <Linked text={f.measure ? f.measure(v) : String(v)} />;
 }
@@ -346,15 +350,15 @@ function Wiki({ e, onEdit }) {
   const isChar = e.type === 'character';
   const info = infoKeys(e.type);
   const infoFields = fieldsOf(e.type).filter((f) => info.has(f.k) && !isEmpty(d[f.k]));
-  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear', ...(isChar ? ['palette', 'life', 'entrance', 'stats', 'growth'] : [])]);
-  const params = paramFacts(e, ents);
+  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear', ...(isChar ? ['palette', 'life', 'entrance', 'stats', 'growth', 'gifts'] : [])]);
+  const params = paramsWith(e, ents, pt || undefined), gifts = isChar ? awake(e, ents, pt || undefined) : [];
   const kin = isChar ? traitsFor(e, ents).filter((t) => t.detail || traitState(d, t) === 'open') : [];
   const ranks = isChar ? ranksOf(e, ents).filter((r) => r.group) : [];
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
   const dates = isChar ? lifeRows(life, e) : [], debutM = !isChar && app.ch[0], debutA = !isChar && app.ep[0];
   const auto = isChar && autoRelations(e, ents, pt || undefined).length > 0 && <WikiAuto e={e} point={pt || undefined} chip={unlockText} />;
   const H = ({ children, t }) => <h2 className="row">{children}<span className="sp" /><button className="btn ghost sm" onClick={() => onEdit(t)}><PencilLine size={13} />Edit</button></h2>;
-  const sections = T.sections.flatMap((s) => [<Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} after={s.id === 'bonds' && auto} />,
+  const sections = T.sections.flatMap((s) => [<Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} after={(s.id === 'bonds' && auto) || (s.id === 'abilities' && gifts.length > 0 && <WikiGifts e={e} point={pt || undefined} />)} />,
     isChar && s.id === 'look' && <ModelSheet key="sheet" views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} H={H} onPic={setZoom} />]);
   const noContent = !d.summary && T.sections.every((s) => s.fields.every((f) => skip.has(f.k) || f.t === 'images' || f.t === 'unlock' || isEmpty(d[f.k])));
   const chs = byType.chapter || [], eps = byType.episode || [];
@@ -376,6 +380,7 @@ function Wiki({ e, onEdit }) {
             gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
             ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td><ParamValue p={p} value={value} /></td></tr>),
           ])}
+          {gifts.length > 0 && <><tr><td colSpan={2} className="grp">Special ability</td></tr>{gifts.map((x) => <tr key={x.p.id}><th><Ref id={x.p.id} /></th><td>{[x.stage || 'Awakened', unlockText(x.since?.unlock)].filter(Boolean).join(' · ')}</td></tr>)}</>}
           {isChar && hasStats(e, ents, pt || undefined) && <><tr><td colSpan={2} className="grp">Stats</td></tr><tr><td colSpan={2} className="stat-wiki"><StatChart e={e} point={pt || undefined} /></td></tr></>}
           {dates.length > 0 && <><tr><td colSpan={2} className="grp">Timeline</td></tr>{dates.map((r) => <tr key={r.k}><th>{r.label}</th><td>{r.value}</td></tr>)}</>}
           {(debutM || debutA) && <><tr><td colSpan={2} className="grp">Debut</td></tr>
@@ -403,6 +408,7 @@ function Wiki({ e, onEdit }) {
         {e.type === 'faction' && <Members id={e.id} />}
         {isChar && <GearWiki e={e} />}
         {e.type === 'item' && <Wielders id={e.id} />}
+        {e.type === 'power' && <GiftHolders p={e} />}
         {e.type === 'lore' && d.param && <Holders e={e} />}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="wsec"><h2>Appearances</h2>
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
@@ -457,7 +463,7 @@ export function Holders({ e }) {
   const p = ents[e.data.param];
   if (!p) return null;
   if (p.data.kind === 'stat') return <StatRanking p={p} />;
-  const who = (byType.character || []).filter((c) => paramFacts(c, ents).some((x) => x.p.id === p.id && [].concat(x.value).some((v) => String(v).toLowerCase() === e.name.toLowerCase())));
+  const who = (byType.character || []).filter((c) => paramsWith(c, ents).some((x) => x.p.id === p.id && [].concat(x.value).some((v) => String(v).toLowerCase() === e.name.toLowerCase())));
   return who.length > 0 && <section className="wsec"><h2>Characters</h2><ul className="bul">{who.map((c) => <li key={c.id}><Ref id={c.id} /></li>)}</ul></section>;
 }
 

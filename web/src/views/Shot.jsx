@@ -120,7 +120,7 @@ export function Stage({ e, scene, f, model, set, setScene, mark, step, issues, f
   const words = [f.shot || 'Medium', f.angle || 'Eye level', `${lensOf(f.lens).mm}mm`, moveOf(f.move).id].join(' · ');
   const placed = f.view || f.marks;
   return (
-    <div className="stg">
+    <div className={'stg' + (model.f.staged ? ' solo' : '')}>
       <div className="st-view">
         <div className="st-box" ref={box} data-view={view}>
           {view === 'setup' && <SetCanvas className="st-cv" model={{ ...model, sel: f.on }} playing={playing} loop={Math.max(1200, (+f.duration || 3) * 1000)} onDraw={(d) => { if (!playing) last.current = d; }} onPointerDown={model.f.staged ? undefined : grab} aria-label="Viewfinder" />}
@@ -133,6 +133,7 @@ export function Stage({ e, scene, f, model, set, setScene, mark, step, issues, f
         <div className="st-bar">
           <button className="btn icon play" onClick={() => { setView('setup'); setPlaying(!playing || view !== 'setup'); }} title={playing ? 'Stop' : 'Preview the move'} aria-label={playing ? 'Stop' : 'Preview the move'}>{playing && view === 'setup' ? <Square size={15} /> : <Play size={17} />}</button>
           <div className="seg sm">{[['setup', 'Set-up'], ['picture', 'Picture'], ['clip', 'Clip']].map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>
+          {model.f.staged && <button className="btn sm" onClick={toScene}><Box size={14} />Open scene</button>}
           <span className="st-words ell" title={words}>{words}</span>
           {view === 'clip' && f.reels?.length > 1 && <div className="seg sm" role="group" aria-label="Takes">{f.reels.map((r, i) => <button key={r.video} className={f.video === r.video ? 'on' : ''} title={`Take ${i + 1}`} onClick={() => set(reelSet(r))}>{i + 1}</button>)}</div>}
           {view !== 'clip' && f.takes?.length > 1 && <div className="st-takes">{f.takes.slice(-4).map((t, i) => <img key={t} src={assetUrl(t)} alt={`Take ${i + 1}`} className={f.image === t ? 'on' : ''} onClick={() => { set({ image: t, ...(t === f.image ? {} : { drawn: undefined }) }); setView('picture'); }} />)}</div>}
@@ -144,7 +145,7 @@ export function Stage({ e, scene, f, model, set, setScene, mark, step, issues, f
         </div>
         {issues.map((x) => <div key={x.kind} className="st-issue"><AlertTriangle size={14} /><span className="sp">{x.text}</span>{x.ok && <button className="btn ghost sm" onClick={() => run(x.ok)}>Looks fine</button>}{x.fix && <button className="btn sm" onClick={() => fix(x)}>{FIX[x.kind] || 'Fix'}</button>}</div>)}
       </div>
-      {model.f.staged ? <div className="st-plan"><button className="btn" onClick={toScene}><Box size={15} />Open scene</button></div> : <div className="st-plan">
+      {!model.f.staged && <div className="st-plan">
         <div className="row"><b className="sp">Floor plan</b>{placed && <button className="btn ghost sm icon" title="Reset positions" aria-label="Reset positions" onClick={() => set({ view: undefined, marks: undefined })}><RotateCcw size={13} /></button>}</div>
         <FloorPlan f={model.f} people={model.people} ents={ents} sun={scene.sun} onMark={mark} onView={(v) => set({ view: { ...(f.view || {}), ...v } })} onSun={(sun) => setScene({ sun })} onPick={(id) => set({ on: f.on === id ? undefined : id })} />
         {model.people.length > 1 && <div><label className="f">Camera on</label><div className="row wrap" style={{ gap: 5 }}>
