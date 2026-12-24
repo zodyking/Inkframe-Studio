@@ -62,6 +62,9 @@ function filled(shape) {
   return out;
 }
 
+// Lettering on a transparent sheet, with room around it.
+const logo = () => { const p = new PNG({ width: 300, height: 200 }); for (let y = 60; y < 140; y++) for (let x = 40; x < 260; x++) if (x % 40 < 30) p.data.set([255, 210, 63, 255], (y * 300 + x) * 4); return p; };
+
 export function studio({ lag = 0, port = 0, picture, consult, fail, answer } = {}) {
   const log = [], images = []; let n = 0;
   const reply = (sys, usr) => {
@@ -72,6 +75,7 @@ export function studio({ lag = 0, port = 0, picture, consult, fail, answer } = {
     if (/plan everything the FIRST/.test(sys)) return /wants this changed/.test(usr) ? { ...PLAN, title: 'Low Bell' } : PLAN;
     if (/Tell it back to them/.test(sys)) return 'In the ~blackout~ dark under the sea, Iri Vantell sells memories to stay alive. Then she finds one that is only a week old, and in it the ~quake~ world ~slam~ ends. Oshen begs her to warn the Bay. Mother Lune would rather let the ~wave~ water come. Iri has one thing left to trade: her brother’s last day. She lets go of the rope, and the ~zoom~ bell rings below her.';
     if (/art director/.test(sys)) return { name: 'Salt ink', artStyle: 'Rough, wet brush lines over flat shapes.', coloring: 'teal, rust, bone', mangaStyle: 'Brushy blacks and white space.', animeStyle: 'Two flat shadows, no glow.' };
+    if (/^Read the lettering/.test(usr)) return { text: 'SALT\nMEMORY' };
     if (/one open choice/.test(sys)) return { question: consult?.(usr) || null };
     if (/^You are the head writer of an anime and manga series.*Write the story script/s.test(sys)) return { story: 'Iri sells memories.\n\nShe finds one that is a week old.\n\nIn the end she gives it away.', arcs: [{ name: 'The Sealed Tower', summary: 'Iri opens it.', cast: ['Iri Vantell'] }, { name: 'Low Bell', summary: 'It rings.', cast: ['Mother Lune'] }] };
     if (/Write up the places/.test(sys)) return { places: [...usr.matchAll(/^- (.+?) \(/gm)].map((m) => ({ name: m[1], summary: 'Worth a visit.', climate: 'Warm', population: '4,000', government: 'Council', culture: 'They sing before a dive.', economy: 'Salvage', history: 'It was a rooftop once.', tensions: 'Divers against the Archive.', architecture: 'Rope and tin', landmarks: [{ name: 'The bell', detail: 'Green with age.' }], ties: [], scenes: [{ name: 'The pier', view: 'Street', time: 'Dawn', look: 'Ropes in the mist', hook: 'Someone left in a hurry' }] })) };
@@ -89,7 +93,7 @@ export function studio({ lag = 0, port = 0, picture, consult, fail, answer } = {
     const send = (o, code = 200) => { res.statusCode = code; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)); };
     if (req.url.includes('/models')) return send({ data: req.url.includes('/images/') ? [{ id: 'openai/gpt-image-2', supported_parameters: { input_references: { max: 8 } } }] : req.url.includes('/videos/') ? [] : [{ id: 'local', architecture: { output_modalities: ['text'], input_modalities: ['text', 'image'] } }] });
     const b = JSON.parse(Buffer.concat(parts).toString() || '{}'), bad = fail?.(b, req.url); if (bad) return send({ error: { message: bad[1] } }, bad[0]);
-    if (req.url.endsWith('/images')) { images.push(b.prompt); const own = picture?.(b.prompt, images.length); return send({ data: [own || { b64_json: PNG.sync.write(/views|six|turnaround/i.test(b.prompt) ? sheet() : /emblem/i.test(b.prompt) ? mark() : scene(n++)).toString('base64') }], usage: { cost: 0.01 } }); }
+    if (req.url.endsWith('/images')) { images.push(b.prompt); const own = picture?.(b.prompt, images.length); return send({ data: [own || { b64_json: PNG.sync.write(/^Design the title logo/.test(b.prompt) ? logo() : /views|six|turnaround/i.test(b.prompt) ? sheet() : /emblem/i.test(b.prompt) ? mark() : scene(n++)).toString('base64') }], usage: { cost: 0.01 } }); }
     if (!req.url.endsWith('/chat/completions')) return send({ error: { message: `Not made here: ${req.url}` } }, 400);
     const text = (m) => (typeof m?.content === 'string' ? m.content : m?.content?.[0]?.text || ''), [sys, usr] = [text(b.messages.find((m) => m.role === 'system')), text(b.messages.findLast((m) => m.role === 'user'))];
     log.push({ sys, usr, pictures: b.messages.flatMap((m) => (Array.isArray(m.content) ? m.content.filter((x) => x.type === 'image_url') : [])).length }); send({ choices: [{ message: { content: ((r) => (typeof r === 'string' ? r : JSON.stringify(r)))(reply(sys, usr)) }, finish_reason: 'stop' }], usage: {} });

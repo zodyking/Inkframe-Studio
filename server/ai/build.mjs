@@ -15,6 +15,8 @@ import { chat, route, safeJSON } from './providers.mjs';
 import { draft, drawSample, generateFor, pool } from './media.mjs';
 import { writePlaces } from './atlas.mjs';
 import { drawEmblem } from './emblems.mjs';
+import { drawTitle } from './titleart.mjs';
+import { titleOf } from '../../shared/title.js';
 import { writeProfile } from './profile.mjs';
 import { fillSimple } from './cast.mjs';
 import { isFiller, trackOf } from '../../shared/casting.js';
@@ -119,9 +121,11 @@ export async function build(sid, _, { signal, step }) {
         }
       });
       const places = all(sid).filter((e) => e.type === 'location'), art = pictures ? places.filter((l) => !artOf(l)) : [];
-      count(places.length + art.length + 1 + (pictures ? 2 : 0));
+      count(places.length + art.length + 1 + (pictures ? 3 : 0));
       // The style comes first: every other picture is drawn after it.
       if (pictures && !sampleOf(Series.get(sid).data, slot)) await each(['Art style'], 1, (x) => x, () => drawSample(sid, { slot }, signal)); else if (pictures) step({ done: ++done });
+      // The title on the book. Without it the book has the name in type, so a build never waits for one that won't come out.
+      if (pictures && !titleOf(Series.get(sid))) await each(['Title'], 1, () => 'The title on your book', async () => { try { await drawTitle(sid, {}, signal); } catch (err) { if (signal.aborted || dead(err)) throw err; } }); else if (pictures) step({ done: ++done });
       await Promise.all([
         each([world], 1, () => plan.world.name, (id) => fill(id)),
         writePlaces(sid, { world, scenes: true }, { signal, step: (p) => p.note && step({ note: p.note }) }).then((r) => { if (r.failed) { failed += r.failed; last = new Error(r.error); } done += places.length; step({ done }); }),

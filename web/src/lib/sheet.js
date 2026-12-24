@@ -35,9 +35,11 @@ export async function splitInto(sid, id, asset) {
   return splitProblem(found);
 }
 
-// One figure: key out and trim.
-export async function cutout(url) {
-  const img = await loadImage(url), a = backgroundMask(img);
+// One figure: key out and trim. cutter: a cut of its own, null when the picture has nothing to cut.
+export async function cutout(url, cutter) {
+  const img = await loadImage(url);
+  if (cutter) { const c = cutter(img); return c && toBlob(c); }
+  const a = backgroundMask(img);
   keyOut(img, a.bg, a.color);
   return toBlob(crop(img, contentBox(a.bg, img.width, img.height, 0, img.width)));
 }

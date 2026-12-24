@@ -12,6 +12,7 @@ import { writeProfile } from './ai/profile.mjs';
 import { fillFaces, writeCast } from './ai/cast.mjs';
 import { finishDressed } from './ai/dress.mjs';
 import { drawEmblem } from './ai/emblems.mjs';
+import { drawTitle } from './ai/titleart.mjs';
 import { research } from './ai/research.mjs';
 import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, keyOf, cleanRouting } from './ai/providers.mjs';
@@ -159,6 +160,7 @@ on('POST', '/api/providers/:id/test', async ({ p }) => { if (p.id === 'openroute
 on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/place-price', () => sheetRate('imageWorld'));
 on('GET', '/api/style-price', () => sheetRate('imageStyle'));
+on('GET', '/api/title-price', () => sheetRate('imageItem'));
 on('GET', '/api/style-scene', ({ res }) => { const p = styleScene(); res.writeHead(200, { 'content-type': p.mime, 'content-length': p.buf.length, 'cache-control': 'private, max-age=86400' }); res.end(p.buf); });
 on('GET', '/api/series/:id/style-prompt', ({ p, q }) => ({ prompt: samplePrompt(Series.get(p.id), q.get('slot') || 'anime') }));
 on('GET', '/api/route/:task', ({ p }) => route(p.task));
@@ -225,6 +227,7 @@ on('POST', '/api/series/:id/world/read-answer', ({ b }) => parseRead(b));
 const WORK = {
   image: { lane: 'image', run: async (sid, b, x) => { if (b.slot === 'Emblem') return drawEmblem(sid, b, x.signal); if (b.slot === 'Sheet' && !b.part) return drawSheet(sid, b, x.signal); let r = await generateFor(sid, b, x.signal); if (b.frame) { r = await director.looked(sid, b, 'image', r, x.signal); spend(b.id, r.cost); } return r; } },
   style: { lane: 'image', run: (sid, b, x) => drawSample(sid, b, x.signal) },
+  title: { lane: 'image', run: (sid, b, x) => drawTitle(sid, b, x.signal) },
   plate: { lane: 'image', run: async (sid, b, x) => { const r = await drawPlate(sid, b, x.signal); spend(b.id, r.cost); return r; } },
   map: { lane: 'image', run: async (sid, b, x) => {
     const { image } = await import('./ai/providers.mjs');
@@ -295,7 +298,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', creator: 'New character', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', title: 'Title art', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', creator: 'New character', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];

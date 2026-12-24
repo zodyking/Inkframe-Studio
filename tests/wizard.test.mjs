@@ -13,6 +13,7 @@ const { build, decide } = await import('../server/ai/build.mjs');
 const { LINES, NEEDS, PHASES, cleanPlan, cleanTurn, doorOf, headcount, progressOf } = await import('../shared/wizard.js');
 const { nextUp } = await import('../shared/workflow.js');
 const { styleRef } = await import('../shared/style.js');
+const { titleOf } = await import('../shared/title.js');
 const { frames } = await import('../shared/director.js');
 
 let broken = null, open = null;
@@ -100,7 +101,7 @@ test('with one, every record and every panel is drawn, and no clip is made', asy
   assert.equal(s.build.state, 'done', s.build.error);
   const light = PLAN.recurring.map((x) => x.name); for (const x of of('character')) assert.equal((x.data.views?.length || 0) > 5, !light.includes(x.name), x.name);
   for (const t of ['item', 'power', 'creature', 'world']) for (const x of of(t)) assert.ok(x.data.images?.length, `${t} ${x.name}`);
-  assert.ok(of('faction')[0].data.crest.length); assert.ok(of('location').every((l) => l.data.scenes[0].image?.length)); assert.ok(Series.get(sid).data.styleArt.anime.asset);
+  assert.ok(of('faction')[0].data.crest.length); assert.ok(of('location').every((l) => l.data.scenes[0].image?.length)); assert.ok(Series.get(sid).data.styleArt.anime.asset); assert.ok(titleOf(Series.get(sid)), 'the book has its title');
   const shots = frames(of('episode')[0]).map((x) => x.f); assert.ok(shots.length && shots.every((f) => f.image && !f.video));
 });
 

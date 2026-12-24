@@ -14,6 +14,7 @@ import { RichText, ScriptText, SCENE_ICONS } from '../ui/RichText.jsx';
 import { Tags, RefField } from '../ui/fields.jsx';
 import { StepBar } from '../ui/Flow.jsx';
 import { StylePicker } from '../ui/Style.jsx';
+import { TitleStudio } from '../ui/TitleArt.jsx';
 import { InText, NameLayer } from '../ui/Mentions.jsx';
 import { castOrder } from '@shared/casting.js';
 import { arcsOf, arcOf, hasStory, hasSummary, siblings, unitName, gist, castFor } from '@shared/story.js';
@@ -289,7 +290,7 @@ function PremiseDoc() {
     {line('audience', 'Audience', 'Shonen')}{line('tone', 'Tone', 'Wistful, bright, with sudden dread')}
   </div></Page>;
 }
-const LookDoc = () => <div className="st-scroll"><div className="st-look"><h1 className="st-title">Art style</h1><StylePicker /></div></div>;
+const LookDoc = () => <div className="st-scroll"><div className="st-look"><h1 className="st-title">Art style</h1><StylePicker /><TitleStudio /></div></div>;
 
 function ArcDoc({ a }) {
   const { series, saveSeries, byType, nav } = useStudio(), newUnit = useNewUnit(), arcs = arcsOf(series), i = arcs.indexOf(a), api = useRef(), segs = useMemo(() => paras(a.summary), [a.summary]);

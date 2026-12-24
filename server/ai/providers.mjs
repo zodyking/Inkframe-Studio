@@ -288,7 +288,7 @@ export { safeJSON };
 
 // ---------------- Images ----------------
 // refs: [{mime, b64}] reference images for consistency. Returns [{mime, buf}]
-export async function image({ task = 'image', prompt, refs = [], aspect = '1:1', transparent, resolution, provider, model, quality, signal }) {
+export async function image({ task = 'image', prompt, refs = [], aspect = '1:1', transparent, plain = 'flat pure white #FFFFFF background', resolution, provider, model, quality, signal }) {
   const rt = provider ? { provider, model, quality } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect OpenRouter in Settings, or copy the prompt to use elsewhere.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
@@ -297,7 +297,7 @@ export async function image({ task = 'image', prompt, refs = [], aspect = '1:1',
   const info = await modelInfo('openrouter', 'image', rt.model);
   const alpha = !!info?.params?.background?.values?.includes?.('transparent');
   // Models without real alpha get a flat white backdrop that the importer keys out.
-  if (transparent && !alpha) prompt = prompt.replace(/isolated on a transparent background( \(PNG with alpha channel\))?/g, 'isolated on a flat pure white #FFFFFF background (no checkerboard pattern)');
+  if (transparent && !alpha) prompt = prompt.replace(/isolated on a transparent background( \(PNG with alpha channel\))?/g, `isolated on a ${plain} (no checkerboard pattern)`);
   // Tell the model what each reference is for, counting only the ones it will receive.
   const explain = (n) => { const notes = refs.slice(0, n).map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); if (notes.length) prompt += `\n${notes.join('\n')}`; };
   try {
