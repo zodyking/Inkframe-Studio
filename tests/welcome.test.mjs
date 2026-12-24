@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 process.env.INKFRAME_HOME = mkdtempSync(join(tmpdir(), 'ink-welcome-')); process.env.INKFRAME_STATE = join(process.env.INKFRAME_HOME, 'state'); process.env.INKFRAME_LEGACY = '';
-const { WELCOME, INTRO, PLUGS, firstTime, lastLine } = await import('../shared/welcome.js');
+const { WELCOME, INTRO, PLUGS, SHOWS, firstTime, lastLine, refused } = await import('../shared/welcome.js');
 const { Settings, Secrets } = await import('../server/db.mjs');
 const { cancel, check, signIn } = await import('../server/ai/openrouter.mjs');
 
@@ -20,8 +20,13 @@ test('the welcome shows once, to someone with nothing but the demo and no AI', (
 });
 
 test('every line exists and is recorded', () => {
-  for (const id of [...INTRO, ...PLUGS.flatMap((p) => [p.line, p.wait, p.on]), lastLine([true, true]), lastLine([true, false]), lastLine([false, false])]) assert.ok(WELCOME[id], id);
+  for (const id of [...INTRO, ...SHOWS, ...PLUGS.flatMap((p) => [...p.about, p.line, p.yes, p.no, p.wait, p.on]), lastLine([true, true]), lastLine([true, false]), lastLine([false, false])]) assert.ok(WELCOME[id], id);
   for (const id of Object.keys(WELCOME)) assert.ok(existsSync(new URL(`../web/public/guide/${id}.mp3`, import.meta.url)), id);
+});
+
+test('a sign-in Google turned away is noticed, and nothing else is', () => {
+  assert.ok(refused('https://accounts.google.com/v3/signin/rejected?rrk=46')); assert.ok(refused('https://accounts.google.com/signin/oauth/error?authError=disallowed_useragent'));
+  for (const u of ['', 'https://accounts.google.com/v3/signin/identifier', 'https://auth.openai.com/rejected', 'https://evil.test/https://accounts.google.com/rejected']) assert.ok(!refused(u), u);
 });
 
 test('OpenRouter connects with a yes in the browser', async () => {
@@ -64,4 +69,11 @@ test('a ChatGPT sign-in sealed for a vault that is gone makes way for a new one'
   const { unseal } = await import('../server/db.mjs');
   const kit = () => createChatGPT({ appId: 'inkframe-studio', appName: 'Test', redirectPort: 0, storageDir: dir, credentialEncryption: { id: 'inkframe-aes-v1', isAvailable: () => true, encrypt: seal, decrypt: unseal }, openBrowser() {} });
   put(file, lost); await assert.rejects(kit().signIn(), /could not be decrypted/); settle(dir); assert.equal((await kit().getSession()).status, 'disconnected');
+});
+
+test('a sign-in opens on the screen in the app, when the app has one', async () => {
+  const { spawnSync } = await import('node:child_process'), at = new URL('../server/browser.mjs', import.meta.url).href;
+  const said = (env) => spawnSync(process.execPath, ['--input-type=module', '-e', `const { visit } = await import(${JSON.stringify(at)}); visit('https://openrouter.ai/auth?x=1', true);`], { env: { ...process.env, PATH: '', ...env }, encoding: 'utf8' }).stdout.trim();
+  assert.equal(said({ INKFRAME_BROWSER: '1' }), `INKFRAME_BROWSE ${Buffer.from('https://openrouter.ai/auth?x=1').toString('base64')}`);
+  assert.equal(said({ INKFRAME_BROWSER: '' }), '');
 });

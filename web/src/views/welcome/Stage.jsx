@@ -8,6 +8,7 @@ const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const HANG = { brain: [880, 236], hands: [1482, 236] }, IDS = ['brain', 'hands'];
 const SEAT = 6; // how far above its socket a plug rests
 const TOYS = [[820, 0], [1180, 1], [1500, 2]], FLOOR = 874, BIN = [700, 790];
+const CORD = [836, 338], TUG = 74; // the string for the light, and how far it has to be pulled
 const pose = (id) => ({ x: HANG[id][0], y: -190, vx: 0, vy: 0, r: 0 });
 
 const ICON = {
@@ -22,15 +23,15 @@ export function Glove({ flip, children }) {
     <path d={FINGERS} stroke="#fff" strokeWidth="20" strokeLinecap="round" /><circle cy="14" r="31" fill="#fff" /><path d="M-24 46h48" stroke="#171a1b" strokeWidth="24" strokeLinecap="round" /><path d="M-24 46h48" stroke="#fff" strokeWidth="12" strokeLinecap="round" /></g>;
 }
 
-// plugs: { brain, hands } each up | hang | ask | in | live. light: dark | torch | glow | on.
-export default function Stage({ guide, plugs, light, mood, awake, onPlug }) {
+// plugs: { brain, hands } each up | hang | ask | in | live. light: dark | torch | glow | on. cord: the string hangs there.
+export default function Stage({ guide, plugs, light, mood, awake, cord, onPlug, onCord }) {
   const root = useRef(), top = useRef(), now = useRef(), S = useRef(null);
-  now.current = { guide, plugs, onPlug, awake };
-  S.current ||= { p: { brain: pose('brain'), hands: pose('hands') }, balls: TOYS.map(([x]) => ({ x, y: FLOOR, vx: 0, vy: 0, r: x, in: false })), at: { brain: 'up', hands: 'up' }, drag: null, ptr: { x: 760, y: 420 }, bits: [], score: 0 };
+  now.current = { guide, plugs, onPlug, awake, cord, onCord };
+  S.current ||= { p: { brain: pose('brain'), hands: pose('hands') }, balls: TOYS.map(([x]) => ({ x, y: FLOOR, vx: 0, vy: 0, r: x, in: false })), at: { brain: 'up', hands: 'up' }, cord: { x: CORD[0], y: -80, vx: 0, vy: 0 }, drag: null, ptr: { x: 760, y: 420 }, bits: [], score: 0 };
 
   useEffect(() => {
     const s = S.current, el = root.current, svg = top.current, $ = (q) => svg.querySelector(q), $$ = (q) => [...svg.querySelectorAll(q)];
-    const ui = { pupils: $$('.wl-pupil'), mouth: $('.wl-mouth'), balls: [...el.querySelectorAll('.wl-ball')], bits: $('.wl-bits'), ...Object.fromEntries(IDS.map((id) => [id, { g: $(`.wl-plug.is-${id}`), c: $$(`.wl-cable.is-${id} path`) }])) };
+    const ui = { pupils: $$('.wl-pupil'), mouth: $('.wl-mouth'), balls: [...el.querySelectorAll('.wl-ball')], bits: $('.wl-bits'), cord: $('.wl-cord'), ...Object.fromEntries(IDS.map((id) => [id, { g: $(`.wl-plug.is-${id}`), c: $$(`.wl-cable.is-${id} path`) }])) };
     const point = (e) => { const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
     // Sparks, stars and scraps of paper.
     const burst = (x, y, n, colors, force = 9) => { if (quiet) return; for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = force * (0.35 + Math.random()); const c = document.createElementNS('http://www.w3.org/2000/svg', 'path'); c.setAttribute('d', 'M0-13L3-3 13 0 3 3 0 13-3 3-13 0-3-3z'); c.setAttribute('fill', colors[i % colors.length]); ui.bits.append(c); s.bits.push({ c, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - force * 0.4, r: 0, life: 1, k: 0.6 + Math.random() }); } };
@@ -42,12 +43,13 @@ export default function Stage({ guide, plugs, light, mood, awake, onPlug }) {
     };
     const down = (e) => {
       const h = e.target.closest?.('[data-grab]'); if (!h || e.button) return;
-      const id = h.dataset.grab; if (IDS.includes(id) && !['hang', 'ask'].includes(now.current.plugs[id])) return;
-      e.preventDefault(); s.ptr = point(e); s.drag = { id, ...s.ptr, vx: 0, vy: 0, t: performance.now() }; el.classList.add('grab'); sound(IDS.includes(id) ? 'grab' : 'paper');
-      if (!IDS.includes(id)) s.balls[+id].in = false;
+      const id = h.dataset.grab; if (id === 'cord' && !now.current.cord) return; if (IDS.includes(id) && !['hang', 'ask'].includes(now.current.plugs[id])) return;
+      e.preventDefault(); s.ptr = point(e); s.drag = { id, from: s.ptr, ...s.ptr, vx: 0, vy: 0, t: performance.now() }; el.classList.add('grab'); sound(IDS.includes(id) || id === 'cord' ? 'grab' : 'paper');
+      if (!IDS.includes(id) && id !== 'cord') s.balls[+id].in = false;
     };
     const up = () => {
       const d = s.drag; if (!d) return; s.drag = null; el.classList.remove('grab');
+      if (d.id === 'cord') { if (Math.hypot(d.x - d.from.x, d.y - d.from.y) < 6) { s.cord.vy += 26; s.tug = 1; } else sound('boing'); return; } // a click is a pull too
       if (!IDS.includes(d.id)) { const b = s.balls[+d.id], old = performance.now() - d.t > 90; b.vx = old ? 0 : Math.max(-34, Math.min(34, d.vx)); b.vy = old ? 0 : Math.max(-34, Math.min(34, d.vy)); return; }
       const p = s.p[d.id], [sx, sy] = SOCKET[d.id];
       if (now.current.plugs[d.id] === 'ask' && Math.hypot(p.x - sx, p.y + 90 - sy) < 120) now.current.onPlug(d.id); else sound('boing');
@@ -58,13 +60,20 @@ export default function Stage({ guide, plugs, light, mood, awake, onPlug }) {
     const frame = (t) => {
       f = requestAnimationFrame(frame);
       const dt = Math.min(2.5, (t - last) / 16.67); last = t;
-      const { guide, plugs, awake } = now.current;
+      const { guide, plugs, awake, cord } = now.current;
       // The face looks at whatever is going on.
       const look = Math.atan2(s.ptr.y - 440, s.ptr.x - 1180), far = Math.min(1, Math.hypot(s.ptr.x - 1180, s.ptr.y - 440) / 260);
       ui.pupils.forEach((c) => c.setAttribute('transform', `translate(${Math.cos(look) * far * 13} ${Math.sin(look) * far * 17})`));
       blink -= dt / 60; if (blink < 0) blink = blink < -0.13 ? 1.6 + Math.random() * 3.4 : blink;
       lid += ((awake ? (blink < 0 ? 0.06 : 1) : 0) - lid) * Math.min(1, 0.4 * dt); svg.style.setProperty('--lid', lid.toFixed(3));
       talk += ((guide.key ? guide.level() : 0) - talk) * 0.5; const o = 4 + talk * 46, w = 34 + talk * 10; ui.mouth.setAttribute('d', `M${-w} 0C${-w * 0.6} ${10 + o} ${w * 0.6} ${10 + o} ${w} 0C${w * 0.5} ${8 - o * 0.1} ${-w * 0.5} ${8 - o * 0.1} ${-w} 0Z`);
+
+      const c = s.cord, pulled = s.drag?.id === 'cord', cy = cord ? CORD[1] : -90;
+      if (cord && !s.hung) { s.hung = true; sound('drop'); }
+      if (pulled) { c.x += (Math.max(CORD[0] - 90, Math.min(CORD[0] + 90, s.ptr.x)) - c.x) * 0.4; c.y += (Math.max(CORD[1] - 30, Math.min(CORD[1] + 120, s.ptr.y)) - c.y) * 0.4; c.vx = c.vy = 0; }
+      else { c.vx = (c.vx + (CORD[0] + (cord && !quiet ? Math.sin(t / 700) * 14 : 0) - c.x) * 0.05 * dt) * 0.9 ** dt; c.vy = (c.vy + (cy - c.y) * 0.05 * dt) * 0.86 ** dt; c.x += c.vx * dt; c.y += c.vy * dt; }
+      if (cord && ((pulled && c.y > CORD[1] + TUG) || s.tug)) { s.drag = null; el.classList.remove('grab'); s.tug = 0; burst(c.x, c.y, 10, ['#ffd23f', '#fff'], 7); now.current.onCord(); }
+      ui.cord.children[0].setAttribute('d', `M${CORD[0]} -40Q${CORD[0]} ${c.y / 2} ${c.x.toFixed(1)} ${(c.y - 20).toFixed(1)}`); ui.cord.children[1].setAttribute('transform', `translate(${c.x.toFixed(1)} ${c.y.toFixed(1)}) rotate(${((CORD[0] - c.x) * 0.3).toFixed(1)})`);
 
       for (const id of IDS) {
         const p = s.p[id], st = plugs[id], held = s.drag?.id === id, [sx, sy] = SOCKET[id], home = st === 'in' || st === 'live';
@@ -116,6 +125,7 @@ export default function Stage({ guide, plugs, light, mood, awake, onPlug }) {
     <div className="wl-dark" />
     <svg ref={top} className="wl-live" viewBox="0 0 1600 900" preserveAspectRatio="xMaxYMax slice">
       {IDS.map((id) => <g key={id} className={`wl-cable is-${id} is-${plugs[id]}`}><path /><path /></g>)}
+      <g className={'wl-cord' + (cord ? ' is-on' : '')} data-grab="cord"><path /><g><circle className="wl-cord-hit" r="60" /><path d="M-13-20h26l9 50q-22 14-44 0z" /><path className="wl-tip" d="M0 62v40m-14-15l14 15 14-15" /></g></g>
       <g className="wl-arm left"><path d="M956 480C900 500 884 450 880 420" /><g transform="translate(878 380)"><g className="wl-hand"><Glove /></g></g></g>
       <g className="wl-arm right"><path d="M1404 480C1460 500 1476 450 1480 420" /><g transform="translate(1482 380)"><g className="wl-hand"><Glove flip><g transform="translate(-88 -112) scale(2.6) rotate(-18 32 32)"><path d={STROKE} fill="#ffd23f" stroke="#171a1b" strokeWidth="2" strokeLinejoin="round" /></g></Glove></g></g></g>
       <rect className="wl-screen" x="982" y="322" width="396" height="258" rx="16" />
