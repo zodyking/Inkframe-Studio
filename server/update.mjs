@@ -35,8 +35,20 @@ export function pick(releases, from = FROM) {
   return best;
 }
 
+// What each version brought, newest first. It comes with each release as news.json.
+export const cleanNews = (list) => (Array.isArray(list) ? list : [])
+  .filter((r) => parts(r?.version) && Array.isArray(r.notes))
+  .map((r) => ({ version: parts(r.version).join('.'), date: Number(r.date) || 0, notes: r.notes.filter((n) => typeof n?.title === 'string' && n.title).slice(0, 40).map((n) => ({ title: n.title.slice(0, 80), text: String(n.text || '').slice(0, 320) })) }))
+  .filter((r) => r.notes.length).sort((a, b) => (newer(a.version, b.version) ? -1 : 1)).slice(0, 60);
+// Kept, so the page has something to show offline and right after an update.
+async function readNews(best) {
+  if (!best || news.some((n) => n.version === best.version)) return;
+  const got = cleanNews(await releases(new URL('news.json', best.url).href).catch(() => null));
+  if (got.length) Settings.set('news', news = got);
+}
+
 const s = { state: 'idle', latest: null, done: 0, error: '', checked: 0, tried: 0, problem: '' };
-let staged = null, checking = null;
+let staged = null, checking = null, news = cleanNews(Settings.get('news', []));
 let updated = process.env.INKFRAME_UPDATED ? VERSION : '', failed = process.env.INKFRAME_UPDATE_FAILED || '';
 if (failed) Settings.set('update', { bad: failed });
 // Downloads that were used, or never finished.
@@ -54,6 +66,7 @@ export function check() {
     s.tried = Date.now();
     try {
       const best = pick(await releases(FEED).catch((e) => releases(SPARE).catch(() => { throw e; })));
+      await readNews(best);
       s.latest = best && newer(best.version, VERSION) ? best : null;
       s.checked = Date.now(); s.problem = '';
     } catch (e) {
@@ -77,6 +90,13 @@ export function holding() {
 }
 
 export const status = () => ({ can, version: VERSION, state: s.state, latest: s.latest && { version: s.latest.version, size: s.latest.size }, done: s.done, error: s.error, checked: s.checked, problem: s.problem, updated, failed, bad: Settings.get('update', {}).bad || '', holding: holding() });
+// The page asks for this on its own: it is long, and the status is asked for all the time.
+export const whatsNew = () => ({
+  version: VERSION,
+  next: s.latest ? news.filter((n) => newer(n.version, VERSION) && !newer(n.version, s.latest.version)) : [],
+  current: news.find((n) => n.version === VERSION) || null,
+  earlier: news.filter((n) => newer(VERSION, n.version)),
+});
 export function seen() { updated = failed = ''; }
 
 const sum = (file) => new Promise((ok, no) => { const h = createHash('sha256'); createReadStream(file).on('data', (d) => h.update(d)).on('error', no).on('end', () => ok(h.digest('hex'))); });

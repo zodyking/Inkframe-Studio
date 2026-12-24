@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { ArrowUpCircle, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useStudio } from '../lib/store.jsx';
-import { Confirm, Spinner } from './kit.jsx';
+import { Confirm, Modal, Spinner } from './kit.jsx';
 
 const Ctx = createContext(null);
 const count = (n, one) => (n ? [`${n} ${one}${n === 1 ? '' : 's'}`] : []);
@@ -15,7 +15,8 @@ const isHeld = (h) => h.tasks || h.exports || h.drafts;
 
 export function UpdateProvider({ children }) {
   const { toast, saveAll } = useStudio();
-  const [u, setU] = useState(null), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false);
+  const [u, setU] = useState(null), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [reading, setReading] = useState(false);
+  const showNews = useCallback(() => setReading(true), []);
   // going: the click that started this is still being carried out, so the restart needs no second one.
   const going = useRef(false), at = useRef(false);
   const load = useCallback(() => api.get('/update').then(setU).catch(() => {}), []);
@@ -58,13 +59,14 @@ export function UpdateProvider({ children }) {
     const t = setInterval(() => {
       if (document.documentElement.dataset.launch) return;
       clearInterval(t); api.post('/update/seen').catch(() => {});
-      if (u.failed) toast(`Version ${u.failed} did not start, so ${u.version} is back`, 'error'); else toast(`Updated to ${u.updated}`, 'ok');
+      if (u.failed) toast(`Version ${u.failed} did not start, so ${u.version} is back`, 'error'); else toast(`Updated to ${u.updated}`, 'ok', { label: 'What’s new', run: showNews });
     }, 400);
     return () => clearInterval(t);
   }, [u?.updated, u?.failed]);
 
-  return <Ctx.Provider value={{ u, go, check, look, busy }}>
+  return <Ctx.Provider value={{ u, go, check, look, busy, showNews }}>
     {children}
+    {reading && <Modal title="What’s new" wide onClose={() => setReading(false)}><News /></Modal>}
     {ask && <Confirm title="Restart now?" ok="Restart" onClose={() => setAsk(false)} onOk={() => restart(true)}
       body={[working(u.holding).length && `${and(working(u.holding))} will stop.`, u.holding.drafts && `${count(u.holding.drafts, 'unread draft')[0]} will be lost.`].filter(Boolean).join(' ')} />}
     {u?.state === 'restarting' && createPortal(<div className="up-over" role="status"><img src="/logo.svg" width="72" alt="" /><h2>Updating Inkframe Studio</h2><Spinner /></div>, document.body)}
@@ -91,9 +93,31 @@ export function UpdateButton() {
   </button>;
 }
 
-export function UpdateCard() {
-  const { u, go, check, look, busy } = useContext(Ctx);
+export const useNews = () => useContext(Ctx).showNews;
+
+const long = new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' });
+const Version = ({ v, title }) => <section className="nw">
+  <h3>{title || `Version ${v.version}`}{v.date > 0 && <small>{long.format(v.date)}</small>}</h3>
+  <ul>{v.notes.map((n) => <li key={n.title}><b>{n.title}</b>{n.text && <p>{n.text}</p>}</li>)}</ul>
+</section>;
+
+// What the waiting update brings, then what this version brought.
+export function News() {
+  const { u, look } = useContext(Ctx);
+  const [n, setN] = useState(null), [more, setMore] = useState(false);
   useEffect(() => { look(); }, [look]);
+  useEffect(() => { api.get('/update/news').then(setN).catch(() => setN((x) => x || { next: [], earlier: [] })); }, [u?.checked, u?.latest?.version]);
+  if (!n) return <Spinner />;
+  const { next, current, earlier } = n;
+  return <div className="nws">
+    {next.length > 0 && <div className="nw-next">{next.map((v) => <Version key={v.version} v={v} title={`New in ${v.version}`} />)}</div>}
+    {current ? <Version v={current} title={`What’s new in ${current.version}`} /> : !next.length && <p className="dim">{u?.problem ? 'Connect to the internet to see what’s new.' : 'Nothing to show for this version yet.'}</p>}
+    {earlier.length > 0 && (more ? earlier.map((v) => <Version key={v.version} v={v} />) : <button className="btn ghost sm nw-more" onClick={() => setMore(true)}>Earlier versions</button>)}
+  </div>;
+}
+
+export function UpdateCard() {
+  const { u, go, check, busy } = useContext(Ctx);
   if (!u) return <Spinner />;
   const line = !u.can ? 'Available in the Windows app' : u.latest ? `Version ${u.latest.version} is available` : u.problem ? '' : u.checked ? 'Up to date' : 'Checking';
   const when = u.can && u.checked ? `Last ${u.problem ? 'successful check' : 'checked'} ${ago(u.checked)}` : '';
@@ -103,5 +127,5 @@ export function UpdateCard() {
       {u.can && u.problem && <div className="small up-bad" role="alert">Couldn’t check for updates. {u.problem}</div>}</div>
     {u.can && <button className="btn ghost" onClick={check} disabled={busy || u.state !== 'idle'}><RefreshCw size={15} />Check now</button>}
     {u.can && u.latest && <button className="btn pri" onClick={go} disabled={busy || u.state === 'downloading'}>{words(u)}</button>}
-  </div></div>;
+  </div><News /></div>;
 }
