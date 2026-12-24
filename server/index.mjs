@@ -35,7 +35,7 @@ import { aloud } from './ai/aloud.mjs';
 import { narrator, uses } from './ai/voiceuse.mjs';
 import { cleanUses } from '../shared/voiceuse.js';
 import { cleanRequest, cleanVoice, request, voicesOf } from '../shared/voices.js';
-import { MODELS } from '../shared/narrator.js';
+import { MODELS, SAMPLES } from '../shared/narrator.js';
 import { writeVoices } from './ai/voices.mjs';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
@@ -234,6 +234,11 @@ const WORK = {
     const r = await voicebox.speak({ text: b.text, direction: b.direction, voice, signal: x.signal, note: (note) => x.step({ note }) });
     return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${b.voice ? 'Take' : 'Narrator'}: ${b.text.slice(0, 40)}`, meta: { text: b.text, provider: r.provider, model: r.model, ...(b.voice ? { take: true } : {}) } });
   } },
+  // A voice made from its description, to be chosen or thrown away.
+  audition: { lane: 'audio', run: (sid, b, x) => {
+    const text = String(b.text || '').trim().slice(0, 300), save = (r, said) => Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `Audition: ${said.slice(0, 40)}`, meta: { text: said, provider: r.provider, model: r.model, take: true } }).id;
+    return voicebox.audition({ traits: b.traits, text: text.length >= 20 ? text : SAMPLES[b.traits?.lang] || SAMPLES.English, seed: Math.abs(Math.round(+b.seed)) || 7, save, signal: x.signal, note: (note) => x.step({ note }) });
+  } },
   voices: { lane: 'text', run: (sid, b, x) => writeVoices(sid, b, x) },
   hear: { lane: 'audio', run: (sid, b, x) => voicebox.hear({ ...b, signal: x.signal, note: (note) => x.step({ note }) }) },
   engine: { lane: 'audio', run: async (sid, b, x) => { const all = MODELS[b.model]; if (!all) throw new Error('Unknown engine'); await voicebox.start(); await voicebox.fetchModel(b.model, { signal: x.signal, note: (n) => x.step({ total: all, done: Math.min(all - 1, Math.round(n / 1e6)), note: `${Math.round(n / 1e6)} of ${all} MB` }) }); return voicebox.engines(); } },
@@ -279,7 +284,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];

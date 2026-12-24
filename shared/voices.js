@@ -1,7 +1,7 @@
 // How a voice is described: the same few words for a character's voice (spoken by the video AI) and for a voice made in
 // the Voice Studio (spoken by Voicebox). Every scale runs from one end to the other, so it can be drawn and dragged.
 import { VOICES, OWN_MODEL, naturalOf } from './narrator.js';
-import { SOUNDS, heardAccent } from './accents.js';
+import { SOUNDS, graded, heardAccent } from './accents.js';
 import { cleanFx } from './sfx.js';
 
 export { EFFECTS, FX_PRESETS, cleanFx, effect } from './sfx.js';
@@ -101,20 +101,29 @@ export function describe(t) {
 }
 // The same voice for the Designer: the accent leads, or it gets lost, and the pace is left out because the app sets it.
 export function designPrompt(t) {
-  const { gender, age, pitch } = t, step = Math.max(0, PITCHES.indexOf(pitch)), named = t.accent && (/accent|speech|dialect/i.test(t.accent) ? t.accent : `${t.accent} accent`), tone = (t.tone || []).map((x) => x.toLowerCase());
-  return [named && `Speaks with a strong, authentic ${named} in every word`, `${WHO[age]?.[gender] || WHO.Adult.Androgynous}, ${pitch.toLowerCase()} pitch${age === 'Child' || age === 'Teen' || gender === 'Androgynous' ? '' : ` (${TYPE[gender][step]})`}`.replace(/^a/, 'A'), tone.length && `${tone.join(', ')} tone`, String(t.note || '').trim().replace(/\s+/g, ' ').replace(/[.;,]+$/, ''), named && `The ${named} is unmistakable`].filter(Boolean).join('. ') + '.';
+  const light = t.strength === 1, { gender, age, pitch } = t, step = Math.max(0, PITCHES.indexOf(pitch)), named = t.accent && (/accent|speech|dialect/i.test(t.accent) ? t.accent : `${t.accent} accent`), tone = (t.tone || []).map((x) => x.toLowerCase());
+  return [named && (light ? `Speaks with a slight, natural ${named}` : `Speaks with a strong, authentic ${named} in every word`), `${WHO[age]?.[gender] || WHO.Adult.Androgynous}, ${pitch.toLowerCase()} pitch${age === 'Child' || age === 'Teen' || gender === 'Androgynous' ? '' : ` (${TYPE[gender][step]})`}`.replace(/^a/, 'A'), tone.length && `${tone.join(', ')} tone`, String(t.note || '').trim().replace(/\s+/g, ' ').replace(/[.;,]+$/, ''), named && !light && `The ${named} is unmistakable`].filter(Boolean).join('. ') + '.';
 }
+// Accents that come from another language the Designer speaks. Asked in words it hardly does them, but a voice born in
+// that language keeps its accent when it is copied into English.
+export const HOMES = { Japanese: 'ja', Korean: 'ko', Chinese: 'zh', French: 'fr', German: 'de', Italian: 'it', Spanish: 'es', Mexican: 'es', Portuguese: 'pt', Brazilian: 'pt', Russian: 'ru' };
+const FROM = { Mexican: 'Spanish speaker from Mexico', Brazilian: 'Portuguese speaker from Brazil' };
+export function homeOf(t) { const k = Object.keys(HOMES).find((x) => x.toLowerCase() === String(t.accent || '').trim().toLowerCase().replace(/ accent$/, '')); return k && (t.lang || 'English') === 'English' && t.strength !== 1 ? { accent: k, lang: HOMES[k] } : null; }
+export const nativePrompt = (t) => `A native ${FROM[homeOf(t).accent] || `${homeOf(t).accent} speaker`}. ${designPrompt({ ...t, accent: '' })}`;
+// How thick an accent can be set, for whoever speaks it. Empty: there is only one way.
+export const strengths = (accent, designed) => (graded(accent) ? (designed ? [1, 2] : [1, 2, 3]) : []);
 // For lists and chips.
 export const brief = (t) => [t.age, { Male: 'male', Female: 'female', Androgynous: 'androgynous' }[t.gender], `${t.pitch.toLowerCase()} pitch`, t.accent].filter(Boolean).join(' · ');
 
 // ---------- Voicebox's engines ----------
 const TEN = ['en', 'ja', 'ko', 'zh', 'es', 'fr', 'de', 'it', 'pt', 'ru'], ALL = Object.keys(LANGS);
 // act: follows directions ("whisper it"). tags: [laugh] and friends. use: what it makes a voice from.
+// accent: takes on an accent that is asked for. 'en': in English only, one of SOUNDS. 'words': any, described.
 export const ENGINES = {
-  kokoro: { name: 'Kokoro', use: 'preset', engine: 'kokoro', repo: 'hexgrad/Kokoro-82M', langs: ['en', 'ja', 'zh', 'es', 'fr', 'it', 'pt', 'hi'], note: 'Instant', speed: 5 },
+  kokoro: { name: 'Kokoro', use: 'preset', engine: 'kokoro', repo: 'hexgrad/Kokoro-82M', langs: ['en', 'ja', 'zh', 'es', 'fr', 'it', 'pt', 'hi'], note: 'Instant', speed: 5, accent: 'en' },
   'qwen-custom-voice-0.6B': { name: 'Qwen Actors, small', use: 'preset', engine: 'qwen_custom_voice', size: '0.6B', repo: 'Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice', langs: TEN, act: true, note: 'Acts on direction', speed: 3 },
   'qwen-custom-voice-1.7B': { name: 'Qwen Actors', use: 'preset', engine: 'qwen_custom_voice', size: '1.7B', repo: 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice', langs: TEN, act: true, note: 'Acts on direction', speed: 2 },
-  'qwen-voice-design-1.7B': { name: 'Qwen Designer', use: 'design', engine: 'qwen_voice_design', size: '1.7B', repo: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign', langs: TEN, act: true, note: 'Makes a voice from its description', speed: 2 },
+  'qwen-voice-design-1.7B': { name: 'Qwen Designer', use: 'design', engine: 'qwen_voice_design', size: '1.7B', repo: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign', langs: TEN, act: true, accent: 'words', note: 'Makes a voice from its description', speed: 2 },
   'qwen-tts-0.6B': { name: 'Qwen Clone, small', use: 'own', engine: 'qwen', size: '0.6B', repo: 'Qwen/Qwen3-TTS-12Hz-0.6B-Base', langs: TEN, note: 'Best all-round copy', speed: 3 },
   'qwen-tts-1.7B': { name: 'Qwen Clone', use: 'own', engine: 'qwen', size: '1.7B', repo: 'Qwen/Qwen3-TTS-12Hz-1.7B-Base', langs: TEN, note: 'Closest copy', speed: 2 },
   'chatterbox-tts': { name: 'Chatterbox', use: 'own', engine: 'chatterbox', repo: 'ResembleAI/chatterbox', langs: ALL, note: 'Copies across languages', speed: 2 },
@@ -125,10 +134,17 @@ export const ENGINES = {
   omnivoice: { name: 'OmniVoice', use: 'own', engine: 'omnivoice', repo: 'k2-fsa/OmniVoice', langs: ALL, note: 'Not for commercial work', personal: true, speed: 2 },
 };
 export const DESIGNER = 'qwen-voice-design-1.7B';
+// Copies a voice into another language and leaves it its accent (its makers say so, and it kept every word best).
+export const CARRIER = 'chatterbox-tts';
+export const copierFor = (t) => (homeOf(t) ? CARRIER : OWN_MODEL);
+// What an engine can do, for the page: everything it can't is not offered.
+export const FEATURES = [['accent', 'Accents'], ['act', 'Acting directions'], ['tags', 'Laughs and sighs'], ['copy', 'Copies a recording'], ['design', 'Invents voices']];
+export const can = (model, f) => (f === 'copy' ? ENGINES[model].use === 'own' : f === 'design' ? ENGINES[model].use === 'design' : !!ENGINES[model][f]);
 export const TAGS = ['laugh', 'chuckle', 'gasp', 'sigh', 'cough', 'groan', 'sniff', 'shush', 'clear throat', 'whispering', 'happy', 'angry', 'crying', 'fear', 'surprised', 'sarcastic', 'dramatic', 'narration'];
 export const MOODS = [['Calm', 'Calm and composed'], ['Happy', 'Happy, smiling while speaking'], ['Excited', 'Excited and breathless'], ['Sad', 'Sad, close to tears'], ['Angry', 'Angry, barely held back'], ['Afraid', 'Afraid, voice trembling'], ['Whisper', 'Whispering, close to the ear'], ['Shout', 'Shouting across a battlefield'], ['Tender', 'Tender and intimate'], ['Mocking', 'Mocking, amused at them'], ['Solemn', 'Solemn, like an old legend'], ['Exhausted', 'Exhausted, out of breath']];
 
 // ---------- Voices made in the studio: series.data.voices ----------
+// was: made from a description, by choosing an audition. It speaks as src 'own', and goes back to 'design' to be changed.
 // { id, name, src: 'design' | 'preset' | 'own', traits, preset, samples: [{ asset, text }], model, lang, style, accent, pace, fx, look: [effect preset, strength], seed, was }
 // The narrator is one of them: series.data.narrator.voiceId = 'v:<id>'. Older series keep their choice there directly.
 export const NEUTRAL = { gender: 'Male', age: 'Adult', pitch: 'Medium-low', pace: 'Natural', tone: ['Warm'], accent: '', lang: 'English', note: '' };
@@ -140,7 +156,7 @@ export function cleanVoice(v) {
   const fits = (m) => ENGINES[m]?.use === src && (src !== 'preset' || ENGINES[m].engine === ENGINES[inList(preset).model].engine);
   const model = fits(v?.model) ? v.model : src === 'design' ? DESIGNER : src === 'own' ? OWN_MODEL : inList(preset).model;
   const native = src === 'preset' ? codeOf(langOfPreset(preset)) : codeOf(t.lang), lang = ENGINES[model].langs.includes(v?.lang) ? v.lang : ENGINES[model].langs.includes(native) ? native : 'en';
-  return { ...v, id: v?.id || 'narrator', name: String(v?.name || 'Voice'), src, preset, samples, model, lang, traits: { gender: pick(GENDERS, t.gender) || 'Male', age: pick(AGES, t.age) || 'Adult', pitch: pick(PITCHES, t.pitch) || 'Medium', pace: pick(PACES, t.pace) || 'Natural', tone: Array.isArray(t.tone) ? t.tone : [], accent: String(t.accent || ''), lang: String(t.lang || ''), note: String(t.note || '') }, style: String(v?.style || ''), accent: heardAccent(v?.accent) ? v.accent : '', pace: clamp(v?.pace, 0.5, 2, 1), fx: cleanFx(v?.fx), seed: Math.round(clamp(v?.seed, 0, 2 ** 31 - 1, 7)) };
+  return { ...v, id: v?.id || 'narrator', name: String(v?.name || 'Voice'), src, preset, samples, model, lang, traits: { gender: pick(GENDERS, t.gender) || 'Male', age: pick(AGES, t.age) || 'Adult', pitch: pick(PITCHES, t.pitch) || 'Medium', pace: pick(PACES, t.pace) || 'Natural', tone: Array.isArray(t.tone) ? t.tone : [], accent: String(t.accent || ''), ...(t.strength === 1 ? { strength: 1 } : {}), lang: String(t.lang || ''), note: String(t.note || '') }, style: String(v?.style || ''), accent: heardAccent(v?.accent) ? v.accent : '', strength: [1, 2, 3].includes(v?.strength) ? v.strength : 2, pace: clamp(v?.pace, 0.5, 2, 1), fx: cleanFx(v?.fx), seed: Math.round(clamp(v?.seed, 0, 2 ** 31 - 1, 7)) };
 }
 export const langOfPreset = (id) => (inList(id)?.lang || 'English').replace(/^Expressive (\w+).*/, '$1');
 // Can it speak yet? A recording needs its words.
@@ -159,11 +175,11 @@ export function voicesOf(series) { const n = narratorVoice(series), l = (series?
 // ---------- What Voicebox is asked for ----------
 // Kokoro's British voices are read with American sounds unless they are told otherwise.
 export const bornWith = (preset) => (/^kokoro:b[fm]_/.test(preset) ? 'British RP' : '');
-export const accents = (v) => v.src === 'preset' && ENGINES[v.model].engine === 'kokoro' && v.lang === 'en'; // can it take on an accent?
+export const accents = (v) => v.src === 'preset' && ENGINES[v.model].accent === 'en' && v.lang === 'en'; // can it take on an accent?
 export const paceOf = (v) => (v.src === 'design' ? rateOf(v.traits.pace) : 1) * v.pace;
 export function request(voice) {
   const v = cleanVoice(voice);
-  return { model: v.model, lang: v.lang, pace: clamp(paceOf(v), 0.5, 2, 1), fx: v.fx, seed: v.seed, style: ENGINES[v.model].act ? v.style : '', ...(v.src === 'design' ? { prompt: designPrompt(v.traits) } : v.src === 'own' ? { samples: v.samples.filter((s) => s.text?.trim()) } : { preset: v.preset, ...(accents(v) ? { accent: v.accent || bornWith(v.preset) } : {}) }) };
+  return { model: v.model, lang: v.lang, pace: clamp(paceOf(v), 0.5, 2, 1), fx: v.fx, seed: v.seed, style: ENGINES[v.model].act ? v.style : '', ...(v.src === 'design' ? { prompt: designPrompt(v.traits) } : v.src === 'own' ? { samples: v.samples.filter((s) => s.text?.trim()) } : { preset: v.preset, ...(accents(v) ? { accent: v.accent || bornWith(v.preset), strength: v.strength } : {}) }) };
 }
 // A described voice heard at once: a ready-made voice that suits the accent, speaking its sounds, tuned to the pitch
 // asked for. The real thing takes the Designer.
@@ -175,12 +191,12 @@ export function quickRequest(t, key = '') {
   // Of those, the ones that need the least retuning. Which one of them depends on who it is for.
   const off = (id) => Math.abs(12 * Math.log2(hzOf(t) / naturalOf(`kokoro:${id}`))), least = Math.min(...fit.map(off)), same = fit.filter((id) => off(id) < Math.max(3, least + 0.5));
   const n = [...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-  return { model: 'kokoro', preset: `kokoro:${same[n % same.length]}`, lang: codeOf(spoken), accent, pace: rateOf(t.pace), fx: [], seed: 7, style: '', hz: hzOf(t) };
+  return { model: 'kokoro', preset: `kokoro:${same[n % same.length]}`, lang: codeOf(spoken), accent, strength: t.strength === 1 ? 1 : 2, pace: rateOf(t.pace), fx: [], seed: 7, style: '', hz: hzOf(t) };
 }
 // A request from the page, checked before anything is spoken.
 export function cleanRequest(r) {
   const e = ENGINES[r?.model]; if (!e) return null;
-  const base = { model: r.model, lang: e.langs.includes(r.lang) ? r.lang : 'en', pace: clamp(r.pace, 0.5, 2, 1), fx: cleanFx(r.fx), seed: Math.round(clamp(r.seed, 0, 2 ** 31 - 1, 7)), style: String(r.style || '').slice(0, 300), ...(heardAccent(r.accent) ? { accent: r.accent } : {}), ...(r.hz ? { hz: clamp(r.hz, 60, 450, 0) } : {}) };
+  const base = { model: r.model, lang: e.langs.includes(r.lang) ? r.lang : 'en', pace: clamp(r.pace, 0.5, 2, 1), fx: cleanFx(r.fx), seed: Math.round(clamp(r.seed, 0, 2 ** 31 - 1, 7)), style: String(r.style || '').slice(0, 300), ...(heardAccent(r.accent) ? { accent: r.accent, strength: [1, 2, 3].includes(r.strength) ? r.strength : 2 } : {}), ...(r.hz ? { hz: clamp(r.hz, 60, 450, 0) } : {}) };
   if (e.use === 'preset') return ENGINES[inList(r.preset)?.model]?.engine === e.engine ? { ...base, preset: r.preset } : null;
   if (e.use === 'design') return r.prompt?.trim?.() ? { ...base, prompt: r.prompt.trim() } : null;
   return { ...base, samples: (Array.isArray(r.samples) ? r.samples : []).filter((s) => s?.asset && s.text?.trim?.()).map((s) => ({ asset: s.asset, text: s.text })) };

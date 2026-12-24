@@ -19,4 +19,4 @@ export function soundsOf(w) {
   const x = words.get(w), us = x?.[0] || ending(w, 0), gb = (x?.[1] !== x?.[0] || x?.[0] ? x?.[1] : '') || ending(w, 1);
   return us || gb ? [us || gb, gb || us] : null;
 }
-export const inAccent = (text, name) => accented(text, name, soundsOf);
+export const inAccent = (text, name, strength) => accented(text, name, soundsOf, strength);

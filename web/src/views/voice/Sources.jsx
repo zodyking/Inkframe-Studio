@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import { Mic, Upload, Play, X, Square, Check, Ear, Download } from 'lucide-react';
+import { Mic, Upload, Play, X, Square, Check, Ear, Download, Minus } from 'lucide-react';
 import { useStudio } from '../../lib/store.jsx';
 import { api } from '../../lib/api.js';
 import { useJobs } from '../../lib/jobs.jsx';
 import { useNarrator, loadNarrator } from '../../lib/narrator.js';
 import { AutoText, Spinner, useAsync } from '../../ui/kit.jsx';
 import { fetchAsset, openTake, playTake, record, toWav } from '../../lib/voiceplay.js';
-import { ENGINES, LANGS, langOfPreset, codeOf } from '@shared/voices.js';
+import { ENGINES, FEATURES, LANGS, can, langOfPreset, codeOf } from '@shared/voices.js';
 import { pinned } from '@shared/voiceuse.js';
 import { VOICES, MODELS, naturalOf } from '@shared/narrator.js';
 import { HUE } from './Shape.jsx';
@@ -19,14 +19,14 @@ export function Gallery({ v, set }) {
   const [lang, setLang] = useState(langOfPreset(v.preset)), [sex, setSex] = useState(''), langs = useMemo(() => [...new Set(VOICES.map((x) => langOfPreset(x.id)))], []);
   const list = VOICES.filter((x) => langOfPreset(x.id) === lang && (!sex || sexOf(x) === sex));
   return (
-    <section className="vcard">
+    <>
       <div className="vcard-h"><div className="fx-pre">{langs.map((l) => <button key={l} className={'chip click' + (l === lang ? ' acc' : '')} onClick={() => setLang(l)}>{l}</button>)}</div>
         <div className="seg">{[['', 'All'], ['Male', 'Men'], ['Female', 'Women']].map(([k, l]) => <button key={k} className={sex === k ? 'on' : ''} onClick={() => setSex(k)}>{l}</button>)}</div></div>
       <div className="vgal">{list.map((x) => (
         <button key={x.id} className={'vpick' + (x.id === v.preset ? ' on' : '')} aria-pressed={x.id === v.preset} onClick={() => set({ preset: x.id, model: x.model, lang: codeOf(langOfPreset(x.id)) })}>
           <i style={{ background: HUE[sexOf(x)] }}>{x.name[0]}</i><span><b>{x.name}</b><small>{[wordsOf(x) || sexOf(x), naturalOf(x.id) && `${naturalOf(x.id)} Hz`].filter(Boolean).join(' · ')}</small></span>{ENGINES[x.model].act && <em>Acts</em>}
         </button>))}</div>
-    </section>
+    </>
   );
 }
 
@@ -38,8 +38,8 @@ export function Recordings({ v, set }) {
   const stop = async () => { const r = rec.current; if (!r) return; rec.current = null; clearInterval(r.clock); setLive(null); add(await r.stop(), 'Recording'); };
   const start = async () => { try { const r = await record((l) => setLive((x) => x && { ...x, l: [...x.l.slice(-59), l] })); setLive({ s: 0, l: [] }); r.clock = setInterval(() => setLive((x) => { if (!x) return x; if (x.s >= 28) setTimeout(stop); return { ...x, s: x.s + 1 }; }), 1000); rec.current = r; } catch (e) { toast(e.message, 'error'); } };
   return (
-    <section className="vcard">
-      <div className="vcard-h"><h3 className="sp">Recordings</h3><span className="mute small">Only a voice you may use</span>
+    <>
+      <div className="vcard-h"><span className="mute small sp">Only a voice you may use</span>
         <button className="btn sm" disabled={busy || !!live || v.samples.length >= 5} onClick={() => file.current.click()}><Upload size={14} />Add file</button><input ref={file} type="file" accept="audio/*,video/*" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) add(f, f.name.replace(/\.\w+$/, '')); }} /></div>
       {v.samples.length < 5 && <div className="rec">{live ? <><button className="btn pri" onClick={stop}><Square size={15} />Stop</button><div className="rec-m">{Array.from({ length: 60 }, (_, i) => <i key={i} style={{ height: `${6 + (live.l[i] || 0) * 90}%` }} />)}</div><b>0:{String(live.s).padStart(2, '0')}</b></> : <button className="btn rec-b" disabled={busy} onClick={start}>{busy ? <Spinner /> : <Mic size={18} />}Record</button>}</div>}
       {v.samples.map((s, i) => (
@@ -49,18 +49,21 @@ export function Recordings({ v, set }) {
           {state?.ready && <button className="btn sm ai-btn" disabled={!!hearing} onClick={() => hear(s.asset)}>{hearing === s.asset ? <Spinner /> : <Ear size={13} />}Write down</button>}
           <button className="btn ghost icon sm" aria-label="Remove recording" onClick={() => discard([s], 'recording', () => set({ samples: cur.current.samples.filter((x) => x.asset !== s.asset) }))}><X size={13} /></button>
         </div>))}
-    </section>
+    </>
   );
 }
 
-// Which engine speaks this voice, for voices that leave a choice. One line until it is wanted.
-const enginesOf = (v) => Object.entries(ENGINES).filter(([, e]) => e.use === v.src && (v.src === 'own' || e.engine === ENGINES[v.model].engine));
+// What a model can and can't do, in the same order everywhere.
+export const Caps = ({ model, all = true }) => <span className="caps">{FEATURES.filter(([k]) => (k !== 'copy' && k !== 'design') && (all || can(model, k))).map(([k, l]) => { const copied = k === 'accent' && can(model, 'copy'), on = copied || can(model, k); return <span key={k} className={on ? 'on' : ''}>{on ? <Check size={12} /> : <Minus size={12} />}{copied ? 'Keeps its accent' : l}</span>; })}<span className="on">{langs(model)}</span></span>;
+export const langs = (m) => (ENGINES[m].langs.length > 1 ? `${ENGINES[m].langs.length} languages` : LANGS[ENGINES[m].langs[0]]);
+
+// Which model speaks this voice, for voices that leave a choice.
+export const enginesOf = (v) => (v.src === 'design' ? [] : Object.entries(ENGINES).filter(([, e]) => e.use === v.src && (v.src === 'own' || e.engine === ENGINES[v.model].engine)));
 export function EnginePick({ v, set }) {
-  const { settings, nav } = useStudio(), state = useNarrator(), [open, setOpen] = useState(false), list = enginesOf(v), other = pinned(v, 'take', settings?.voices);
-  if (list.length < 2) return null;
+  const { settings, nav } = useStudio(), state = useNarrator(), other = pinned(v, 'take', settings?.voices);
   return (<>
-    <div><label className="f">Engine</label><button className="sel vs-acc" aria-expanded={open} onClick={() => setOpen(!open)}><span className="ell">{ENGINES[v.model].name}</span></button>{other && other !== v.model && <button className="wl small vs-pin" onClick={() => nav('settings', 'voices')}>Heard here with {ENGINES[other].name}</button>}</div>
-    {open && <div className="vgal eng wide">{list.map(([id, e]) => <button key={id} className={'vpick' + (id === v.model ? ' on' : '')} aria-pressed={id === v.model} onClick={() => { set({ model: id }); setOpen(false); }}><span><b>{e.name}</b><small>{e.note}</small></span><Speed n={e.speed} /><em>{state?.models?.includes(id) ? <Check size={13} /> : <><Download size={11} />{gb(MODELS[id])}</>}</em></button>)}</div>}
+    <div className="vmodels">{enginesOf(v).map(([id, e]) => <button key={id} className={'vmodel' + (id === v.model ? ' on' : '')} aria-pressed={id === v.model} onClick={() => set({ model: id })}><span className="row"><b>{e.name}</b><small className="sp ell">{e.note}</small><Speed n={e.speed} /><em>{state?.models?.includes(id) ? <Check size={13} /> : <><Download size={11} />{gb(MODELS[id])}</>}</em></span><Caps model={id} /></button>)}</div>
+    {other && other !== v.model && <button className="wl small vs-pin" onClick={() => nav('settings', 'voices')}>Settings plays takes with {ENGINES[other].name}</button>}
   </>);
 }
 export const Speed = ({ n }) => <span className="spd" title={`Speed ${n} of 5`}>{[1, 2, 3, 4, 5].map((i) => <i key={i} className={i <= n ? 'on' : ''} />)}</span>;
