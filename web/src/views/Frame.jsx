@@ -1,4 +1,5 @@
 // Shared shot/panel inspector for manga panels and anime shots.
+import { awake } from '@shared/gifts.js';
 import { useMemo, useRef, useState } from 'react';
 import { Plus, X, Sparkles, Copy, Upload, Play, Mic, Film, Trash2 } from 'lucide-react';
 import { SHOT_TYPES, ANGLES, MOVES, formatOf } from '@shared/schema.js';
@@ -50,6 +51,8 @@ export function CastEditor({ cast, onChange, carried }) {
   const { byType, ents } = useStudio();
   const m = useMenu();
   const chars = (byType.character || []).map((c) => ({ id: c.id, label: c.name, hint: c.data.role }));
+  // Their abilities, and the ones that run in their clan once awakened.
+  const canDo = (ch) => { const l = ch.data.abilities || []; return [...awake(ch, ents).filter((x) => !l.some((a) => a.name === x.p.name)).map((x) => ({ id: x.p.id, name: x.p.name })), ...l]; };
   const setC = (i, k, v) => onChange(cast.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
   return (
     <div>
@@ -67,7 +70,7 @@ export function CastEditor({ cast, onChange, carried }) {
               {ch.data.forms?.length > 0 && <select className="sel" value={c.form || ''} onChange={(ev) => setC(i, 'form', ev.target.value)}><option value="">Base form</option>{ch.data.forms.map((o) => <option key={o.id}>{o.name}</option>)}</select>}
             </div>}
             {carried && <div className="row" style={{ marginTop: 8 }}><input className="inp sp" value={c.holds ?? ''} placeholder={carried[c.id] ? `Still has ${carried[c.id]}` : 'Carrying'} aria-label={`What ${ch.name} is carrying`} onChange={(ev) => setC(i, 'holds', ev.target.value || undefined)} />{carried[c.id] && c.holds === undefined && <button className="btn sm" onClick={() => setC(i, 'holds', '')}>Put down</button>}{c.holds === '' && <button className="btn sm" onClick={() => setC(i, 'holds', undefined)}>Pick back up</button>}</div>}
-            {ch.data.abilities?.length > 0 && <div className="row wrap" style={{ marginTop: 8, gap: 4 }}>{ch.data.abilities.map((a) => {
+            {canDo(ch).length > 0 && <div className="row wrap" style={{ marginTop: 8, gap: 4 }}>{canDo(ch).map((a) => {
               const on = (c.abilities || []).includes(a.name);
               return <span key={a.id} className={'chip click' + (on ? ' acc' : '')} onClick={() => setC(i, 'abilities', on ? c.abilities.filter((x) => x !== a.name) : [...(c.abilities || []), a.name])}>{a.name}</span>;
             })}</div>}

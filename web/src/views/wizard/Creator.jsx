@@ -8,6 +8,7 @@ import { LOOKS, SAID, SHEET_PARTS, WANTS, creatorProgress, saidCues, standIn, un
 import { allTraits } from '@shared/kin.js';
 import { scaleOf, statsFor } from '@shared/stats.js';
 import { fieldOf } from '@shared/schema.js';
+import { stagesOf } from '@shared/gifts.js';
 import { undecided } from '@shared/uniforms.js';
 import { api, assetUrl } from '../../lib/api.js';
 import { play } from '../../lib/foley.js';
@@ -64,6 +65,10 @@ function Sheet({ s, w, off }) {
 
     <h3>Fighting style</h3>
     <Line area value={p.way} label="Fighting style" off={off} onSave={(v) => w.edit({ set: { way: v } })} />
+    {p.gifts.map((x) => { const g = ents[x.power], stages = stagesOf(g), put = (patch) => { play('pop'); w.edit({ gift: { power: x.power, ...patch } }); }; return g && <div key={x.power} className="cs-gift"><h3>{x.name}</h3>
+      <div className="cs-tags" role="group" aria-label={x.name}>{[['dormant', 'Not awakened'], ['awake', 'Awakened'], ['none', 'Never']].map(([id, l]) => <button key={id} className="cs-opt" aria-pressed={x.state === id} disabled={off} onClick={() => put({ state: id })}>{l}</button>)}</div>
+      {x.state === 'awake' && stages.length > 0 && <div className="cs-tags" role="group" aria-label="Stage">{stages.map((y) => <button key={y.name} className="cs-opt" aria-pressed={x.stage === y.name} disabled={off} onClick={() => put({ stage: x.stage === y.name ? '' : y.name })}>{y.name}</button>)}</div>}
+      {x.state === 'awake' && <Line value={x.how} label="What awakened it" placeholder="What awakened it" off={off} onSave={(v) => w.edit({ gift: { power: x.power, how: v } })} />}</div>; })}
     {p.abilities.length > 0 && <><h3>Abilities</h3><ul className="cs-cards">{p.abilities.map((x) => <li key={x.name}><b>{x.name}</b>{x.type && <small>{x.type}</small>}<p>{x.description}</p>{x.limits && <em>{x.limits}</em>}<Drop id={`ability:${x.name}`} name={x.name} /></li>)}</ul></>}
     {p.gear.length > 0 && <><h3>Weapons & tools</h3><ul className="cs-cards">{p.gear.map((x) => <li key={x.name}><b>{x.name}</b><small>{x.kind}</small><p>{x.summary}</p><Drop id={`gear:${x.name}`} name={x.name} /></li>)}</ul></>}
     {stats.length > 0 && <><h3>Stats</h3><div className="cs-stats"><Radar label="Stats" values scale={scaleOf(series)} onChange={off ? undefined : rate} axes={stats.map((x) => ({ id: x.id, name: x.name, hint: x.data.meaning, value: held?.[x.id] ?? p.stats[x.id] ?? null }))} /></div></>}

@@ -46,6 +46,7 @@ export function keepWritten(e, sec, patch, { asked } = {}) {
     if (f.t === 'list') { if (f.k !== 'relations' && !f.of.some((s) => s.t === 'images')) out[f.k] = mergeItems(cur, next, { drop: asked }); }
     else if (asked) continue;
     else if (['select', 'ref', 'num'].includes(f.t)) delete out[f.k]; // a choice has nothing to expand
+    else if (f.t === 'stats') out[f.k] = { ...next, ...cur };
     else if (f.t === 'refs') out[f.k] = [...new Set([...cur, ...next])];
     else if (f.t === 'tags') out[f.k] = [...cur.filter((x) => !next.some((n) => covers(n, x))), ...next];
   }
@@ -53,7 +54,7 @@ export function keepWritten(e, sec, patch, { asked } = {}) {
 }
 
 // Fields a single "expand" makes sense on.
-export const canWrite = (f, value) => (f.parts && !isEmpty(value) ? missingParts({ palette: value }).length > 0 :  !f.manual && !['images', 'unlock'].includes(f.t) && (isEmpty(value) || !['select', 'ref', 'refs', 'num', 'colors'].includes(f.t)));
+export const canWrite = (f, value) => (f.parts && !isEmpty(value) ? missingParts({ palette: value }).length > 0 :  !f.manual && !['images', 'unlock'].includes(f.t) && (isEmpty(value) || !['select', 'ref', 'refs', 'num', 'colors', 'stats'].includes(f.t)));
 export const sectionOf = (sections, k) => sections.find((s) => s.fields.some((f) => f.k === k));
 
 // ---------- Text outside the record sections ----------

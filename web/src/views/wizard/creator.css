@@ -32,3 +32,4 @@
 @keyframes cp-breathe { to { opacity: .72; } }
 @media (max-width: 900px) { .cs-looks, .cs-cards { grid-template-columns: 1fr; } .cs-met, .cs-in { padding-left: 0; } .cs-parts > div { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .cd * { transition: none !important; } }
+.cs-gift { display: grid; gap: 10px; }

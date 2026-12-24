@@ -2,7 +2,7 @@
 // author agrees the record is made and handed to the profile writer. One talk at a time per series, kept apart from it.
 import { Assets, Entities, Series, Settings, tx, uid } from '../db.mjs';
 import { fieldOf } from '../../shared/schema.js';
-import { ASPECTS, LOOKS, MAX_ASKS, SAID, WANTS, cleanSheet, fitSheet, openers, saidCues, standIn, uniformsAt, wholeSheet } from '../../shared/creator.js';
+import { ASPECTS, GIFT_STATES, LOOKS, MAX_ASKS, SAID, WANTS, cleanSheet, fitSheet, openers, saidCues, standIn, uniformsAt, wholeSheet } from '../../shared/creator.js';
 import { CHOICE_RULE, cleanTurn, openNeeds } from '../../shared/wizard.js';
 import { CUE_RULE } from '../../shared/living.js';
 import { castOrder } from '../../shared/casting.js';
@@ -11,6 +11,7 @@ import { nameTaken, placeholder } from '../../shared/profile.js';
 import { keepToList, ownTypes, relationChoices } from '../../shared/relations.js';
 import { dressAs, rankChoices, uniformText } from '../../shared/uniforms.js';
 import { allTraits, cleanTraits, proseFit, withTraits } from '../../shared/kin.js';
+import { groupGifts, stagesOf, withGift } from '../../shared/gifts.js';
 import { fitPatch } from '../../shared/fit.js';
 import { cleanStats, findStat, statList, statText, statsFor } from '../../shared/stats.js';
 import { mentionContext } from '../../shared/mentions.js';
@@ -36,13 +37,17 @@ const cut = (v, n = 140) => String(v || '').replace(/\s+/g, ' ').trim().slice(0,
 // What each clan or nation passes on to everybody born into it.
 const shared = (all) => { const l = all.filter((x) => ['faction', 'location'].includes(x.type)).map((x) => [x.name, cleanTraits(x.data.sharedTraits)]).filter(([, t]) => t.length).slice(0, 30);
   return l.length ? `TRAITS EVERYBODY OF A GROUP SHARES:\n${l.map(([n, t]) => `- ${n}: ${t.map((x) => `${x.part} ${[x.colors.map((c) => c.name || c.hex).join(' or '), x.detail].filter(Boolean).join(', ')}`).join('; ')}`).join('\n')}` : ''; };
+// Abilities that run in a group and awaken in some of its members.
+const special = (all, g) => { const l = all.filter((x) => ['faction', 'location'].includes(x.type)).flatMap((x) => groupGifts(x, g).map((p) => `- ${x.name}: ${p.name}. ${[cut(p.data.effect || p.data.summary, 200).replace(/\.$/, ''), p.data.gained && `Awakens: ${cut(p.data.gained)}`, stagesOf(p).length && `Stages: ${stagesOf(p).map((s) => s.name).join(', ')}`, p.data.limits && `Cost: ${cut(p.data.limits)}`].filter(Boolean).join('. ')}`)).slice(0, 20);
+  return l.length ? `SPECIAL ABILITIES THAT RUN IN A GROUP:\n${l.join('\n')}` : ''; };
+const GIFT_ASK = 'Being born into a group with a special ability does not mean having it. Most members never awaken it. Where the character belongs to such a group, "power" is only settled once the author has also said whether it has awakened in them, and if so how far and what set it off. When you ask about power, name the ability, and let one choice be that it has not awakened, one that it has and what that cost them.';
 const TRAIT_RULE = 'Somebody who belongs to a group has every trait TRAITS EVERYBODY OF A GROUP SHARES lists for it, exactly. Only life itself outranks that: hair gone gray or white with age, an eye lost or blind, hair the author said is dyed, or somebody the author said was adopted or married in.';
 const ARMS_RULE = 'Abilities, weapons, fighting style and strengths are the author\'s call, and their answer decides, "none" included. Offer what fits this world, the group, the age and the rank: powers only where this world has them, trained skills elsewhere. Every ability has a cost, a limit or a way it fails.';
 // The story they walk into: who is there, which groups and places, and whether anybody has powers.
 function setting(sid, texts) {
   const g = graphOf(sid), all = Object.values(g), s = Series.get(sid), of = (t) => all.filter((x) => x.type === t), named = (t, n) => of(t).slice(0, n).map((x) => x.name).join('; ') || 'none';
   const cast = castOrder(of('character')).slice(0, 40).map((c) => `- ${c.name} (${[c.data.role, c.data.gender, c.data.age].filter(Boolean).join(', ')}): ${cut(c.data.summary || c.data.concept)}`).join('\n');
-  return [bible(s), s.data.story && `STORY:\n${cut(s.data.story, 2500)}`, `CAST SO FAR:\n${cast || 'nobody yet'}`, `GROUPS: ${named('faction', 40)}`, shared(all), `PLACES: ${named('location', 40)}`,
+  return [bible(s), s.data.story && `STORY:\n${cut(s.data.story, 2500)}`, `CAST SO FAR:\n${cast || 'nobody yet'}`, `GROUPS: ${named('faction', 40)}`, shared(all), special(all, g), `PLACES: ${named('location', 40)}`,
     `POWERS: ${of('world').map((w) => cut(w.data.powerSystem, 300)).filter(Boolean).join(' ') || 'no power system is written'}; ${named('power', 20)}`, mentionContext(texts, g, {})].filter(Boolean).join('\n\n');
 }
 const settledText = (s) => WANTS.filter((n) => s.settled[n.id]).map((n) => `- ${n.id}: ${s.settled[n.id]}`).join('\n');
@@ -87,7 +92,8 @@ HOW TO ASK
 5. This character must not repeat somebody in the cast: no second one with the same part, wound or skill.
 6. How big they are is the author's choice. If they want somebody small, plain or in the background, keep them that way: settle what is left yourself in a few plain words, with no secret, no tragedy, no hidden talent, no ability and no weapon their job does not hand them, and stop asking.
 7. ${ARMS_RULE} For power, every choice names the ability, what it does and what it costs. For way, every choice is a way of moving and fighting you could draw. For edge, every choice names a strength and a weakness${statList(g).length ? ` out of ${statList(g).map((p) => p.name).join(', ')}` : ''}, against somebody by name.
-8. ${TRAIT_RULE} Your choices keep to that. Heights are always numbers, such as 172 cm.
+8. ${GIFT_ASK}
+9. ${TRAIT_RULE} Your choices keep to that. Heights are always numbers, such as 172 cm.
 Never ask for a name, and never two things at once. Never ask what was already answered. Under 30 words, plain, spoken language.
 
 CHOICES: 3 or 4 answers of 4 to 18 words, each leading to a different person, at least one the author would not expect. For look, each is a whole face and head of hair with one telling detail. No jokes, no filler, no "something else".
@@ -160,7 +166,7 @@ async function writeSheet(sid, change, signal) {
   // Somebody is only measured once the series has stats to measure by.
   await setUpStats(sid, { signal }).catch((e) => { if (signal?.aborted || e.code === 'no_provider') throw e; });
   const g = graphOf(sid), all = Object.values(g), series = Series.get(sid), types = ownTypes(series), old = s.sheet, people = all.filter((x) => x.type === 'character'), ranks = [...new Set(rankChoices(g).map((r) => r.name))].slice(0, 60);
-  const opts = (k) => fieldOf('character', k).opts.join('|'), left = openNeeds(s.settled, WANTS), stats = statList(g), typeOpts = fieldOf('character', 'abilities').of.find((x) => x.k === 'type').opts.join('|');
+  const opts = (k) => fieldOf('character', k).opts.join('|'), left = openNeeds(s.settled, WANTS), stats = statList(g), runs = !!special(all, g), typeOpts = fieldOf('character', 'abilities').of.find((x) => x.k === 'type').opts.join('|');
   const rated = castOrder(people).map((c) => [c.name, statText({ ...c, data: { ...c.data, growth: [] } }, g)]).filter(([, t]) => t).slice(0, 12), names = (o) => Object.fromEntries(Object.entries(o.stats).map(([id, v]) => [g[id]?.name, v]).filter(([n]) => n));
   const system = `You are the head writer of an anime and manga series. From the talk with the author, put ONE new character on a page.
 
@@ -168,14 +174,14 @@ THE SERIES THEY WALK INTO
 ${setting(sid, said(s))}
 
 Keep everything the author said. Decide what they left open, specifically, in the same spirit and at the same size: somebody small stays small, with no ability and no weapon their job does not hand them. ${ARMS_RULE}
-- ${TRAIT_RULE} If one of those reasons applies, name the trait and the reason in "exceptions".
+${runs ? `- gifts: for each special ability that runs in their group, its name and state: "awake" only if the author said so or accepted it, "dormant" when it has not awakened, which is the normal case, "none" if they can never have it. For an awake one also the stage, by its exact name, and in "how" what set it off. Never repeat it in abilities. Stats are without it in use.\n` : ''}- ${TRAIT_RULE} If one of those reasons applies, name the trait and the reason in "exceptions".
 - height: always a number of centimeters that fits age, gender and build, never a word.
 ${s.photo ? '- Looks: the author attached a photo you cannot see. In height, build, face, hair, eyes, skin, marks and look write only what the author said in words, and leave the rest empty.' : '- Looks: fill every one, specific enough that two artists would draw the same person. hair says length, cut, texture and color; eyes say shape and color; face says its shape and one feature. marks only if they have any.'}
 - way: how they fight, so it could be drawn: stance, range, rhythm, a signature habit, and what goes wrong. abilities: exactly what the author settled, otherwise what their part and rank call for, possibly none. gear: what they carry into a scene, never clothes or keepsakes, possibly none.${stats.length ? `\n- stats: every stat listed, a whole number from 0 to 100 as they are at the START of the story. ${SCALE} Follow what the author said they are best and worst at, give them real weak points, and keep them right against the cast. STATS: ${stats.map((p) => `${p.name}${p.data.meaning ? ` (${p.data.meaning})` : ''}`).join('; ')}.${rated.length ? ` ALREADY RATED: ${rated.map(([n, t]) => `${n}: ${t}`).join(' / ')}` : ''}` : ''}
 - name: fits the setting and their group, not used by anybody in the cast, never from an existing work. If the author gave a name, use exactly that. names: 2 others that would fit as well.
 - affiliation and origin: the exact name of an existing group or place, or empty. A new group only if the author named one.
 - relations: only to people in the cast, only ties the talk supports. "is" says what the new character is to them, copied exactly from this list: ${[...new Set(relationChoices('none', '', types).map((x) => x.word))].join('|')}. Sharing a group is no relation.
-Reply with JSON only. Shape: {"name":"","names":["",""],"role":"${opts('role')}","gender":"${opts('gender')}","age":"number","affiliation":"","origin":"",${ranks.length ? `"rank":"one of ${ranks.join('|')}, or empty",` : ''}"concept":"2 sentences: who they are and why the story needs them","want":"1 sentence","flaw":"1 sentence","past":"1-2 sentences","height":"e.g. 172 cm","build":"1-4 words","face":"2-8 words","hair":"2-8 words","eyes":"1-5 words","skin":"1-3 words","marks":"0-8 words","look":"1 sentence: the one detail that gives them away across a crowd","wear":"${s.dress ? 'empty' : '1-2 sentences: their clothes, with colors'}","way":"1-2 sentences","abilities":[{"name":"1-4 words","type":"${typeOpts}","description":"1 sentence: what it does","visual":"1 sentence: what you see","limits":"2-6 words: cost or how it fails"}],"gear":[{"name":"1-4 words","kind":"${fieldOf('item', 'kind').opts.join('|')}","summary":"1 sentence: what it is to them and how they use it","appearance":"1 sentence"}],${stats.length ? `"stats":{${stats.map((p) => `"${p.name}":0`).join(',')}},` : ''}"exceptions":[{"trait":"Hair","why":""}],"relations":[{"target":"name","is":""}]}`;
+Reply with JSON only. Shape: {"name":"","names":["",""],"role":"${opts('role')}","gender":"${opts('gender')}","age":"number","affiliation":"","origin":"",${ranks.length ? `"rank":"one of ${ranks.join('|')}, or empty",` : ''}"concept":"2 sentences: who they are and why the story needs them","want":"1 sentence","flaw":"1 sentence","past":"1-2 sentences","height":"e.g. 172 cm","build":"1-4 words","face":"2-8 words","hair":"2-8 words","eyes":"1-5 words","skin":"1-3 words","marks":"0-8 words","look":"1 sentence: the one detail that gives them away across a crowd","wear":"${s.dress ? 'empty' : '1-2 sentences: their clothes, with colors'}","way":"1-2 sentences","abilities":[{"name":"1-4 words","type":"${typeOpts}","description":"1 sentence: what it does","visual":"1 sentence: what you see","limits":"2-6 words: cost or how it fails"}],"gear":[{"name":"1-4 words","kind":"${fieldOf('item', 'kind').opts.join('|')}","summary":"1 sentence: what it is to them and how they use it","appearance":"1 sentence"}],${stats.length ? `"stats":{${stats.map((p) => `"${p.name}":0`).join(',')}},` : ''}${runs ? '"gifts":[{"name":"","state":"awake|dormant|none","stage":"","how":"3-10 words"}],' : ''}"exceptions":[{"trait":"Hair","why":""}],"relations":[{"target":"name","is":""}]}`;
   const user = [`THE TALK:\n${talk(s)}`, settledText(s) && `SETTLED BY THE AUTHOR:\n${settledText(s)}`, left.length && `LEFT TO YOU:\n${left.map((n) => `- ${n.ask}`).join('\n')}`, old && `CURRENT PAGE:\n${JSON.stringify({ ...old, stats: names(old), palette: undefined, off: undefined, uniform: undefined })}`, change && `The author wants this changed, and everything else kept as it is: ${change}`].filter(Boolean).join('\n\n');
   const sheet = await ask(sid, { system, user, signal, maxTokens: 4500, ok: (o) => {
     const p = cleanSheet(o); if (!p) return null;
@@ -185,6 +191,7 @@ Reply with JSON only. Shape: {"name":"","names":["",""],"role":"${opts('role')}"
     p.origin = known(g, 'location', p.origin);
     p.stats = { ...old?.stats, ...cleanStats(Object.fromEntries(Object.entries(o.stats || {}).map(([n, v]) => [findStat(g, n)?.id, v]).filter(([id]) => id))) };
     const mine = new Set(statsFor(standIn(p, g), g).map((x) => x.id)); for (const id of Object.keys(p.stats)) if (!mine.has(id)) delete p.stats[id];
+    if (old && !Array.isArray(o.gifts)) p.gifts = old.gifts;
     p.off = [...new Set([...(old?.off || []), ...excused(o.exceptions, p, g, [...said(s), ...Object.values(s.settled)].join(' '))])];
     if (old) { p.uniform = old.uniform; if (old.uniform && !p.wear) p.wear = old.wear; } else if (s.dress) { p.uniform = s.dress.uniform; p.wear = s.dress.wear; }
     if (placeholder(p.name) || nameTaken(p.name, people)) return { ...p, why: `The name ${p.name} can't be used, somebody already has it. Choose another.` };
@@ -203,7 +210,7 @@ function excused(list, p, g, told) {
 }
 
 // Small corrections on the page itself, and the photo that shows how they look.
-export function editSheet(sid, { name, role, gender, age, drop, photo, set, stats, uniform, wear, off } = {}) {
+export function editSheet(sid, { name, role, gender, age, drop, photo, set, stats, uniform, wear, off, gift } = {}) {
   return save(sid, (s) => {
     if (s.made) throw bad('This character is already made');
     if (photo !== undefined) {
@@ -222,6 +229,7 @@ export function editSheet(sid, { name, role, gender, age, drop, photo, set, stat
     if (uniform !== undefined && uniform !== p.uniform) { p.uniform = uniform === 'own' || uniformsAt(p, g).some((u) => u.id === uniform) ? uniform : ''; if (wear === undefined) p.wear = ''; }
     if (typeof wear === 'string') p.wear = cut(wear, 400);
     if (off && allTraits(standIn(p, g), g).some((t) => t.id === off)) p.off = [...new Set([...p.off, off])];
+    if (gift?.power) p.gifts = (p.gifts || []).map((x) => (x.power !== gift.power ? x : { ...x, ...(GIFT_STATES.includes(gift.state) ? { state: gift.state } : {}), ...(typeof gift.stage === 'string' ? { stage: gift.stage } : {}), ...(typeof gift.how === 'string' ? { how: cut(gift.how, 160) } : {}) }));
     const [kind, what] = /^(ability|gear):(.+)$/.exec(drop || '')?.slice(1) || [];
     for (const [k, v] of [['role', role], ['gender', gender]]) if (fieldOf('character', k).opts.includes(v)) p[k] = v;
     if (drop === 'affiliation') { p.affiliation = ''; p.rank = ''; } else if (drop === 'origin') p.origin = ''; else if (kind) { const k = kind === 'gear' ? 'gear' : 'abilities'; p[k] = p[k].filter((x) => x.name !== what); } else if (drop) p.relations = p.relations.filter((r) => r.target !== drop);
@@ -240,6 +248,7 @@ export function makeCharacter(sid) {
     const gear = p.gear.map((x) => Entities.findByName(sid, 'item', x.name) || Entities.create(sid, 'item', x.name, { ...fitPatch('item', { summary: x.summary, appearance: x.appearance }), kind: x.kind, owner: id }, 'ai').id);
     const add = fitPatch('character', { ...Object.fromEntries(LOOKS.map((k) => [k, now[k]])), fighting: now.way, abilities: now.abilities.map((a, i) => ({ id: `${id.slice(0, 8)}a${i}`, ...a })) }, e.data);
     let data = { ...e.data, ...Object.fromEntries(Object.entries(add).filter(([, v]) => v?.length)), summary: now.concept, stats: now.stats, ...(gear.length ? { gear } : {}), ...(now.palette.length ? { palette: now.palette } : {}), ...(off.size ? { traitsOff: [...off] } : {}), ...(s.photo && Assets.get(s.photo) ? { likeness: [{ asset: s.photo }] } : {}) };
+    for (const x of now.gifts) if (g[x.power] && x.state !== 'dormant') data = withGift({ data }, g[x.power], x.state, { stage: x.stage, detail: x.how });
     // Clothes are only settled here when the author did; otherwise the question waits on their page.
     if (now.uniform) data = { ...dressAs({ ...e, data }, now.uniform === 'own' ? [] : [now.uniform], g), ...(now.uniform !== 'own' && now.wear ? { wearStyle: now.wear } : {}) };
     Entities.update(id, { data }, { source: 'ai' });

@@ -79,6 +79,7 @@ export const TYPES = {
           { k: 'look', label: 'What we see', t: 'long' }, { k: 'hook', label: 'What can happen here', t: 'long' }, { k: 'image', label: 'Image', t: 'images' }, unlock ] },
       ] },
       { id: 'traits', label: 'Shared traits', fields: [
+      { k: 'gifts', label: 'Special abilities', t: 'refs', ref: 'power', story: 1, create: 1, invent: 1 }, // run in the group, had by some, see gifts.js
       { k: 'sharedTraits', label: 'Shared traits', t: 'list', story: 1, of: [ // every member has these, see kin.js
         { k: 'name', label: 'Trait', t: 'text' }, { k: 'colors', label: 'Allowed colors', t: 'colors' }, { k: 'detail', label: 'Look', t: 'text' } ] },
       ] },
@@ -135,6 +136,8 @@ export const TYPES = {
       ] },
       { id: 'abilities', label: 'Abilities', fields: [
         { k: 'fighting', label: 'Fighting style', t: 'long', story: 1 },
+        { k: 'gifts', label: 'Special abilities', t: 'list', story: 1, manual: 1, of: [ // what they reached of an ability that runs in their clan, see gifts.js
+          { k: 'power', label: 'Ability', t: 'ref', ref: 'power' }, { k: 'stage', label: 'Stage', t: 'text' }, { k: 'detail', label: 'What awakened it', t: 'text' }, unlock ] },
         { k: 'abilities', label: 'Abilities', t: 'list', story: 1, of: [
           { k: 'name', label: 'Name', t: 'text' },
           { k: 'type', label: 'Type', t: 'select', opts: ['Offensive', 'Defensive', 'Support', 'Movement', 'Sensory', 'Transformation', 'Passive', 'Ultimate', 'Skill'] },
@@ -213,6 +216,7 @@ export const TYPES = {
         { k: 'name', label: 'Rank', t: 'text' }, { k: 'insignia', label: 'Insignia', t: 'text' }, { k: 'duties', label: 'Duties', t: 'long' } ] },
     ] },
     { id: 'traits', label: 'Shared traits', fields: [
+      { k: 'gifts', label: 'Special abilities', t: 'refs', ref: 'power', story: 1, create: 1, invent: 1 }, // run in the group, had by some, see gifts.js
       { k: 'sharedTraits', label: 'Shared traits', t: 'list', story: 1, of: [ // every member has these, see kin.js
         { k: 'name', label: 'Trait', t: 'text' }, { k: 'colors', label: 'Allowed colors', t: 'colors' }, { k: 'detail', label: 'Look', t: 'text' } ] },
     ] },
@@ -262,8 +266,9 @@ export const TYPES = {
         { k: 'gained', label: 'How it is gained', t: 'long', story: 1 },
         { k: 'limits', label: 'Cost & limits', t: 'long', story: 1 },
         { k: 'counters', label: 'Weak against', t: 'text', story: 1 },
+        { k: 'boosts', label: 'Stats while in use', t: 'stats', story: 1 }, // points added, see gifts.js
         { k: 'stages', label: 'Stages', t: 'list', story: 1, of: [ // weakest first
-          { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Effect', t: 'long' }, { k: 'visual', label: 'Look', t: 'text', visual: 1 }, unlock ] },
+          { k: 'name', label: 'Name', t: 'text' }, { k: 'description', label: 'Effect', t: 'long' }, { k: 'visual', label: 'Look', t: 'text', visual: 1 }, { k: 'boosts', label: 'Stats while in use', t: 'stats' }, unlock ] },
       ] },
       { id: 'look', label: 'Look', fields: [
         { k: 'visual', label: 'What it looks like', t: 'long', visual: 1 },
@@ -337,7 +342,7 @@ export const TYPES = {
 };
 
 // How long AI-written values should be. Picks and labels are a word or two; only prose fields get sentences.
-const KIN = { sharedTraits: '2-5 items', 'sharedTraits.name': '1-2 words, a body part or feature: Hair, Eyes, Skin, Marks, Ears, Face, Build...', 'sharedTraits.detail': '2-8 words, shape or feature, no color' };
+const KIN = { gifts: '0-1 items, 1-4 words each, only where this world has powers: the one ability that runs in the blood or teaching of this group and awakens in some of its members, never something everybody can learn', sharedTraits: '2-5 items', 'sharedTraits.name': '1-2 words, a body part or feature: Hair, Eyes, Skin, Marks, Ears, Face, Build...', 'sharedTraits.detail': '2-8 words, shape or feature, no color' };
 const LEN = {
   character: {
     epithet: '2-4 words', aliases: '0-3 items, 1-3 words each', species: '1-2 words', age: '1-2 words, a number', birthday: '1-3 words, month and day', occupation: '1-3 words', summary: '2-3 sentences',
@@ -505,6 +510,6 @@ export function normalizeData(type, data) {
   if (type === 'character') for (const k of ['uniforms', 'passed', 'traitsOff', 'autoOff']) if (k in out) out[k] = arr(out[k]).map(idOf).filter(Boolean);
   if (type === 'character' && out.relations) out.relations = normalizeRelations(out.relations, out.gender);
   if (type === 'character' && 'standing' in out && (!out.standing || typeof out.standing !== 'object' || Array.isArray(out.standing))) out.standing = {};
-  if (type === 'character' && 'params' in out && (!out.params || typeof out.params !== 'object' || Array.isArray(out.params))) out.params = {};
+  if (['character', 'power'].includes(type) && 'params' in out && (!out.params || typeof out.params !== 'object' || Array.isArray(out.params))) out.params = {};
   return out;
 }

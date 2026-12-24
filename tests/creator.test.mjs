@@ -120,3 +120,24 @@ test('a photo settles how they look and goes on the record', async () => {
 
 test('a page without a person is refused', () => { assert.equal(cleanSheet({ name: 'A' }), null); assert.equal(cleanSheet(null), null); assert.equal(cleanSheet({ name: 'A', concept: 'B', role: 'King' }).role, 'Supporting'); });
 test('every fixed line has a recording', () => { for (const id of Object.keys(SAID)) assert.ok(existsSync(new URL(`../web/public/guide/${id}.mp3`, import.meta.url)), id); });
+
+test('a special ability of the clan is asked about, and sleeps unless the author wakes it', async () => {
+  const gifted = async (gifts, more) => { const w = clan(), f = Entities.get(w.group), eye = Entities.create(w.sid, 'power', 'Ash Sight', { kind: 'Bloodline', effect: 'Sees what burned.', gained: 'Grief', stages: [{ id: 'a', name: 'First ember' }] }).id;
+    Entities.update(w.group, { data: { ...f.data, gifts: [eye] } }); await meet(w.sid, { text: 'A clerk' });
+    assert.match(ai.log.at(-1).sys, /Archive Clerks: Ash Sight\. Sees what burned\. Awakens: Grief\. Stages: First ember/); assert.match(ai.log.at(-1).sys, /does not mean having it/);
+    await meet(w.sid, { act: 'enough' }); own = (sys) => (/on a page/.test(sys) ? { ...PERSON, ...more, gifts } : null); const s = await meet(w.sid, { act: 'sheet' }); own = null; return { ...w, eye, p: s.sheet }; };
+  const quiet = await gifted([]); assert.deepEqual(quiet.p.gifts, [{ name: 'Ash Sight', power: quiet.eye, state: 'dormant', stage: '', how: '' }]); assert.match(briefOf(getCreator(quiet.sid)), /Ash Sight: not awakened/);
+  let e = Entities.get(makeCharacter(quiet.sid).made); assert.ok(!e.data.gifts?.length && !e.data.traitsOff?.length);
+  const w = await gifted([{ name: 'ash sight', state: 'awake', stage: 'first ember', how: 'His mother burned' }, { name: 'Made up', state: 'awake' }], { abilities: [{ name: 'Ash Sight', description: 'x' }] });
+  assert.deepEqual(w.p.gifts, [{ name: 'Ash Sight', power: w.eye, state: 'awake', stage: 'First ember', how: 'His mother burned' }]); assert.deepEqual(w.p.abilities, [], 'not listed twice');
+  assert.equal(editSheet(w.sid, { gift: { power: w.eye, state: 'none' } }).sheet.gifts[0].stage, ''); editSheet(w.sid, { gift: { power: w.eye, state: 'awake', stage: 'First ember', how: 'The fire' } });
+  e = Entities.get(makeCharacter(w.sid).made); assert.deepEqual(e.data.gifts.map(({ id, ...x }) => x), [{ power: w.eye, stage: 'First ember', unlock: {}, detail: 'The fire' }]);
+  const never = await gifted([{ name: 'Ash Sight', state: 'none' }]); assert.deepEqual(Entities.get(makeCharacter(never.sid).made).data.traitsOff, [never.eye]);
+});
+
+test('the profile writer wakes it only for somebody it was true for before the story', async () => {
+  const w = world(), eye = Entities.create(w.sid, 'power', 'Ash Sight', { stages: [{ id: 'a', name: 'First ember' }] }).id, f = Entities.get(w.group); Entities.update(w.group, { data: { ...f.data, gifts: [eye] } });
+  const make = async (awakened, args = {}, role = 'Ally') => { const id = Entities.create(w.sid, 'character', `P${Math.random()}`, { role, affiliation: [w.group] }).id; let asked = false; own = (sys) => (/"awakened"/.test(sys) ? ((asked = true), { gear: [], change: '', awakened }) : null); await writeProfile(w.sid, { id, ...args }, { signal: new AbortController().signal, step() {} }); own = null; return [asked, (Entities.get(id).data.gifts || []).map((x) => [x.stage, x.detail])]; };
+  assert.deepEqual(await make([]), [true, []]); assert.deepEqual(await make([{ ability: 'Ash Sight', stage: 'first ember', how: 'War' }, { ability: 'Nonsense' }]), [true, [['First ember', 'War']]]);
+  assert.deepEqual(await make([{ ability: 'Ash Sight' }], { gear: false }), [false, []], 'the guide has settled it'); assert.deepEqual(await make([{ ability: 'Ash Sight' }], {}, 'Minor'), [false, []]);
+});

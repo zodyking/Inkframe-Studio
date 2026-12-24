@@ -5,6 +5,7 @@ import { fieldOf } from './schema.js';
 import { castOrder } from './casting.js';
 import { groupsOf, uniformsFor, uniformsOfGroup, withRank } from './uniforms.js';
 import { proseFit, withTraits } from './kin.js';
+import { giftsOf, stageNamed } from './gifts.js';
 import { families } from './palette.js';
 import { realHeight } from './height.js';
 import { cleanStats } from './stats.js';
@@ -19,7 +20,7 @@ export const ASPECTS = [
   { id: 'tie', label: 'Who they are tied to', needs: [['tie', 'Who they are tied to', 'the person or group in this story who matters most to them, and what is unfinished between them']] },
   { id: 'way', label: 'How they fight', needs: [
     ['way', 'How they fight', 'how they fight: range, stance, rhythm, the habit an opponent could learn, and what they do when cornered; for someone who does not fight, how they handle danger'],
-    ['power', 'What they can do', 'their abilities: what each one does and what it costs or when it fails; trained skills where this world has no powers; or that they have none'],
+    ['power', 'What they can do', 'their abilities: what each one does and what it costs or when it fails; trained skills where this world has no powers; or that they have none; and where a special ability runs in their group, whether it has awakened in them'],
     ['arms', 'What they carry', 'their weapons and tools, how they use them and where they got them, or that they carry nothing'],
     ['edge', 'Best and worst at', 'what they are best at and what they are worst at, measured against somebody in the cast'],
   ] },
@@ -57,9 +58,11 @@ const pick = (k, v) => fieldOf('character', k).opts.find((o) => o.toLowerCase() 
 const longer = (v, k) => str(v, k === 'height' || k === 'skin' ? 60 : 600);
 export const LOOKS = ['height', 'build', 'face', 'hair', 'eyes', 'skin', 'marks'];
 const TOLD = ['concept', 'want', 'past', 'flaw', 'way', 'look'];
-const BLANK = { names: [], relations: [], abilities: [], gear: [], stats: {}, off: [], uniform: '', wear: '', palette: [], ...Object.fromEntries([...LOOKS, ...TOLD].map((k) => [k, ''])) };
+const BLANK = { names: [], relations: [], abilities: [], gifts: [], gear: [], stats: {}, off: [], uniform: '', wear: '', palette: [], ...Object.fromEntries([...LOOKS, ...TOLD].map((k) => [k, ''])) };
 const named = (v, n, row) => { const had = new Set(); return list(v).map((x) => ({ name: str(x?.name, 60), x })).filter(({ name }) => name && !/^(none|nothing|n\/a)$/i.test(name) && !had.has(name.toLowerCase()) && had.add(name.toLowerCase())).slice(0, n).map(({ name, x }) => ({ name, ...row(x) })); };
 const optOf = (type, k, sub, v) => { const f = fieldOf(type, k), o = (sub ? f.of.find((y) => y.k === sub) : f).opts; return o.find((y) => y.toLowerCase() === str(v).toLowerCase()) || ''; };
+// How a special ability of their group stands in them: awakened, not awakened, or never to be theirs.
+export const GIFT_STATES = ['awake', 'dormant', 'none'];
 // The character on one page, as the AI proposes them. null: nothing to show.
 export function cleanSheet(o) {
   const name = str(o?.name, 60).replace(/^["“]|["”]$/g, ''); if (!name) return null;
@@ -69,6 +72,7 @@ export function cleanSheet(o) {
   out.relations = list(o.relations).map((r) => ({ target: str(r?.target, 60), is: str(r?.is, 60) })).filter((r) => r.target && r.is).slice(0, 5);
   out.abilities = named(o.abilities, 5, (x) => ({ type: optOf('character', 'abilities', 'type', x.type), description: str(x.description), visual: str(x.visual), limits: str(x.limits, 120) }));
   out.gear = named(o.gear, 4, (x) => ({ kind: optOf('item', 'kind', '', x.kind) || 'Other', summary: str(x.summary), appearance: str(x.appearance) }));
+  out.gifts = named(o.gifts, 4, (x) => ({ state: GIFT_STATES.includes(x.state) ? x.state : 'dormant', stage: str(x.stage, 60), how: str(x.how, 160) }));
   return out.concept ? out : null;
 }
 // A page written by an earlier version has fewer things on it.
@@ -96,6 +100,10 @@ export function fitSheet(p, g) {
     const c = d.palette.find((x) => x.part === part), text = d[k];
     out[k] = c?.name && !families(text).length && !text.toLowerCase().includes(c.name.toLowerCase()) ? first([c.name, text && text[0].toLowerCase() + text.slice(1)].filter(Boolean).join(', ')) : text;
   }
+  // Every special ability of their groups is on the page, and it sleeps until somebody says otherwise.
+  const had = (p) => (out.gifts || []).find((x) => x.name.toLowerCase() === p.name.toLowerCase()), runs = giftsOf({ ...ch, data: { ...ch.data, gifts: [] } }, g).map((x) => x.p);
+  out.gifts = runs.map((p) => { const x = had(p), state = x?.state || 'dormant'; return { name: p.name, power: p.id, state, stage: state === 'awake' ? stageNamed(p, x.stage) : '', how: state === 'awake' ? x.how || '' : '' }; });
+  out.abilities = out.abilities.filter((a) => !runs.some((p) => p.name.toLowerCase() === a.name.toLowerCase()));
   for (const k of TOLD) out[k] = proseFit(out[k], { ...ch, data: d }, g);
   out.stats = cleanStats(out.stats);
   if (out.uniform && out.uniform !== 'own' && !uniformsAt(out, g).some((u) => u.id === out.uniform)) out.uniform = '';
@@ -107,7 +115,7 @@ const lookOf = (p) => LOOKS.filter((k) => p[k]).map((k) => (['hair', 'eyes', 'sk
 // Everything settled, for the writer of the full profile. The author's words come first.
 export const briefOf = (s) => { const p = wholeSheet(s.sheet); return [WANTS.filter((n) => s.settled?.[n.id]).map((n) => `${n.label}: ${s.settled[n.id]}`).join('\n'),
   p && [p.concept, ...SHEET_PARTS.map(([k, l]) => p[k] && `${l}: ${p[k]}`), `Looks: ${lookOf(p)}`, p.wear && `${p.uniform && p.uniform !== 'own' ? 'Wears the uniform their own way' : 'Wears'}: ${p.wear}`,
-    p.abilities.length ? `Abilities: ${p.abilities.map((a) => `${a.name}${a.description ? ` (${a.description})` : ''}`).join('; ')}` : 'Abilities: none', p.gear.length ? `Carries: ${p.gear.map((x) => x.name).join(', ')}` : 'Carries no weapon'].filter(Boolean).join('\n')].filter(Boolean).join('\n\n'); };
+    p.abilities.length ? `Abilities: ${p.abilities.map((a) => `${a.name}${a.description ? ` (${a.description})` : ''}`).join('; ')}` : 'Abilities: none', ...p.gifts.map((x) => (x.state === 'awake' ? `Special ability, awakened: ${[x.name, x.stage, x.how].filter(Boolean).join(', ')}` : `Special ability ${x.name}: ${x.state === 'none' ? 'they do not have it and never will' : 'not awakened, they cannot use it'}`)), p.gear.length ? `Carries: ${p.gear.map((x) => x.name).join(', ')}` : 'Carries no weapon'].filter(Boolean).join('\n')].filter(Boolean).join('\n\n'); };
 
 // 0..1. live: how far the writing and drawing are.
 export function creatorProgress(s, live = 0) {

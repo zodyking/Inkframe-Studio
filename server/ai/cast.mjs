@@ -11,6 +11,7 @@ import { keepToList, ownTypes, relationChoices } from '../../shared/relations.js
 import { nameTaken, placeholder } from '../../shared/profile.js';
 import { dressAs, dutyUniform, rankChoices, undecided, withRank } from '../../shared/uniforms.js';
 import { traitRule, withTraits } from '../../shared/kin.js';
+import { groupGifts } from '../../shared/gifts.js';
 import { chat, safeJSON } from './providers.mjs';
 import { fitDrafts, pool } from './media.mjs';
 import { writeProfile } from './profile.mjs';
@@ -86,7 +87,7 @@ function groupContext(sid, ids) {
   if (!g[aff]) return '';
   const kin = Object.values(g).filter((x) => x.type === 'character' && !ids.includes(x.id) && (x.data.affiliation || []).includes(aff)).slice(0, 4);
   const look = kin.map((x) => `${x.name}: ${['species', 'hair', 'eyes', 'skin'].map((k) => x.data[k]).filter(Boolean).join('; ')}; abilities ${(x.data.abilities || []).map((a) => a.name).join(', ') || 'none'}`);
-  return [entityBlock(g[aff], g, { focus: 'all' }), traitRule(g[ids[0]], g, 'each of them'), look.length && `Members so far (share the group's common traits, not their personal ones):\n${look.join('\n')}`].filter(Boolean).join('\n');
+  return [entityBlock(g[aff], g, { focus: 'all' }), traitRule(g[ids[0]], g, 'each of them'), groupGifts(g[aff], g).length && `${groupGifts(g[aff], g).map((p) => p.name).join(' and ')} runs in the group, but it has not awakened in any of them unless the brief says so. Then say it in the summary.`, look.length && `Members so far (share the group's common traits, not their personal ones):\n${look.join('\n')}`].filter(Boolean).join('\n');
 }
 
 export async function fillSimple(sid, ids, { prompt, group }, signal) {

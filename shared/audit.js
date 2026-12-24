@@ -10,6 +10,7 @@ import { isGone, lifeOf, statusAt } from './life.js';
 import { appearances, entrance, isFiller, peopleOf, trackOf, trails } from './casting.js';
 import { dutyUniform, undecided } from './uniforms.js';
 import { traitState, traitsFor } from './kin.js';
+import { giftAt, giftsOf, names as saysName } from './gifts.js';
 import { hasArt, unitSteps, unitWord } from './workflow.js';
 import { arcsOf, hasSummary, inOrder, unitName } from './story.js';
 import { isExtra } from './filler.js';
@@ -188,6 +189,16 @@ export function audit(series, ents) {
     const gone = [...peopleOf(e)].filter((id) => id && !g[id] && !isExtra(id));
     if (gone.length) add({ id: `ghost:${e.id}`, group: 'plot', weight: 3, about: e.id, text: `${unitName(e)} uses a deleted character`, sig: sig(gone), go: goTo(e, arr(e.data.script?.scenes).length ? 'script' : 'summary') });
     for (const s of unitSteps(e)) if (s.status === 'stale') add({ id: `stale:${e.id}:${s.id}`, group: 'plot', about: e.id, text: `${unitName(e)}: the ${low(s.label)} is out of date`, detail: s.id === 'script' ? 'The summary changed after it was written' : 'The script changed after it was made', go: { view: s.view, id: e.id, sub: s.sub } });
+  }
+  // A special ability at work in somebody who has not awakened it by then.
+  for (const type of ['chapter', 'episode']) for (const e of inOrder(of(type))) {
+    const at = +e.data.number || 0; if (!at) continue;
+    const early = new Map(), point = { track: trackOf(type), at };
+    for (const f of [...arr(e.data.pages).flatMap((p) => arr(p.panels)), ...arr(e.data.scenes).flatMap((s) => arr(s.shots))]) {
+      const could = arr(f.cast).filter((c) => g[c.id]).flatMap((c) => giftsOf(g[c.id], g).map((x) => ({ c, x, on: giftAt(x, g, point).on })));
+      for (const { c, x, on } of could) if (!on && (arr(c.abilities).includes(x.p.name) || (saysName(f.action, x.p.name) && !could.some((y) => y.x.p === x.p && (y.on || y.c !== c))))) early.set(`${c.id}:${x.p.id}`, { c: g[c.id], x });
+    }
+    for (const [k, { c, x }] of early) { const next = giftAt(x, g, point).next; add({ id: `gift:${e.id}:${k}`, group: 'plot', weight: 3, about: c.id, text: `${c.name} uses ${x.p.name} in ${low(unitName(e))}`, detail: next ? `It only awakens in ${type} ${next.at}` : x.off ? 'They can never have it' : 'It has not awakened in them', sig: sig([at, next?.at, x.off]), go: goTo(c, 'gifts') }); }
   }
   const arcs = arcsOf(series);
   if (arcs.length && units.some((e) => arcs.some((a) => a.id === e.data.arc))) {
