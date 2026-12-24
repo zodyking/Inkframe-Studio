@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal } from 'lucide-react';
-import { useWallet } from '../lib/wallet.jsx';
-import { money } from '@shared/spend.js';
+import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { guarded } from '../lib/guard.jsx';
 import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 import { UpdateCard } from '../ui/Update.jsx';
 import VoiceModels from './VoiceModels.jsx';
+import { ArrowRight } from 'lucide-react';
+import { useWallet } from '../lib/wallet.jsx';
+import { money } from '@shared/spend.js';
 import { SignalBoard } from '../ui/Showpiece.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
