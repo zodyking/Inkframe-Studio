@@ -41,7 +41,7 @@ export function JobsProvider({ children }) {
         // Profiles are saved section by section: show each as it lands.
         if (['profile', 'cast', 'dress', 'research', 'places', 'mockups'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }
         // Productions fill in shot by shot; a few seconds apart is live enough.
-        if (['direct', 'episode'].includes(d.kind) && LIVE(d) && d.sid === ctx.current.sid && (d.done > (seen.current[d.id]?.done ?? 0) || (d.phase ?? 0) !== (seen.current[d.id]?.phase ?? 0)) && Date.now() - (seen.current[d.id]?.at || 0) > 3000) { seen.current[d.id] = { done: d.done, phase: d.phase ?? 0, at: Date.now() }; ctx.current.refresh(); }
+        if (['direct', 'episode', 'build'].includes(d.kind) && LIVE(d) && d.sid === ctx.current.sid && (d.done > (seen.current[d.id]?.done ?? 0) || (d.phase ?? 0) !== (seen.current[d.id]?.phase ?? 0)) && Date.now() - (seen.current[d.id]?.at || 0) > 3000) { seen.current[d.id] = { done: d.done, phase: d.phase ?? 0, at: Date.now() }; ctx.current.refresh(); }
         if (LIVE(d) || d.closed || d.renamed) return;
         settle(d);
       };
@@ -54,7 +54,7 @@ export function JobsProvider({ children }) {
   const settle = (j) => {
     const { sid, refresh } = ctx.current;
     if (j.target?.id && j.sid === sid && j.state === 'done') refresh(j.target.id);
-    if (['cast', 'dress', 'research', 'places', 'mockups'].includes(j.kind) && j.sid === sid) refresh();
+    if (['cast', 'dress', 'research', 'places', 'mockups', 'build'].includes(j.kind) && j.sid === sid) refresh();
     if (['direct', 'episode'].includes(j.kind) && j.sid === sid) refresh(j.target?.id);
     // The server saved the sample already; edits still on their way there must carry it too.
     if (j.kind === 'style' && j.state === 'done' && j.sid === sid) ctx.current.saveSeries((s) => ({ data: { styleArt: addTake(s.data.styleArt, j.result.slot, j.result.take) } }));
@@ -84,6 +84,12 @@ export function JobsProvider({ children }) {
   // Nobody on screen is waiting for it.
   const report = (j) => {
     const { toast } = ctx.current;
+    // The setup page shows all of this itself.
+    if (j.kind === 'build') {
+      const door = `#/s/${j.sid}/start`; if (location.hash === door || j.state === 'cancelled') return;
+      const r = j.result || {};
+      return toast(j.state === 'error' ? `Your series: ${j.error}` : r.waiting ? 'Your series needs a decision' : r.partly ? 'Your series is almost ready' : 'Your series is ready', j.state === 'error' ? 'error' : r.waiting || r.partly ? 'warn' : 'ok', { label: r.waiting ? 'Answer' : 'Open', run: () => { location.hash = door; } });
+    }
     if (j.keep && j.state === 'error') {
       const a = JSON.parse(j.key), again = j.sid !== ctx.current.sid ? undefined : j.code === 'no_provider' ? { label: 'Settings', run: () => { location.hash = `/s/${j.sid}/settings`; } } : { label: 'Try again', run: () => (a.auto ? start(j.kind, a) : ask({ kind: j.kind, args: a })) };
       toast(`${j.label}: ${j.error}`, 'error', again);

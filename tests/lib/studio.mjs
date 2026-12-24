@@ -37,7 +37,7 @@ function filled(shape) {
   return out;
 }
 
-export function studio({ lag = 0, picture, consult, fail } = {}) {
+export function studio({ lag = 0, port = 0, picture, consult, fail } = {}) {
   const log = [], images = []; let n = 0;
   const reply = (sys, usr) => {
     if (/interviewing an author/.test(sys)) { const at = +(sys.match(/You have asked (\d+)/)?.[1] || 1) - 1, t = TALK[at]; return t ? { topic: t[0], reply: t[1], question: t[2], choices: t[3], brief: t[4], known: t[5] } : { reply: 'A bell that rings by itself. That is the last shot.', enough: true, brief: { opening: 'It ends on a bell that rings by itself.' }, known: { opening: 1 } }; }
@@ -61,5 +61,5 @@ export function studio({ lag = 0, picture, consult, fail } = {}) {
     const text = (m) => (typeof m?.content === 'string' ? m.content : m?.content?.[0]?.text || ''), [sys, usr] = [text(b.messages.find((m) => m.role === 'system')), text(b.messages.findLast((m) => m.role === 'user'))];
     log.push({ sys, usr }); send({ choices: [{ message: { content: JSON.stringify(reply(sys, usr)) }, finish_reason: 'stop' }], usage: {} });
   }, lag)); });
-  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ base: `http://127.0.0.1:${srv.address().port}/v1`, log, images, close: () => srv.close(), srv })));
+  return new Promise((ok) => srv.listen(port, '127.0.0.1', () => ok({ base: `http://127.0.0.1:${srv.address().port}/v1`, log, images, close: () => srv.close(), srv })));
 }

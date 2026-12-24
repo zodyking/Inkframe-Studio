@@ -30,9 +30,16 @@ export function useGuide() {
     if (extra && turn.current === mine && (await loadNarrator())?.ready && turn.current === mine) await live.current.a.speak(extra, { key: 'guide:extra', bar: false });
     if (turn.current === mine) setKey('');
   }, [stop]);
+  // Words the AI just wrote: only in the real narrator's voice, never a stand-in.
+  const read = useCallback(async (text) => {
+    stop();
+    const mine = turn.current; if (!text || !(await loadNarrator())?.ready || turn.current !== mine) return;
+    setKey('text'); await live.current.a.speak(text, { key: 'guide:text', bar: false });
+    if (turn.current === mine) setKey('');
+  }, [stop]);
   useEffect(() => stop, [stop]);
   return useMemo(() => ({
-    say, stop, key, auto: a.auto, setAuto: a.setAuto, warm: a.warm, ready: recorded,
+    say, read, stop, key, auto: a.auto, setAuto: a.setAuto, warm: a.warm, ready: recorded,
     at: () => (now.key?.startsWith?.('guide:') && now.dur ? now.at / now.dur : 1), level: () => (now.key?.startsWith?.('guide:') ? now.level : liveLevel()),
-  }), [say, stop, key, a.auto, a.setAuto]);
+  }), [say, read, stop, key, a.auto, a.setAuto]);
 }
