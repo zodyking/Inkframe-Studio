@@ -2,7 +2,10 @@
 import { Entities, Settings } from '../db.mjs';
 import { planJobs, frames, mediumOf, lineSeconds, frameAspect, clipLines, speechSeconds } from '../../shared/director.js';
 import { formatOf } from '../../shared/schema.js';
-import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds } from '../../shared/budget.js';
+import { allowed } from './host.mjs';
+import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds, follows, guideOf, pickGuided } from '../../shared/budget.js';
+import { stagedOf } from '../../shared/blocking.js';
+import { toBlock } from './blocking.mjs';
 import { gridGroups, wordless } from '../../shared/shots.js';
 import { route, listModels, cleanRouting, takesSize } from './providers.mjs';
 
@@ -18,8 +21,8 @@ export function learn(key, units, cost) {
 }
 const learned = (key) => { const r = Settings.get('rates', {})[key]; return r?.units ? r.cost / r.units : null; };
 export const imageKey = (model, res, quality) => rateKey('image', model, res || '1K', ...(quality ? [quality] : []));
-export const clipKey = (model, res, sound) => rateKey('video', model, res || '', sound ? 'sound' : 'silent');
-export const imageRate = ({ model, quality }, res = '1K') => learned(imageKey(model, res, quality)) ?? imagePrice(model, res, quality);
+export const clipKey = (model, res, sound, film) => rateKey('video', model, res || '', `${sound ? 'sound' : 'silent'}${film ? ' film' : ''}`);
+export const imageRate = ({ provider, model, quality }, res = '1K') => (provider === 'comfyui' ? 0 : learned(imageKey(model, res, quality)) ?? imagePrice(model, res, quality));
 
 // One character sheet, or one picture of another kind of task: { each } in dollars, null when the price is not known. Nothing when no image service is connected.
 export async function sheetRate(task = 'imageChar') {
@@ -59,14 +62,21 @@ export async function clipPlan(e, task = 'videoBulk') {
   const plan = planOf(e), pins = cleanRouting(Settings.get('routing', {}));
   const rt = await route(task);
   if (!rt) return null;
-  const list = await listModels('openrouter', false, 'video').catch(() => []);
+  const list = await listModels(rt.provider, false, 'video').catch(() => []);
   const pinned = (task === 'videoBulk' && pins.videoBulk?.provider) || pins.video?.provider;
   let m = list.find((x) => x.id === plan.model) || list.find((x) => x.id === kept(e, 'clip')?.model);
   if (!m && !pinned) m = pickClipModel(plan.tier, list);
   m ||= list.find((x) => x.id === rt.model) || { id: rt.model };
-  const res = pickRes(plan.res, m.resolutions) || plan.res;
-  const sound = plan.sound && m.audio !== false;
-  return { provider: rt.provider, model: m.id, name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, ends: !!m.frames?.includes('last_frame'), durations: m.durations, rate: learned(clipKey(m.id, res, sound)) ?? videoPrice(m, { res, sound }), list };
+  const base = terms(plan, rt, m, list);
+  // Coded scenes go to a model that can follow their motion film: the user's choice, else one that takes the file as it is.
+  const mine = follows(m, allowed()) ? m : null, by = !plan.guide ? null : plan.model || pinned ? mine : pickGuided(list) || mine;
+  return { ...base, guided: by ? { ...terms(plan, rt, by, list, true), film: guideOf(by), ends: false } : null };
+}
+// The settings that make one shot: the ones that follow its film when it has one.
+export const clipOf = (e, f, clip) => (clip?.guided && stagedOf(e, f) ? clip.guided : clip);
+function terms(plan, rt, m, list, film) {
+  const res = pickRes(plan.res, m.resolutions) || plan.res, sound = plan.sound && m.audio !== false;
+  return { provider: rt.provider, model: m.id, ...(rt.provider === 'comfyui' ? { free: true } : {}), name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, ends: !!m.frames?.includes('last_frame'), durations: film && guideOf(m)?.max ? m.durations?.filter((x) => x <= guideOf(m).max) : m.durations, rate: rt.provider === 'comfyui' ? 0 : learned(clipKey(m.id, res, sound, film)) ?? videoPrice(m, { res, sound, film }), list };
 }
 
 // Seconds to buy for one shot: long enough for its lines when the clip speaks them.
@@ -104,8 +114,10 @@ export async function estimate(series, e) {
   const add = (kind, n, cost, extra) => { if (n) kinds[kind] = { n, cost, ...extra }; };
   add('image', jobs.filter((j) => j.kind === 'image').length, sum(groups, (x) => (pic ? (x.length > 1 ? pic.four : pic.one) : null)), { calls: groups.length, reused: jobs.filter((j) => j.bank).length, model: pic?.model });
   const sets = jobs.filter((j) => j.kind === 'set'), clips = jobs.filter((j) => j.kind === 'video');
+  // Writing a scene as code: a page or two of text, once.
+  const staged = toBlock(e, new Set(draw.map((p) => byPath[p]?.id))).length; add('code', staged, staged * 0.06);
   add('set', sets.length, sum(sets, () => pic?.one ?? null));
-  const clipCost = (j) => (j.bank ? 0 : clip?.rate == null ? null : clip.rate * pickSeconds(clipSeconds(e, byPath[j.path], clip).want, clip.durations));
+  const clipCost = (j) => { const c = clipOf(e, byPath[j.path], clip); return j.bank ? 0 : c?.rate == null ? null : c.rate * pickSeconds(clipSeconds(e, byPath[j.path], c).want, c.durations); };
   // Looking at the takes, on the automatic model.
   const looked = anime && plan.check ? draw.length + clips.filter((j) => !j.bank).length : 0;
   add('check', looked, draw.length * 0.003 + clips.filter((j) => !j.bank).length * 0.005);

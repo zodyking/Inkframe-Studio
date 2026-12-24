@@ -1,12 +1,15 @@
 import { Secrets, Settings, Usage } from '../db.mjs';
+import { share } from './host.mjs';
+import * as comfy from './comfy.mjs';
 import * as chatgpt from './chatgpt.mjs';
 import { payer } from '../meter.mjs';
 import { pickSeconds, pickRes } from '../../shared/budget.js';
 
-// The two connections. caps decides which tasks can route to each.
+// The two connections, and ComfyUI for people who run it, which is never used unless picked. caps decides which tasks can route to each.
 export const PROVIDERS = {
   openrouter: { name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', caps: ['text', 'image', 'video', 'music', 'sfx'], key: 'https://openrouter.ai/settings/keys' },
   chatgpt: { name: 'ChatGPT', caps: ['text'], signin: true },
+  comfyui: { name: 'ComfyUI', caps: ['image', 'video'], local: true },
 };
 
 // Every AI task the app runs. group/sub lay out Settings; like: a task with no pick of its own
@@ -26,6 +29,7 @@ export const TASKS = {
   scriptRevise: { label: 'Revisions and rewrites', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },
   storyboard: { label: 'Manga storyboard', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   shotlist: { label: 'Anime shot list', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
+  blocking: { label: 'Scene code', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   spot: { label: 'Music and sound spotting', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   records: { label: 'Character and wiki fill', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
   research: { label: 'Web research', cap: 'text', like: 'records', group: 'Writing', sub: 'Records' },
@@ -98,6 +102,7 @@ export const keyOf = (id) => Secrets.get('key:' + id);
 
 export async function connected(id) {
   const p = cfg(id);
+  if (p.local) return comfy.connected();
   if (p.signin) return (await chatgpt.session()).status === 'connected';
   return !!keyOf(id);
 }
@@ -125,6 +130,7 @@ function makerOf(id, name) {
 const expired = (m) => m.expiration_date && Date.parse(m.expiration_date) < Date.now();
 
 export async function listModels(id, force, cap = 'text') {
+  if (PROVIDERS[id]?.local) return comfy.models(cap);
   const ck = `${id}:${cap}`, hit = modelCache.get(ck);
   if (hit && !force && Date.now() - hit.at < 36e5) return hit.list;
   const p = cfg(id), key = keyOf(id);
@@ -135,7 +141,7 @@ export async function listModels(id, force, cap = 'text') {
     const path = { text: '/models', image: '/images/models', video: '/videos/models', sfx: '/models?output_modalities=speech', music: '/models?output_modalities=audio' }[cap];
     const r = path ? await jfetch(`${p.base}${path}`, { headers: bearer(key) }) : { data: [] };
     list = (r.data || []).filter((m) => !OR_VARIANT.test(m.id) && !expired(m) && (cap !== 'music' || /lyria|music/i.test(m.id)) && (cap !== 'sfx' || SOUND_MODEL.test(m.id)) && (cap !== 'text' || !m.architecture?.output_modalities || m.architecture.output_modalities.includes('text')))
-      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, audio: m.generate_audio, takes: m.architecture?.input_modalities, voices: m.supported_voices }));
+      .map((m) => ({ id: m.id, name: m.name || m.id, created: m.created, params: m.supported_parameters, durations: m.supported_durations, aspects: m.supported_aspect_ratios, frames: m.supported_frame_images, resolutions: m.supported_resolutions, skus: m.pricing_skus, tasks: m.supported_tasks, audio: m.generate_audio, takes: m.architecture?.input_modalities, voices: m.supported_voices }));
   }
   // Grouped by maker, newest first inside each maker.
   list = list.map((m) => ({ ...m, ...makerOf(m.id, m.name) }));
@@ -300,6 +306,11 @@ export async function image({ task = 'image', prompt, refs = [], aspect = '1:1',
   const alpha = !!info?.params?.background?.values?.includes?.('transparent');
   // Models without real alpha get a flat white backdrop that the importer keys out.
   if (transparent && !alpha) prompt = prompt.replace(/isolated on a transparent background( \(PNG with alpha channel\))?/g, `isolated on a ${plain} (no checkerboard pattern)`);
+  if (rt.provider === 'comfyui') {
+    const layout = refs.find((x) => x.layout), images = await comfy.run(rt.model, { prompt, layout, depth: layout?.depth?.(), references: refs.filter((x) => x !== layout), aspect }, signal);
+    Usage.log({ task, provider: rt.provider, model: rt.model, cost: 0 });
+    return { images, cost: 0, provider: rt.provider, model: rt.model };
+  }
   // Tell the model what each reference is for, counting only the ones it will receive.
   const explain = (n) => { const notes = refs.slice(0, n).map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); if (notes.length) prompt += `\n${notes.join('\n')}`; };
   try {
@@ -346,13 +357,19 @@ async function fetchMedia(url, headers) { const r = await fetch(url, { headers }
 // ---------------- Video ----------------
 // resolution and sound are sent only to models that offer them. Clips are bought at the shortest length that covers the shot.
 // last: a picture the clip must arrive at, for models that take one.
-export async function video({ task = 'video', prompt, image: still, last, duration = 5, aspect = '16:9', resolution, sound = true, provider, model, signal }) {
+// guide: a film to take the movement from, with refs: pictures of how it looks (the first is the opening frame). Only for models that follow one.
+export async function video({ task = 'video', prompt, image: still, last, guide, refs = [], duration = 5, aspect = '16:9', resolution, sound = true, provider, model, signal }) {
   const rt = provider ? { provider, model } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect OpenRouter in Settings to make clips.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
   const key = keyOf(rt.provider);
+  if (rt.provider === 'comfyui') {
+    const [r] = await comfy.run(rt.model, { prompt, start: still || refs[0], film: guide, references: still ? refs : refs.slice(1), aspect, seconds: duration }, signal);
+    Usage.log({ task, provider: rt.provider, model: rt.model, cost: 0 });
+    return { ...r, cost: 0, seconds: duration, provider: rt.provider, model: rt.model };
+  }
   const first = still ? `data:${still.mime};base64,${still.b64}` : null;
-  let res, cost = 0, seconds;
+  let res, cost = 0, seconds, link;
   try {
     const info = await modelInfo('openrouter', 'video', rt.model);
     seconds = pickSeconds(duration, info?.durations);
@@ -360,6 +377,10 @@ export async function video({ task = 'video', prompt, image: still, last, durati
     const size = resolution && pickRes(resolution, info?.resolutions); if (size) body.resolution = size;
     if (info?.audio != null) body.generate_audio = !!(sound && info.audio);
     const ar = pickAspect(aspect, info?.aspects); if (ar) body.aspect_ratio = ar;
+    const inline = (x) => `data:${x.mime};base64,${x.b64}`;
+    // Frame pictures would turn it into a plain picture-to-video job, so with a film everything goes in as a reference.
+    if (guide?.link) link = await share(guide.buf, guide.mime);
+    if (guide) { const notes = refs.map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); body.prompt = notes.length ? `${prompt}\n${notes.join('\n')}` : prompt; if (!guide.link || info?.tasks?.includes('generate')) body.task = 'generate'; body.input_references = [{ type: 'video_url', video_url: { url: link?.url || `data:${guide.mime};base64,${guide.buf.toString('base64')}` } }, ...refs.map((x) => ({ type: 'image_url', image_url: { url: inline(x) } }))]; }
     if (first && info?.frames?.length !== 0) body.frame_images = [{ type: 'image_url', image_url: { url: first }, frame_type: 'first_frame' }];
     if (body.frame_images && last && info?.frames?.includes('last_frame')) body.frame_images.push({ type: 'image_url', image_url: { url: `data:${last.mime};base64,${last.b64}` }, frame_type: 'last_frame' });
     const h = { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' };
@@ -373,7 +394,7 @@ export async function video({ task = 'video', prompt, image: still, last, durati
       if (s.status === 'completed') { cost = +s.usage?.cost || 0; res = s.urls?.[0] ? await fetchMedia(s.urls[0]) : await fetchMedia(s.unsigned_urls[0], bearer(key)); break; }
       if (['failed', 'cancelled', 'expired'].includes(s.status)) throw new Error(s.error?.message || s.error || `Video ${s.status}`);
     }
-  } catch (e) { tag(rt, e); }
+  } catch (e) { if (e.code === 'no_link') throw e; tag(rt, e); } finally { link?.done(); }
   Usage.log({ task, provider: rt.provider, model: rt.model, cost });
   return { ...res, cost, seconds, provider: rt.provider, model: rt.model };
 }

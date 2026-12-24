@@ -54,6 +54,7 @@ export async function makeEpisode(sid, { id, until, signal, step = () => {} }) {
     if (!list.length || sum.stopped) return { failed: 0 };
     phase(note);
     const r = await director.run(sid, { id, only: list.map((j) => j.id), signal, emit: (ev) => {
+      if (ev.type === 'note') step({ note: ev.note });
       if (ev.type === 'plan') { base = done; const extra = base + ev.total - total; if (extra > 0) { total += extra; step({ total }); } }
       if (ev.type === 'job' && ev.state === 'running') step({ current: ev.id, itemStarted: Date.now() });
       if (ev.type === 'job' && ev.state !== 'running') { done++; step({ current: '', done }); }

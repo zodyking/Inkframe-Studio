@@ -71,7 +71,7 @@ test('a saved :batch pick is never sent; lists group by maker', async () => {
 });
 
 test('settings saved for a removed connection move to the ones left', async () => {
-  assert.deepEqual(Object.keys(P.PROVIDERS).sort(), ['chatgpt', 'openrouter']);
+  assert.deepEqual(Object.keys(P.PROVIDERS).sort(), ['chatgpt', 'comfyui', 'openrouter']); // ComfyUI is optional and never picked automatically
   const old = { mode: 'balanced', write: { provider: 'anthropic', model: 'claude-opus-5-5', temperature: '0.7' }, image: { provider: 'fal', model: 'x' }, quick: { provider: 'ollama' } };
   assert.deepEqual(P.cleanRouting(old), { mode: 'balanced', write: { temperature: '0.7' } });
   Settings.set('routing', old);

@@ -1,6 +1,7 @@
 // The set on screen: a canvas that follows its shot, small tiles that show a setting on the real cast, and the floor plan.
 import { useCallback, useEffect, useRef } from 'react';
 import { eye, cameraFor, norm, restAt, standIns } from '@shared/stage.js';
+import { retaken } from '@shared/blocking.js';
 import { assetUrl } from '../lib/api.js';
 import { drawSet, onArt, HUES } from '../lib/stage.js';
 import { useTheme } from './kit.jsx';
@@ -69,7 +70,7 @@ export function FloorPlan({ f, people, ents, sun, onMark, onView, onSun, onPick 
 // A choice shown as the shot itself with that choice made. Moves and effects play while the pointer is on them.
 export function Tile({ label, on, onClick, model, set, at: from, wide, children }) {
   const cv = useRef(), raf = useRef(), { dark } = useDark();
-  const f = { ...model.f, ...set }, at = from ?? restAt(f), box = useRef(f); box.current = { ...model, f, plain: true, dark };
+  const f = retaken(model.f, set), at = from ?? restAt(f), box = useRef(f); box.current = { ...model, f, plain: true, dark };
   const paint = useCallback((p) => { const c = cv.current; if (!c?.clientWidth) return; const k = Math.min(2, devicePixelRatio || 1); const W = Math.round(c.clientWidth * k), H = Math.round(c.clientHeight * k); if (c.width !== W) { c.width = W; c.height = H; } drawSet(c.getContext('2d'), W, H, { ...box.current, p }); }, []);
   useEffect(() => { if (!raf.current) paint(at); });
   useEffect(() => { const off = onArt(() => paint(at)); return () => { off(); cancelAnimationFrame(raf.current); }; }, [paint, at]);

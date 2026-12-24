@@ -9,7 +9,9 @@ import { hasArt } from './workflow.js';
 import { extraLabel, extrasOf } from './filler.js';
 import { reviewScene } from './grammar.js';
 import { flagged, allow } from './takes.js';
-import { cameraFor, defaultMarks, lensWords, lightWords, blockingWords, effectsOf, sides, mirrored, norm } from './stage.js';
+import { framingOf, openScene, openStaged, pictureOf, stagedOf, stretchOf } from './blocking.js';
+import { reviewCode } from './scenecheck.js';
+import { cameraFor, defaultMarks, lensWords, lightWords, blockingWords, effectsOf, sides, mirrored, norm, restAt } from './stage.js';
 
 const low = (s) => String(s || '').trim().toLowerCase();
 export const pointOf = (e) => (e.type === 'chapter' ? { track: 'manga', at: e.data.number || 0 } : e.type === 'episode' ? { track: 'anime', at: e.data.number || 0 } : undefined);
@@ -43,13 +45,19 @@ export function stateAt(e, scene, f) {
 
 // The shot with everything it inherits filled in. This is what gets drawn.
 export function settle(e, scene, f) {
-  if (mediumOf(e) !== 'anime' || !scene) return f;
+  const staged = stagedOf(e, f), stand = staged && standing(staged, f);
+  if (mediumOf(e) !== 'anime' || !scene) return stand ? { ...f, ...framingOf(staged), staged, marks: stand, placed: true } : f;
   const st = stateAt(e, scene, f);
   return {
     ...f, location: f.location || scene.location, time: f.time || scene.time, mood: f.mood || scene.mood, light: f.light || scene.light, sun: scene.sun,
     cast: (f.cast || []).map((c) => ({ ...c, outfit: c.outfit ?? st.worn[c.id]?.outfit, form: c.form ?? st.worn[c.id]?.form, holds: c.holds ?? st.worn[c.id]?.holds })),
-    ...(st.now?.trim() ? { now: st.now.trim() } : {}), marks: st.marks, placed: st.placed || !!f.view,
+    ...(st.now?.trim() ? { now: st.now.trim() } : {}), marks: stand ? { ...st.marks, ...stand } : st.marks, placed: st.placed || !!f.view || !!staged, ...(staged ? { ...framingOf(staged), staged } : {}),
   };
+}
+// Where the code has everybody at the moment of the picture.
+function standing(staged, f) {
+  const sc = openStaged(staged), t = sc.world(f.id, restAt({ staged }) * (sc.clock.get(f.id)?.len || 0));
+  return Object.fromEntries(sc.ids.map((id) => { const p = sc.person(id, t); return [id, { x: p.x, z: p.z, face: p.face }]; }));
 }
 export const tall = (c) => (c ? (heightCm(c.data?.height) ?? guessCm(c.data || {})) / 100 : 1.7);
 // The people of a settled shot, standing on the set.
@@ -87,7 +95,7 @@ export function awayWords(g, f) {
 
 export function shotPrompt(g, { series, e, scene, frame, color }) {
   const f = settle(e, scene, frame), anime = mediumOf(e) === 'anime';
-  return framePrompt(g, { series, frame: f, medium: mediumOf(e), color, point: pointOf(e), staging: anime ? [animated(e, f) && OPENING, ...stagingLines(g, f)] : shapeLines(e, frame, orderOf(series, e)), rtl: orderOf(series, e) === 'rtl' });
+  return framePrompt(g, { series, frame: f, medium: mediumOf(e), color, point: pointOf(e), staging: anime ? [animated(e, f) && OPENING, ...stagingLines(g, f)] : [...shapeLines(e, frame, orderOf(series, e)), ...(f.staged ? stagingLines(g, f) : [])], rtl: orderOf(series, e) === 'rtl' });
 }
 
 // The empty set: one picture of the place that every shot of the scene is drawn against.
@@ -123,12 +131,13 @@ const PIC = ['off', 'shot', 'angle', 'lens', 'depth', 'light', 'fx', 'action', '
 export function pictureSig(e, scene, f) {
   const s = settle(e, scene, f), cast = s.cast || [];
   // Only the marks of people in the shot count: moving somebody else doesn't date this picture.
-  return sig([PIC.map((k) => (k === 'prompt' ? !!s.prompt && s.prompt.length : s[k] ?? '')), cast.map((c) => [c.id, c.outfit || '', c.form || '']), s.placed ? cast.map((c) => s.marks?.[c.id]) : 0, s.sun ?? '', ...(s.now || cast.some((c) => c.holds) ? [s.now || '', cast.map((c) => c.holds || '')] : [])]);
+  return sig([PIC.map((k) => (k === 'prompt' ? !!s.prompt && s.prompt.length : s[k] ?? '')), cast.map((c) => [c.id, c.outfit || '', c.form || '']), s.placed ? cast.map((c) => s.marks?.[c.id]) : 0, s.sun ?? '', ...(s.now || cast.some((c) => c.holds) ? [s.now || '', cast.map((c) => c.holds || '')] : []), ...(s.staged ? [pictureOf(s.staged)] : [])]);
 }
-export const clipSig = (e, scene, f) => sig([f.image || '', f.move || '', f.speed || '', f.fx || [], f.action || '', (f.dialogue || []).map((d) => [d.speaker, d.text]), linkedNext(scene, f)?.image || '']);
+export const clipSig = (e, scene, f) => sig([f.image || '', f.move || '', f.speed || '', f.fx || [], f.action || '', (f.dialogue || []).map((d) => [d.speaker, d.text]), linkedNext(scene, f)?.image || '', ...(stagedOf(e, f) ? [stretchOf(stagedOf(e, f))] : [])]);
 
 // ---------- Continuity check ----------
-const ON_PURPOSE = new Set(['line', 'jump', 'open', 'react', 'maker', 'prompt', 'small']), AS_DRAWN = new Set(['stale', 'maker', 'prompt']);
+const CODE = ['absent', 'out', 'hidden', 'camera', 'overlap', 'whirl', 'again', 'skip', 'cutoff', 'speed', 'wall'];
+const ON_PURPOSE = new Set([...CODE, 'line', 'jump', 'open', 'react', 'maker', 'prompt', 'small']), AS_DRAWN = new Set(['stale', 'maker', 'prompt']);
 // [{ id, scene, kind, text, fix }] fix: what the app can do about it (ops for the cut, or 'redraw' | 'reshoot').
 export function checkCut(e, g) {
   const out = [], bare = new Set();
@@ -143,6 +152,7 @@ export function checkCut(e, g) {
     };
     for (const x of reviewScene(e, scene, si, (id) => g[id]?.name)) add(x.shot, x.kind, x.text, x.fix);
     if (!scene.location && (scene.shots || []).length > 1) add(scene.shots[0], 'place', `Scene ${si + 1} has no location`);
+    if (scene.blocking) for (const n of codeNotes(e, scene, g)) { const f = scene.shots.find((x) => x.id === n.id) || scene.shots[0]; if (f) add(f, n.kind, n.text); }
     (scene.shots || []).forEach((raw, i) => {
       const f = settle(e, scene, raw), people = peopleIn(g, f), prevRaw = scene.shots[i - 1];
       for (const c of raw.cast || []) if (g[c.id] && !hasArt(g[c.id]) && !bare.has(c.id)) { bare.add(c.id); add(raw, 'art', `${g[c.id].name} has no reference art`, { design: c.id }); }
@@ -151,7 +161,7 @@ export function checkCut(e, g) {
       for (const [k, fix] of [['image', 'redraw'], ['video', 'reshoot']]) { const c = !raw.final && !(k === 'image' && raw.video) && flagged(raw, k); if (c) out.push({ id: raw.id, scene: si, kind: k === 'image' ? 'picture' : 'clip', text: c.bad.map((x) => x.text).join('. '), fix, ok: [{ op: 'set_shot', shot: raw.id, set: { check: allow(raw, k) } }] }); }
       if (raw.image && raw.by && main && raw.by !== main) add(raw, 'maker', 'Drawn by a different model', 'redraw');
       if (raw.prompt) add(raw, 'prompt', 'Uses a hand-written prompt', { ops: [{ op: 'set_shot', shot: raw.id, set: { prompt: undefined } }] });
-      if (!prevRaw) return;
+      if (!prevRaw || f.staged) return;
       const prev = settle(e, scene, prevRaw), before = peopleIn(g, prev);
       // The 180 degree rule: two people keep their sides of the frame across a cut.
       const a = sides(prev, before), b = sides(f, people), both = a.filter((x) => b.includes(x)).slice(0, 2);
@@ -167,4 +177,16 @@ export function checkCut(e, g) {
     });
   });
   return out;
+}
+
+// The code of one scene looked over, kept until the scene or its people change. scene: an episode's scene, or one of scenesOf().
+const notesOf = new WeakMap();
+export function openCode(e, s, g) {
+  const b = s.blocking, frames = s.frames || s.shots || [], still = e.type === 'chapter';
+  return openScene(b, { frames, still, shapes: s.shapes, heights: Object.fromEntries(Object.keys(b.people || {}).map((id) => [id, tall(g[id])])) });
+}
+export function codeNotes(e, s, g, aspectOf) {
+  if (!s.blocking || !Object.keys(s.blocking.people || {}).length) return [];
+  const sc = openCode(e, s, g), had = notesOf.get(sc); if (had) return had;
+  const out = reviewCode(sc, { name: (id) => g[id]?.name || extraLabel(id), aspectOf }); notesOf.set(sc, out); return out;
 }

@@ -1,7 +1,8 @@
 // Pure production logic shared by the server director and the UI:
 // stage state, job planning per delivery format, and timeline placement.
 import { STAGES, formatOf } from './schema.js';
-import { panelsOf } from './pages.js';
+import { panelAspect } from './pages.js';
+export { panelAspect };
 import { plain, plainLine } from './rich.js';
 import { setsToDraw } from './continuity.js';
 import { isExtra, extraLabel } from './filler.js';
@@ -162,14 +163,6 @@ export function timeline(e) {
 // Flag shots whose dialogue runs longer than the shot.
 export const overruns = (tl) => tl.lines.filter((l) => l.over);
 
-// Picture shape closest to the panel's own, so the page crops as little of the art (and its lettering) as possible.
-const SHAPES = { '16:9': 16 / 9, '3:2': 1.5, '1:1': 1, '2:3': 2 / 3, '9:16': 9 / 16 };
-export function panelAspect(layout, i) {
-  const r = panelsOf({ layout })[i]?.box;
-  if (!r) return '2:3';
-  const off = (x) => Math.abs(Math.log(SHAPES[x] / (r.w / r.h)));
-  return Object.keys(SHAPES).reduce((a, b) => (off(b) < off(a) ? b : a));
-}
 export const frameAspect = (e, f) => {
   if (mediumOf(e) === 'anime') return '16:9';
   const page = (e.data.pages || []).find((p) => (p.panels || []).includes(f));

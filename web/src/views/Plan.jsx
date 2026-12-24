@@ -40,6 +40,8 @@ export function PlanBar({ e, medium, est, disabled }) {
       <div className="plan-f"><label className="f">Spending limit</label>
         <div className="row" style={{ gap: 6 }}><span className="mute">$</span><input className="inp" type="number" min="0" step="5" style={{ width: 84 }} disabled={disabled} value={limit} placeholder="None" onChange={(ev) => setLimit(ev.target.value)} onBlur={() => +limit !== plan.limit && set({ limit: +limit || 0 })} onKeyDown={(ev) => ev.key === 'Enter' && ev.target.blur()} /></div></div>
       <div className="plan-f checks">
+        <label className="row small" title="Every scene is staged in 3D before anything is drawn"><input type="checkbox" disabled={disabled} checked={plan.block} onChange={(ev) => set({ block: ev.target.checked })} />Stage scenes first</label>
+        {moves && clip && <label className="row small" title="Clips copy the camera and movement of the staged scene"><input type="checkbox" disabled={disabled} checked={plan.guide} onChange={(ev) => set({ guide: ev.target.checked })} />Clips follow the scene</label>}
         {anime && clip && <label className="row small"><input type="checkbox" disabled={disabled} checked={plan.sound} onChange={(ev) => set({ sound: ev.target.checked })} />Clip sound</label>}
         {moves && clip && <label className="row small"><input type="checkbox" disabled={disabled || !plan.sound} checked={plan.speech} onChange={(ev) => set({ speech: ev.target.checked })} />Characters speak in clips</label>}
         {anime && <label className="row small" title="Finds missing people, wrong words and broken drawings, and redraws those once"><input type="checkbox" disabled={disabled} checked={plan.check} onChange={(ev) => set({ check: ev.target.checked })} />Check every take</label>}

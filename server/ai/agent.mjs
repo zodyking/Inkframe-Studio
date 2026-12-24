@@ -1,4 +1,6 @@
 // Studio assistant: an agent with tools over the whole database and UI.
+import { block } from './blocking.mjs';
+import { scenesOf } from '../../shared/blocking.js';
 import { spending, wallet } from './spending.mjs';
 import { Entities, Series, History, Assets, uid, materializeRefs } from '../db.mjs';
 import { normalizeParam, findParam, paramValue, withOptions, paramsFor, PARAM_KINDS } from '../../shared/params.js';
@@ -85,6 +87,7 @@ const TOOLS = [
   { name: 'editor', description: 'Video editor: move the playhead (seconds), select a shot/cue/title id, start or stop playback, or show a left panel (script|captions).', parameters: { type: 'object', properties: { seek: { type: 'number' }, select: { type: 'string' }, play: { type: 'boolean' }, panel: { type: 'string', enum: ['script', 'captions'] } } } },
   { name: 'spending', description: 'OpenRouter credit left, how long it lasts, and what AI work cost, by record, task and model. Use for any question about money, credit or tokens.', parameters: { type: 'object', properties: { range: { type: 'string', enum: ['today', 'week', 'month', 'year'] }, everything: { type: 'boolean', description: 'true: every series, false: only the open one' } } } },
   { name: 'make_episode', description: 'Make a whole anime episode in the background: writes the script if there is none, plans every shot, places sound cues, draws all key frames, animates the clips, in which characters speak, and records the narrator. Returns at once; progress shows under Tasks. Costs credits, so only when the user asks for it. until: stop after "shots" or "frames".', parameters: { type: 'object', properties: { id: { type: 'string' }, until: { type: 'string', enum: ['shots', 'frames'] } }, required: ['id'] } },
+  { name: 'stage_scene', description: 'Write a scene of a chapter or episode as code (its 3D set, where people stand and move second by second, and the camera of every shot or panel), or change one that is staged. instruction: what to change, in plain words. scene: its number, from 1. Use for camera, movement, position, pose and layout requests.', parameters: { type: 'object', properties: { id: { type: 'string' }, scene: { type: 'number' }, instruction: { type: 'string' } }, required: ['id', 'scene'] } },
   { name: 'run_director', description: 'Director: generate all missing media for a chapter/episode in order (panel/shot art, animation clips (characters speak in them), narration, music, SFX) and place it. Can be slow and costs credits; only when the user asks to produce/generate.', parameters: { type: 'object', properties: { id: { type: 'string' }, kinds: { type: 'array', items: { type: 'string', enum: ['set', 'image', 'video', 'voice', 'music', 'sfx'] } } }, required: ['id'] } },
 ];
 
@@ -459,6 +462,12 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid || e.type !== 'episode') return { error: 'not an episode' };
       emit({ type: 'make', id: e.id, until: a.until });
       return { ok: true, started: true };
+    }
+    case 'stage_scene': {
+      const e = Entities.get(a.id), s = e?.seriesId === sid && ['chapter', 'episode'].includes(e.type) && scenesOf(e)[(+a.scene || 1) - 1]; if (!s?.frames.length) return { error: 'No such scene, or it has no shots or panels yet' };
+      const before = lastHist(e.id), r = await block(sid, { id: e.id, key: s.key, instruction: a.instruction || '' }, { signal });
+      emit({ type: 'changed', id: e.id }); if (before) changes.push({ id: e.id, hist: lastHist(e.id) });
+      return { ok: true, scene: s.n, toCheck: r.notes };
     }
     case 'run_director': {
       const e = Entities.get(a.id); if (!e || e.seriesId !== sid) return { error: 'not found' };

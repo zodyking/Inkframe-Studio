@@ -3,6 +3,9 @@
 // prompts all come from here, so what the user sets up by eye is what gets asked for.
 // Meters and degrees. +x is screen right and +z is toward the opening camera; a heading of 0 looks along +z.
 
+import { openStaged, stillOf } from './blocking.js';
+import { POSE_SAY } from './poses.js';
+
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const mix = (a, b, p) => a + (b - a) * p;
@@ -186,7 +189,9 @@ export const LANDMARKS = [
 
 // ---------- Camera ----------
 // people: [{ id, x, z, face, h }] for the shot's cast, h in meters. Returns the camera at the start framing.
+// A shot of a coded scene (f.staged) is seen through the camera its code gives it.
 export function cameraFor(f, people = []) {
+  if (f.staged) return cameraAt(f, people);
   const size = SIZES[f.shot] || SIZES.Medium, fov = deg(2 * Math.atan(20.25 / 2 / lensOf(f.lens).mm));
   const chosen = people.find((p) => p.id === f.on), talker = people.find((p) => (f.dialogue || []).some((d) => d.speaker === p.id && d.text));
   const rig = f.shot === 'Over-the-shoulder' || f.shot === 'POV' ? f.shot : null;
@@ -216,8 +221,12 @@ export function cameraFor(f, people = []) {
 const cam = (c) => ({ yaw: 0, pitch: 0, slide: 0, ...c, wide: 2 * c.dist * Math.tan(rad(c.fov / 2)) * (16 / 9) });
 // The moment of a move that makes the picture: where a sideways move crosses the subject, or where a swing lands.
 const REST = { 'Pan left': 0.5, 'Pan right': 0.5, Tracking: 0.5, Orbit: 0.5, 'Bullet time': 0.5, 'Tilt up': 1, 'Tilt down': 1, 'Crane down': 1, 'Whip pan': 1 };
-export const restAt = (f) => REST[moveOf(f.move).id] || 0;
-export const cameraAt = (f, people, p = 0) => { const c = cameraFor(f, people); return moveOf(f.move).go(c, clamp(p, 0, 1)); };
+const secondsOf = (sc, id) => sc.clock.get(id)?.len || 0;
+export const restAt = (f) => { if (!f.staged) return REST[moveOf(f.move).id] || 0; const sc = openStaged(f.staged), len = secondsOf(sc, f.staged.id); return len ? stillOf(sc, f.staged.id) / len : 0; };
+export function cameraAt(f, people, p) {
+  if (f.staged) { const sc = openStaged(f.staged, people), at = p ?? restAt(f); return sc.camera(f.staged.id, at * secondsOf(sc, f.staged.id)); }
+  return moveOf(f.move).go(cameraFor(f, people), clamp(p || 0, 0, 1));
+}
 
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -228,16 +237,19 @@ export function eye(c) {
 }
 // Returns point => { x, y, d, s }: x and y in frame heights from the middle (y down), d the distance ahead, s frame heights per meter there.
 export function projector(c) {
-  const { pos, right } = eye(c), a = rad(c.az), e = rad(c.el);
-  const fwd = [-Math.sin(a) * Math.cos(e), -Math.sin(e), -Math.cos(a) * Math.cos(e)], up = cross(right, fwd);
-  const turn = (u, v, t) => u.map((x, i) => x * Math.cos(t) + v[i] * Math.sin(t));
-  let F = turn(fwd, right, rad(c.yaw)), R = turn(right, fwd.map((x) => -x), rad(c.yaw));
-  const F2 = turn(F, up, rad(c.pitch)), U = turn(up, F.map((x) => -x), rad(c.pitch)); F = F2;
-  const s = 0.5 / Math.tan(rad(c.fov / 2)), cr = Math.cos(rad(c.roll)), sr = Math.sin(rad(c.roll));
+  const { pos, F, R, U, s, cr, sr } = basis(c);
   return (p) => {
     const q = p.map((v, i) => v - pos[i]), d = dot(q, F), k = s / Math.max(d, 0.02), x = dot(q, R) * k, y = -dot(q, U) * k;
     return { x: x * cr - y * sr, y: x * sr + y * cr, d, s: k };
   };
+}
+// The camera's own axes: F ahead, R to the right, U up, before its roll (cr, sr) is applied to the picture.
+export function basis(c) {
+  const { pos, right } = eye(c), a = rad(c.az), e = rad(c.el);
+  const fwd = [-Math.sin(a) * Math.cos(e), -Math.sin(e), -Math.cos(a) * Math.cos(e)], up = cross(right, fwd);
+  const turn = (u, v, t) => u.map((x, i) => x * Math.cos(t) + v[i] * Math.sin(t));
+  const F = turn(fwd, right, rad(c.yaw)), R = turn(right, fwd.map((x) => -x), rad(c.yaw));
+  return { pos, F: turn(F, up, rad(c.pitch)), R, U: turn(up, F.map((x) => -x), rad(c.pitch)), s: 0.5 / Math.tan(rad(c.fov / 2)), cr: Math.cos(rad(c.roll)), sr: Math.sin(rad(c.roll)) };
 }
 export const ASPECT = 16 / 9;
 
@@ -248,6 +260,14 @@ const facing = (t) => { const a = Math.abs(t), side = t > 0 ? 'right' : 'left'; 
 // Everyone in the shot as seen through the camera, nearest last.
 export function seen(f, people, p = restAt(f)) {
   const c = cameraAt(f, people, p), at = projector(c);
+  if (f.staged) {
+    const sc = openStaged(f.staged, people), t = sc.world(f.staged.id, p * secondsOf(sc, f.staged.id));
+    return people.filter((x) => x.id !== c.hide && sc.ids.includes(x.id)).map((x) => {
+      const b = sc.person(x.id, t), foot = at(b.parts.feet), chest = at(b.parts.chest), top = at([b.parts.head[0], b.top, b.parts.head[2]]);
+      const pts = Object.values(b.parts).map(at).filter((q) => q.d > 0.1);
+      return { ...x, x: b.x, z: b.z, face: b.face, pose: sc.stance(x.id, t), foot, chest, top, turn: turned(c, b), over: x.id === c.over, inside: pts.some((q) => Math.abs(q.x) < ASPECT / 2 && Math.abs(q.y) < 0.5) };
+    }).sort((a, b) => b.chest.d - a.chest.d);
+  }
   return people.filter((x) => x.id !== c.hide).map((x) => {
     const foot = at([x.x, 0, x.z]), top = at([x.x, x.h, x.z]), chest = at([x.x, x.h * 0.78, x.z]);
     return { ...x, foot, top, chest, turn: turned(c, x), over: x.id === c.over, inside: chest.d > 0.1 && Math.abs(chest.x) < ASPECT / 2 + 0.08 && Math.min(top.y, foot.y) < 0.5 && Math.max(top.y, foot.y) > -0.5 };
@@ -286,7 +306,7 @@ export function blockingWords(f, people, name, { placed } = {}) {
   const all = seen(f, people), vis = all.filter((x) => x.inside).sort((a, b) => a.chest.x - b.chest.x);
   if (!vis.length || (vis.length < 2 && !placed)) return '';
   const where = (x) => (x.chest.x < -0.3 ? 'on the left of the frame' : x.chest.x > 0.3 ? 'on the right of the frame' : 'in the center');
-  const near = Math.min(...vis.map((x) => x.chest.d)), parts = vis.map((x) => `${name(x.id)} ${x.over ? 'in the near foreground with their back to us' : `${where(x)}${x.chest.d > near * 1.6 ? ', further back' : ''}, ${facing(x.turn)}`}`);
+  const near = Math.min(...vis.map((x) => x.chest.d)), parts = vis.map((x) => `${name(x.id)} ${x.over ? 'in the near foreground with their back to us' : `${where(x)}${x.chest.d > near * 1.6 ? ', further back' : ''}, ${facing(x.turn)}`}${POSE_SAY[x.pose] ? `, ${POSE_SAY[x.pose]}` : ''}`);
   const out = f.on && f.on !== 'all' ? all.filter((x) => !x.inside).map((x) => name(x.id)) : [];
   return `Blocking: ${parts.join('; ')}${out.length ? `. ${list(out)} ${out.length > 1 ? 'are' : 'is'} outside the frame` : ''}`;
 }

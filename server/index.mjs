@@ -1,4 +1,6 @@
 import { createServer } from 'node:http';
+import * as comfy from './ai/comfy.mjs';
+import { stop as filmLinks } from './ai/host.mjs';
 import { existsSync, createReadStream, statSync, mkdirSync, writeFileSync, openSync, writeSync, closeSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +36,8 @@ import { suggestNames, sayName } from './ai/names.mjs';
 import { suggestStats, rateCast } from './ai/stats.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
+import { block, blockAll } from './ai/blocking.mjs';
+import { savePack } from './ai/pack.mjs';
 import * as voicebox from './ai/voicebox.mjs';
 import { aloud } from './ai/aloud.mjs';
 import { narrator, uses } from './ai/voiceuse.mjs';
@@ -169,6 +173,10 @@ on('PUT', '/api/providers/:id', async ({ p, b, req }) => {
 });
 on('GET', '/api/providers/:id/models', ({ p, q }) => listModels(p.id, q.get('refresh'), TASKS[q.get('task')]?.cap || q.get('cap') || 'text'));
 on('POST', '/api/providers/:id/test', async ({ p }) => { if (p.id === 'openrouter') await openrouter.check(); const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
+on('GET', '/api/comfy', () => comfy.view());
+on('PUT', '/api/comfy', ({ b }) => comfy.connect(String(b.url || '').trim()));
+on('POST', '/api/comfy/flows', ({ b }) => comfy.add(b.name, b.graph));
+on('DELETE', '/api/comfy/flows/:id', ({ p }) => comfy.remove(p.id));
 on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/place-price', () => sheetRate('imageWorld'));
 on('GET', '/api/style-price', () => sheetRate('imageStyle'));
@@ -297,6 +305,10 @@ const WORK = {
   mapread: { lane: 'text', run: (sid, b, x) => readMap(sid, { ...b, signal: x.signal }) },
   places: { lane: 'text', run: (sid, b, x) => writePlaces(sid, b, x) },
   mockups: { lane: 'image', run: (sid, b, x) => drawPlaces(sid, b, x) },
+  // Scenes as code: write them, or change one the way a comment asks.
+  block: { lane: 'text', run: async (sid, b, x) => { const pay = (cost) => spend(b.id, cost); if (b.key) { const r = await block(sid, b, x); pay(r.cost); return r; } const r = await blockAll(sid, b, { ...x, spent: pay }); if (r.failed && !r.ok) throw new Error(r.error); return r; } },
+  // The motion film of a scene, or everything about it, saved as files.
+  film: { lane: 'text', run: (sid, b, x) => savePack(sid, b, join(EXPORTS, clean(Series.get(sid)?.name)), x) },
   spot: { lane: 'text', run: (sid, b, x) => director.spot(sid, { ...b, signal: x.signal }) },
   // Script to finished episode in one task.
   episode: { lane: 'image', run: (sid, b, x) => { alone(b.id, x); return makeEpisode(sid, { id: b.id, until: b.until, signal: x.signal, step: x.step }); } },
@@ -304,6 +316,7 @@ const WORK = {
     alone(b.id, x);
     const r = await director.run(sid, { id: b.id, only: b.only, signal: x.signal, emit: (ev) => {
       if (ev.type === 'plan') x.step({ total: ev.total, done: 0, note: '' });
+      if (ev.type === 'note') x.step({ note: ev.note });
       if (ev.type === 'more') x.step({ total: x.job().total + ev.total });
       if (ev.type === 'job' && ev.state === 'running') x.step({ current: ev.id, itemStarted: Date.now() });
       if (ev.type === 'job' && ev.state !== 'running') x.step({ current: '', done: x.job().done + 1, failed: x.job().failed + (ev.state === 'error' ? 1 : 0), note: ev.error || x.job().note });
@@ -314,7 +327,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', title: 'Title art', cover: 'Cover', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', creator: 'New character', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { block: 'Scene', film: 'Motion film', audit: 'Checks', style: 'Art style sample', title: 'Title art', cover: 'Cover', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', creator: 'New character', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -473,7 +486,7 @@ server.listen(PORT, '127.0.0.1', () => {
   }
 });
 // Desktop shell closes our stdin to ask us to exit.
-if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); voicebox.stop().finally(() => process.exit(0)); }); 
+if (process.env.INKFRAME_DESKTOP) { process.stdin.on('end', () => { setTimeout(() => process.exit(0), 2000); Promise.allSettled([voicebox.stop(), filmLinks()]).finally(() => process.exit(0)); }); 
   let said = '';
   process.stdin.on('data', (d) => { said += d; let i; while ((i = said.indexOf('\n')) >= 0) { guard.answer(said.slice(0, i)); update.answer(said.slice(0, i)); said = said.slice(i + 1); } });
 }

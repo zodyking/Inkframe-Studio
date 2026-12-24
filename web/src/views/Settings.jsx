@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal, Play, Lock, BookOpen, PencilLine, Trash2, History, Download, KeyRound, Fingerprint } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal, Play, Lock, BookOpen, PencilLine, Trash2, History, Download, KeyRound, Fingerprint, Link2, Plus } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { guarded, newPin } from '../lib/guard.jsx';
@@ -26,7 +26,7 @@ export default function Settings() {
       {tab !== 'voices' && <SignalBoard settings={settings} onSource={() => setTab('conn')} onJob={(g) => { localStorage.setItem('ink.aiGroups', JSON.stringify([g])); setPick(g); setTab('ai'); }} />}
       {tab === 'ai' && <Defaults key={pick} settings={settings} reload={loadSettings} />}
       {tab === 'voices' && <VoiceModels settings={settings} reload={loadSettings} />}
-      {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div><button className="btn" style={{ marginTop: 16 }} onClick={() => { location.hash = '/welcome'; }}><Play size={15} />Play the welcome</button></div>}
+      {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div><Comfy reload={loadSettings} /><FilmLinks settings={settings} reload={loadSettings} /><button className="btn" style={{ marginTop: 16 }} onClick={() => { location.hash = '/welcome'; }}><Play size={15} />Play the welcome</button></div>}
       {tab === 'safety' && <Protection />}
       {tab === 'updates' && <UpdateCard />}
     </div>
@@ -153,6 +153,32 @@ function Provider({ id, p, chatgpt, reload }) {
       )}
     </div>
   );
+}
+
+// Seedance, Wan and others only take a scene film from a web address. Free, no account.
+function FilmLinks({ settings, reload }) {
+  const { toast } = useStudio(), prefs = settings.prefs || {};
+  const set = (on) => api.put('/settings', { prefs: { ...prefs, filmLinks: on } }).then(reload, (e) => toast(e.message, 'error'));
+  return <div className="card" style={{ padding: 0, marginTop: 16 }}><label className="sw-row" title="A private link through Cloudflare, open only while a clip is being made"><Link2 size={18} /><b className="sp">Share scene films with clip models</b><span className="small mute">Free, no account</span><input type="checkbox" checked={prefs.filmLinks !== false} onChange={(e) => set(e.target.checked)} /></label></div>;
+}
+
+// ComfyUI, for those who run it. Its workflows can then be picked per task under Defaults.
+function Comfy({ reload }) {
+  const { toast } = useStudio(), [c, setC] = useState(null), [url, setUrl] = useState(''), [busy, run] = useAsync(), file = useRef();
+  useEffect(() => { api.get('/comfy').then((x) => { setC(x); setUrl(x.url || 'http://127.0.0.1:8188'); }).catch(() => {}); }, []);
+  if (!c) return null;
+  const done = (x) => { setC(x); reload(); };
+  const pick = (files) => run(async () => { for (const f of files) { let graph; try { graph = JSON.parse(await f.text()); } catch { throw new Error(`${f.name} is not a ComfyUI workflow`); } done(await api.post('/comfy/flows', { name: f.name, graph })); } toast('Workflow added. Pick it for a task under Defaults.', 'ok'); });
+  return (
+    <div className="card" style={{ marginTop: 16, padding: 16 }}>
+      <div className="row"><span className={'dotc' + (c.url ? ' on' : '')} /><b>ComfyUI</b><span className="small mute sp">Optional</span>
+        <input className="inp" style={{ width: 240 }} value={url} aria-label="ComfyUI address" disabled={!!c.url} onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !c.url && run(async () => done(await api.put('/comfy', { url })))} />
+        {c.url ? <button className="btn sm ghost" disabled={busy} onClick={() => run(async () => done(await api.put('/comfy', { url: '' })))}>Disconnect</button> : <button className="btn sm" disabled={busy || !url} onClick={() => run(async () => done(await api.put('/comfy', { url })))}>{busy ? <Spinner /> : 'Connect'}</button>}</div>
+      {(c.url || c.flows.length > 0) && <div style={{ marginTop: 12 }}>
+        {c.flows.map((f) => <div key={f.id} className="row" style={{ padding: '6px 0' }}>{f.kind === 'video' ? <Clapperboard size={16} /> : <Image size={16} />}<span className="sp ell">{f.name}</span>{f.takes.map((t) => <span key={t} className="chip" style={{ fontSize: 11, padding: '1px 8px' }}>{t}</span>)}<button className="btn sm ghost icon" title="Remove" aria-label={`Remove ${f.name}`} onClick={() => run(async () => done(await api.del(`/comfy/flows/${f.id}`)))}><Trash2 size={14} /></button></div>)}
+        <input ref={file} type="file" accept=".json,application/json" multiple hidden onChange={(e) => { const l = [...e.target.files]; e.target.value = ''; if (l.length) pick(l); }} />
+        <button className="btn sm" disabled={busy} title="In ComfyUI: Export (API). Name nodes Prompt, Layout, Depth, Start, Reference or Film to choose what goes where." onClick={() => file.current.click()}><Plus size={14} />Add workflow</button></div>}
+    </div>);
 }
 
 // What asks for the PIN. Turning one off needs the PIN too.

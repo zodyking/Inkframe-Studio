@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, LayoutGrid, Wand2, Shuffle, BookOpenText } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, LayoutGrid, Wand2, Shuffle, BookOpenText, Box, ArrowLeft, Undo2, Redo2 } from 'lucide-react';
 import { MAX_PANELS, PAGE, layPages, layoutOf, layoutsFor, orderOf, panelsOf, pathOf, pickLayout, spreads } from '@shared/pages.js';
 import { WRITING } from '@shared/workflow.js';
 import { useStudio } from '../lib/store.jsx';
@@ -15,6 +15,8 @@ import { ToStory, PlanButton, unitMeta, useNewUnit } from './Story.jsx';
 import { useStage, ProductionStage, DeliveryStage, StaleBanner } from './Pipeline.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { DraftSlot } from '../ui/Draft.jsx';
+import { typing, useHistory } from '../lib/cut.js';
+import Scene, { saveScene } from './Scene.jsx';
 
 export const STATUSES = ['Idea', 'Script', 'Thumbnails', 'Pencils', 'Inks', 'Done'];
 const uid = () => Math.random().toString(36).slice(2, 12);
@@ -68,7 +70,7 @@ function Storyboard({ id, state }) {
   const [size, setSize] = useState(0); // panel count shown in the layout menu, 0 for the page's own
   const { ask } = useJobs();
   const setAiOpen = (x) => ask({ kind: 'draft', args: { id, kind: 'pages', ...x } });
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState(false), [staging, setStaging] = useState(false);
   const lay = useMenu();
   // A draft applied from anywhere can leave fewer pages than the one open here.
   const count = e?.data.pages?.length || 0;
@@ -95,6 +97,7 @@ function Storyboard({ id, state }) {
   const setFrame = (f) => setPages((ps) => ps.map((p, i) => (i === pi ? { ...p, panels: p.panels.map((x, j) => (j === fi ? f : x)) } : p)));
   const move = (d) => setPages((ps) => { const n = [...ps]; const j = pi + d; if (j < 0 || j >= n.length) return ps; [n[pi], n[j]] = [n[j], n[pi]]; setPi(j); return n; });
 
+  if (staging && page) return <ChapterScene e={e} pick={frame?.id} setPages={setPages} onPick={(x) => { const i = pages.findIndex((p) => p.panels.some((y) => y.id === x)); if (i >= 0) { setPi(i); setFi(pages[i].panels.findIndex((y) => y.id === x)); } }} close={() => setStaging(false)} />;
   return (
     <div className="split">
       <div className="side">
@@ -117,7 +120,7 @@ function Storyboard({ id, state }) {
             <button className="btn sm icon" onClick={() => move(-1)} title="Move page up"><ArrowUp size={14} /></button>
             <button className="btn sm icon" onClick={() => move(1)} title="Move page down"><ArrowDown size={14} /></button>
             <button className="btn sm icon ghost danger" title="Delete page" onClick={() => discard(page, `page ${pi + 1}`, () => { setPages((ps) => ps.filter((x) => x.id !== page.id)); setPi(Math.max(0, pi - 1)); })}><Trash2 size={14} /></button></>}
-          <span className="sp" />{page && <button className="btn sm pri" onClick={() => nav('manga', id, 'read')}><BookOpenText size={14} />Read</button>}
+          <span className="sp" />{page && <button className="btn sm" onClick={() => setStaging(true)}><Box size={14} />Scene</button>}{page && <button className="btn sm pri" onClick={() => nav('manga', id, 'read')}><BookOpenText size={14} />Read</button>}
         </div>
         {lay.anchor && page && <Menu anchor={lay.anchor} onClose={lay.close} width={392}>
           <div className="lay-tabs" role="group" aria-label="Panels">{Array.from({ length: MAX_PANELS }, (_, i) => i + 1).map((n) => <button key={n} className={(size || here.n) === n ? 'on' : ''} aria-label={`${n} panel${n > 1 ? 's' : ''}`} onClick={() => setSize(n)}>{n}</button>)}</div>
@@ -141,6 +144,18 @@ function Storyboard({ id, state }) {
       {confirm && <Confirm title={`Delete ${e.name}?`} body="Its pages and pictures go too. This can't be undone." onOk={async () => { if (await remove(id, 'sure')) nav('manga'); }} onClose={() => setConfirm(false)} />}
     </div>
   );
+}
+
+// The chapter's scenes as code, with undo of its own.
+function ChapterScene({ e, pick, onPick, setPages, close }) {
+  const { update } = useStudio(), hist = useHistory(e, update), [canUndo, canRedo] = hist.can(), h = useRef(); h.current = hist;
+  useEffect(() => { const k = (ev) => { const key = ev.key.toLowerCase(); if (typing(document.activeElement) || !(ev.ctrlKey || ev.metaKey) || !['z', 'y'].includes(key)) return; ev.preventDefault(); (key === 'y' || ev.shiftKey ? h.current.redo : h.current.undo)(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
+  return (
+    <div className="sx-chapter">
+      <div className="row sx-back"><button className="btn sm ghost" onClick={close}><ArrowLeft size={15} />Pages</button><span className="sp" />
+        <button className="btn sm ghost icon" onClick={hist.undo} disabled={!canUndo} title="Undo (Ctrl Z)" aria-label="Undo"><Undo2 size={15} /></button><button className="btn sm ghost icon" onClick={hist.redo} disabled={!canRedo} title="Redo (Ctrl Shift Z)" aria-label="Redo"><Redo2 size={15} /></button></div>
+      <Scene e={e} pick={pick} onPick={onPick} hist={hist} setFrame={(id, patch) => setPages((ps) => ps.map((p) => ({ ...p, panels: p.panels.map((x) => (x.id === id ? { ...x, ...patch } : x)) })))} save={(key, b) => { hist.brk(); update(e.id, (c) => ({ ...c, data: saveScene(c, key, b) })); }} />
+    </div>);
 }
 
 // B5 pages, or open spreads side by side the way the book reads.
