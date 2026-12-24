@@ -1,7 +1,8 @@
 // Character stats: which ones the series has, the Stats tab in the editor, and the chart in the wiki. Rules in shared/stats.js.
 import { useMemo, useRef, useState } from 'react';
-import { Check, GripVertical, Plus, Settings2, Sparkles, Swords, Trash2, X } from 'lucide-react';
+import { Check, GripVertical, Plus, Settings2, Sparkles, Swords, Trash2, X, Zap } from 'lucide-react';
 import { PRESETS, SCALES, growthOf, kept, rated, scaleOf, shown, statList, statsAt, statsFor, stepOf, unrated } from '@shared/stats.js';
+import { awake, statsWith } from '@shared/gifts.js';
 import { useConnected, useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { useJobs } from '../lib/jobs.jsx';
@@ -18,13 +19,15 @@ const blank = () => ({ key: uid(), name: '', meaning: '', scope: 'series', targe
 // ---------- Editor ----------
 export function StatsTab({ e }) {
   const { ents, byType, series, setField, saveAll } = useStudio(), jobs = useJobs(), ai = useConnected('text');
-  const [setup, setSetup] = useState(null), [at, setAt] = useState(''), [foe, setFoe] = useState(''), vs = useMenu(), [, run] = useAsync();
+  const [setup, setSetup] = useState(null), [at, setAt] = useState(''), [foe, setFoe] = useState(''), [using, setUsing] = useState(''), vs = useMenu(), [, run] = useAsync();
   const scale = scaleOf(series), stats = statsFor(e, ents), growth = growthOf(e, ents);
   const step = growth.findIndex((x) => x.id === at), here = growth[step];
   // The numbers after so many steps of growth; 0 is the start of the story.
   const after = (n) => Object.assign({}, e.data.stats, ...growth.slice(0, n).map((x) => x.stats));
   const now = after(step + 1), was = here && after(step), other = ents[foe] && ents[foe].id !== e.id ? ents[foe] : null;
   const theirs = other && Object.fromEntries(statsAt(other, ents).map((x) => [x.p.id, x.value]));
+  // With a special ability in use, on top of the numbers shown.
+  const gifts = awake(e, ents), gift = !other && gifts.find((x) => x.p.id === using), lifted = gift && Object.fromEntries(statsWith({ ...e, data: { ...e.data, stats: now, growth: [] } }, ents, undefined, gift).map((x) => [x.p.id, x.value]));
   const saveGrowth = (id, patch) => setField(e.id, 'growth', e.data.growth.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   const set = (id, v) => (here ? saveGrowth(here.id, { stats: { ...here.stats, [id]: v } }) : setField(e.id, 'stats', { ...e.data.stats, [id]: v }));
   const add = () => { const id = uid(); setField(e.id, 'growth', [...(e.data.growth || []), { id, unlock: {}, stats: {}, detail: '' }]); setAt(id); };
@@ -48,14 +51,15 @@ export function StatsTab({ e }) {
         <button className="btn ghost sm icon" title="Remove" aria-label="Remove growth" onClick={() => { setField(e.id, 'growth', e.data.growth.filter((x) => x.id !== here.id)); setAt(''); }}><Trash2 size={14} /></button></div>}
       {!stats.length ? <p className="dim">None of this series' stats apply to {e.name}.</p> : <div className="stat-main">
         <div className="stat-chart">
-          <Radar axes={stats.map((p) => ({ id: p.id, name: p.name, hint: p.data.meaning, value: now[p.id] }))} was={was && stats.map((p) => was[p.id])} other={theirs && stats.map((p) => theirs[p.id])} scale={scale} onChange={set} />
+          <Radar axes={stats.map((p) => ({ id: p.id, name: p.name, hint: p.data.meaning, value: now[p.id] }))} was={was && stats.map((p) => was[p.id])} other={(theirs || lifted) && stats.map((p) => (theirs || lifted)[p.id])} scale={scale} onChange={set} />
           <div className="stat-key">
-            {(other || here) && <span><i className="a" />{e.name}</span>}{here && <span><i className="was" />Before</span>}
+            {(other || here || gift) && <span><i className="a" />{e.name}</span>}{here && <span><i className="was" />Before</span>}
+            {!other && gifts.map((x) => <button key={x.p.id} className="stat-vs" aria-pressed={gift === x} onClick={() => setUsing(gift === x ? '' : x.p.id)}>{gift === x ? <i className="b" /> : <Zap size={14} />}{x.p.name}</button>)}
             {other ? <span><i className="b" />{other.name}<button aria-label="Stop comparing" onClick={() => setFoe('')}><X size={13} /></button></span> : <button className="stat-vs" onClick={vs.open}><Swords size={14} />Compare</button>}
           </div>
           {vs.anchor && <Picker anchor={vs.anchor} onClose={vs.close} placeholder="Search characters…" items={(byType.character || []).filter((c) => c.id !== e.id && rated(statsAt(c, ents)).length).map((c) => ({ id: c.id, label: c.name, hint: c.data.role }))} onPick={(x) => { setFoe(x.id); vs.close(); }} />}
         </div>
-        <ul className="stat-list">{stats.map((p) => <Row key={p.id} p={p} value={now[p.id]} was={was?.[p.id]} other={theirs?.[p.id]} scale={scale} onChange={(v) => set(p.id, v)} />)}</ul>
+        <ul className="stat-list">{stats.map((p) => <Row key={p.id} p={p} value={now[p.id]} was={was?.[p.id]} other={(theirs || lifted)?.[p.id]} scale={scale} onChange={(v) => set(p.id, v)} />)}</ul>
       </div>}
       {setup && <StatSetup from={setup} onClose={() => setSetup(null)} />}
     </div>
@@ -148,7 +152,9 @@ function useStatPage() {
 // Only what is known, at the point of the story being read.
 export function StatChart({ e, point, width = 300 }) {
   const { ents, series } = useStudio(), open = useStatPage(), list = rated(statsAt(e, ents, point));
-  return list.length > 0 && <Radar values width={width} font={12.5} scale={scaleOf(series)} axes={list.map(({ p, value }) => ({ id: p.id, name: p.name, hint: p.data.meaning, value, open: () => open(p) }))} />;
+  // The first ability that changes any of them is drawn over the usual shape.
+  const lift = awake(e, ents, point).map((x) => ({ x, now: statsWith(e, ents, point, x) })).find(({ now }) => list.some((s) => now.find((y) => y.p.id === s.p.id).value !== s.value));
+  return list.length > 0 && <><Radar values other={lift && list.map((s) => lift.now.find((y) => y.p.id === s.p.id).value)} width={width} font={12.5} scale={scaleOf(series)} axes={list.map(({ p, value }) => ({ id: p.id, name: p.name, hint: p.data.meaning, value, open: () => open(p) }))} />{lift && <div className="stat-key"><span><i className="b" />With {lift.x.p.name}</span></div>}</>;
 }
 export const hasStats = (e, ents, point) => rated(statsAt(e, ents, point)).length > 0;
 

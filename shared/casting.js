@@ -5,6 +5,7 @@ import { relationText } from './relations.js';
 import { autoLines } from './bonds.js';
 import { ranksOf } from './uniforms.js';
 import { FILLER_RULE } from './filler.js';
+import { giftDue, giftGuide, giftLines } from './gifts.js';
 import { growthOf, statGuide, statText, statsAt } from './stats.js';
 import { EVENTS, groupsAt, isGone, lifeOf, lifeText, statusAt } from './life.js';
 
@@ -75,6 +76,7 @@ function profile(c, g, { all, track, at, trail, arcs }) {
     follows.length && `Also: ${follows.join('; ')}`,
     statText(c, g, point) && `Stats: ${statText(c, g, point)}`,
     arr(d.abilities).length && `Can: ${d.abilities.slice(0, 4).map((a) => a.name + from(a.unlock, track)).filter(Boolean).join(', ')}`,
+    ...giftLines(c, g, point).map((x) => `Special ability: ${x}`),
     was.length && `Life so far: ${was.map((x) => lifeText(x, g, track)).join(' | ')}`,
     next.length && `Set by the author, show it there and never before: ${next.map((x) => lifeText(x, g, track)).join(' | ')}`,
     inArcs.length && `Belongs to: ${inArcs.join(', ')}`,
@@ -92,6 +94,7 @@ export function castBook(all, g, { series, track = 'manga', at = Infinity, max =
     cast.length && `CAST (from their own records):\n${cast.slice(0, max).map((c) => profile(c, g, { all, track, at, trail: seen[c.id], arcs })).join('\n\n')}`,
     cast.length > max && `MORE CAST:\n${cast.slice(max, max + 40).map(line).join('\n')}`,
     statGuide(cast.slice(0, max), g, point),
+    giftGuide(cast.slice(0, max), g, point),
     filler.length && `FILLER WITH A NAME (small parts only):\n${filler.slice(0, 30).map((c) => `${c.name}: ${[c.data.occupation, ...arr(c.data.affiliation).map((x) => g[x]?.name)].filter(Boolean).join(', ') || clip(c.data.summary, 60)}${arr(c.data.arcs)[0]?.detail ? `. ${clip(c.data.arcs[0].detail, 140)}` : ''}${entrance(c, track) > at ? ` Enters in ${unitWord(track)} ${entrance(c, track)}.` : seen[c.id]?.times ? ` Last in ${unitWord(track)} ${seen[c.id].last}.` : ''}`).join('\n')}`,
   ].filter(Boolean).join('\n\n');
 }
@@ -108,6 +111,7 @@ export function standing(all, g, ids, point) {
   const said = ({ c, life, status }) => { const since = life.findLast((x) => x.status && x.at < point.at); return `${c.name}: ${status.toLowerCase()}${since ? ` since ${w} ${since.at}` : ''}`; };
   const off = lives.filter((x) => isGone(x.status)).map(said), away = lives.filter((x) => ['Missing', 'Presumed dead', 'Captured'].includes(x.status)).map(said);
   const due = lives.flatMap(({ c, life }) => life.filter((x) => x.at === point.at).map((x) => `${c.name}: ${lifeText(x, g)}`));
+  for (const c of people) due.push(...giftDue(c, g, point).map((x) => `${c.name}: ${x}`));
   for (const c of people) for (const x of growthOf(c, g, point.track)) if (x.at === point.at) {
     const was = new Map(statsAt(c, g, { ...point, at: point.at - 1 }).map((s) => [s.p.id, s.value])), now = statsAt(c, g, point).filter((s) => s.value != null && s.value !== was.get(s.p.id));
     if (now.length) due.push(`${c.name}: ${now.map((s) => `${s.p.name} ${was.get(s.p.id) == null ? '' : `${was.get(s.p.id)} `}to ${s.value}`).join(', ')}${x.detail ? ` (${x.detail})` : ''}`);

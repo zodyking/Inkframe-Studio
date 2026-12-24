@@ -4,16 +4,17 @@
 import { soundOf } from './onoma.js';
 import { TYPES, fieldsOf, isEmpty, revealed } from './schema.js';
 import { colorFacts, isMono } from './palette.js';
-import { paramFacts, paramText } from './params.js';
+import { paramText } from './params.js';
 import { relationText } from './relations.js';
 import { autoLines, bondLines } from './bonds.js';
-import { wearing, uniformText, givenTo, ranksOf, rankName, dressed } from './uniforms.js';
+import { wearing, uniformText, givenTo, groupsOf, ranksOf, rankName, dressed } from './uniforms.js';
 import { traitFacts } from './kin.js';
 import { placeArt } from './world.js';
 import { extraLines, extraLabel } from './filler.js';
 import { styleWords } from './style.js';
 import { lifeText, statusAt, storyOf } from './life.js';
 import { growthOf, statGuide, statText } from './stats.js';
+import { awake, giftGuide, giftLines, giftLook, groupGifts, lit, paramsWith } from './gifts.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -41,6 +42,8 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
     }
     if (who && f.k === 'stats') { const s = want(f) && statText(e, g, point); if (s) out.push(['Stats', s]); continue; }
     if (who && f.k === 'growth') { if (focus === 'all') for (const x of growthOf(e, g)) out.push(['Stats grow', [[x.unlock?.manga && `chapter ${x.unlock.manga}`, x.unlock?.anime && `episode ${x.unlock.anime}`].filter(Boolean).join(', '), x.detail].filter(Boolean).join(': ')]); continue; }
+    if (who && f.k === 'gifts') { if (want(f)) for (const x of giftLines(e, g, point)) out.push(['Special ability', x]); continue; }
+    if (f.t === 'stats') { if (want(f)) { const v = Object.entries(d[f.k] || {}).filter(([k, n]) => g?.[k] && n).map(([k, n]) => `${g[k].name} +${n}`).join(', '); if (v) out.push([f.label, v]); } continue; }
     if (!want(f) || isEmpty(d[f.k]) || f.t === 'images' || f.k === 'unlock') continue;
     if (f.t === 'list') {
       let items = (d[f.k] || []).filter((x) => revealed(x.unlock, point));
@@ -65,11 +68,13 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
   }
   if (g && e.type === 'character') {
     if (focus === 'all' || focus === 'visual') out.push(...traitFacts(e, g, { mono }));
+    if (focus === 'visual' && abilities?.length) { const now = awake(e, g, point); for (const x of awake(e, g)) if (abilities.includes(x.p.name)) { const look = giftLook(now.find((y) => y.p === x.p) || x, mono); if (look) out.push([`${x.p.name} in use`, look]); } }
     if (focus === 'visual') { const w = wearing(e, g, { outfit, point }); if (w?.kind === 'uniform') out.push(['Uniform', uniformText(w.u, e, g, { mono })]); }
     if (focus === 'all') for (const x of autoLines(e, g, point)) out.push(['Automatic relationship', x]);
     if (focus === 'all') for (const u of givenTo(e, g, point)) out.push(['Uniform', uniformText(u, e, g)]);
+    const ran = new Set(groupsOf(e, g).flatMap((x) => groupGifts(x.e, g)).concat(awake(e, g).map((x) => x.p)).map((p) => p.id));
     if (focus !== 'visual') for (const p of Object.values(g)) {
-      if (p?.type !== 'power' || !revealed(p.data?.unlock, point)) continue;
+      if (p?.type !== 'power' || ran.has(p.id) || !revealed(p.data?.unlock, point)) continue;
       const from = (p.data.factions || []).filter((id) => (d.affiliation || []).includes(id)).map((id) => g[id]?.name).filter(Boolean), uses = (p.data.users || []).includes(e.id);
       if (uses) out.push(['Power', [p.name, p.data.summary].filter(Boolean).join(': ')]);
       else if (from.length) out.push(['Known in their group', `${p.name} (${from.join(', ')})`]);
@@ -77,7 +82,7 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
     if (focus === 'all' || focus === 'story') for (const r of ranksOf(e, g)) if (r.group) out.push(['Rank', `${r.name} of ${r.group.name}`]);
   }
   if (g && (focus === 'all' || focus === 'story' || focus === 'visual')) {
-    for (const { p, value } of paramFacts(e, g)) if (focus !== 'visual' || p.data.visual) out.push([p.name, paramText(value)]);
+    for (const { p, value } of paramsWith(e, g, point)) if (focus !== 'visual' || p.data.visual) out.push([p.name, paramText(value)]);
   }
   return out;
 }
@@ -117,7 +122,7 @@ export function sceneContext(g, { series, cast = [], loc, focus = 'story', point
   if (focus !== 'visual') {
     const rel = bondLines([...present], g, point);
     if (rel.length) parts.push(`## Relationships\n${rel.join('\n')}`);
-    if (focus === 'story' && series) parts.push(statGuide(cast.map((c) => g[c.id]).filter(Boolean), g, point));
+    if (focus === 'story' && series) parts.push(statGuide(cast.map((c) => g[c.id]).filter(Boolean), g, point), giftGuide(cast.map((c) => g[c.id]).filter(Boolean), g, point));
   }
   if (loc && g[loc]) {
     const [here, ...up] = locationChain(loc, g);
@@ -213,7 +218,7 @@ export function framePrompt(g, { series, frame, medium = 'manga', point, color, 
     [frame.shot && (/shot|view|pov|insert|over/i.test(frame.shot) ? frame.shot : frame.shot + ' shot'), frame.angle].filter(Boolean).join(', '),
     frame.action,
     ...staging,
-    ...castVisual(g, dressed(g, frame, point), point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
+    ...castVisual(g, lit(g, dressed(g, frame, point), frame.action, point), point, { mono: medium === 'manga' && !color && isMono(style[0]) }),
     ...extraLines(frame, point?.at),
     loc ? `Setting: ${loc.name}${locFacts.length ? ', ' + locFacts.join(', ') : ''}${frame.time ? ', ' + frame.time : ''}` : frame.time,
     frame.mood ? `Mood: ${frame.mood}` : '',

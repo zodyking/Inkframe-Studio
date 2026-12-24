@@ -19,7 +19,7 @@ const clip = (s, n) => { const t = plain(String(s ?? '')).replace(/\s+/g, ' ').t
 const graphOf = (all) => Object.fromEntries(all.map((e) => [e.id, e]));
 
 // ---------- Records ----------
-const DULL = new Set(['pronunciation', 'aliases', 'birthday', 'catchphrases', 'concept', 'motto', 'likes', 'dislikes', 'wearStyle', 'visualStyle', 'entrance', 'stats', 'growth']);
+const DULL = new Set(['pronunciation', 'aliases', 'birthday', 'catchphrases', 'concept', 'motto', 'likes', 'dislikes', 'wearStyle', 'visualStyle', 'entrance', 'stats', 'growth', 'gifts', 'boosts']);
 const read = (type) => fieldsOf(type).filter((f) => !DULL.has(f.k) && !['colors', 'images', 'unlock'].includes(f.t) && !(f.voice && !f.story && !f.visual));
 const contents = (e) => read(e.type).filter((f) => !isEmpty(e.data[f.k]));
 export const recordSig = (e) => sig([e.name, contents(e).map((f) => [f.k, e.data[f.k]])]);

@@ -30,6 +30,7 @@ import { bible, hasStory, arcsOf, arcText, gist, titled, inOrder } from '../../s
 import { EVENTS } from '../../shared/life.js';
 import { cleanStats, findStat, statList, statsAt, statsFor, rated } from '../../shared/stats.js';
 import { rateCast } from './stats.mjs';
+import { GIFT_RULE, boostIds } from '../../shared/gifts.js';
 import { writeStory, planUnits, writeSummary } from './story.mjs';
 import { CUE_RULE, cued, plain } from '../../shared/living.js';
 import { layPages, orderOf } from '../../shared/pages.js';
@@ -46,8 +47,9 @@ const schemaDigest = () => Object.entries(TYPES).map(([t, d]) => `${t}: ` + fiel
   + `\nparam (Smart Parameter, a story-specific character field like "Chakra nature"): name, kind(${PARAM_KINDS.map((k) => k[0]).join('|')}), options[], scope(series = all characters | faction = members of affiliation target | character = only character target), target(id), group (infobox heading), visual(bool, used in art prompts), rank(bool, its options are ranks uniforms can be assigned to; one named "Rank" counts by itself). Character values are set with set_param.`
   + `\nnote (a file on the Story page, for the author's own writing): name, text (markdown), folder(bool, makes it a folder), parent (where it sits: a folder note's id, a chapter or episode id, or series|manga|anime|notes). Scripts and summaries are not notes: they live on their chapter or episode.`
   + `\nuniform (clothing shared by many characters): assigned by factions[], places[] (a character's origin or anything around it), ranks[] (rank names) and wearers[]; everyone who matches may wear it, but nobody does until the user says so (dress_characters). Never copy it into a character's outfits. occasion says what it is for. A faction's ranks[] is its internal ladder, highest first; faction parent is the group it belongs to, whose uniforms and traits its members share. A faction's or location's sharedTraits[{name(Hair, Eyes, Skin, Marks or any feature), colors[allowed ones], detail}] are fixed for every member: write members' looks to match.`
+  + `\nspecial abilities (an ability that runs in a clan, nation or other group and awakens in some members, like eyes that change): one power record, listed in the gifts[] of the faction or location. On the power: gained says what awakens it, stages[] are its levels weakest first, boosts {"stat name": points} is what it adds to stats while in use (a stage's own boosts replace that number for the stats it names), params {"parameter name": value} are parameter values that come with it. Members are not awakened by default. A character's gifts[{power, stage, unlock{manga: chapter number, anime: episode number}, detail(what awakened it)}] says when they awakened it and reached each stage; no unlock means before the story starts. Put the power's id in a character's traitsOff if they can never have it. Never copy it into abilities[].`
   + `\ncharacter stats and growth: values by stat id, 0 to 100. Change them only with set_stats; choose which stats exist with define_stats.`
-  + `\ncharacter extras: dress ('own' own clothes | uniform id worn by default) and uniforms[] (uniform ids they have), both set with dress_characters; entrance {manga: chapter number, anime: episode number} (where they are first introduced; writers keep them out before it); status is how they START the story; life[{event(${EVENTS.join('|')}), unlock{manga: chapter number, anime: episode number}, who(character id: by or with), place, group, detail}] is everything that happens to them later. To kill somebody off, append a Dies event with its chapter or episode, never change status. Writers read who is alive from it; traitsOff[] (ids of shared traits this member is an exception to); wearStyle (how they personally wear a uniform). In cast, outfit is an outfit's name or a uniform's id.`
+  + `\ncharacter extras: dress ('own' own clothes | uniform id worn by default) and uniforms[] (uniform ids they have), both set with dress_characters; entrance {manga: chapter number, anime: episode number} (where they are first introduced; writers keep them out before it); status is how they START the story; life[{event(${EVENTS.join('|')}), unlock{manga: chapter number, anime: episode number}, who(character id: by or with), place, group, detail}] is everything that happens to them later. To kill somebody off, append a Dies event with its chapter or episode, never change status. Writers read who is alive from it; traitsOff[] (ids of shared traits and special abilities this member is an exception to); wearStyle (how they personally wear a uniform). In cast, outfit is an outfit's name or a uniform's id.`
   + `\nseries bible (update_series): story (the story script of the whole series), arcs[{id, name, summary, cast[character ids who matter in it]}], logline, genre[], tone, audience, artStyle, mangaStyle, animeStyle, coloring, negative, mangaInk (color or bw: how manga pages are drawn; leave unset and the style words decide, color by default), reading (which way manga pages read: rtl Japanese, ltr American, scroll webtoon)`;
 
 const TOOLS = [
@@ -91,7 +93,9 @@ function resolveRef(sid, refType, v) {
   return Entities.findByName(sid, refType, v) || v;
 }
 
+const inSeries = (sid) => Object.fromEntries(Entities.byType(sid, 'param').map((x) => [x.id, x]));
 function normalize(sid, type, k, v) {
+  if (type === 'power' && k === 'params' && v && typeof v === 'object') { const g = inSeries(sid); return Object.fromEntries(Object.entries(v).map(([n, x]) => [findParam(g, n)?.id, x]).filter(([id]) => id)); }
   const f = fieldOf(type, k);
   if (!f) return v;
   const norm = (fd, val) => {
@@ -100,6 +104,7 @@ function normalize(sid, type, k, v) {
     if (fd.t === 'ref') return resolveRef(sid, fd.ref, val);
     if (fd.t === 'refs') return (Array.isArray(val) ? val : [val]).map((x) => resolveRef(sid, fd.ref, x));
     if (fd.t === 'num') return Number(val);
+    if (fd.t === 'stats' && fd.k === 'boosts') { const g = inSeries(sid); return boostIds(val, (n) => findStat(g, n)); }
     if (fd.t === 'list') return (Array.isArray(val) ? val : [val]).map((it) => {
       const o = { id: it.id || uid() };
       for (const s of fd.of) if (it[s.k] !== undefined) o[s.k] = norm(s, it[s.k]);
@@ -194,6 +199,7 @@ Rules:
 - To write or fill a record's profile/wiki, use write_sections. Records with art: appearance, outfits and transformations that are drawn are canon; change them with update only when the user explicitly asks.
 - Clothes a group shares are a uniform record assigned to that faction, place or rank, not outfits typed on each character. Check for an existing uniform before describing what someone wears. Never dress a character in one unless the user chose it.
 - ${PRODUCER_RULE}
+- ${GIFT_RULE}
 - ${POWER_RULE} A new character gets no abilities and no transformation unless the user asks for them, and one outfit if there is no uniform.
 - Prefer one update with many fields over many small calls. Fill lists with complete items.
 - The story goes from the top down: story script and arcs, then a summary for each chapter and episode, then scripts. Write a missing summary before its script, and keep both true to the story script.

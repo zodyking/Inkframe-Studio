@@ -8,10 +8,12 @@ import { gearOf, picOf, sorted } from './Gear.jsx';
 import { lookRows, LookColor, portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
 import { Wielders } from './Gear.jsx';
 import { UniformsWiki, Wearers } from './Uniforms.jsx';
+import { awake } from '@shared/gifts.js';
+import { GiftHolders, WikiGifts } from './Gifts.jsx';
 import { StatChart, hasStats } from './Stats.jsx';
 import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
-const SHORT = ['text', 'select', 'ref', 'refs', 'num'];
+const SHORT = ['text', 'select', 'ref', 'refs', 'num', 'stats'];
 
 export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app, dates = [], auto, point }) {
   const { series, ents } = useStudio();
@@ -22,7 +24,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
   const palette = (d.palette || []).filter((c) => c?.hex);
   const H = ({ children }) => <h2 className="ps-h">{children}</h2>;
   const blocks = T.sections.flatMap((s) => [
-    <PSection key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} ents={ents} after={s.id === 'bonds' && auto} />,
+    <PSection key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} ents={ents} after={(s.id === 'bonds' && auto) || (isChar && s.id === 'abilities' && awake(e, ents, point).length > 0 && <div className="ps-extra"><WikiGifts e={e} point={point} /></div>)} />,
     isChar && s.id === 'look' && <PModelSheet key="ms" views={views} sheet={sheet} H={H} />,
     isChar && s.id === 'gear' && <PGear key="gear" e={e} ents={ents} H={H} />,
   ]);
@@ -79,6 +81,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
         {e.type === 'uniform' && <div className="ps-extra"><Wearers e={e} wiki /></div>}
         {e.type === 'faction' && <div className="ps-extra"><Members id={e.id} /></div>}
         {e.type === 'item' && <div className="ps-extra"><Wielders id={e.id} /></div>}
+        {e.type === 'power' && <div className="ps-extra"><GiftHolders p={e} /></div>}
         {e.type === 'lore' && d.param && <div className="ps-extra"><Holders e={e} /></div>}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="ps-sec">
           <H>Appearances</H>
@@ -122,7 +125,7 @@ function Cards({ f, items, ents }) {
   const titleKey = ['name', 'rule', 'target'].find((k) => f.of.some((s) => s.k === k));
   const chips = f.of.filter((s) => (s.t === 'select' && s.k !== 'is') || s.k === 'rank');
   const img = f.of.find((s) => s.t === 'images'), colors = f.of.find((s) => s.t === 'colors');
-  const body = f.of.filter((s) => s.k !== titleKey && !['is', 'they'].includes(s.k) && !chips.includes(s) && !['images', 'unlock', 'colors'].includes(s.t));
+  const body = f.of.filter((s) => s.k !== titleKey && !['is', 'they'].includes(s.k) && !chips.includes(s) && !['images', 'unlock', 'colors', 'stats'].includes(s.t));
   const pics = img && items.some((it) => (it[img.k] || []).some((x) => x?.asset));
   const who = titleKey === 'target';
   return (

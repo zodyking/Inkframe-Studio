@@ -6,6 +6,7 @@ import { arcText, bible } from '../../shared/story.js';
 import { castOrder } from '../../shared/casting.js';
 import { ranksOf } from '../../shared/uniforms.js';
 import { cleanStats, findStat, statList, statText, statsFor, unrated } from '../../shared/stats.js';
+import { giftLines } from '../../shared/gifts.js';
 import { plain } from '../../shared/rich.js';
 
 export const SCALE = '10 is an untrained civilian, 30 a trainee, 50 a solid professional, 70 an elite, 85 the best of a nation, 95 and up a living legend.';
@@ -47,7 +48,7 @@ export async function setUpStats(sid, { signal } = {}) {
 function brief(c, g) {
   const d = c.data, ranks = ranksOf(c, g).map((r) => r.name);
   return `${c.name}: ${[[d.role, d.age && `age ${d.age}`, d.species, d.occupation, ...ranks, ...arr(d.affiliation).map((x) => g[x]?.name)].filter(Boolean).join(', '), clip(d.summary || d.concept, 260), arr(d.traits).length && `Is ${d.traits.join(', ')}`,
-    arr(d.abilities).length && `Can: ${d.abilities.slice(0, 8).map((a) => `${a.name}${a.rank ? ` [${a.rank}]` : ''}${a.description ? `, ${clip(a.description, 80)}` : ''}`).join('; ')}`, d.backstory && `Past: ${clip(d.backstory, 260)}`].filter(Boolean).join('. ')}`;
+    arr(d.abilities).length && `Can: ${d.abilities.slice(0, 8).map((a) => `${a.name}${a.rank ? ` [${a.rank}]` : ''}${a.description ? `, ${clip(a.description, 80)}` : ''}`).join('; ')}`, ...giftLines(c, g, { track: 'manga', at: 0 }).map((x) => `Special ability, ${clip(x, 200)}`), d.backstory && `Past: ${clip(d.backstory, 260)}`].filter(Boolean).join('. ')}`;
 }
 
 // { character id: { stat id: 0-100 } } for these characters, at the start of the story.
@@ -61,7 +62,7 @@ export async function rate(sid, ids, { instruction = '', redo, signal } = {}) {
     const known = castOrder(all.filter((c) => c.type === 'character' && (!asked.has(c.id) || out[c.id]))).map((c) => (out[c.id] ? { ...c, data: { ...c.data, stats: { ...c.data.stats, ...out[c.id] }, growth: [] } } : { ...c, data: { ...c.data, growth: [] } })).map((c) => ({ c, t: statText(c, g) })).filter((x) => x.t).slice(0, KNOWN);
     const used = statList(g).filter((p) => part.some((c) => statsFor(c, g).includes(p)));
     const r = await chat({ task: 'records', json: true, signal, maxTokens: 1000 + part.length * 160,
-      system: `You rate the characters of an anime and manga series for its data book. ${bible(series)}\nSTATS:\n${used.map((p) => `${p.name}${p.data.meaning ? `: ${p.data.meaning}` : ''}`).join('\n')}\nGive every stat listed for a character a whole number from 0 to 100, as they are at the START of the story. ${SCALE} Judge from what is written: role, age, training, rank, abilities, past. Being the protagonist earns nothing. Give everybody a shape of their own with real weak points, never flat numbers, and keep them right against each other${known.length ? ' and against ALREADY RATED' : ''}. Reply with JSON only.\nShape: {"characters":[{"name":"","stats":{"stat name":50}}]}`,
+      system: `You rate the characters of an anime and manga series for its data book. ${bible(series)}\nSTATS:\n${used.map((p) => `${p.name}${p.data.meaning ? `: ${p.data.meaning}` : ''}`).join('\n')}\nGive every stat listed for a character a whole number from 0 to 100, as they are at the START of the story. ${SCALE} Judge from what is written: role, age, training, rank, abilities, past. Rate them without a special ability in use: what it adds is counted apart. Being the protagonist earns nothing. Give everybody a shape of their own with real weak points, never flat numbers, and keep them right against each other${known.length ? ' and against ALREADY RATED' : ''}. Reply with JSON only.\nShape: {"characters":[{"name":"","stats":{"stat name":50}}]}`,
       messages: [{ role: 'user', content: [instruction && `Direction: ${instruction}`, known.length && `ALREADY RATED:\n${known.map((x) => `${x.c.name}: ${x.t}`).join('\n')}`,
         `RATE:\n${part.map((c) => { const now = !redo && statText({ ...c, data: { ...c.data, growth: [] } }, g); return `${brief(c, g)}\n  Stats: ${statsFor(c, g).map((p) => p.name).join(', ')}${now ? `\n  Fixed by the author, rate the others around them: ${now}` : ''}`; }).join('\n')}`].filter(Boolean).join('\n\n') }] });
     const got = arr(read(r).characters); model = r.model;

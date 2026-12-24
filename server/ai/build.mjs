@@ -142,7 +142,7 @@ export async function build(sid, _, { signal, step }) {
       const add = (t, x, data) => { const k = `${t}:${low(x.name)}`; if (!got(ids[k])) ids[k] = byName(sid, t, x.name) || Entities.create(sid, t, x.name, normalizeData(t, { summary: x.summary, ...data }), 'ai').id; return ids[k]; };
       tx(() => {
         for (const x of plan.groups) { const home = byName(sid, 'location', x.nation), base = byName(sid, 'location', plan.nations.find((n) => low(n.name) === low(x.nation))?.places[0]?.name); add('faction', x, { kind: x.kind, status: 'Active', ...(home ? { territory: [home] } : {}), ...(base ? { base } : {}) }); }
-        for (const x of plan.powers) { const g = byName(sid, 'faction', x.group), id = add('power', x, { kind: x.kind, ...(g ? { factions: [g] } : {}) }); if (g) setData(g, (d) => ({ powers: [...new Set([...(d.powers || []), id])] })); }
+        for (const x of plan.powers) { const g = byName(sid, 'faction', x.group), id = add('power', x, { kind: x.kind, ...(g ? { factions: [g] } : {}) }); if (g) setData(g, (d) => ({ powers: [...new Set([...(d.powers || []), id])], ...(x.kind === 'Bloodline' ? { gifts: [...new Set([...(d.gifts || []), id])] } : {}) })); }
         for (const x of plan.creatures) add('creature', x, { kind: x.kind });
         for (const x of plan.items) add('item', x, { kind: x.kind });
         for (const x of plan.lore) add('lore', x, { category: x.category, world });
@@ -151,11 +151,11 @@ export async function build(sid, _, { signal, step }) {
       const list = Object.values(ids).map(got).filter(Boolean);
       const wants = (e) => pictures && (e.type === 'faction' ? !e.data.crest?.length : ['power', 'item', 'creature'].includes(e.type) && !e.data.images?.length);
       count(list.length * 2 + 1);
+      // What decides a fight here, read from the world and its powers. First, so a power can say which stats it changes.
+      await each(['Stats'], 1, (x) => x, () => setUpStats(sid, { signal }));
       // An object does something special only when the plan says so.
       const special = new Map(plan.items.map((x) => [low(x.name), x.special]));
       await each(list, 3, (e) => e.name, (e) => { const s = special.get(low(e.name)); return e.type !== 'item' || s ? fill(e.id, s ? `What it does: ${s}.` : '') : fill(e.id, 'It is an ordinary object without powers.', ['abilities']); });
-      // What decides a fight here, read from the world and powers just written.
-      await each(['Stats'], 1, (x) => x, () => setUpStats(sid, { signal }));
       await each(list, 3, (e) => e.name, async (e) => { const now = got(e.id); if (now && wants(now)) await (now.type === 'faction' ? drawEmblem(sid, { id: e.id }, signal) : generateFor(sid, { id: e.id }, signal)); });
     },
 
