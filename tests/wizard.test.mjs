@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { studio, PLAN } from './lib/studio.mjs';
+import { studio, PLAN, TALK } from './lib/studio.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-wizard-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
 const { Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
 const { choose, editPlan, getSetup, interview, makePlan, quote } = await import('../server/ai/setup.mjs');
 const { build, decide } = await import('../server/ai/build.mjs');
-const { LINES, PHASES, TOPICS, cleanPlan, cleanTurn, doorOf, headcount, progressOf } = await import('../shared/wizard.js');
+const { LINES, NEEDS, PHASES, cleanPlan, cleanTurn, doorOf, headcount, progressOf } = await import('../shared/wizard.js');
 const { nextUp } = await import('../shared/workflow.js');
 const { frames } = await import('../shared/director.js');
 
@@ -32,13 +32,22 @@ test('the interview asks one thing at a time, keeps a brief and stops when it kn
   const sid = start(text);
   assert.equal(getSetup(sid).turns[0].text, LINES.premise);
   let s = await interview(sid, { text: 'A girl finds a memory of the end of the world.' });
-  assert.equal(s.turns.length, 3); assert.equal(s.turns[2].topic, 'world'); assert.equal(s.turns[2].choices.length, 3); assert.match(s.brief.premise, /one week old/);
+  assert.equal(s.turns.length, 3); assert.equal(s.turns[2].decides, 'question'); assert.equal(s.turns[2].choices.length, 3); assert.match(s.brief.premise, /one week old/);
   const early = progressOf(s); await interview(sid, { act: 'decide' });
-  assert.match(ai.log.at(-1).usr, /Author: You decide\./); assert.match(ai.log.at(-1).usr, /BRIEF SO FAR:\nPremise: Iri/);
+  assert.match(ai.log.at(-1).usr, /Author: You decide\./); assert.match(ai.log.at(-1).usr, /BRIEF SO FAR:\nPremise: Iri/); assert.match(ai.log.at(-1).usr, /ALREADY SETTLED:\n- hook: Iri/); assert.doesNotMatch(ai.log.at(-1).usr, /STILL OPEN:.*hook/);
   assert.ok(progressOf(getSetup(sid)) > early);
   for (let i = 0; i < 12 && !getSetup(sid).enough; i++) await interview(sid, { text: 'Yes' });
   s = getSetup(sid); assert.ok(s.enough); assert.equal(s.turns.at(-1).kind, 'look');
   assert.ok(ai.log.at(-1).usr.split('\n').filter((l) => /^(You|Author):/.test(l)).length <= 6, 'only the newest talk is sent again');
+});
+
+test('a question that settles nothing is asked for again, told why', async () => {
+  const sid = start(text), real = TALK[0][0], n = ai.log.length; TALK[0][0] = 'mood';
+  const s = await interview(sid, { text: 'A girl finds a memory.' }); TALK[0][0] = real;
+  assert.equal(ai.log.length, n + 2); assert.match(ai.log.at(-1).usr, /Your last reply was not used\. "decides"/); assert.equal(s.turns.at(-1).kind, 'ask');
+  // Whatever the author leaves open is handed to the plan.
+  await interview(sid, { act: 'enough' }); choose(sid, { pick: 'look', value: 'action' }); choose(sid, { pick: 'medium', value: 'chapter' }); await makePlan(sid);
+  assert.match(ai.log.at(-1).usr, /SETTLED BY THE AUTHOR:\n- hook/); assert.match(ai.log.at(-1).usr, /LEFT TO YOU[^]*the lead stands|LEFT TO YOU[^]*working against the lead/);
 });
 
 test('a failed answer is kept and sent again once, and the author can stop the questions', async () => {
@@ -50,10 +59,13 @@ test('a failed answer is kept and sent again once, and the author can stop the q
 });
 
 test('replies and plans from the model are checked before they are shown', () => {
-  assert.equal(cleanTurn(null), null); assert.equal(cleanTurn({ reply: 'Hm' }), null);
-  const t = cleanTurn({ question: 'Q?', topic: 'nope', known: { premise: 90, world: 'x' }, choices: ['a', 'a', '', 'b'], brief: { evil: 'x' } }, { known: { world: 0.5 } });
-  assert.deepEqual([t.known.premise, t.known.world, t.topic, t.choices, t.brief], [0.9, 0.5, 'world', ['a', 'b'], {}]);
-  assert.ok(cleanTurn({ known: Object.fromEntries(TOPICS.map((x) => [x.id, 1])) }).enough);
+  assert.equal(cleanTurn(null), null); assert.match(cleanTurn({ reply: 'Hm' }).why, /still open/);
+  const t = cleanTurn({ question: 'What does Iri lose?', decides: 'cost', settled: { hook: 'She finds a memory.', evil: 'xxxxxxxx', want: 'no' }, choices: ['a', 'a', '', 'b'], brief: { evil: 'x' }, enough: true });
+  assert.deepEqual([t.known.premise, t.known.lead, t.topic, t.choices, t.brief, t.enough, t.why], [0.5, 0, 'rules', ['a', 'b'], {}, false, undefined]);
+  // A question has to settle something still open, and nothing is asked twice.
+  const why = (o, more) => cleanTurn({ question: 'What does Iri lose when she sells a memory?', decides: 'cost', choices: ['a', 'b'], ...o }, more).why;
+  assert.equal(why({}), undefined); assert.match(why({ decides: 'favorite color' }), /still open: hook/); assert.match(why({}, { settled: { cost: 'She forgets it.' } }), /still open/); assert.match(why({}, { asked: ['When Iri sells a memory, what does she lose?'] }), /already asked/); assert.match(why({ choices: [] }), /choices/); assert.match(why({ question: '' }), /still open/);
+  assert.ok(cleanTurn({ settled: Object.fromEntries(NEEDS.map((x) => [x.id, 'Decided by the author.'])) }).enough);
   for (const bad of [null, {}, { ...PLAN, cast: [] }, { ...PLAN, nations: 'x' }]) assert.equal(cleanPlan(bad), null);
   const p = cleanPlan({ ...PLAN, items: [{ name: 'Knife', kind: 'weapon' }, { name: 'knife' }, 'x'] });
   assert.deepEqual(p.items.map((x) => x.kind), ['Weapon']); assert.deepEqual(headcount(p).at(-1), ['Filler', 3]); assert.deepEqual(headcount(p)[0], ['Protagonist', 1]);
