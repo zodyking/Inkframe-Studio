@@ -71,9 +71,16 @@ test('a ChatGPT sign-in sealed for a vault that is gone makes way for a new one'
   put(file, lost); await assert.rejects(kit().signIn(), /could not be decrypted/); settle(dir); assert.equal((await kit().getSession()).status, 'disconnected');
 });
 
-test('a sign-in opens on the screen in the app, when the app has one', async () => {
-  const { spawnSync } = await import('node:child_process'), at = new URL('../server/browser.mjs', import.meta.url).href;
-  const said = (env) => spawnSync(process.execPath, ['--input-type=module', '-e', `const { visit } = await import(${JSON.stringify(at)}); visit('https://openrouter.ai/auth?x=1', true);`], { env: { ...process.env, PATH: '', ...env }, encoding: 'utf8' }).stdout.trim();
-  assert.equal(said({ INKFRAME_BROWSER: '1' }), `INKFRAME_BROWSE ${Buffer.from('https://openrouter.ai/auth?x=1').toString('base64')}`);
-  assert.equal(said({ INKFRAME_BROWSER: '' }), '');
+test('the page asks for its own screen, and the shell is told what to open there', async () => {
+  const { spawn } = await import('node:child_process'), home = mkdtempSync(join(tmpdir(), 'ink-screen-'));
+  const srv = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', new URL('../server/index.mjs', import.meta.url).pathname], { env: { ...process.env, PATH: '', PORT: '0', INKFRAME_DESKTOP: '1', INKFRAME_BROWSER: '1', INKFRAME_TOKEN: 'dev', INKFRAME_HOME: home, INKFRAME_STATE: join(home, 'state') }, stdio: ['pipe', 'pipe', 'inherit'] });
+  let said = ''; srv.stdout.on('data', (d) => { said += d; });
+  const find = async (re) => { for (let i = 0; i < 200; i++) { const m = said.match(re); if (m) return m[1]; await new Promise((ok) => setTimeout(ok, 50)); } throw new Error(`not said: ${re}`); };
+  try {
+    const base = new URL(await find(/INKFRAME_URL (\S+)/)), post = (path, body) => fetch(new URL(`/api${path}`, base), { method: 'POST', headers: { 'x-inkframe': base.searchParams.get('t'), 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const opened = async () => { const u = Buffer.from(await find(/INKFRAME_BROWSE (\S+)\n/), 'base64').toString(); said = ''; return u; };
+    assert.equal((await post('/openrouter/credits', {})).status, 200); await new Promise((ok) => setTimeout(ok, 200)); assert.ok(!said.includes('INKFRAME_BROWSE'), 'only when asked');
+    await post('/openrouter/credits', { inside: true }); assert.equal(await opened(), 'https://openrouter.ai/settings/credits');
+    const or = post('/openrouter/signin', { inside: true }); assert.match(await opened(), /^https:\/\/openrouter\.ai\/auth\?/); await post('/openrouter/cancel', {}); assert.equal((await or).status, 400);
+  } finally { srv.stdin.end(); srv.kill(); }
 });
