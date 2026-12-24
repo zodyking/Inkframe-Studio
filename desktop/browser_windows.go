@@ -21,10 +21,11 @@ var (
 )
 
 const (
-	childStyle = 0x46000000 // WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
-	noActivate = 0x0010     // SWP_NOACTIVATE
-	hideNow    = 0x0097     // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW
-	showNow    = 0x0040     // SWP_SHOWWINDOW
+	childStyle = 0x56000000     // WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN
+	outside    = ^uintptr(9999) // -10000, left of the window
+	noActivate = 0x0010         // SWP_NOACTIVATE
+	hideNow    = 0x0097         // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW
+	showNow    = 0x0040         // SWP_SHOWWINDOW
 )
 
 // browser is only touched on the window's own thread.
@@ -52,8 +53,9 @@ func (b *browser) visit(line string) {
 	b.start = string(raw)
 	b.open = true
 	if b.view == nil {
+		// WebView2 draws nothing if the window it is made in is hidden at that moment, so it is made off to the side.
 		class, _ := syscall.UTF16PtrFromString("STATIC")
-		b.hwnd, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(class)), 0, childStyle, 0, 0, 10, 10, b.owner, 0, 0, 0)
+		b.hwnd, _, _ = createWindow.Call(0, uintptr(unsafe.Pointer(class)), 0, childStyle, outside, 0, 800, 600, b.owner, 0, 0, 0)
 		if b.hwnd == 0 {
 			b.say("failed", "")
 			return
@@ -70,6 +72,7 @@ func (b *browser) visit(line string) {
 			return
 		}
 		b.view = v
+		b.hide()
 	}
 	b.view.Navigate(b.start)
 	b.place()
@@ -101,18 +104,25 @@ func (b *browser) place() {
 	}
 	if !b.open || b.at[2] < 1 || b.at[3] < 1 {
 		if b.shown {
-			b.shown = false
-			setWindowPos.Call(b.hwnd, 0, 0, 0, 0, 0, hideNow)
+			b.hide()
 			setFocus.Call(b.owner)
 		}
 		return
 	}
 	setWindowPos.Call(b.hwnd, 0, uintptr(b.at[0]), uintptr(b.at[1]), uintptr(b.at[2]), uintptr(b.at[3]), noActivate|showNow)
 	b.view.Resize()
+	b.view.NotifyParentWindowPositionChanged()
 	if !b.shown {
 		b.shown = true
+		b.view.Show()
 		b.view.Focus()
 	}
+}
+
+func (b *browser) hide() {
+	b.shown = false
+	b.view.Hide()
+	setWindowPos.Call(b.hwnd, 0, 0, 0, 0, 0, hideNow)
 }
 
 func (b *browser) say(what, url string) {

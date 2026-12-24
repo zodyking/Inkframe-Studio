@@ -102,8 +102,8 @@ Start-Sleep 6
 [void][Win]::SetForegroundWindow($hwnd); Click $middle ([int]($screen.Height * 0.95))
 Until 'the welcome asks about a ChatGPT account' { if (Named 'No, make me one') { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 60
 Press 'No, make me one'
-Until 'the sign-up page opens inside the window' { [Win]::IsWindowVisible((Page)) } 40
-$r = New-Object Box; [void][Win]::GetWindowRect((Page), [ref]$r)
+$r = New-Object Box
+Until 'the sign-up page opens inside the window' { [void][Win]::GetWindowRect((Page), [ref]$r); [Win]::IsWindowVisible((Page)) -and $r.L -ge 0 } 40
 if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300 -or $r.R -gt $screen.Width -or $r.B -gt $screen.Height) { throw "The page is at $($r.L),$($r.T),$($r.R),$($r.B)" }
 Start-Sleep 8; Shot 'welcome-page'
 $all = [Windows.Automation.AutomationElement]::FromHandle((Page)).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
