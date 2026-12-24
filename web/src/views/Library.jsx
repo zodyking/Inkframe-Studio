@@ -122,7 +122,7 @@ export default function Library() {
     <div className="row wrap"><button className="btn lg dark" onClick={add}><Plus size={18} />New series</button><button className="btn lg plain" onClick={sample}>Open the sample</button></div>
   </> };
   return (
-    <div ref={root} className={`lib home${shown && !now ? ' empty' : ''}`} onPointerMove={move}>
+    <div ref={root} className={`lib home${shown && !now ? ' home-empty' : ''}`} onPointerMove={move}>
       {shown ? <Stage show={show} only={!now} /> : <div className="lib-wait"><Spinner /></div>}
       <header className={`lib-h${shown ? ` c${show.color}` : ''}`}><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
         <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ScreenToggle /><ThemeToggle /></header>
