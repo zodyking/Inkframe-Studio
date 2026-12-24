@@ -28,6 +28,8 @@ const (
 	frameChanged = 0x0220 // SWP_FRAMECHANGED | SWP_NOOWNERZORDER
 	stayPut      = 0x0017 // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE
 	closeMessage = 0x0010
+	leastWidth   = 1100
+	leastHeight  = 700
 )
 
 type rect struct{ Left, Top, Right, Bottom int32 }
@@ -50,6 +52,9 @@ type screen struct {
 	memo string // exists while the person prefers a normal window
 	full bool
 	was  placement
+	// least sets the smallest size of the window. Windows holds full screen to it too, so on a
+	// smaller screen it has to give way. It puts the frame's resize border back.
+	least func(width, height int)
 }
 
 func newScreen(hwnd uintptr, dir string) *screen {
@@ -73,6 +78,9 @@ func (s *screen) set(full bool) {
 			return
 		}
 		s.full = false
+		if s.least != nil {
+			s.least(leastWidth, leastHeight)
+		}
 		setStyle.Call(s.hwnd, styleIndex, style|framed)
 		setWindowPos.Call(s.hwnd, 0, 0, 0, 0, 0, frameChanged|stayPut)
 		setPlacement.Call(s.hwnd, uintptr(unsafe.Pointer(&s.was)))
@@ -89,9 +97,12 @@ func (s *screen) set(full bool) {
 		getPlacement.Call(s.hwnd, uintptr(unsafe.Pointer(&s.was)))
 	}
 	s.full = true
+	r := m.monitor
+	if s.least != nil {
+		s.least(min(leastWidth, int(r.Right-r.Left)), min(leastHeight, int(r.Bottom-r.Top)))
+	}
 	// Still marked as maximized, Windows would not maximize it again on the way back.
 	setStyle.Call(s.hwnd, styleIndex, style&^(framed|maximized))
-	r := m.monitor
 	setWindowPos.Call(s.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), frameChanged)
 }
 
