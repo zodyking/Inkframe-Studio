@@ -8,6 +8,7 @@ import { ranksOf } from '../../shared/uniforms.js';
 import { cleanStats, findStat, statList, statText, statsFor, unrated } from '../../shared/stats.js';
 import { plain } from '../../shared/rich.js';
 
+export const SCALE = '10 is an untrained civilian, 30 a trainee, 50 a solid professional, 70 an elite, 85 the best of a nation, 95 and up a living legend.';
 const PER = 15, KNOWN = 16;
 const arr = (v) => (Array.isArray(v) ? v : []);
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -60,7 +61,7 @@ export async function rate(sid, ids, { instruction = '', redo, signal } = {}) {
     const known = castOrder(all.filter((c) => c.type === 'character' && (!asked.has(c.id) || out[c.id]))).map((c) => (out[c.id] ? { ...c, data: { ...c.data, stats: { ...c.data.stats, ...out[c.id] }, growth: [] } } : { ...c, data: { ...c.data, growth: [] } })).map((c) => ({ c, t: statText(c, g) })).filter((x) => x.t).slice(0, KNOWN);
     const used = statList(g).filter((p) => part.some((c) => statsFor(c, g).includes(p)));
     const r = await chat({ task: 'records', json: true, signal, maxTokens: 1000 + part.length * 160,
-      system: `You rate the characters of an anime and manga series for its data book. ${bible(series)}\nSTATS:\n${used.map((p) => `${p.name}${p.data.meaning ? `: ${p.data.meaning}` : ''}`).join('\n')}\nGive every stat listed for a character a whole number from 0 to 100, as they are at the START of the story. 10 is an untrained civilian, 30 a trainee, 50 a solid professional, 70 an elite, 85 the best of a nation, 95 and up a living legend. Judge from what is written: role, age, training, rank, abilities, past. Being the protagonist earns nothing. Give everybody a shape of their own with real weak points, never flat numbers, and keep them right against each other${known.length ? ' and against ALREADY RATED' : ''}. Reply with JSON only.\nShape: {"characters":[{"name":"","stats":{"stat name":50}}]}`,
+      system: `You rate the characters of an anime and manga series for its data book. ${bible(series)}\nSTATS:\n${used.map((p) => `${p.name}${p.data.meaning ? `: ${p.data.meaning}` : ''}`).join('\n')}\nGive every stat listed for a character a whole number from 0 to 100, as they are at the START of the story. ${SCALE} Judge from what is written: role, age, training, rank, abilities, past. Being the protagonist earns nothing. Give everybody a shape of their own with real weak points, never flat numbers, and keep them right against each other${known.length ? ' and against ALREADY RATED' : ''}. Reply with JSON only.\nShape: {"characters":[{"name":"","stats":{"stat name":50}}]}`,
       messages: [{ role: 'user', content: [instruction && `Direction: ${instruction}`, known.length && `ALREADY RATED:\n${known.map((x) => `${x.c.name}: ${x.t}`).join('\n')}`,
         `RATE:\n${part.map((c) => { const now = !redo && statText({ ...c, data: { ...c.data, growth: [] } }, g); return `${brief(c, g)}\n  Stats: ${statsFor(c, g).map((p) => p.name).join(', ')}${now ? `\n  Fixed by the author, rate the others around them: ${now}` : ''}`; }).join('\n')}`].filter(Boolean).join('\n\n') }] });
     const got = arr(read(r).characters); model = r.model;

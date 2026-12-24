@@ -34,9 +34,9 @@ export default function Wizard() {
 
   // Whatever is on screen is said once: recorded lines always, the AI's own words when the narrator is set up.
   const turn = s?.turns.findLast((t) => t.who === 'ai'), quietly = w.busy || !turn;
-  const line = shown === 'hello' ? ['hello'] : shown === 'ready' ? ['ready', tale(s).text, true] : shown === 'build' ? (s.build.state === 'waiting' ? ['question', turn.text] : ['build']) : shown === 'talk' && !quietly ? (turn.line ? [turn.line] : ['', spoken(turn.reply, turn.text)]) : null;
+  const line = shown === 'hello' ? ['hello'] : shown === 'ready' ? ['ready', tale(s).text] : shown === 'build' ? (s.build.state === 'waiting' ? ['question', turn.text] : ['build']) : shown === 'talk' && !quietly ? (turn.line ? [turn.line] : ['', spoken(turn.reply, turn.text)]) : null;
   const key = !line ? '' : `${shown}:${shown === 'talk' || line[0] === 'question' ? turn.id : ''}`, said = useRef('');
-  const speak = () => line && (line[0] ? guide.say(line[0], line[1], undefined, line[2]) : guide.read(line[1]));
+  const speak = () => line && (line[0] ? guide.say(line[0], line[1]) : guide.read(line[1]));
   useEffect(() => { if (!key || said.current === key) return; const first = !said.current; said.current = key; if (guide.auto && !(first && shown === 'build')) speak(); }, [key]);
   useEffect(() => { guide.warm?.(); for (const id of ['hello', 'premise', 'look', 'medium', 'plan', 'build', 'question', 'ready']) guide.ready(id); }, []);
   const again = () => (guide.key ? guide.stop() : speak());

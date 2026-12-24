@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
-import { allTraits, traitFacts, traitRule, traitState, traitsFor, withTraits } from '../shared/kin.js';
+import { allTraits, proseFit, traitFacts, traitRule, traitState, traitsFor, withTraits } from '../shared/kin.js';
 import { framePrompt } from '../shared/compile.js';
 import { characterJob } from '../shared/charprompt.js';
 
@@ -39,6 +39,17 @@ test('matching locks an allowed color and rewrites the description', () => {
   assert.equal(withTraits({ ...g.aki, data: d }, g, { only: 't1' }).hair, d.hair);
   assert.equal(withTraits(graph({ hair: 'Platinum braid' }).aki, g).palette.find((c) => c.part === 'Hair').name, 'Platinum');
   assert.deepEqual(withTraits(g.aki, g, { keep: new Set(['Hair']) }).palette.find((c) => c.part === 'Hair').name, 'Red');
+});
+
+test('age and blindness outrank the clan, youth does not', () => {
+  const at = (d) => { const g = graph(d); return withTraits(g.aki, g); };
+  assert.equal(at({ age: '71', hair: 'White bun' }).hair, 'White bun'); assert.match(at({ age: '17', hair: 'Slate gray bun' }).hair, /^(Blond|Platinum) bun$/); assert.match(at({ age: '71', hair: 'Red bun' }).hair, /^(Blond|Platinum) bun$/);
+  assert.equal(at({ eyes: 'Milky, blind' }).eyes, 'Milky, blind'); assert.match(traitRule(graph({ age: '60' }).aki, graph()), /gone gray/); assert.doesNotMatch(traitRule(graph({ age: '20' }).aki, graph()), /gone gray/);
+});
+test('running text follows the locked colors, clothes do not', () => {
+  const g = graph(), a = { ...g.aki, data: { ...g.aki.data, palette: [{ part: 'Hair', ...blond }] } };
+  assert.equal(proseFit('A red-haired girl in a red coat, red coat and black hair, her hair tied', a, g), 'A blond-haired girl in a red coat, red coat and blond hair, her hair tied');
+  assert.equal(proseFit('Platinum hair', a, g, true), 'Platinum hair');
 });
 
 const root = mkdtempSync(join(tmpdir(), 'ink-kin-'));
