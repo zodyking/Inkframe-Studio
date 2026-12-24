@@ -23,7 +23,7 @@ export function Hello({ guide, begin, ai }) {
   const signIn = () => run(async () => { await api.post('/chatgpt/signin'); await st.loadSettings(); }, 'Signed in to ChatGPT'), gpt = settings?.providers.chatgpt && settings.chatgpt?.status !== 'unavailable', speak = voice?.supported && !voice.ready;
   return <div className={`wz-hello c${hue(series.id)}`}>
     <div className="rays" /><Mark />
-    <div className="wz-hello-t"><Orb guide={guide} onClick={() => (guide.key ? guide.stop() : guide.say('hello'))} /><Words text={LINES.hello} guide={guide} id="hello" />
+    <div className="wz-hello-t" data-stage=""><Orb guide={guide} onClick={() => (guide.key ? guide.stop() : guide.say('hello'))} /><Words text={LINES.hello} guide={guide} />
       {ai && <button className="btn lg dark wz-start" autoFocus onClick={begin}>Let's begin<ArrowRight size={18} /></button>}
       {settings && (!ai || speak) && <div className="wz-kit">
         {!ai && <div><b>Your AI</b><span className="row wrap">{gpt && <button className="btn" disabled={busy} onClick={signIn}>{busy ? <Spinner /> : <LogIn size={15} />}Sign in with ChatGPT</button>}<Router /></span></div>}
@@ -42,7 +42,7 @@ export function Ready({ guide, s, finish }) {
     <div className="wz-ready-v"><div className={`vol wz-vol big c${hue(series.id)}`}><span className="book"><span className="book-f"><b className={name.length > 16 ? 'long' : ''}>{name || 'Your series'}</b>{cast.length ? <Troupe ids={cast} /> : <Mark />}<small>{(series.data.genre || []).slice(0, 2).join(' · ')}</small><em>1</em></span></span></div></div>
     <div className="wz-ready-t"><h2>{name || 'Your series'}</h2><p>{series.data.logline}</p>
       <dl>{made.map(([k, l]) => <div key={l}><dt>{k}</dt><dd>{l}</dd></div>)}</dl>
-      <div className="wz-ready-s"><Orb guide={guide} onClick={() => (guide.key ? guide.stop() : guide.say('ready'))} /><Words as="p" text={LINES.ready} guide={guide} id="ready" /></div>
+      <div className="wz-ready-s" data-stage=""><Orb guide={guide} onClick={() => (guide.key ? guide.stop() : guide.say('ready'))} /><Words as="p" text={LINES.ready} guide={guide} /></div>
       <div className="wz-doors"><button className="first" onClick={() => go(type === 'chapter' ? 'manga' : 'anime', id)}>{type === 'chapter' ? <BookOpen size={24} /> : <Clapperboard size={24} />}<b>{type === 'chapter' ? 'Chapter 1' : 'Episode 1'}</b></button><button onClick={() => go('characters')}><Users size={24} /><b>Characters</b></button><button onClick={() => go('world')}><Compass size={24} /><b>World</b></button></div></div>
   </div>;
 }

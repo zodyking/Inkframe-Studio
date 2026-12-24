@@ -3,6 +3,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { pieces } from '@shared/aloud.js';
 import { plain } from '@shared/rich.js';
+import { clockOf, lettersAt } from '@shared/living.js';
 import { stretch } from '@shared/wave.js';
 import { narratorVoice } from '@shared/voices.js';
 import { ApiError } from './api.js';
@@ -45,7 +46,7 @@ function paced(b) {
 
 // ---------- The voice built into the system ----------
 // Only voices that speak on this PC: the online ones would send the story away.
-let utter = null, beat = 0;
+let utter = null, beat = 0, letter = 0;
 async function systemVoice(series) {
   const synth = window.speechSynthesis; if (!synth) return null;
   for (let i = 0; i < 10 && !synth.getVoices().length; i++) await sleep(100);
@@ -54,9 +55,9 @@ async function systemVoice(series) {
   return own.sort((a, b) => score(b) - score(a))[0] || null;
 }
 const speakSystem = (voice, text) => new Promise((ok) => {
-  const u = (utter = new SpeechSynthesisUtterance(text)); u.voice = voice; u.lang = voice.lang; u.rate = S.rate;
+  const u = (utter = new SpeechSynthesisUtterance(text)); letter = 0; u.voice = voice; u.lang = voice.lang; u.rate = S.rate;
   const end = (done) => { if (utter === u) utter = null; ok(done); };
-  u.onboundary = () => { beat = performance.now(); }; u.onstart = u.onboundary; u.onend = () => end(true); u.onerror = () => end(false);
+  u.onboundary = (e) => { beat = performance.now(); letter = e.charIndex || 0; }; u.onstart = u.onboundary; u.onend = () => end(true); u.onerror = () => end(false);
   speechSynthesis.speak(u);
 });
 // How loud the voice is right now, 0 to 1. Read it from an animation frame.
@@ -65,6 +66,21 @@ export const level = () => {
   if (!utter) return now.key === 'aloud' ? now.level : 0;
   const t = performance.now(); return Math.max(0.15, 0.75 * Math.exp((beat - t) / 260)) * (0.8 + 0.2 * Math.sin(t / 45));
 };
+
+// What is being said right now: whose words, the piece, and how many letters into its paragraph the voice is.
+const clocks = new WeakMap();
+export const reading = () => ({ key: S.phase === 'idle' || S.error ? null : S.key, page: S.bar && S.phase !== 'idle' });
+export function spot() {
+  const p = ctl?.list[S.i]; if (!p) return null;
+  if (S.phase !== 'playing') return { block: p.block, letters: S.phase === 'paused' ? spot.last || p.from : p.from, live: false };
+  let n = 0;
+  if (utter) n = Math.round((letter / p.say.length) * (p.to - p.from)) + 1;
+  else if (now.key === 'aloud' && now.sound) {
+    let c = clocks.get(now.sound); if (!c) clocks.set(now.sound, (c = clockOf(now.sound.getChannelData(0), now.sound.sampleRate, ctl.texts[p.block].slice(p.from, p.to))));
+    n = lettersAt(c, now.at);
+  }
+  return { block: p.block, letters: (spot.last = p.from + n), live: true };
+}
 
 // ---------- Reading ----------
 let run = 0, jump = null, held = null, at = 0, ctl = null; // jump: piece to go to; held: a promise while paused
@@ -86,9 +102,9 @@ export function skip(by) {
 // text: words, or [{ text, pause }] per paragraph. onPiece(piece | null) follows along on the page.
 async function speak(who, text, { key = 'text', title = '', bar = true, onPiece } = {}) {
   stop(); const me = ++run, gone = () => me !== run;
-  const list = pieces(Array.isArray(text) ? text : plain(text).split(/\n+/).map((t) => ({ text: t })));
+  const blocks = Array.isArray(text) ? text : plain(text).split(/\n+/).map((t) => ({ text: t })), list = pieces(blocks);
   if (!list.length) return 'done';
-  ctl = { list, onPiece }; set({ ...IDLE, phase: 'loading', key, title, bar, n: list.length, text: list[0].say });
+  ctl = { list, onPiece, texts: blocks.map((b) => String(b.text ?? '')) }; set({ ...IDLE, phase: 'loading', key, title, bar, n: list.length, text: list[0].say });
   try {
     const st = await loadNarrator(); if (gone()) return 'stopped';
     const system = !st?.ready; let voice = null;

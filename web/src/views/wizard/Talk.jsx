@@ -4,6 +4,9 @@ import { ArrowUp, BookOpen, Clapperboard, Dices, RefreshCw, Wand2, X } from 'luc
 import { IDEAS, LENGTHS, headcount, needOf } from '@shared/wizard.js';
 import { PRESETS } from '@shared/style.js';
 import { AutoText } from '../../ui/kit.jsx';
+import { play } from '../../lib/foley.js';
+import { Living } from '../../ui/living/Living.jsx';
+import { burst } from '../../ui/living/sparks.js';
 import { Router } from './Ends.jsx';
 
 export const TINT = { Protagonist: '#ffd23f', Deuteragonist: '#f29e38', Antagonist: '#c93d25', Rival: '#1f66cc', Mentor: '#187f49', Ally: '#2aa198' };
@@ -17,24 +20,20 @@ export function Orb({ guide, onClick, busy }) {
     let f; const step = () => { ref.current?.style.setProperty('--v', guide.level().toFixed(3)); f = requestAnimationFrame(step); };
     step(); return () => cancelAnimationFrame(f);
   }, [guide.key, guide]);
-  return <button ref={ref} className={'wz-orb' + (guide.key ? ' on' : '') + (busy ? ' busy' : '')} onClick={onClick} title={guide.key ? 'Stop' : 'Say it again'} aria-label={guide.key ? 'Stop the narrator' : 'Say it again'}>
+  const poke = (e) => { if (busy) { play('string', Math.floor(Math.random() * 8)); burst('ink', e.currentTarget.getBoundingClientRect()); } onClick(e); };
+  return <button ref={ref} className={'wz-orb' + (guide.key ? ' on' : '') + (busy ? ' busy' : '')} onClick={poke} title={guide.key ? 'Stop' : 'Say it again'} aria-label={guide.key ? 'Stop the narrator' : 'Say it again'}>
     <svg viewBox="10 10 44 44" aria-hidden="true"><path className="mark-s" d="M14.2 46.8c-1.6 2.6.4 5.6 3.6 4.4 3-1.2 5.2-3.4 7.8-6C33 37.4 41 27.5 48.6 17.2c1.1-1.5-.6-3-2-1.8C37.2 23.6 28 31.8 19.6 40.6c-2.2 2.2-4.1 4-5.4 6.2z" /></svg></button>;
 }
-// Words land one after another, and follow the voice while it reads them.
-export function Words({ text, guide, id, as: As = 'h1' }) {
-  const ref = useRef(), parts = useMemo(() => { let n = 0; return text.split(' ').map((t) => { const at = n / text.length; n += t.length + 1; return { t, at }; }); }, [text]), on = !!id && guide.key === id;
-  useEffect(() => {
-    const spans = [...ref.current.children]; if (!on) { spans.forEach((x) => x.classList.remove('wait')); return; }
-    let f; const step = () => { const p = guide.at(); spans.forEach((x, i) => x.classList.toggle('wait', parts[i].at > p + 0.02)); f = requestAnimationFrame(step); };
-    step(); return () => cancelAnimationFrame(f);
-  }, [on, guide, parts]);
-  return <As className={'wz-line' + (text.length > 110 ? ' long' : '')} ref={ref} aria-label={text}>{parts.map((p, i) => <span key={i} aria-hidden="true" style={{ '--i': i }}>{p.t} </span>)}</As>;
-}
+// One line of the narrator. above: what is said right before it, smaller; between: something that lands with the line.
+export const Words = ({ text, above, between, guide, as = 'h1', said, onDone }) => <Living as="div" guide={guide} said={said} onDone={onDone} parts={[above && { text: above, className: 'wz-reply' }, between && { node: between }, { text, as, className: 'wz-line' + (text.length > 110 ? ' long' : '') }]} />;
+
+// Something to play with while the AI thinks: strokes that sound like strings.
+const Strings = () => <span className="wz-strings" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map((n) => { const hit = (e) => { play('string', n); burst('ink', e.currentTarget.getBoundingClientRect(), 0.4); e.currentTarget.animate([{ transform: 'rotate(24deg) scale(1.7, 1.25)' }, { transform: 'rotate(8deg) scale(.7, 1.1)' }, { transform: 'rotate(24deg)' }], { duration: 420, easing: 'ease-out' }); }; return <i key={n} style={{ '--n': n }} onPointerEnter={hit} onPointerDown={hit} />; })}</span>;
 
 export function Composer({ placeholder, onSend, busy, children, focus }) {
   const [v, setV] = useState(''), ref = useRef(), has = !!v.trim();
   useEffect(() => { if (!busy) ref.current?.querySelector('textarea')?.focus({ preventScroll: true }); }, [busy, focus]);
-  const send = () => { if (!has || busy) return; onSend(v.trim()); setV(''); };
+  const send = () => { if (!has || busy) return; play('send'); burst('ink', ref.current.querySelector('.wz-send').getBoundingClientRect(), 0.8); onSend(v.trim()); setV(''); };
   return <div className="wz-say" ref={ref}>
     <div className="wz-box"><AutoText className="ta" value={v} onChange={setV} placeholder={placeholder} aria-label={placeholder} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !e.defaultPrevented) { e.preventDefault(); send(); } }} />
       <button className="wz-send" disabled={!has || busy} onClick={send} aria-label="Send"><ArrowUp size={20} strokeWidth={2.6} /></button></div>
@@ -43,7 +42,7 @@ export function Composer({ placeholder, onSend, busy, children, focus }) {
 }
 
 export function Choices({ list, onPick, disabled }) {
-  return <div className="wz-choices">{list.map((c, i) => <button key={c} style={{ '--i': i }} disabled={disabled} onClick={() => onPick(c)}>{c}</button>)}</div>;
+  return <div className="wz-choices">{list.map((c, i) => <button key={c} style={{ '--i': i }} disabled={disabled} onClick={(e) => { play('pop'); burst('hop', e.currentTarget.getBoundingClientRect(), 0.8); onPick(c); }}><Living as="span" said text={c} /></button>)}</div>;
 }
 
 // ---------- Art style and medium ----------
@@ -92,22 +91,22 @@ export default function Talk({ w, guide, again, connect }) {
   const lastAi = s.turns.findLastIndex((t) => t.who === 'ai'), waiting = !!busy || s.turns.at(-1).who === 'me', now = waiting ? null : s.turns[lastAi];
   const lead = now && s.turns[lastAi - 1]?.kind === 'note' ? 1 : 0, past = waiting ? s.turns : s.turns.slice(0, lastAi - lead), reply = now && (now.reply || (lead ? s.turns[lastAi - 1].text : ''));
   const asked = s.turns.filter((t) => t.who === 'me').length, ideas = useMemo(() => [...IDEAS].sort(() => Math.random() - 0.5).slice(0, 3), []);
-  const [chosen, setChosen] = useState(false);
+  const [chosen, setChosen] = useState(false), [told, setTold] = useState('');
   useEffect(() => { if (!busy) setChosen(false); }, [busy]);
   // The newest line stays in view, and a question longer than the window is read from its top.
   useLayoutEffect(() => {
     const el = scroll.current.querySelector('.wz-now'), low = scroll.current.scrollHeight - scroll.current.clientHeight;
     scroll.current.scrollTo({ top: el ? Math.min(low, el.offsetTop - 40) : low, behavior: past.length > 1 ? 'smooth' : 'auto' });
-  }, [s.turns.length, waiting, problem]);
+  }, [s.turns.length, waiting, problem, told]);
   const pick = async (k, v, l) => { setChosen(true); await w.pick(k, v, l); setChosen(false); }, off = !!busy || chosen;
   const open = now?.kind === 'ask';
   return <div className={'wz-talk' + (now?.kind === 'plan' ? ' planning' : '')}>
     <div className="wz-log-s" ref={scroll}><div className="wz-col">
-      {past.map((t) => <div key={t.id} className={`wz-past ${t.who}`}>{t.reply && <small>{t.reply}</small>}<p>{t.text}</p></div>)}
-      {waiting ? <div className="wz-think" role="status">{busy ? <><Orb guide={guide} busy onClick={() => {}} /><span><i /><i /><i /></span><b>{busy === 'blueprint' ? 'Planning your first story' : 'Thinking'}</b></> : <><b>{problem?.message || 'That answer did not get through'}</b><button className="btn dark" onClick={w.retry}><RefreshCw size={15} />Try again</button></>}</div>
+      {past.map((t) => <div key={t.id} className={`wz-past ${t.who}`}>{t.reply && <small>{t.reply}</small>}{t.who === 'me' && `${t.id}`.startsWith('me-') ? <Living as="p" quick text={t.text} /> : <Living as="p" said text={t.text} />}</div>)}
+      {waiting ? <div className="wz-think" role="status">{busy ? <><Orb guide={guide} busy onClick={() => {}} /><Strings /><b>{busy === 'blueprint' ? 'Planning your first story' : 'Thinking'}</b></> : <><b>{problem?.message || 'That answer did not get through'}</b><button className="btn dark" onClick={w.retry}><RefreshCw size={15} />Try again</button></>}</div>
         : <div className="wz-now" key={now.id}>
-          <div className="wz-q"><Orb guide={guide} onClick={again} /><div>{reply && <p className="wz-reply">{reply}</p>}{now.decides && <span className="wz-need">{needOf(now.decides)?.label}</span>}<Words text={now.text} guide={guide} id={now.line && `${now.line}`} /></div></div>
-          {open && <Choices list={now.choices?.length ? now.choices : ideas} disabled={off} onPick={w.say} />}
+          <div className="wz-q"><Orb guide={guide} onClick={again} /><Words text={now.text} above={reply} between={now.decides && <span className="wz-need">{needOf(now.decides)?.label}</span>} guide={guide} onDone={() => setTold(now.id)} /></div>
+          {open && told === now.id && <Choices list={now.choices?.length ? now.choices : ideas} disabled={off} onPick={w.say} />}
           {now.kind === 'look' && <Looks disabled={off} onPick={(v, l) => pick('look', v, l)} />}
           {now.kind === 'medium' && <Media disabled={off} onPick={(v, l) => pick('medium', v, l)} />}
           {now.kind === 'plan' && <Plan s={s} edit={w.edit} build={w.start} busy={off} connect={connect} />}
