@@ -46,7 +46,7 @@ export function useSetup() {
   }, [s, build]);
   return {
     s: view, busy, problem, job: build, live: build?.total ? jobProgress(build) : 0, load,
-    say: (text) => { mine(text); return work('interview', { act: 'say', text }); },
+    say: (text, shown) => { mine(text); return work('interview', { act: 'say', text, shown }); },
     decide: () => { mine('You decide.'); return work('interview', { act: 'decide' }); },
     enough: () => { mine("That's enough. Build it."); return work('interview', { act: 'enough' }); },
     retry: () => work(due ? 'blueprint' : 'interview', due ? {} : { act: 'retry' }),

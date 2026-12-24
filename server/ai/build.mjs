@@ -282,7 +282,8 @@ export function decide(sid, text) {
   text = String(text || '').trim().slice(0, 1500); if (!text) throw Object.assign(new Error('Write an answer first'), { status: 400 });
   return saveSetup(sid, (s) => {
     if (s.build?.state !== 'waiting') throw Object.assign(new Error('There is nothing to answer'), { status: 409 });
-    s.decisions = [...(s.decisions || []), { q: s.turns.findLast((t) => t.kind === 'question').text, a: text }];
+    const { text: q, choices } = s.turns.findLast((t) => t.kind === 'question');
+    s.decisions = [...(s.decisions || []), { q, choices, a: text }];
     s.turns.push({ id: `a-${s.decisions.length}`, who: 'me', text }); s.build.state = 'paused';
   });
 }

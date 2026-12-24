@@ -85,6 +85,12 @@ export const choicesOf = (v) => [...new Set(list(v).map((x) => str(cued(x).text,
 const wordsOf = (v) => new Set(str(v).toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
 const alike = (a, b) => { const x = wordsOf(a), y = wordsOf(b); if (x.size < 3 || y.size < 3) return str(a).toLowerCase() === str(b).toLowerCase(); let n = 0; for (const w of x) if (y.has(w)) n++; return n / Math.min(x.size, y.size) > 0.75; };
 // One reply of the interviewer, checked. null: nothing to show. why: what is wrong with the question, so it can be asked for again.
+// Choices are lettered on the page, so an author may answer "B and C". Whoever reads such an answer needs the wording:
+// it is left out only where the answer is made of the choices themselves.
+export const letterOf = (i) => String.fromCharCode(65 + i);
+export const offered = (choices, answer = '') => (!choices?.length || (answer && answer.split('\n').every((l) => choices.includes(l))) ? '' : ` [Choices shown: ${choices.map((c, i) => `${letterOf(i)}. ${c}`).join(' ')}]`);
+export const CHOICE_RULE = 'The author sees your choices lettered A, B, C, D and may answer by letter, number, order or description, name several, or all but one, and add to them. Read that as the full wording of those choices, joined into one decision when there are several. Never say you lack the wording and never ask which ones they meant.';
+
 // How much is known is counted from the decisions made, never taken from the model's word.
 // topics: what this talk has to settle; the character creator has its own.
 export function cleanTurn(o, { known = {}, settled = {}, asked = [], topics = TOPICS } = {}) {

@@ -3,7 +3,7 @@
 import { Assets, Entities, Series, Settings, tx, uid } from '../db.mjs';
 import { fieldOf } from '../../shared/schema.js';
 import { ASPECTS, MAX_ASKS, SAID, WANTS, cleanSheet, openers, saidCues } from '../../shared/creator.js';
-import { cleanTurn, openNeeds } from '../../shared/wizard.js';
+import { CHOICE_RULE, cleanTurn, openNeeds } from '../../shared/wizard.js';
 import { CUE_RULE } from '../../shared/living.js';
 import { POWER_RULE } from '../../shared/showrunner.js';
 import { castOrder } from '../../shared/casting.js';
@@ -13,7 +13,7 @@ import { keepToList, ownTypes, relationChoices } from '../../shared/relations.js
 import { rankChoices } from '../../shared/uniforms.js';
 import { mentionContext } from '../../shared/mentions.js';
 import { createRoster } from './cast.mjs';
-import { ask } from './setup.mjs';
+import { ask, transcript } from './setup.mjs';
 
 const key = (sid) => `creator:${sid}`;
 const turn = (who, text, more = {}) => ({ id: uid(), who, text, ...more });
@@ -38,7 +38,7 @@ function setting(sid, texts) {
     `POWERS: ${of('world').map((w) => cut(w.data.powerSystem, 300)).filter(Boolean).join(' ') || 'no power system is written'}; ${named('power', 20)}`, mentionContext(texts, g, {})].filter(Boolean).join('\n\n');
 }
 const settledText = (s) => WANTS.filter((n) => s.settled[n.id]).map((n) => `- ${n.id}: ${s.settled[n.id]}`).join('\n');
-const talk = (s) => s.turns.filter((t) => t.text).slice(-24).map((t) => `${t.who === 'ai' ? 'You' : 'Author'}: ${t.text}`).join('\n');
+const talk = (s) => transcript(s.turns, 24);
 const said = (s) => s.turns.filter((t) => t.who === 'me').map((t) => t.text);
 const PHOTO = 'Exactly as in the photo the author attached.';
 
@@ -79,6 +79,7 @@ HOW TO ASK
 Never ask for a name, and never two things at once. Never ask what was already answered. Under 30 words, plain, spoken language.
 
 CHOICES: 3 or 4 answers of 4 to 18 words, each leading to a different person, at least one the author would not expect. For look, each is a whole look with one telling detail. No jokes, no filler, no "something else".
+${CHOICE_RULE}
 
 If the author says to decide for them or has no idea, decide it yourself, boldly and specifically. Say what you chose in "reply", write it in "settled", and move on. Nothing comes from an existing work.
 You have asked ${asked} of at most ${MAX_ASKS} questions and ${open.length} points are open. Aim to be done after about 5: let one answer settle two points where that comes naturally. When all are settled, leave "question" empty. Write in the author's language.
