@@ -14,7 +14,7 @@ import { useStudio } from '../../lib/store.jsx';
 import { Router } from './Ends.jsx';
 
 export const TINT = { Protagonist: '#ffd23f', Deuteragonist: '#f29e38', Antagonist: '#c93d25', Rival: '#1f66cc', Mentor: '#187f49', Ally: '#2aa198' };
-const money = (n) => (n < 0.01 ? 'under $0.01' : `about $${n.toFixed(2)}`);
+export const money = (n) => (n < 0.01 ? 'under $0.01' : `about $${n.toFixed(2)}`);
 
 // The narrator's mind, moving with its voice.
 export function Orb({ guide, onClick, busy }) {
@@ -32,7 +32,7 @@ export function Orb({ guide, onClick, busy }) {
 export const Words = ({ text, cues = {}, above, between, guide, as = 'h1', said, onDone }) => <Living as="div" guide={guide} said={said} onDone={onDone} parts={[above && { text: above, cues: cues.reply || cuesOf(above), className: 'wz-reply' }, between && { node: between }, { text, cues: cues.text || cuesOf(text), as, className: 'wz-line' + (text.length > 110 ? ' long' : '') }]} />;
 
 // Something to play with while the AI thinks: strokes that sound like strings.
-const Strings = () => <span className="wz-strings" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map((n) => { const hit = (e) => { play('string', n); burst('ink', e.currentTarget.getBoundingClientRect(), 0.4); e.currentTarget.animate([{ transform: 'rotate(24deg) scale(1.7, 1.25)' }, { transform: 'rotate(8deg) scale(.7, 1.1)' }, { transform: 'rotate(24deg)' }], { duration: 420, easing: 'ease-out' }); }; return <i key={n} style={{ '--n': n }} onPointerEnter={hit} onPointerDown={hit} />; })}</span>;
+export const Strings = () => <span className="wz-strings" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map((n) => { const hit = (e) => { play('string', n); burst('ink', e.currentTarget.getBoundingClientRect(), 0.4); e.currentTarget.animate([{ transform: 'rotate(24deg) scale(1.7, 1.25)' }, { transform: 'rotate(8deg) scale(.7, 1.1)' }, { transform: 'rotate(24deg)' }], { duration: 420, easing: 'ease-out' }); }; return <i key={n} style={{ '--n': n }} onPointerEnter={hit} onPointerDown={hit} />; })}</span>;
 
 // ready: there is something to send besides the words. above: shown on top of the box.
 export function Composer({ placeholder, onSend, busy, children, focus, ready, above }) {

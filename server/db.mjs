@@ -138,6 +138,7 @@ export const Series = {
     db.prepare('DELETE FROM assets WHERE series_id=?').run(id);
     db.prepare('DELETE FROM chats WHERE series_id=?').run(id);
     db.prepare('DELETE FROM settings WHERE key=?').run(`setup:${id}`);
+    db.prepare('DELETE FROM settings WHERE key=?').run(`creator:${id}`);
     db.prepare('DELETE FROM series WHERE id=?').run(id);
   }),
 };

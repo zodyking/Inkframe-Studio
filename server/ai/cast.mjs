@@ -55,7 +55,7 @@ async function planRoster(sid, { prompt, count, full }, signal) {
 }
 
 // outfits: the user's one answer for everybody ([] is their own clothes); without it, those with a choice wait for one.
-function createRoster(sid, { affiliation, origin, cast }, outfits) {
+export function createRoster(sid, { affiliation, origin, cast }, outfits) {
   return tx(() => {
     const all = Entities.all(sid);
     const group = affiliation && (all.find((x) => x.type === 'faction' && bare(x.name) === bare(affiliation))?.id || affiliation);

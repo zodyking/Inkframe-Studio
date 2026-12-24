@@ -88,7 +88,7 @@ else if (part === 'design') {
 } else if (part === 'guide') {
   // The wizard's and the welcome's lines, shipped with the app in web/public/guide. Only those without a recording:
   // to record a changed line, delete its mp3 first.
-  const lines = { ...(await import('../../shared/wizard.js')).LINES, ...(await import('../../shared/welcome.js')).WELCOME };
+  const lines = { ...(await import('../../shared/wizard.js')).LINES, ...(await import('../../shared/welcome.js')).WELCOME, ...(await import('../../shared/creator.js')).SAID };
   for (const [id, line] of Object.entries(lines)) if (!existsSync(new URL(`../../web/public/guide/${id}.mp3`, import.meta.url))) await add(id, {}, line);
 } else if (part === 'pitches') {
   // How high every ready-made Kokoro voice speaks by nature: the table in shared/narrator.js.

@@ -1,0 +1,26 @@
+/* New character: the choice between a guide and a blank form */
+.cd { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; padding: 4px 0 6px; }
+.cd button { position: relative; min-height: 270px; padding: 22px; border: 0; border-radius: 20px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 4px; text-align: left; cursor: pointer; overflow: hidden; transition: transform .22s cubic-bezier(.2, 1.2, .4, 1); }
+.cd button:hover:not(:disabled) { transform: translateY(-5px); } .cd button:focus-visible { outline: 3px solid var(--acc2); outline-offset: 3px; }
+.cd b { font: 800 26px/1.15 var(--display); } .cd span { font-size: 15px; font-weight: 550; }
+.cd-guide { background: #ffd23f; color: #171a1b; } .cd-self { background: var(--panel2); color: var(--text); }
+.cd .brain { position: absolute; top: 20px; right: 24px; width: 150px; } .cd-self > svg { position: absolute; top: 34px; right: 26px; width: 92px; height: 92px; transition: transform .3s cubic-bezier(.2, 1.2, .4, 1); } .cd-self:hover > svg { transform: rotate(-10deg) translate(-6px, 4px); }
+@media (max-width: 640px) { .cd { grid-template-columns: 1fr; } .cd button { min-height: 190px; } .cd .brain { width: 104px; } }
+
+/* Somebody on one page */
+.cs-one { border-top: 14px solid var(--t); }
+.cs-names { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: -8px; color: var(--dim); } .cs-names button { border: 0; padding: 2px 0; background: none; border-bottom: 2px solid var(--line2); font-weight: 650; cursor: pointer; } .cs-names button:hover:not(:disabled) { border-color: #ffd23f; }
+.cs-facts { display: flex; flex-wrap: wrap; gap: 8px; } .cs-pick, .cs-facts label { height: 36px; border: 0; border-radius: 10px; background: var(--panel2); color: var(--text); padding: 0 12px; font-weight: 650; } .cs-facts label { display: flex; align-items: center; gap: 8px; color: var(--dim); } .cs-facts input { width: 44px; border: 0; background: none; outline: 0; color: var(--text); font-weight: 700; } .cs-pick:focus-visible, .cs-facts label:focus-within { box-shadow: 0 0 0 2px var(--acc2); outline: 0; }
+.cs-parts { margin: 0; display: flex; flex-direction: column; } .cs-parts > div { display: grid; grid-template-columns: 158px 1fr; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); animation: step-up .45s calc(var(--i) * 70ms + 400ms) both; } .cs-parts dt { font: 800 15px/1.45 var(--display); } .cs-parts dd { margin: 0; line-height: 1.45; }
+.cs-tags { display: flex; flex-wrap: wrap; gap: 8px; } .cs-tag { display: flex; align-items: center; gap: 6px; padding: 4px 5px 4px 12px; border-radius: 9px; background: var(--panel2); color: var(--dim); } .cs-tag b { color: var(--text); font-weight: 700; } .cs-tag button { display: grid; padding: 4px; border: 0; border-radius: 6px; background: none; color: var(--mute); cursor: pointer; } .cs-tag button:hover { background: var(--hover); color: var(--text); }
+.cs-over .wz-box { border-style: dashed; background: #ffd23f; color: #171a1b; }
+.cs-met { padding-left: 94px; animation: wz-choice .6s .2s cubic-bezier(.2, 1.15, .35, 1) both; } .cs-met h2 { font-size: clamp(38px, 4.6vw, 70px); font-weight: 800; line-height: 1.04; overflow-wrap: anywhere; } .cs-met > b { display: block; margin-top: 6px; font: 700 19px var(--display); color: var(--dim); } .cs-met p { margin: 12px 0 0; font-size: 18px; line-height: 1.5; max-width: 52ch; } .cs-in { padding-left: 94px; }
+.cs-page .wzb ol { justify-content: flex-start; gap: 10px; }
+
+/* Their page being drawn */
+.cp-name { font: 900 62px var(--display); fill: #171a1b; stroke: #fff; stroke-width: 12px; paint-order: stroke; stroke-linejoin: round; animation: wz-fade .6s; }
+.cp-rise { transition: y 1.4s cubic-bezier(.4, .1, .2, 1); } .cp .cp-body { transform-box: fill-box; }
+.cp.going .cp-body { animation: cp-breathe 1.6s ease-in-out infinite alternate; } .cp.going .rays { animation: turn 60s linear infinite; }
+@keyframes cp-breathe { to { opacity: .72; } }
+@media (max-width: 900px) { .cs-met, .cs-in { padding-left: 0; } .cs-parts > div { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .cd * { transition: none !important; } }
