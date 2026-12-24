@@ -83,6 +83,7 @@ Close
 Open
 Until 'opens over the whole screen again after leaving it' { Full } 30
 
+if (-not $env:CI) { Close; return } # the rest starts from an empty library
 # The first launch, up to ChatGPT's sign-up page on the narrator's screen. What the site itself shows is only written
 # down: this must not fail because of somebody else's page.
 $ENTER = 0x0D
@@ -92,6 +93,11 @@ function Named($name) {
 }
 function Press($name) { (Named $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 function Page { [Win]::FindWindowEx($script:hwnd, [IntPtr]::Zero, 'Static', $null) }
+Close
+$docs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'InkFrame Studio'
+if (Test-Path $docs) { Move-Item $docs "$docs before" }
+Open
+Until 'opens over the whole screen without a library' { Full } 30
 Start-Sleep 6
 [void][Win]::SetForegroundWindow($hwnd); Click $middle ([int]($screen.Height * 0.95))
 Until 'the welcome asks about a ChatGPT account' { if (Named 'No, make me one') { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 60
