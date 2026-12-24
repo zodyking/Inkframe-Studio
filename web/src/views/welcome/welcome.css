@@ -1,16 +1,18 @@
 /* First launch: a dark workspace that lights up as its plugs go in */
 .wlc { --say: #fff; position: fixed; inset: 0; overflow: hidden; background: #0c0e0e; color: var(--say); transition: color .4s .25s; user-select: none; }
 .wlc.l-on { --say: #171a1b; }
+/* Words and buttons are drawn for a 1440 x 860 window and scaled with it, like the wizard's */
+.wl-h, .wl-say { zoom: clamp(.8, min(tan(atan2(100vw, 1440px)), tan(atan2(100vh, 860px))), 2.6); }
 .wl-h { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 12px 24px; }
 .wl-h b { font: 800 16px var(--display); } .wl-h img { border-radius: 7px; }
 .wlc .btn.ghost { color: inherit; } .wlc .btn.ghost:hover { background: #ffffff26; color: inherit; } .wlc.l-on .btn.ghost:hover { background: #171a1b1c; }
 
 .wl-h .btn.ghost { background: #171a1bcc; } .wlc.l-on .wl-h .btn.ghost { background: #ffffffb0; }
 
-.wl-say { position: absolute; z-index: 2; left: clamp(28px, 5vw, 96px); top: 0; bottom: 0; width: min(39vw, 640px); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 26px; pointer-events: none; }
+.wl-say { position: absolute; z-index: 2; left: 5%; top: 0; bottom: 0; width: min(39%, 640px); display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 26px; pointer-events: none; }
 .wl-say > * { pointer-events: auto; }
-.wl-line { font: 800 clamp(32px, 3.7vw, 60px)/1.14 var(--display); text-wrap: pretty; margin: 0; }
-.wl-line.long { font-size: clamp(27px, 2.9vw, 46px); }
+.wl-line { font: 800 53px/1.14 var(--display); text-wrap: pretty; margin: 0; }
+.wl-line.long { font-size: 42px; }
 .wlc .lw { color: inherit; } .wlc .lw[data-feel] { color: #ffd23f; } .wlc.l-on .lw[data-feel] { color: #b92f1b; }
 .wl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; animation: wl-up .5s .5s cubic-bezier(.2, 1.1, .35, 1) both; } .wl-acts small { flex-basis: 100%; font-size: 15px; font-weight: 550; opacity: .85; }
 .wlc .btn.lg { height: 52px; padding: 0 22px; font-size: 17px; border-radius: 14px; border-width: 2px; }
@@ -77,5 +79,5 @@
 @keyframes wl-zzz { 0%, to { opacity: 0; transform: translateY(8px); } 50% { opacity: .9; transform: translateY(-8px); } }
 @keyframes wl-hop { 40% { transform: translateY(-46px); } }
 
-@media (max-width: 1100px) { .wl-say { width: 42vw; left: 24px; } }
+@media (max-width: 1100px) { .wl-say { width: 42%; left: 2%; } }
 @media (prefers-reduced-motion: reduce) { .wlc *, .wl-stage.jolt { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; } }

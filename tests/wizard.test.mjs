@@ -7,10 +7,11 @@ import { studio, PLAN, TALK } from './lib/studio.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-wizard-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
-const { Assets, Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
-const { choose, editPlan, getSetup, interview, makePlan, quote } = await import('../server/ai/setup.mjs');
+const { Assets, Series, Entities, Settings, Secrets, Wipe } = await import('../server/db.mjs');
+const { Jobs } = await import('../server/jobs.mjs');
+const { choose, decisionsText, editPlan, getSetup, interview, makePlan, quote, saveSetup } = await import('../server/ai/setup.mjs');
 const { build, decide } = await import('../server/ai/build.mjs');
-const { LINES, NEEDS, PHASES, cleanPlan, cleanTurn, doorOf, headcount, progressOf } = await import('../shared/wizard.js');
+const { LINES, NEEDS, PHASES, cleanPlan, cleanTurn, doorOf, headcount, offered, progressOf } = await import('../shared/wizard.js');
 const { nextUp } = await import('../shared/workflow.js');
 const { styleRef } = await import('../shared/style.js');
 const { titleOf } = await import('../shared/title.js');
@@ -170,4 +171,27 @@ test('a series opens on the wizard until it is set up', () => {
   assert.equal(at({}), 'start');
   assert.equal(at({ logline: 'A diver.' }), 'home');
   assert.equal(at({}, { chapter: 1 }), 'home');
+});
+
+test('an answer by letter reaches the AI with the wording of the choices', async () => {
+  const sid = start(text); let s = await interview(sid, { text: 'its both option A & C', shown: ['A thief', 'A twin', 'A flood'] });
+  assert.match(ai.log.at(-1).usr, /\[Choices shown: A\. A thief B\. A twin C\. A flood\]\nAuthor: its both option A & C/); assert.match(ai.log.at(-1).sys, /lettered A, B, C, D/);
+  const [a, b, c] = s.turns.at(-1).choices; s = await interview(sid, { text: `B and C` });
+  assert.ok(ai.log.at(-1).usr.includes(`[Choices shown: A. ${a} B. ${b} C. ${c}]\nAuthor: B and C`));
+  // Choices picked on the page arrive in full, so they are not listed twice.
+  const two = s.turns.at(-1).choices.slice(0, 2).join('\n'); await interview(sid, { text: two });
+  assert.ok(ai.log.at(-1).usr.includes(`Author: ${two}`)); assert.equal(offered(['x', 'y'], 'x\ny'), ''); assert.match(offered(['x', 'y'], 'x\nbut not B'), /B\. y/);
+  // The same goes for a question the build stops for.
+  saveSetup(sid, (x) => { x.build = { state: 'waiting' }; x.turns.push({ id: 'q', who: 'ai', kind: 'question', text: 'Who opens the gate?', choices: ['Iri', 'Oshen'] }); });
+  decide(sid, 'the second one'); assert.match(decisionsText(getSetup(sid)), /Who opens the gate\? \[Choices shown: A\. Iri B\. Oshen\] the second one/);
+});
+
+test('cancelling mid-build leaves nothing behind', async () => {
+  const sid = start({ ...text, ...art }); await talkTo(sid, 'chapter');
+  let going; const job = Jobs.submit({ sid, kind: 'build', lane: 'build' }, (x) => (going = build(sid, {}, x)));
+  while (!Assets.list(sid).length) await new Promise((r) => setTimeout(r, 5));
+  Wipe.series(sid); await going.catch(() => {});
+  while (Jobs.get(job.id).state === 'running') await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(!Series.get(sid)); assert.deepEqual([Assets.list(sid), Entities.all(sid), Settings.get(`setup:${sid}`) ?? null], [[], [], null]);
 });

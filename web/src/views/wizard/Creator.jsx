@@ -2,7 +2,7 @@
 // you watch. Leaving keeps the talk; the plain form is one click away on the Characters page.
 import './wizard.css';
 import './creator.css';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, Dices, ImagePlus, RefreshCw, Shirt, UserPlus, Wand2, X } from 'lucide-react';
 import { SAID, SHEET_PARTS, WANTS, creatorProgress, saidCues } from '@shared/creator.js';
 import { fieldOf } from '@shared/schema.js';
@@ -16,7 +16,7 @@ import { Brain } from '../../ui/Brain.jsx';
 import { Living, spoken } from '../../ui/living/Living.jsx';
 import { DressModal } from '../Dress.jsx';
 import { hue } from '../Library.jsx';
-import { Choices, Composer, Orb, Strings, TINT, Words, money } from './Talk.jsx';
+import { Choices, Composer, useFollow, usePicks, Orb, Strings, TINT, Words, money } from './Talk.jsx';
 import Portrait from './Portrait.jsx';
 import Top from './Top.jsx';
 import { useCreator } from './useCreator.js';
@@ -68,11 +68,8 @@ const PIC = ['image/png', 'image/jpeg', 'image/webp'];
 function Talk({ w, guide, again }) {
   const { s, busy, problem } = w, { sid, toast } = useStudio(), scroll = useRef(), file = useRef(), [told, setTold] = useState(''), [over, setOver] = useState(false), [loading, setLoading] = useState(false);
   const at = s.turns.findLastIndex((t) => t.who === 'ai'), due = s.enough && !s.sheet, waiting = !!busy || due || s.turns.at(-1).who === 'me', now = waiting ? null : s.turns[at];
-  const lead = now && s.turns[at - 1]?.kind === 'note' ? s.turns[at - 1] : null, past = waiting ? s.turns : s.turns.slice(0, at - (lead ? 1 : 0)), answers = s.turns.filter((t) => t.who === 'me').length, off = !!busy || loading;
-  useLayoutEffect(() => {
-    const el = scroll.current.querySelector('.wz-now'), low = scroll.current.scrollHeight - scroll.current.clientHeight;
-    scroll.current.scrollTo({ top: el ? Math.min(low, el.offsetTop - 40) : low, behavior: past.length > 1 ? 'smooth' : 'auto' });
-  }, [s.turns.length, waiting, problem, told]);
+  const lead = now && s.turns[at - 1]?.kind === 'note' ? s.turns[at - 1] : null, past = waiting ? s.turns : s.turns.slice(0, at - (lead ? 1 : 0)), answers = s.turns.filter((t) => t.who === 'me').length, off = !!busy || loading, picks = usePicks(now?.id, now?.kind === 'ask' ? now.choices : []);
+  useFollow(scroll, past.length > 1, [s.turns.length, waiting, problem, told]);
   // A photo of somebody, or a drawing, shows how they look: chosen, dropped or pasted at any time before the page is made.
   const photo = async (f) => { if (!PIC.includes(f?.type)) return toast('Use a PNG, JPEG or WebP picture', 'error'); setLoading(true); try { await w.edit({ photo: (await api.upload(sid, f)).id }); play('pop'); } catch (e) { toast(e.message, 'error'); } setLoading(false); };
   const can = !s.enough && !off, drop = can && { onDragOver: (e) => { e.preventDefault(); setOver(true); }, onDragLeave: () => setOver(false), onDrop: (e) => { e.preventDefault(); setOver(false); photo(e.dataTransfer.files[0]); }, onPaste: (e) => { const f = e.clipboardData.files[0]; if (f) { e.preventDefault(); photo(f); } } };
@@ -82,12 +79,12 @@ function Talk({ w, guide, again }) {
       {waiting ? <div className="wz-think" role="status">{busy || !problem ? <><Orb guide={guide} busy onClick={() => {}} /><Strings /><b>{due || busy === 'sheet' || (s.enough && busy) ? 'Getting to know them' : 'Thinking'}</b></> : <><b>{problem.message}</b><button className="btn dark" onClick={w.retry}><RefreshCw size={15} />Try again</button></>}</div>
         : <div className="wz-now" key={now.id}>
           <div className="wz-q"><Orb guide={guide} onClick={again} /><Words text={now.text} cues={lead ? { ...now.cues, reply: lead.cues?.text } : now.cues} above={now.reply || lead?.text} between={now.decides && <span className="wz-need">{labelOf(now.decides)}</span>} guide={guide} onDone={() => setTold(now.id)} /></div>
-          {now.kind === 'ask' && told === now.id && <Choices list={now.choices || []} disabled={off} onPick={w.say} />}
+          {now.kind === 'ask' && told === now.id && <Choices picks={picks} disabled={off} />}
           {now.kind === 'sheet' && <Sheet s={s} w={w} off={off} />}
           {problem && <p className="wz-bad" role="alert">{problem.message}</p>}
         </div>}
     </div></div>
-    <Composer busy={off} focus={now?.id} ready={!!s.photo && now?.kind === 'ask' && now.decides === 'look'} placeholder={now?.kind === 'sheet' ? 'Change anything' : answers ? 'Your answer' : 'They are'}
+    <Composer picks={picks} busy={off} focus={now?.id} ready={!!s.photo && now?.kind === 'ask' && now.decides === 'look'} placeholder={now?.kind === 'sheet' ? 'Change anything' : answers ? 'Your answer' : 'They are'}
       above={s.photo && !s.enough && <div className="wz-samples"><span><img src={assetUrl(s.photo)} alt="How they look" /><button aria-label="Remove" disabled={off} onClick={() => w.edit({ photo: '' })}><X size={14} /></button></span></div>}
       onSend={(t) => (now?.kind === 'sheet' ? w.change(t) : w.say(t))}>
       {!s.enough && <><button className="btn ghost" disabled={off} onClick={w.decide}><Dices size={16} />You decide</button>

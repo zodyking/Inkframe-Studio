@@ -1,7 +1,7 @@
 // The conversation: what was said, the question of the moment, and the answer.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, Clapperboard, Dices, ImagePlus, RefreshCw, Wand2, X } from 'lucide-react';
-import { IDEAS, LENGTHS, headcount, needOf } from '@shared/wizard.js';
+import { IDEAS, LENGTHS, headcount, needOf, letterOf } from '@shared/wizard.js';
 import { PRESETS } from '@shared/style.js';
 import { cuesOf } from '@shared/wizard.js';
 import { AutoText } from '../../ui/kit.jsx';
@@ -35,19 +35,31 @@ export const Words = ({ text, cues = {}, above, between, guide, as = 'h1', said,
 export const Strings = () => <span className="wz-strings" aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map((n) => { const hit = (e) => { play('string', n); burst('ink', e.currentTarget.getBoundingClientRect(), 0.4); e.currentTarget.animate([{ transform: 'rotate(24deg) scale(1.7, 1.25)' }, { transform: 'rotate(8deg) scale(.7, 1.1)' }, { transform: 'rotate(24deg)' }], { duration: 420, easing: 'ease-out' }); }; return <i key={n} style={{ '--n': n }} onPointerEnter={hit} onPointerDown={hit} />; })}</span>;
 
 // ready: there is something to send besides the words. above: shown on top of the box.
-export function Composer({ placeholder, onSend, busy, children, focus, ready, above }) {
-  const [v, setV] = useState(''), ref = useRef(), has = !!v.trim() || !!ready;
-  useEffect(() => { if (!busy) ref.current?.querySelector('textarea')?.focus({ preventScroll: true }); }, [busy, focus]);
-  const send = () => { if (!has || busy) return; play('send'); burst('ink', ref.current.querySelector('.wz-send').getBoundingClientRect(), 0.8); onSend(v.trim()); setV(''); };
+// picks: the choices taken so far, which go out together with anything written.
+export function Composer({ placeholder, onSend, busy, children, focus, ready, above, picks }) {
+  const [v, setV] = useState(''), ref = useRef(), on = picks?.on || [], has = !!v.trim() || !!ready || !!on.length;
+  useEffect(() => { if (!busy) ref.current?.querySelector('textarea')?.focus({ preventScroll: true }); }, [busy, focus, on.length]);
+  const send = () => { if (!has || busy) return; play('send'); burst('ink', ref.current.querySelector('.wz-send').getBoundingClientRect(), 0.8); onSend([...on, v.trim()].filter(Boolean).join('\n')); setV(''); };
   return <div className="wz-say" ref={ref}>{above}
-    <div className="wz-box"><AutoText className="ta" value={v} onChange={setV} placeholder={placeholder} aria-label={placeholder} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !e.defaultPrevented) { e.preventDefault(); send(); } }} />
-      <button className="wz-send" disabled={!has || busy} onClick={send} aria-label="Send"><ArrowUp size={20} strokeWidth={2.6} /></button></div>
+    <div className="wz-box">{on.length > 0 && <span className="wz-took">{on.map((c) => <button key={c} title={c} aria-label={`Leave out ${letterOf(picks.list.indexOf(c))}`} disabled={busy} onClick={() => picks.toggle(c)}>{letterOf(picks.list.indexOf(c))}</button>)}</span>}<AutoText className="ta" value={v} onChange={setV} placeholder={on.length ? 'Add to it, or just send' : placeholder} aria-label={placeholder} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !e.defaultPrevented) { e.preventDefault(); send(); } }} />
+      <button className={'wz-send' + (on.length ? ' go' : '')} disabled={!has || busy} onClick={send} aria-label="Send"><ArrowUp size={20} strokeWidth={2.6} /></button></div>
     {children && <div className="wz-say-b">{children}</div>}
   </div>;
 }
 
-export function Choices({ list, onPick, disabled }) {
-  return <div className="wz-choices">{list.map((c, i) => <button key={c} style={{ '--i': i }} disabled={disabled} onClick={(e) => { play('pop'); burst('hop', e.currentTarget.getBoundingClientRect(), 0.8); onPick(c); }}><Living as="span" said text={c} /></button>)}</div>;
+// The newest line stays in view, also when the window changes size, and a question longer than the window is read from its top.
+export function useFollow(scroll, smooth, deps) {
+  const go = (behavior) => { const box = scroll.current, el = box?.querySelector('.wz-now'), low = box ? box.scrollHeight - box.clientHeight : 0; box?.scrollTo({ top: el ? Math.min(low, el.offsetTop - 40) : low, behavior }); };
+  useLayoutEffect(() => go(smooth ? 'smooth' : 'auto'), deps);
+  useEffect(() => { let first = true; const o = new ResizeObserver(() => { if (!first) go('auto'); first = false; }); o.observe(scroll.current); return () => o.disconnect(); }, []);
+}
+// The choices of one question (id) that are taken, in the order they are shown.
+export function usePicks(id, list = []) {
+  const [p, set] = useState({ id, on: [] }), on = p.id === id ? list.filter((c) => p.on.includes(c)) : [];
+  return { list, on, toggle: (c) => set({ id, on: on.includes(c) ? on.filter((x) => x !== c) : [...on, c] }) };
+}
+export function Choices({ picks, disabled }) {
+  return <div className="wz-choices">{picks.list.map((c, i) => <button key={c} style={{ '--i': i }} disabled={disabled} aria-pressed={picks.on.includes(c)} onClick={(e) => { play('pop'); if (!picks.on.includes(c)) burst('hop', e.currentTarget.getBoundingClientRect(), 0.8); picks.toggle(c); }}><b className="wz-abc">{letterOf(i)}</b><Living as="span" said text={c} /></button>)}</div>;
 }
 
 // ---------- Art style and medium ----------
@@ -100,15 +112,11 @@ export default function Talk({ w, guide, again, connect }) {
   const asked = s.turns.filter((t) => t.who === 'me').length, ideas = useMemo(() => [...IDEAS].sort(() => Math.random() - 0.5).slice(0, 3), []);
   const [chosen, setChosen] = useState(false), [told, setTold] = useState('');
   useEffect(() => { if (!busy) setChosen(false); }, [busy]);
-  // The newest line stays in view, and a question longer than the window is read from its top.
-  useLayoutEffect(() => {
-    const el = scroll.current.querySelector('.wz-now'), low = scroll.current.scrollHeight - scroll.current.clientHeight;
-    scroll.current.scrollTo({ top: el ? Math.min(low, el.offsetTop - 40) : low, behavior: past.length > 1 ? 'smooth' : 'auto' });
-  }, [s.turns.length, waiting, problem, told]);
+  useFollow(scroll, past.length > 1, [s.turns.length, waiting, problem, told]);
   const pick = async (k, v, l, a) => { setChosen(true); await w.pick(k, v, l, a); setChosen(false); }, off = !!busy || chosen;
   const open = now?.kind === 'ask', look = now?.kind === 'look';
   // Sample art for the look: chosen, dropped anywhere on the talk, or pasted.
-  const { sid, toast } = useStudio(), [pics, setPics] = useState([]), [over, setOver] = useState(false);
+  const { sid, toast } = useStudio(), [pics, setPics] = useState([]), picks = usePicks(now?.id, open ? (now.choices?.length ? now.choices : ideas) : []), [over, setOver] = useState(false);
   const files = async (list) => {
     const good = list.filter((f) => ART.includes(f.type)).slice(0, 4 - pics.length); if (!good.length) return toast(pics.length >= 4 ? 'Four pictures are enough' : 'Use a PNG, JPEG or WebP picture', 'error');
     try { for (const f of good) { const a = await api.upload(sid, f); setPics((l) => [...l, a.id].slice(0, 4)); play('pop'); } } catch (e) { toast(e.message, 'error'); }
@@ -120,15 +128,15 @@ export default function Talk({ w, guide, again, connect }) {
       {waiting ? <div className="wz-think" role="status">{busy ? <><Orb guide={guide} busy onClick={() => {}} /><Strings /><b>{busy === 'blueprint' ? 'Planning your first story' : busy === 'style' ? 'Studying the look' : 'Thinking'}</b></> : <><b>{problem?.message || 'That answer did not get through'}</b><button className="btn dark" onClick={w.retry}><RefreshCw size={15} />Try again</button></>}</div>
         : <div className="wz-now" key={now.id}>
           <div className="wz-q"><Orb guide={guide} onClick={again} /><Words text={now.text} cues={lead ? { ...now.cues, reply: s.turns[lastAi - 1].cues?.text } : now.cues} above={reply} between={now.decides && <span className="wz-need">{needOf(now.decides)?.label}</span>} guide={guide} onDone={() => setTold(now.id)} /></div>
-          {open && told === now.id && <Choices list={now.choices?.length ? now.choices : ideas} disabled={off} onPick={w.say} />}
+          {open && told === now.id && <Choices picks={picks} disabled={off} />}
           {now.kind === 'look' && <Looks disabled={off} onFiles={files} onPick={(v, l) => pick('look', v, l)} />}
           {now.kind === 'medium' && <Media disabled={off} onPick={(v, l) => pick('medium', v, l)} />}
           {now.kind === 'plan' && <Plan s={s} edit={w.edit} build={w.start} busy={off} connect={connect} />}
           {problem && <p className="wz-bad" role="alert">{problem.message}</p>}
         </div>}
     </div></div>
-    {now?.kind !== 'medium' && <Composer busy={off} focus={now?.id} ready={look && pics.length > 0} above={look && pics.length > 0 && <div className="wz-samples">{pics.map((id) => <span key={id}><img src={assetUrl(id)} alt="Sample art" /><button aria-label="Remove" onClick={() => setPics(pics.filter((x) => x !== id))}><X size={14} /></button></span>)}</div>} placeholder={look ? (pics.length ? 'Say more about the look, or just send' : 'Or describe the look you want') : now?.kind === 'plan' ? 'Change anything' : asked ? 'Your answer' : 'My series is about'}
-      onSend={(t) => (look ? pick('look', t, undefined, pics) : now?.kind === 'plan' ? w.change(t) : w.say(t))}>
+    {now?.kind !== 'medium' && <Composer picks={picks} busy={off} focus={now?.id} ready={look && pics.length > 0} above={look && pics.length > 0 && <div className="wz-samples">{pics.map((id) => <span key={id}><img src={assetUrl(id)} alt="Sample art" /><button aria-label="Remove" onClick={() => setPics(pics.filter((x) => x !== id))}><X size={14} /></button></span>)}</div>} placeholder={look ? (pics.length ? 'Say more about the look, or just send' : 'Or describe the look you want') : now?.kind === 'plan' ? 'Change anything' : asked ? 'Your answer' : 'My series is about'}
+      onSend={(t) => (look ? pick('look', t, undefined, pics) : now?.kind === 'plan' ? w.change(t) : w.say(t, picks.list))}>
       {(open || (waiting && !s.enough)) && <><button className="btn ghost" disabled={off} onClick={w.decide}><Dices size={16} />You decide</button>{asked >= 3 && <button className="btn ghost" disabled={off} onClick={w.enough}><Wand2 size={16} />That's enough, plan it</button>}</>}
     </Composer>}
   </div>;

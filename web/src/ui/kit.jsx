@@ -93,8 +93,8 @@ export function Picker({ anchor, onClose, items, onPick, placeholder, selected =
 // A line said by somebody without a record, in a speaker list.
 export const ExtraOption = ({ v }) => <option value={isExtra(v) ? v : 'extra:bystander'}>{isExtra(v) ? speakerName(null, v) : 'Bystander'}</option>;
 
-export function Confirm({ title, body, ok = 'Delete', onOk, onClose }) {
-  return <Modal title={title} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" onClick={() => { onOk(); onClose(); }}>{ok}</button></>}><p className="dim" style={{ margin: 0 }}>{body}</p></Modal>;
+export function Confirm({ title, body, ok = 'Delete', no = 'Cancel', onOk, onClose }) {
+  return <Modal title={title} onClose={onClose} footer={<><button className="btn ghost" onClick={onClose}>{no}</button><button className="btn pri" onClick={() => { onOk(); onClose(); }}>{ok}</button></>}><p className="dim" style={{ margin: 0 }}>{body}</p></Modal>;
 }
 
 export function useAsync() {

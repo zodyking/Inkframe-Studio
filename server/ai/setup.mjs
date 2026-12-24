@@ -9,7 +9,7 @@ import { PRESETS, STYLE_KEYS, addTake, presetFields, styleSig } from '../../shar
 import { CUE_RULE } from '../../shared/living.js';
 import { WORLD_KINDS } from '../../shared/worldplan.js';
 import { POWER_RULE, PRODUCER_RULE, FACE_ROLES } from '../../shared/showrunner.js';
-import { POWERED, planFault, LINES, MAX_ASKED, NEEDS, PICKS, ROLES, TOPICS, UNNAMED, AUDIENCES, cleanPlan, cleanTurn, lengthOf, openNeeds } from '../../shared/wizard.js';
+import { POWERED, planFault, LINES, MAX_ASKED, NEEDS, PICKS, ROLES, TOPICS, UNNAMED, AUDIENCES, cleanPlan, cleanTurn, lengthOf, openNeeds, offered, choicesOf, CHOICE_RULE } from '../../shared/wizard.js';
 
 const key = (sid) => `setup:${sid}`;
 const fresh = () => ({ turns: [turn('ai', LINES.premise, { kind: 'ask', topic: 'premise', line: 'premise' })], brief: {}, known: {}, settled: {}, picks: {}, decisions: [] });
@@ -41,8 +41,9 @@ export async function ask(sid, { system, user, ok, signal, maxTokens }) {
 const settledText = (s) => NEEDS.filter((n) => s.settled?.[n.id]).map((n) => `- ${n.id}: ${s.settled[n.id]}`).join('\n');
 const briefText = (s) => TOPICS.filter((t) => s.brief[t.id]).map((t) => `${t.label}: ${s.brief[t.id]}`).join('\n');
 // Only the newest part of the talk is sent again; the brief carries the rest.
-const talk = (s, n = 6) => s.turns.filter((t) => t.text).slice(-n).map((t) => `${t.who === 'ai' ? 'You' : 'Author'}: ${t.text}`).join('\n');
-export const decisionsText = (s) => (s.decisions?.length ? `Decided by the author: ${s.decisions.map((d) => `${d.q} ${d.a}`).join(' / ')}` : '');
+export const transcript = (turns, n) => turns.filter((t) => t.text).slice(-n).map((t, i, all) => (t.who === 'ai' ? `You: ${t.text}${offered(t.choices, all[i + 1]?.text)}` : `Author: ${t.text}`)).join('\n');
+const talk = (s, n = 6) => transcript(s.turns, n);
+export const decisionsText = (s) => (s.decisions?.length ? `Decided by the author: ${s.decisions.map((d) => `${d.q}${offered(d.choices, d.a)} ${d.a}`).join(' / ')}` : '');
 
 // After the interview come two choices the app asks for itself, then the plan.
 function nextPick(s) {
@@ -52,7 +53,8 @@ function nextPick(s) {
 }
 
 // act: 'say' (text), 'decide' (the AI answers for the author), 'enough' (stop asking), 'retry' (the last answer again).
-export async function interview(sid, { act = 'say', text = '', signal } = {}) {
+// shown: choices the page offered on its own, for a question that came without any.
+export async function interview(sid, { act = 'say', text = '', shown, signal } = {}) {
   text = String(text || '').trim().slice(0, 4000);
   let s = getSetup(sid);
   if (s.enough) return s;
@@ -60,7 +62,7 @@ export async function interview(sid, { act = 'say', text = '', signal } = {}) {
   if (act !== 'retry' || last(s).who === 'ai') {
     // An answer sent again after a failure takes the place of the one that got no reply.
     const mine = act === 'decide' ? 'You decide.' : act === 'enough' ? "That's enough. Build it." : text;
-    if (mine) s = saveSetup(sid, (x) => { if (last(x).who === 'me') x.turns.pop(); say(x, 'me', mine); });
+    if (mine) s = saveSetup(sid, (x) => { if (last(x).who === 'me') x.turns.pop(); if (!last(x).choices?.length && shown) last(x).choices = choicesOf(shown); say(x, 'me', mine); });
   }
   if (act === 'enough') return saveSetup(sid, (x) => { x.enough = true; nextPick(x); });
   const asked = s.turns.filter((t) => t.kind === 'ask').length;
@@ -80,6 +82,7 @@ HOW TO ASK
 Never ask about names, colors, looks, clothes, food, weather, moods, themes, genre, music or "what should people feel". Never ask what the author already answered. Never ask two things at once. Never ask in the abstract ("What is the conflict?"). Under 30 words, plain, spoken language.
 
 CHOICES: 3 or 4 answers of 4 to 18 words. Each is a real story decision with a consequence in it, leads somewhere different, and fits everything settled so far. At least one is a harder road than the author would expect. No jokes, no filler, no "something else".
+${CHOICE_RULE}
 
 If the author says to decide for them or has no idea, decide it yourself: the choice that costs the hero most. Say what you chose in "reply", write it in "settled", and move on. Names you make up are original, never from an existing work.
 
