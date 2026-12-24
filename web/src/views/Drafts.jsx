@@ -3,19 +3,23 @@
 import { scaleOf, shown, statsFor } from '@shared/stats.js';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Wand2, Sparkles, Check, X, AlertTriangle, RefreshCw } from 'lucide-react';
-import { TYPES, isEmpty, normalizeData, formatOf } from '@shared/schema.js';
+import { orderOf } from '@shared/pages.js';
+import { PageShape } from '../ui/MangaPage.jsx';
+import { TYPES, isEmpty, normalizeData } from '@shared/schema.js';
 import { readText, placeText, textSpec, sameValue, stampOf } from '@shared/expand.js';
 import { arcsOf, hasStory, hasSummary, isBlank, unitName } from '@shared/story.js';
-import { builtFrom, writtenFrom, fitDurations, layoutFor } from '@shared/director.js';
+import { builtFrom, writtenFrom, fitDurations } from '@shared/director.js';
 import { keepAnchors } from '@shared/editor.js';
 import { keepBoard } from '@shared/board.js';
 import { unitWord } from '@shared/workflow.js';
 import { rankName } from '@shared/uniforms.js';
 import { relationText } from '@shared/relations.js';
+import { faceData } from '@shared/showrunner.js';
 import { placeholder as noName } from '@shared/profile.js';
 import { speakerName } from '@shared/filler.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
+import { api } from '../lib/api.js';
 import { ReadButton } from '../ui/Reader.jsx';
 import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { Rich } from '../ui/RichText.jsx';
@@ -111,7 +115,7 @@ function useApply() {
 
   // only: field keys or plan entries the user kept. Returns undo, when there is one.
   const apply = async (job, only) => {
-    const { kind, args, result: r } = job, { series, ents, create, byType } = live.current;
+    const { kind, args, result: r } = job, { sid, series, ents, create, byType } = live.current;
     let undo;
     if (kind === 'text') {
       const w = args.where;
@@ -121,18 +125,23 @@ function useApply() {
     else if (kind === 'summary') undo = change(args.id, (cur) => { const next = { ...cur, name: r.name || cur.name, data: { ...cur.data, ...r.patch } }; return r.recap ? { ...next, data: { ...next.data, stages: writtenFrom(next) } } : next; });
     else if (kind === 'plan') {
       let n = Math.max(0, ...(byType[r.type] || []).map((e) => +e.data.number || 0)); // leaving one out closes the gap
-      for (const u of only) {
+      const met = new Map(), track = r.type === 'episode' ? 'anime' : 'manga';
+      for (const { faces, ...u } of only) {
+        // New people come in with the first one that is kept, and return in the others.
+        const at = u.id && ents[u.id] && isBlank(ents[u.id]) ? u.number : n + 1;
+        for (const f of faces || []) if (!met.has(f.name)) met.set(f.name, (await create('character', f.name, normalizeData('character', faceData(f, track, at)))).id);
+        if (faces) u.data = { ...u.data, cast: [...new Set([...u.data.cast, ...faces.map((f) => met.get(f.name))])] };
         if (u.id && ents[u.id] && isBlank(ents[u.id])) change(u.id, (cur) => ({ ...cur, name: u.name, data: { ...cur.data, ...u.data } }));
         else await create(r.type, u.id ? u.name : /^(chapter|episode) \d+$/i.test(u.name) ? unitName({ type: r.type, data: { number: n + 1 } }) : u.name, { number: ++n, status: 'Idea', ...(r.type === 'chapter' ? { pages: [] } : { scenes: [] }), ...u.data });
       }
+      if (met.size) api.post(`/series/${sid}/jobs`, { kind: 'faces', args: { ids: [...met.values()] } }).catch(() => {});
     } else if (args.kind === 'section') {
       const e = ents[args.id];
       const patch = await createMissingRefs(e.type, Object.fromEntries(only.map((k) => [k, r.patch[k]])), ents, create);
       undo = change(args.id, (cur) => ({ ...cur, name: r.patch.name && noName(cur.name) ? r.patch.name : cur.name, data: { ...cur.data, ...patch } }));
     } else {
       const k = args.kind, whole = !isScoped(args);
-      let made = k === 'script' ? r.patch.script.scenes : r.patch[k];
-      if (k === 'pages' && formatOf('manga', ents[args.id].data.format).autoLayout) made = made.map((p) => ({ ...p, layout: layoutFor(p.panels.length) }));
+      const made = k === 'script' ? r.patch.script.scenes : r.patch[k];
       const merge = (list) => { const i = whole ? -1 : at(list, job); const keep = (was, now) => (k === 'scenes' ? keepBoard(was, now) : now); return whole ? keep(list, made) : list.map((x, j) => (j === i ? keep([x], made.slice(0, 1))[0] || x : x)); };
       undo = change(args.id, (cur) => {
         const d = cur.data;
@@ -183,11 +192,12 @@ function useAutoApply() {
 }
 
 // ---------- Review ----------
-const PlanView = ({ d }) => { const { ents } = useStudio(), names = (d.cast || []).map((x) => ents[x]?.name).filter(Boolean), after = (d.changes || []).filter((c) => ents[c.who]); return <>
+const PlanView = ({ d, faces }) => { const { ents } = useStudio(), names = (d.cast || []).map((x) => ents[x]?.name).filter(Boolean), after = (d.changes || []).filter((c) => ents[c.who]); return <>
   <Rich text={d.synopsis} />
   {d.moments?.length > 0 && <ol className="plan-m">{d.moments.map((m, i) => <li key={i}>{m}</li>)}</ol>}
   {d.hook && <p className="prose dim"><b>Ends on</b> {d.hook}</p>}
   {names.length > 0 && <p className="prose dim"><b>With</b> {names.join(', ')}</p>}
+  {faces?.length > 0 && <p className="prose dim"><b>New</b> {faces.map((f) => `${f.name}: ${f.concept}`).join(' · ')}</p>}
   {after.length > 0 && <p className="prose dim"><b>Afterwards</b> {after.map((c) => `${ents[c.who].name}: ${[c.event, c.text].filter(Boolean).join(', ')}`).join(' · ')}</p>}
 </>; };
 
@@ -220,7 +230,7 @@ function Review({ job, onClose }) {
         : kind === 'summary' ? <>{r.name && <h3>{r.name}</h3>}<PlanView d={r.patch} /></>
         : kind === 'plan' ? <PlanList units={r.units} pick={pick} flip={flip} arcs={arcsOf(series)} />
         : section ? <SectionDiff e={e} patch={r.patch} keys={keys} mine={mine} pick={pick} flip={flip} />
-        : <DocView kind={args.kind} list={args.kind === 'script' ? r.patch.script.scenes : r.patch[args.kind]} first={isScoped(args) ? at(listOf(e, args.kind), job) : 0} />}
+        : <DocView kind={args.kind} e={ents[args.id]} list={args.kind === 'script' ? r.patch.script.scenes : r.patch[args.kind]} first={isScoped(args) ? at(listOf(e, args.kind), job) : 0} />}
       </div>
     </Modal>
   );
@@ -229,7 +239,7 @@ function Review({ job, onClose }) {
 function PlanList({ units, pick, flip, arcs }) {
   return <div className="col">{units.map((u) => { const out = !pick.has(u.number); return <div key={u.number} className={'plan-u' + (out ? ' out' : '')}>
     <div className="row"><b className="sp">{u.number}. {u.name}</b>{u.data.arc && <span className="mute small">{arcs.find((a) => a.id === u.data.arc)?.name}</span>}<button className="btn sm ghost icon" title={out ? 'Keep' : 'Leave out'} onClick={() => flip(u.number)}>{out ? <Plus size={14} /> : <X size={14} />}</button></div>
-    {!out && <PlanView d={u.data} />}</div>; })}</div>;
+    {!out && <PlanView d={u.data} faces={u.faces} />}</div>; })}</div>;
 }
 
 const Compare = ({ label, before, after }) => <div className="diff"><div className="k">{label}</div><div>{before && <div className="v was"><Rich text={before} /></div>}<div className="v"><Rich text={after} /></div></div></div>;
@@ -248,13 +258,13 @@ function SectionDiff({ e, patch, keys, mine, pick, flip }) {
   ]; })}</div>;
 }
 
-function DocView({ kind, list, first }) {
-  const { ents } = useStudio(), name = (id) => ents[id]?.name;
+function DocView({ kind, e, list, first }) {
+  const { ents, series } = useStudio(), name = (id) => ents[id]?.name;
   const lines = (f) => (f.dialogue || []).map((d) => <span key={d.id} className="dim"> {speakerName(ents, d.speaker) || d.kind || ''}: “{d.text}”</span>);
   return <div className="col">{list.map((x, i) => <div key={x.id} className="item" style={{ padding: 12 }}>
     {kind === 'script' ? <><b>{first + i + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{plain(x.summary)}</div>
       {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{speakerName(ents, b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {plainLine(b.text)}</> : <><span className="mute">[{b.kind}]</span> {plainLine(b.text)}</>}</div>)}</>
-      : kind === 'pages' ? <><b>Page {first + i + 1}</b> <span className="chip">{x.layout}</span>{x.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action}{lines(f)}</div>)}</>
+      : kind === 'pages' ? <><b>Page {first + i + 1}</b> <PageShape page={x} order={orderOf(series, e)} />{x.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action}{lines(f)}</div>)}</>
       : <><b>{first + i + 1}. {x.summary}</b> <span className="mute small">{name(x.location)} {x.time}</span>{x.shots.map((f) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{f.shot} · {f.move} · {f.duration}s{f.key ? ' · key' : ''}</span> {f.action}{lines(f)}</div>)}</>}
   </div>)}</div>;
 }

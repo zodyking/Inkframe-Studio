@@ -1,8 +1,10 @@
 // The picture section at the top of a page. Each one is drawn from what the page holds and opens it.
 import './showpiece.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight, Play, Pause, Sparkles, PenLine, Image as ImageIcon, Clapperboard, AudioLines } from 'lucide-react';
-import { PAGE_LAYOUTS, TYPES } from '@shared/schema.js';
+import { BookOpenText, ArrowRight, ChevronLeft, ChevronRight, Play, Pause, Sparkles, PenLine, Image as ImageIcon, Clapperboard, AudioLines } from 'lucide-react';
+import { TYPES } from '@shared/schema.js';
+import { orderOf } from '@shared/pages.js';
+import { MangaPage } from './MangaPage.jsx';
 import { signatureHex } from '@shared/palette.js';
 import { castOrder } from '@shared/casting.js';
 import { arcOf, unitName, inOrder, hasDefaultName } from '@shared/story.js';
@@ -104,25 +106,24 @@ function usePicked(list) {
   return [order.find((e) => e.id === id) || latest(list), order, (e) => setId(e.id)];
 }
 
-function Leaf({ p, no }) {
-  if (!p) return null;
-  const rects = PAGE_LAYOUTS[p.layout] || PAGE_LAYOUTS['4'];
-  return <>{rects.map((r, i) => { const f = p.panels?.[i]; return <i key={i} className="pan" style={{ left: `${r[0] * 100}%`, top: `${r[1] * 100}%`, width: `${r[2] * 100}%`, height: `${r[3] * 100}%` }}><b>{f?.image ? <img src={assetUrl(f.image)} alt="" /> : f?.action && <small>{f.action}</small>}</b></i>; })}<em>{no}</em></>;
-}
+const Leaf = ({ p, no, order }) => (p ? <><MangaPage page={p} order={order} words />{no && <em>{no}</em>}</> : null);
 
 // The chapter in hand, as an open book to leaf through.
 export function MangaBook({ list }) {
-  const { ents } = useStudio(), [e, order, pick] = usePicked(list), [at, setAt] = useState({ id: null, n: 0, d: 0 });
+  const { ents, series, nav } = useStudio(), [e, all, pick] = usePicked(list), [at, setAt] = useState({ id: null, n: 0, d: 0 });
+  const order = orderOf(series, e), rtl = order === 'rtl';
   const pages = e.data.pages || [], leaves = [null, ...pages.map((p, i) => ({ p, no: i + 1 }))], last = Math.max(0, Math.ceil(leaves.length / 2) - 1);
   const n = at.id === e.id ? Math.min(at.n, last) : 0, turn = (d) => setAt({ id: e.id, n: Math.max(0, Math.min(last, n + d)), d });
   const cast = arr(e.data.cast).map((c) => ents[c]).filter(Boolean).map(cutout).filter(Boolean).slice(0, 2);
-  const side = (x, k) => (k === 0 && n === 0 ? <div className="cover"><small>{unitName(e)}</small><strong>{hasDefaultName(e) ? '' : e.name}</strong><span>{cast.map((c) => <img key={c} src={assetUrl(c)} alt="" />)}</span></div> : x ? <Leaf {...x} /> : pages.length ? null : <Leaf p={{ layout: '3' }} />);
+  const side = (x, k) => (k === 0 && n === 0 ? <div className="cover"><small>{unitName(e)}</small><strong>{hasDefaultName(e) ? '' : e.name}</strong><span>{cast.map((c) => <img key={c} src={assetUrl(c)} alt="" />)}</span></div> : x ? <Leaf {...x} order={order} /> : pages.length ? null : <Leaf p={{ layout: '3-stair' }} order={order} />);
+  // Reading right to left, the book opens the other way round.
+  const [a, b] = rtl ? [1, 0] : [0, 1], back = { onClick: () => turn(-1), disabled: !n, 'aria-label': 'Previous pages' }, on = { onClick: () => turn(1), disabled: n >= last, 'aria-label': 'Next pages' };
   return (
     <section className="sp-stage unit manga" aria-label="Chapter in progress">
-      <UnitText e={e} list={order} onPick={pick} />
+      <UnitText e={e} list={all} onPick={pick}>{pages.length > 0 && <button className="btn lg glass" onClick={() => nav('manga', e.id, 'read')}><BookOpenText size={16} />Read</button>}</UnitText>
       <div className="book3" key={e.id}>
-        <button className={'leaf l' + (at.d < 0 ? ' turn' : '')} key={`l${n}`} onClick={() => turn(-1)} disabled={!n} aria-label="Previous pages">{side(leaves[n * 2], 0)}</button>
-        <button className={'leaf r' + (at.d > 0 ? ' turn' : '')} key={`r${n}`} onClick={() => turn(1)} disabled={n >= last} aria-label="Next pages">{side(leaves[n * 2 + 1], 1)}</button>
+        <button className={'leaf l' + (at.d === (rtl ? 1 : -1) ? ' turn' : '')} key={`l${n}`} {...(rtl ? on : back)}>{side(leaves[n * 2 + a], a)}</button>
+        <button className={'leaf r' + (at.d === (rtl ? -1 : 1) ? ' turn' : '')} key={`r${n}`} {...(rtl ? back : on)}>{side(leaves[n * 2 + b], b)}</button>
       </div>
     </section>
   );
@@ -152,7 +153,7 @@ export function AnimeScreen({ list }) {
 }
 
 // Before there is anything to show: the same stages, waiting.
-export const BlankBook = ({ title, children }) => <section className="sp-stage unit manga"><div className="unit-t"><h2>{title}</h2><div className="row wrap">{children}</div></div><div className="book3"><span className="leaf l"><Leaf p={{ layout: '3' }} /></span><span className="leaf r"><Leaf p={{ layout: '5' }} /></span></div></section>;
+export const BlankBook = ({ title, children }) => <section className="sp-stage unit manga"><div className="unit-t"><h2>{title}</h2><div className="row wrap">{children}</div></div><div className="book3"><span className="leaf l"><Leaf p={{ layout: '4-zig' }} /></span><span className="leaf r"><Leaf p={{ layout: '5-corner' }} /></span></div></section>;
 export const BlankScreen = ({ title, children }) => <section className="sp-stage unit anime bare"><div className="unit-t"><h2>{title}</h2><div className="row wrap">{children}</div></div><div className="screen"><Leader /></div></section>;
 
 // ---------- Media ----------

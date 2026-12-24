@@ -1,6 +1,7 @@
 // Background AI task queue. Work runs here, not in the page that asked for it, so the
 // user can move around the app while tasks wait, run, and report progress.
 import { randomUUID } from 'node:crypto';
+import { bill } from './meter.mjs';
 
 // front: writing the user is on screen waiting for, so it never queues behind background profiles.
 const LANES = { front: 2, build: 2, text: 3, image: 3, video: 2, audio: 3 };
@@ -20,7 +21,7 @@ export const Jobs = {
   // spec: { sid, kind, lane, label, target }, run(ctx) -> result
   submit(spec, run) {
     const lane = LANES[spec.lane] ? spec.lane : 'text';
-    const j = { id: randomUUID(), sid: spec.sid, kind: spec.kind, lane, label: spec.label || spec.kind, key: spec.key || '', target: spec.target || null, keep: !!spec.keep, state: 'queued', done: 0, total: 0, failed: 0, note: '', error: '', result: null, created: Date.now(), started: 0, ended: 0, eta: typical[lane], run };
+    const j = { id: randomUUID(), sid: spec.sid, kind: spec.kind, lane, label: spec.label || spec.kind, key: spec.key || '', target: spec.target || null, keep: !!spec.keep, state: 'queued', done: 0, total: 0, failed: 0, cost: 0, note: '', error: '', result: null, created: Date.now(), started: 0, ended: 0, eta: typical[lane], run };
     jobs.set(j.id, j); trim(); emit(j); pump();
     return pub(j);
   },
@@ -45,6 +46,8 @@ export const Jobs = {
       emit(j, { renamed: true });
     }
   },
+  // Something every open page should hear about that is not a task.
+  tell(msg) { for (const res of subs) res.write(`data: ${JSON.stringify(msg)}\n\n`); },
   clear() { for (const [id, j] of jobs) if (ended(j)) jobs.delete(id); },
   subscribe(res) {
     subs.add(res);
@@ -76,7 +79,7 @@ async function start(j) {
       if (patch.done && j.total) j.item = Math.round((Date.now() - j.started) / patch.done); Object.assign(j, patch); const now = Date.now(); if (now - last > 150 || j.done === j.total) { last = now; emit(j); } },
   };
   try {
-    const result = await j.run(ctx);
+    const result = await bill({ sid: j.sid, work: j.id, ref: j.target?.id, label: j.label, paid: (c) => { j.cost += c; emit(j); } }, () => j.run(ctx));
     if (ac.signal.aborted) return finish(j, 'cancelled');
     j.result = (j.fixes || []).reduce((r, fix) => fix(r), result ?? null);
     if (!j.total) typical[j.lane] = Math.round(typical[j.lane] * 0.7 + (Date.now() - j.started) * 0.3);

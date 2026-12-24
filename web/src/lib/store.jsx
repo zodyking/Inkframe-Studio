@@ -10,7 +10,7 @@ export const useStudio = () => useContext(Ctx);
 
 const parseHash = () => {
   const [, s, sid, view, id, sub] = location.hash.split('/');
-  return s === 's' ? { sid, view: view || 'home', id: id || null, sub: sub || null } : { sid: null, view: 'library' };
+  return s === 's' ? { sid, view: view || 'home', id: id || null, sub: sub || null } : { sid: null, view: s === 'welcome' ? 'welcome' : 'library' };
 };
 
 // The series in the address bar, read live: work that outlasts a switch must not touch the next series.

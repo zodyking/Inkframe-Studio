@@ -1,3 +1,4 @@
+import { SAMPLE_FINISH } from '../shared/style.js';
 import { readFileSync } from 'node:fs';
 import { approve, builtFrom } from '../shared/director.js';
 import { Series, Entities, Assets, Settings, uid } from './db.mjs';
@@ -71,7 +72,7 @@ export function seed() {
     logline: 'In a drowned archipelago where memories wash ashore as glass, a salvager girl finds one that remembers the end of the world.',
     genre: ['Fantasy', 'Adventure', 'Mystery'], tone: 'Wistful, bright, with sudden dread', audience: 'Shonen / young adult',
     artStyle: 'soft cel shading, sea-glass color accents, expressive eyes, clean confident lineart',
-    mangaStyle: 'black and white manga, fine screentones, heavy blacks for night scenes',
+    mangaStyle: SAMPLE_FINISH,
     animeStyle: 'anime key visual, cinematic backlight, watercolor backgrounds', coloring: 'teal, coral and pearl palette',
     negative: 'text, watermark, extra fingers, deformed hands',
     story: [
@@ -150,8 +151,8 @@ export function seed() {
     number: 1, status: 'Thumbnails', format: 'studio', script, stages: {}, synopsis: 'Nami dives a wreck and finds a singing tideglass. Kaito arrives to confiscate it; she borrows a dead sailor\'s skill to escape.', arc: arcs[0].id, hook: 'The glass sings again, in her mother\'s voice.', cast: [nami.id, kai.id, goro.id, kaede.id],
     moments: ['Lanternwake wakes on the leviathan\'s back and Nami dives.', 'Inside the wreck, a shard of tideglass sings to her.', 'Kaito demands the glass on deck, and the crew steps in.', 'Nami borrows a dead sailor\'s skill and gets away.'],
     pages: [
-      { id: uid(), layout: 'splash', panels: [{ id: uid(), shot: 'Extreme wide', angle: "Bird's eye", action: 'Lanternwake at dawn on the back of a colossal sleeping leviathan, fishing boats leaving the harbor', location: harbor.id, time: 'Dawn', dialogue: [{ id: uid(), kind: 'caption', text: 'Everyone who dies at sea leaves something behind.' }], cast: [] }] },
-      { id: uid(), layout: '4', panels: [
+      { id: uid(), layout: '1-full', panels: [{ id: uid(), shot: 'Extreme wide', angle: "Bird's eye", action: 'Lanternwake at dawn on the back of a colossal sleeping leviathan, fishing boats leaving the harbor', location: harbor.id, time: 'Dawn', dialogue: [{ id: uid(), kind: 'caption', text: 'Everyone who dies at sea leaves something behind.' }], cast: [] }] },
+      { id: uid(), layout: '4-zig', panels: [
         { id: uid(), shot: 'Medium', angle: 'Eye level', action: 'Nami pulls her goggles down at the edge of a salvage boat, grinning', cast: [cast(nami, { outfit: 'Diving gear' })], location: harbor.id, dialogue: [{ id: uid(), speaker: nami.id, kind: 'speech', text: 'Tide\'s turning! I\'m going in!' }] },
         { id: uid(), shot: 'Wide', angle: 'Low angle', action: 'Underwater, Nami swims toward a sunken galleon lit by drifting glowing glass', cast: [cast(nami, { outfit: 'Diving gear' })], dialogue: [{ id: uid(), kind: 'sfx', text: 'fwoosh' }] },
         { id: uid(), shot: 'Close-up', angle: 'Eye level', action: 'Her hand touches a shard of clouded tideglass that begins to sing', cast: [cast(nami, { abilities: ['Undertow Sense'] })], dialogue: [{ id: uid(), speaker: nami.id, kind: 'thought', text: 'It\'s… singing?' }] },

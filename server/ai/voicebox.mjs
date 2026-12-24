@@ -104,7 +104,8 @@ const rest = () => { clearTimeout(idle); idle = setTimeout(stop, 10 * 60e3); idl
 
 export async function call(path, { json, form, signal, raw, method } = {}) {
   const { base } = await up();
-  const r = await fetch(base + path, { method: method || (json || form ? 'POST' : 'GET'), signal, ...(json ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) } : form ? { body: form } : {}) });
+  // A new connection each time: Voicebox drops idle ones after 5 s, and while it is busy a call can land on one just as it goes.
+  const r = await fetch(base + path, { method: method || (json || form ? 'POST' : 'GET'), signal, headers: { connection: 'close', ...(json ? { 'content-type': 'application/json' } : {}) }, ...(json ? { body: JSON.stringify(json) } : form ? { body: form } : {}) });
   if (r.ok) return raw ? Buffer.from(await r.arrayBuffer()) : r.json();
   const b = await r.json().catch(() => ({})), m = b.error?.message || b.detail?.message || b.detail;
   throw Object.assign(fail(plain(m, r.status), b.error?.code), { status: r.status });

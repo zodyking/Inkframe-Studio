@@ -6,7 +6,7 @@ import { animated } from '../../shared/director.js';
 import { planOf } from '../../shared/budget.js';
 import { moveOf } from '../../shared/stage.js';
 import { stillQuestion, clipQuestion, judgeStill, judgeClip } from '../../shared/takes.js';
-import { chat, safeJSON, route, modelInfo } from './providers.mjs';
+import { chat, safeJSON, route, modelInfo, listModels, newest, keyOf, WATCHES } from './providers.mjs';
 import { framePath } from './media.mjs';
 
 const TOO_BIG = 14e6; // base64 characters in one request
@@ -14,13 +14,14 @@ const TOO_BIG = 14e6; // base64 characters in one request
 export async function eyes(kind, task = 'check') {
   for (const over of [{ provider: 'openrouter' }, { provider: 'openrouter', model: '' }]) {
     const rt = await route(task, over).catch(() => null), takes = rt && (await modelInfo('openrouter', 'text', rt.model))?.takes;
-    if (takes?.includes(kind)) return { provider: rt.provider, model: rt.model, hears: takes.includes('audio') };
+    if (takes?.includes(kind)) return { provider: rt.provider, model: rt.model, effort: rt.effort, hears: takes.includes('audio') };
   }
-  return null;
+  const list = (await listModels('openrouter', false, 'text').catch(() => [])).filter((m) => m.takes?.includes(kind)), model = keyOf('openrouter') && newest(list, WATCHES);
+  return model ? { provider: 'openrouter', model, hears: !!list.find((m) => m.id === model).takes.includes('audio') } : null;
 }
 async function ask(rt, kind, asset, question, signal) {
   const b64 = Assets.b64(asset.id); if (!b64 || b64.length > TOO_BIG) return null;
-  const r = await chat({ task: 'check', provider: rt.provider, model: rt.model, messages: [{ role: 'user', content: question, [kind === 'video' ? 'videos' : 'images']: [`data:${asset.mime};base64,${b64}`] }], json: true, signal, maxTokens: 3000 });
+  const r = await chat({ task: 'check', provider: rt.provider, model: rt.model, effort: rt.effort, messages: [{ role: 'user', content: question, [kind === 'video' ? 'videos' : 'images']: [`data:${asset.mime};base64,${b64}`] }], json: true, signal, maxTokens: 3000 });
   const a = safeJSON(String(r.text || '').replace(/^```(json)?|```\s*$/g, ''));
   return { a: a && typeof a === 'object' && !Array.isArray(a) ? a : {}, cost: r.usage?.cost || 0 };
 }

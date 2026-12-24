@@ -95,7 +95,7 @@
 .sp-stage.manga::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #cf3d26 30%, #0000 62%); }
 :root[data-theme=dark] .sp-stage.manga::after { background: linear-gradient(90deg, #81301f 30%, #0000 62%); }
 .book3 { position: relative; z-index: 1; flex: none; display: flex; align-self: center; margin: 0 56px 0 10px; perspective: 1700px; filter: drop-shadow(0 16px 18px #0005); }
-.leaf { position: relative; display: block; width: 222px; height: 317px; padding: 0; border: 0; background: #fbfaf6; color: #171a1b; cursor: pointer; overflow: hidden; text-align: left; }
+.leaf { position: relative; display: block; width: 222px; height: 313px; padding: 0; border: 0; background: #fbfaf6; color: #171a1b; cursor: pointer; overflow: hidden; text-align: left; }
 .leaf:disabled { cursor: default; }
 .leaf.l { border-radius: 6px 0 0 6px; transform-origin: 100% 50%; } .leaf.r { border-radius: 0 6px 6px 0; transform-origin: 0 50%; }
 .leaf::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
@@ -103,11 +103,6 @@
 .leaf.r:not(:disabled):hover { transform: rotateY(-7deg); } .leaf.l:not(:disabled):hover { transform: rotateY(7deg); }
 .leaf { transition: transform .3s; }
 .leaf.r.turn { animation: turn-r .4s ease-out; } .leaf.l.turn { animation: turn-l .4s ease-out; }
-.leaf .pan { position: absolute; padding: 3px; }
-.leaf { --m: 12px; }
-.leaf .pan b { position: relative; display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border: 1.5px solid #171a1b; background: #fff; }
-.leaf .pan img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.leaf .pan small { padding: 6px; font: 500 10px/1.35 'Figtree Variable', sans-serif; color: #6d7778; text-align: center; }
 .leaf em { position: absolute; z-index: 1; bottom: 6px; left: 8px; padding: 0 5px; border-radius: 4px; background: #fbfaf6; font: 600 10px/1.5 'Figtree Variable', sans-serif; } .leaf.r em { left: auto; right: 8px; }
 .cover { position: absolute; inset: 0; padding: 18px 16px; background: #ffd23f; overflow: hidden; }
 .cover small { font-weight: 650; font-size: 13px; } .cover strong { display: block; margin-top: 2px; font: 800 27px/1.08 var(--display); overflow-wrap: anywhere; }
@@ -165,6 +160,6 @@
 @keyframes turn-r { from { transform: rotateY(-80deg); } } @keyframes turn-l { from { transform: rotateY(80deg); } }
 @keyframes push { from { transform: scale(1.01); } to { transform: scale(1.09); } }
 @keyframes flow { from { stroke-dashoffset: 160; } to { stroke-dashoffset: 0; } }
-@media (max-width: 1180px) { .leaf { width: 176px; height: 252px; } .book3 { margin-right: 28px; } .screen { height: 230px; } .unit-t { padding-left: 28px; } }
+@media (max-width: 1180px) { .leaf { width: 176px; height: 249px; } .book3 { margin-right: 28px; } .screen { height: 230px; } .unit-t { padding-left: 28px; } }
 @media (max-width: 900px) { .leaf { width: 138px; height: 198px; } .screen { height: 168px; margin-right: 18px; } .unit-t p { display: none; } .board3 { grid-template-columns: 170px 1fr 200px; padding-inline: 16px; } }
 @media (prefers-reduced-motion: reduce) { .sp-stage *, .sp-stage *::before { animation: none !important; transition: none !important; } }

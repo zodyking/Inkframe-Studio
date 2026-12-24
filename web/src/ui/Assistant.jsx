@@ -1,12 +1,19 @@
+import './assistant.css';
+import { Brain } from './Brain.jsx';
 import { SmartText } from './SmartText.jsx';
 import { useEffect, useRef, useState } from 'react';
-import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen } from 'lucide-react';
+import { Sparkles, Send, X, Undo2, Paperclip, Eraser, Clapperboard, BookOpen, Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { useJobs } from '../lib/jobs.jsx';
-import { fileToDataUrl, Spinner, Confirm } from './kit.jsx';
+import { fileToDataUrl, Confirm } from './kit.jsx';
 import { TypeIcon } from './icons.jsx';
 import { ReadButton } from './Reader.jsx';
+import { play, useSounds } from '../lib/foley.js';
+import { useGuide } from '../lib/guide.js';
+import { Living } from './living/Living.jsx';
+import { plain } from '../../../shared/living.js';
+import { burst } from './living/sparks.js';
 import { viewFor } from './fields.jsx';
 
 const VERB = { search: 'Searched', get: 'Read', create: 'Created', update: 'Updated', delete: 'Deleted', update_series: 'Updated series', open: 'Opened', generate_image: 'Generated art', research_records: 'Started web research', web_search: 'Searched the web', web_read: 'Read a page', save_web_image: 'Saved a picture', edit_cut: 'Edited cut', editor: 'Moved playhead', draft_stage: 'Drafted', write_story: 'Wrote the story', plan_story_units: 'Planned', write_summary: 'Summarized', spot_audio: 'Spotted audio', run_director: 'Produced', make_episode: 'Started the episode', production_status: 'Checked status', approve_stage: 'Approved' };
@@ -14,34 +21,52 @@ const HIDDEN = new Set(['search', 'get', 'editor', 'production_status']);
 const DIRECTOR_SUGS = ['Tighten the pacing', 'Make a 60s vertical cut for Shorts', 'Add a title card and dissolves between scenes', 'Color captions by character with name prefixes', 'Spot music and SFX'];
 
 function suggestions(e, view) {
-  if (e?.type === 'character') return ['Write 3 signature abilities', 'Design a battle outfit and a transformation', 'Suggest relationships with the cast', 'Fill in everything missing'];
+  if (e?.type === 'character') return ['What does the story need from them?', 'Give them a secret that costs them', 'Suggest relationships with the cast', 'Fill in everything missing'];
   if (e?.type === 'location') return ['Write its history and culture', 'Add 3 landmarks', 'Create 3 notable residents'];
   if (e?.type === 'chapter') return ['Storyboard this chapter', 'Punch up the dialogue', 'Add a cliffhanger final page'];
   if (e?.type === 'episode') return ['Adapt the linked chapters', 'Add an anime-original scene', 'Write voice directions for every line'];
   if (view === 'world') return ['Create 3 nations with distinct cultures', 'Write the power system rules'];
-  return ['Create a rival for the protagonist', 'Outline chapters 2–5', 'Who is in the most scenes?'];
+  return ['Who is missing from this cast?', 'Outline chapters 2–5', 'Who is in the most scenes?'];
+}
+
+const near = (el) => el && el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+
+// Who is talking: it moves with the voice, scribbles while it works, and can be poked.
+function Face({ guide, busy, director }) {
+  const ref = useRef();
+  useEffect(() => {
+    if (!guide.key) { ref.current.style.setProperty('--v', 0); return; }
+    let f; const step = () => { ref.current?.style.setProperty('--v', guide.level().toFixed(3)); f = requestAnimationFrame(step); };
+    step(); return () => cancelAnimationFrame(f);
+  }, [guide.key, guide]);
+  const poke = (e) => { if (guide.key) return guide.stop(); play('string', Math.floor(Math.random() * 8)); burst('ink', e.currentTarget.getBoundingClientRect(), 0.7); };
+  return <button ref={ref} className={'asst-face' + (director ? ' dir' : '') + (busy ? ' racing' : '')} onClick={poke} title={guide.key ? 'Stop' : undefined} aria-label={guide.key ? 'Stop the voice' : director ? 'Director' : 'Assistant'}>{director ? <Clapperboard size={17} /> : <Brain busy={busy} />}</button>;
 }
 
 export default function Assistant({ director }) {
   const { sid, route, series, ents, setAssistant, refresh, saved, nav, toast, remove } = useStudio();
-  const on = useConnected('text'), q = useJobs();
+  const on = useConnected('text'), q = useJobs(), guide = useGuide(), [sounds, setSounds] = useSounds();
   const [msgs, setMsgs] = useState([]);
   const [text, setText] = useState('');
   const [imgs, setImgs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState([]);
+  const [fresh, setFresh] = useState(null); // the message that is being said, and whether all of it is there
   const [doomed, setDoomed] = useState([]); // records it was asked to delete, for the user to confirm
-  const end = useRef(), inp = useRef(), file = useRef(), stop = useRef(null);
+  const end = useRef(), box = useRef(), inp = useRef(), file = useRef(), stop = useRef(null);
   const open = route.id && ents[route.id];
   useEffect(() => { api.get(`/series/${sid}/chat`).then(setMsgs).catch(() => {}); }, [sid]);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [msgs, steps]);
+  useEffect(() => { if (guide.auto) guide.expect(); }, [sid]);
+  const follow = () => { if (near(box.current)) end.current?.scrollIntoView({ block: 'end' }); };
   useEffect(() => { const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'j') { e.preventDefault(); inp.current?.focus(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
 
   const send = async (t = text) => {
     if (!t.trim() || busy) return;
-    setText(''); setBusy(true); setSteps([]);
+    setText(''); setBusy(true); setSteps([]); guide.stop(); play('send');
+    const from = box.current?.parentElement.querySelector('.compose .pri'); if (from) burst('ink', from.getBoundingClientRect(), 0.7);
     const sent = imgs; setImgs([]);
-    setMsgs((m) => [...m, { role: 'user', content: t, images: sent }]);
+    setMsgs((m) => { setFresh({ i: m.length }); return [...m, { role: 'user', content: t, images: sent }]; });
     let changed = false, reply = null;
     const ac = new AbortController(); stop.current = ac;
     try {
@@ -57,7 +82,9 @@ export default function Assistant({ director }) {
         if (ev.type === 'error') reply = { text: ev.error, error: true, code: ev.code };
       });
     } catch (e) { reply = { text: e.message, error: true }; }
-    setSteps((s) => { setMsgs((m) => [...m, { role: 'assistant', content: reply?.text || '', changes: reply?.changes, steps: s, error: reply?.error }]); return []; });
+    const words = plain(reply?.text);
+    setSteps((s) => { setMsgs((m) => { setFresh({ i: m.length }); return [...m, { role: 'assistant', content: reply?.text || '', cues: reply?.cues, changes: reply?.changes, steps: s, error: reply?.error }]; }); return []; });
+    if (words && !reply.error) { play('arrive'); if (guide.auto) guide.read(words); }
     if (changed) refresh();
     setBusy(false);
   };
@@ -65,22 +92,24 @@ export default function Assistant({ director }) {
 
   return (
     <aside className={'asst' + (director ? ' dir' : '')}>
-      <div className="asst-h">{director ? <Clapperboard size={17} className="ai" /> : <Sparkles size={17} className="ai" />}<b>{director ? 'Director' : 'Assistant'}</b>
-        {msgs.length > 0 && <button className="btn ghost sm icon" title="Clear chat" onClick={() => { api.del(`/series/${sid}/chat`); setMsgs([]); }}><Eraser size={14} /></button>}
+      <div className="asst-h"><Face guide={guide} busy={busy} director={!!director} /><b>{director ? 'Director' : 'Assistant'}</b>
+        <button className="btn ghost sm icon" aria-pressed={guide.auto} title={guide.auto ? 'Voice on' : 'Voice off'} aria-label="Voice" onClick={() => { guide.setAuto(!guide.auto); if (guide.auto) guide.stop(); }}>{guide.auto ? <Volume2 size={15} /> : <VolumeX size={15} />}</button>
+        <button className="btn ghost sm icon" aria-pressed={sounds} title={sounds ? 'Effects on' : 'Effects off'} aria-label="Effects" onClick={() => setSounds(!sounds)}>{sounds ? <Bell size={14} /> : <BellOff size={14} />}</button>
+        {msgs.length > 0 && <button className="btn ghost sm icon" title="Clear chat" onClick={() => { guide.stop(); api.del(`/series/${sid}/chat`); setMsgs([]); }}><Eraser size={14} /></button>}
         <button className="btn ghost sm icon" onClick={() => setAssistant(false)} aria-label="Close"><X size={15} /></button></div>
       {!director && <div className="asst-ctx"><span className="chip" title="Open series"><BookOpen size={12} />{series.name}</span>{open && <span className="chip vi"><TypeIcon type={open.type} size={12} />{open.name}</span>}</div>}
-      <div className="msgs">
+      <div className="msgs" ref={box} data-stage="">
         {!msgs.length && <div className="dim" style={{ padding: '30px 6px', textAlign: 'center' }}><Sparkles size={26} className="ai" /><p>{director ? 'Tell me what the cut needs.' : 'Ask for anything in your series. I can read, write, organize and illustrate it.'}</p></div>}
         {msgs.map((m, i) => (
           <div key={i} className={'msg ' + m.role} style={m.error ? { borderColor: 'var(--bad)' } : null}>
-            {m.content}
+            {m.error ? m.content : <Living text={plain(m.content)} cues={plain(m.content) === m.content ? m.cues : undefined} said={fresh?.i !== i} quick={m.role === 'user'} guide={m.role === 'assistant' && fresh?.i === i ? guide : undefined} grow onWord={follow} onDone={() => setFresh((f) => (f?.i === i ? { ...f, all: true } : f))} />}
             {m.images?.length > 0 && <div className="row" style={{ marginTop: 6 }}>{m.images.map((u, k) => <img key={k} src={u} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: 8 }} alt="" />)}</div>}
             {m.steps?.filter((s) => !HIDDEN.has(s.name)).length > 0 && <div className="steps">{m.steps.filter((s) => !HIDDEN.has(s.name)).map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}{s.args?.name ? ` ${s.args.name}` : ''}</span>)}</div>}
-            {m.role === 'assistant' && !m.error && (m.content || m.changes?.length > 0) && <div className="msg-f">{m.content && <ReadButton text={m.content} id={`chat${i}`} title={director ? 'Director' : 'Assistant'} />}{!m.changes?.length ? null : m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
+            {m.role === 'assistant' && !m.error && (fresh?.i !== i || fresh.all || !m.content) && (m.content || m.changes?.length > 0) && <div className="msg-f">{m.content && <ReadButton text={m.content} id={`chat${i}`} title={director ? 'Director' : 'Assistant'} />}{!m.changes?.length ? null : m.undone ? <span className="small mute">Undone</span> : <button className="btn sm ghost" onClick={() => undo(i)}><Undo2 size={13} />Undo</button>}</div>}
             {m.error && m.code === 'no_provider' && <div className="msg-f"><button className="btn sm" onClick={() => nav('settings')}>Open settings</button></div>}
           </div>
         ))}
-        {busy && <div className="msg assistant"><div className="row"><Spinner /><span className="dim">{steps.length ? `${VERB[steps.at(-1).name] || 'Working'}…` : 'Thinking…'}</span></div>
+        {busy && <div className="msg assistant"><div className="row"><span className="asst-dots" aria-hidden="true"><i /><i /><i /></span><span className="dim" role="status">{steps.length ? `${VERB[steps.at(-1).name] || 'Working'}…` : 'Thinking…'}</span></div>
           {steps.length > 0 && <div className="steps">{steps.map((s, k) => <span key={k} className="chip" style={{ fontSize: 11 }}>{VERB[s.name] || s.name}</span>)}</div>}</div>}
         <div ref={end} />
       </div>

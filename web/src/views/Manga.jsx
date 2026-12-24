@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, LayoutGrid, Wand2, Check } from 'lucide-react';
-import { PAGE_LAYOUTS } from '@shared/schema.js';
+import { Plus, BookOpen, Sparkles, Trash2, ArrowUp, ArrowDown, Printer, LayoutGrid, Wand2, Shuffle, BookOpenText } from 'lucide-react';
+import { MAX_PANELS, PAGE, layPages, layoutOf, layoutsFor, orderOf, panelsOf, pathOf, pickLayout, spreads } from '@shared/pages.js';
 import { WRITING } from '@shared/workflow.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Confirm, Menu, useMenu } from '../ui/kit.jsx';
 import { FrameInspector } from './Frame.jsx';
+import { MangaPage, OrderPicker } from '../ui/MangaPage.jsx';
+import MangaReader from './Reader.jsx';
 import { StepBar, WorkRow } from '../ui/Flow.jsx';
 import { MangaBook, BlankBook } from '../ui/Showpiece.jsx';
 import { UnitList } from '../ui/Filters.jsx';
@@ -17,7 +19,6 @@ import { DraftSlot } from '../ui/Draft.jsx';
 export const STATUSES = ['Idea', 'Script', 'Thumbnails', 'Pencils', 'Inks', 'Done'];
 const uid = () => Math.random().toString(36).slice(2, 12);
 const blankPanel = () => ({ id: uid(), cast: [], dialogue: [] });
-const rects = (p) => PAGE_LAYOUTS[p.layout] || PAGE_LAYOUTS['4'];
 
 export default function Manga({ id }) {
   const { byType, series } = useStudio(), newUnit = useNewUnit();
@@ -26,7 +27,7 @@ export default function Manga({ id }) {
   const add = () => newUnit('chapter');
   return (
     <div className="page">
-      <div className="page-h"><h1>Manga</h1><span className="sp" />{chs.length > 0 && <><PlanButton type="chapter" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></>}</div>
+      <div className="page-h"><h1>Manga</h1><span className="sp" /><OrderPicker />{chs.length > 0 && <><PlanButton type="chapter" /><button className="btn pri" onClick={add}><Plus size={16} />New chapter</button></>}</div>
       {!chs.length ? <BlankBook title="Start your first chapter"><button className="btn lg hi" onClick={add}><Plus size={17} />New chapter</button><PlanButton type="chapter" /></BlankBook> : <>
         <MangaBook list={chs} />
         <UnitList type="chapter" list={chs} noun="chapters">{(c) => <WorkRow key={c.id} e={c} cover={<ChapterCover e={c} />} meta={unitMeta(series, c, c.data.pages?.length ? `${c.data.pages.length} pages` : '')} />}</UnitList></>}
@@ -35,40 +36,36 @@ export default function Manga({ id }) {
 }
 
 export function ChapterCover({ e }) {
-  const cover = e.data.pages?.[0]?.panels?.find((p) => p.image)?.image;
-  return cover ? <img src={assetUrl(cover)} alt="" loading="lazy" /> : <PageMini page={e.data.pages?.[0]} />;
-}
-
-function PageMini({ page }) {
-  if (!page) return <BookOpen size={28} style={{ color: '#aaa' }} />;
-  return <div style={{ position: 'absolute', inset: 10 }}>{rects(page).map((r, i) => <div key={i} style={{ position: 'absolute', left: r[0] * 100 + '%', top: r[1] * 100 + '%', width: r[2] * 100 + '%', height: r[3] * 100 + '%', border: '2px solid #222', background: page.panels?.[i]?.image ? `url(${assetUrl(page.panels[i].image)}) center/cover` : '#fff', boxSizing: 'border-box', margin: 1 }} />)}</div>;
+  const { series } = useStudio(), cover = e.data.pages?.[0]?.panels?.find((p) => p.image)?.image;
+  return cover ? <img src={assetUrl(cover)} alt="" loading="lazy" /> : e.data.pages?.[0] ? <div className="mcover"><MangaPage page={e.data.pages[0]} order={orderOf(series, e)} /></div> : <BookOpen size={28} style={{ color: '#aaa' }} />;
 }
 
 function ChapterEditor({ id }) {
-  const { ents, nav } = useStudio();
+  const { ents, route } = useStudio();
   const e = ents[id];
   if (!e) return null;
-  return <ChapterStages e={e} />;
+  return route.sub === 'read' && e.data.pages?.length ? <MangaReader key={id} e={e} /> : <ChapterStages e={e} />;
 }
 
 function ChapterStages({ e }) {
-  const [stage, state] = useStage(e), { nav } = useStudio();
+  const [stage, state] = useStage(e), { nav, series } = useStudio();
   if (WRITING.includes(stage)) return <ToStory id={e.id} sub={stage} />;
   return (
     <div className="prod">
       <StepBar e={e} stage={stage} go={(s) => nav(s.view, e.id, s.sub)} />
       {stage === 'production' ? <ProductionStage e={e} medium="manga" />
-        : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={() => printChapter(e)} />
+        : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={(two) => printChapter(e, orderOf(series, e), two)} onRead={() => nav('manga', e.id, 'read')} />
         : <Storyboard id={e.id} state={state} />}
     </div>
   );
 }
 
 function Storyboard({ id, state }) {
-  const { ents, update, nav, remove, discard } = useStudio();
+  const { ents, series, update, nav, remove, discard, toast } = useStudio();
   const e = ents[id];
   const [pi, setPi] = useState(0);
   const [fi, setFi] = useState(0);
+  const [size, setSize] = useState(0); // panel count shown in the layout menu, 0 for the page's own
   const { ask } = useJobs();
   const setAiOpen = (x) => ask({ kind: 'draft', args: { id, kind: 'pages', ...x } });
   const [confirm, setConfirm] = useState(false);
@@ -81,10 +78,19 @@ function Storyboard({ id, state }) {
   const st = state.board.status;
   const pages = e.data.pages || [];
   const page = pages[Math.min(pi, pages.length - 1)];
+  const order = orderOf(series, e), vertical = order === 'scroll', here = page ? layoutOf(page) : null;
   const setData = (fn) => update(id, (cur) => ({ ...cur, data: fn(cur.data) }));
   const setPages = (fn) => setData((d) => ({ ...d, pages: fn(d.pages || []) }));
-  const addPage = (layout = '4') => { setPages((p) => [...p, { id: uid(), layout, panels: rects({ layout }).map(blankPanel) }]); setPi(pages.length); setFi(0); };
-  const setLayout = (layout) => setPages((ps) => ps.map((p, i) => { if (i !== pi) return p; const need = rects({ layout }).length; const panels = [...p.panels]; while (panels.length < need) panels.push(blankPanel()); return { ...p, layout, panels }; }));
+  const addPage = () => { const p = { id: uid(), panels: [1, 2, 3, 4].map(blankPanel) }; setPages((ps) => [...ps, { ...p, layout: pickLayout(p, { recent: ps.map((x) => x.layout), vertical }) }]); setPi(pages.length); setFi(0); };
+  // Panels past the layout's count stay on the page, hidden, so going back brings them out again.
+  const setLayout = (layout) => { const need = layoutOf({ layout }).n; setPages((ps) => ps.map((p, i) => { if (i !== pi) return p; const panels = [...p.panels]; while (panels.length < need) panels.push(blankPanel()); return { ...p, layout, panels }; })); setFi((f) => Math.min(f, need - 1)); };
+  const shuffle = () => setLayout(pickLayout({ ...page, id: uid(), panels: page.panels.slice(0, here.n) }, { recent: pages.filter((p) => p !== page).map((p) => p.layout), vertical, not: page.layout }));
+  const relayAll = () => {
+    const was = pages.map((p) => [p.id, p.layout]);
+    setPages((ps) => { const kept = ps.map((p) => ({ ...p, panels: p.panels.slice(0, layoutOf(p).n) })), laid = layPages(kept, { vertical, fresh: true }); return ps.map((p, i) => ({ ...p, layout: laid[i].layout })); });
+    setSize(0); lay.close();
+    toast('New layouts on every page', 'ok', { label: 'Undo', run: () => setPages((ps) => ps.map((p) => ({ ...p, layout: was.find(([x]) => x === p.id)?.[1] || p.layout }))) });
+  };
   const frame = page?.panels?.[fi];
   const setFrame = (f) => setPages((ps) => ps.map((p, i) => (i === pi ? { ...p, panels: p.panels.map((x, j) => (j === fi ? f : x)) } : p)));
   const move = (d) => setPages((ps) => { const n = [...ps]; const j = pi + d; if (j < 0 || j >= n.length) return ps; [n[pi], n[j]] = [n[j], n[pi]]; setPi(j); return n; });
@@ -94,11 +100,11 @@ function Storyboard({ id, state }) {
       <div className="side">
         <div className="row" style={{ marginBottom: 8 }}><b className="sp small">Pages</b><button className="btn sm icon" onClick={() => addPage()} title="Add page"><Plus size={14} /></button></div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          {pages.map((p, i) => <div key={p.id} className={'mthumb' + (i === pi ? ' on' : '')} onClick={() => { setPi(i); setFi(0); }}><PageMini page={p} /><span className="small" style={{ position: 'absolute', bottom: -18, left: 0, color: 'var(--mute)' }}>{i + 1}</span></div>)}
+          {pages.map((p, i) => <div key={p.id} className={'mthumb' + (i === pi ? ' on' : '')} onClick={() => { setPi(i); setFi(0); }}><MangaPage page={p} order={order} /><span className="small" style={{ position: 'absolute', bottom: -18, left: 0, color: 'var(--mute)' }}>{i + 1}</span></div>)}
         </div>
         <div style={{ height: 20 }} />
         <button className="btn sm ghost danger" onClick={() => setConfirm(true)}><Trash2 size={13} />Delete chapter</button>
-        {pages.length > 0 && <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => printChapter(e)}><Printer size={13} />Print</button>}
+        {pages.length > 0 && <button className="btn sm ghost" style={{ marginTop: 6 }} onClick={() => printChapter(e, order)}><Printer size={13} />Print</button>}
       </div>
 
       <div className="stage">
@@ -106,23 +112,23 @@ function Storyboard({ id, state }) {
         <div className="row wrap" style={{ width: 'min(680px, 100%)' }}>
           {pages.length > 0 && <DraftSlot sm slot={`doc:${id}:pages`}><button className="btn sm ai-btn" onClick={() => setAiOpen({ revise: true })}><Wand2 size={14} />Revise with AI</button></DraftSlot>}
           {page && <DraftSlot sm slot={`doc:${id}:pages:${page.id}`}><button className="btn sm ai-btn" onClick={() => setAiOpen({ part: page.id })}><Wand2 size={14} />Redo page</button></DraftSlot>}
-          {page && <><button className="btn sm" onClick={lay.open}><LayoutGrid size={14} />Layout</button>
+          {page && <><button className="btn sm" onClick={(ev) => { setSize(0); lay.open(ev); }}><LayoutGrid size={14} />Layout</button>
+            <button className="btn sm icon" onClick={shuffle} title="Try another layout" aria-label="Try another layout" disabled={vertical || here.n > MAX_PANELS}><Shuffle size={14} /></button>
             <button className="btn sm icon" onClick={() => move(-1)} title="Move page up"><ArrowUp size={14} /></button>
             <button className="btn sm icon" onClick={() => move(1)} title="Move page down"><ArrowDown size={14} /></button>
             <button className="btn sm icon ghost danger" title="Delete page" onClick={() => discard(page, `page ${pi + 1}`, () => { setPages((ps) => ps.filter((x) => x.id !== page.id)); setPi(Math.max(0, pi - 1)); })}><Trash2 size={14} /></button></>}
+          <span className="sp" />{page && <button className="btn sm pri" onClick={() => nav('manga', id, 'read')}><BookOpenText size={14} />Read</button>}
         </div>
-        {lay.anchor && <Menu anchor={lay.anchor} onClose={lay.close} width={300}><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, padding: 6 }}>{Object.keys(PAGE_LAYOUTS).map((k) => <div key={k} className="mthumb" style={{ background: '#e9e5dc' }} onClick={() => { setLayout(k); lay.close(); }}><PageMini page={{ layout: k }} /></div>)}</div></Menu>}
+        {lay.anchor && page && <Menu anchor={lay.anchor} onClose={lay.close} width={392}>
+          <div className="lay-tabs" role="group" aria-label="Panels">{Array.from({ length: MAX_PANELS }, (_, i) => i + 1).map((n) => <button key={n} className={(size || here.n) === n ? 'on' : ''} aria-label={`${n} panel${n > 1 ? 's' : ''}`} onClick={() => setSize(n)}>{n}</button>)}</div>
+          <div className="lay-grid">{layoutsFor(size || here.n, vertical).map((l) => <button key={l.id} className={l.id === here.id ? 'on' : ''} aria-label={`Layout ${l.id}`} onClick={() => { setLayout(l.id); lay.close(); }}><MangaPage page={{ layout: l.id }} order={order} /></button>)}</div>
+          {pages.length > 1 && !vertical && <><div className="menu-sep" /><button onClick={relayAll}><Shuffle size={15} />New layouts on every page</button></>}</Menu>}
         {!page ? (
           <div className="empty"><h3>No pages yet</h3><p>Add a page or let AI storyboard the summary.</p><div className="row" style={{ justifyContent: 'center' }}><button className="btn" onClick={() => addPage()}><Plus size={15} />Add page</button><DraftSlot slot={`doc:${id}:pages`}><button className="btn pri" onClick={() => setAiOpen({})}><Sparkles size={15} />{hasScript ? 'Storyboard from script' : 'Storyboard with AI'}</button></DraftSlot></div></div>
         ) : (
           <>
-            <div className="mpage">
-              {page.panels.slice(0, rects(page).length).map((p, i) => { const r = rects(page)[i]; return (
-                <div key={p.id} className={'panel' + (i === fi ? ' on' : '')} onClick={() => setFi(i)} style={{ left: `calc(${r[0] * 100}% + 10px)`, top: `calc(${r[1] * 100}% + 10px)`, width: `calc(${r[2] * 100}% - 14px)`, height: `calc(${r[3] * 100}% - 14px)` }}>
-                  {p.image ? <img src={assetUrl(p.image)} alt="" /> : <span>{p.action || `Panel ${i + 1}`}</span>}
-                </div>); })}
-            </div>
-            {page.panels.length > rects(page).length && <p className="small mute">{page.panels.length - rects(page).length} extra panels hidden by this layout</p>}
+            <div className="mpage"><MangaPage page={page} order={order} on={fi} onPick={setFi} words /></div>
+            {page.panels.length > here.n && <p className="small mute">{page.panels.length - here.n} extra panels hidden by this layout</p>}
             <div className="small mute">Page {pi + 1} of {pages.length}</div>
           </>
         )}
@@ -137,9 +143,15 @@ function Storyboard({ id, state }) {
   );
 }
 
-function printChapter(e) {
-  const w = open('', '_blank');
-  const pages = (e.data.pages || []).map((p) => `<div class="pg"><div class="in">${rects(p).map((r, i) => { const f = p.panels[i] || {}; return `<div class="pn" style="left:calc(${r[0] * 100}% + 1.5mm);top:calc(${r[1] * 100}% + 1.5mm);width:calc(${r[2] * 100}% - 3mm);height:calc(${r[3] * 100}% - 3mm)">${f.image ? `<img src="${location.origin}${assetUrl(f.image)}">` : `<i>${(f.action || '').replace(/</g, '&lt;')}</i>`}</div>`; }).join('')}</div></div>`).join('');
-  w.document.write(`<!doctype html><title>${e.name}</title><style>@page{size:B5;margin:0}body{margin:0;font:600 11px system-ui}.pg{position:relative;width:182mm;height:257mm;page-break-after:always}.in{position:absolute;inset:10mm}.pn{position:absolute;border:2.5px solid #000;overflow:hidden;box-sizing:border-box}.pn img{width:100%;height:100%;object-fit:cover}.pn i{display:block;padding:8px;color:#666}</style>${pages}<script>onload=()=>print()</script>`);
+// B5 pages, or open spreads side by side the way the book reads.
+async function printChapter(e, order, two) {
+  const w = open('', '_blank'); if (!w) return;
+  const esc = (x) => String(x || '').replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`), pages = e.data.pages || [];
+  const draw = (p, n) => { const paper = layoutOf(p).night ? '#141617' : '#fff', list = panelsOf(p, order).map((x, i) => ({ x, i })).sort((a, b) => !!a.x.top - !!b.x.top);
+    return `<svg viewBox="0 0 ${PAGE.w} ${PAGE.h}"><rect width="100%" height="100%" fill="${paper}"/>${list.map(({ x, i }) => { const f = p.panels[i] || {}, d = pathOf(x), b = x.box, box = `x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"`; return `<clipPath id="c${n}-${i}"><path d="${d}"/></clipPath>${x.top ? `<path d="${d}" fill="${paper}" stroke="${paper}" stroke-width="3.4" stroke-linejoin="round"/>` : ''}<path d="${d}" fill="#fff"/>${f.image ? `<image ${box} href="${new URL(assetUrl(f.image), location.href)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c${n}-${i})"/>` : `<foreignObject ${box}><div class="t">${esc(f.action)}</div></foreignObject>`}<path d="${d}" fill="none" stroke="#111" stroke-width=".55" stroke-linejoin="round"/>`; }).join('')}</svg>`; };
+  const sheets = two ? spreads(pages.length).map((s) => (order === 'rtl' ? [...s].reverse() : s)) : pages.map((_, i) => [i]);
+  w.document.write(`<!doctype html><title>${esc(e.name)}</title><style>@page{size:${two ? '364mm 257mm' : '182mm 257mm'};margin:0}body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.s{display:flex;height:257mm;overflow:hidden;break-after:page}.s:last-child{break-after:auto}.s>*{width:182mm;height:257mm;flex:none}.t{display:grid;place-items:center;height:100%;padding:3px;box-sizing:border-box;font:500 2.2px/1.4 system-ui;color:#666;text-align:center;overflow:hidden}</style>${sheets.map((s) => `<div class="s">${s.map((i) => (i == null ? '<i></i>' : draw(pages[i], i))).join('')}</div>`).join('')}`);
   w.document.close();
+  await Promise.all(pages.flatMap((p) => p.panels.filter((f) => f.image).map((f) => { const im = new w.Image(); im.src = new URL(assetUrl(f.image), location.href); return im.decode().catch(() => {}); })));
+  if (!w.closed) w.print();
 }

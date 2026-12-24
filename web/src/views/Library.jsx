@@ -1,5 +1,6 @@
 // Project picker: the series in focus takes the stage, the rest stand below as volumes.
 import { doorOf } from '@shared/wizard.js';
+import { firstTime, untouched } from '@shared/welcome.js';
 import './library.css';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Upload, ArrowRight } from 'lucide-react';
@@ -8,6 +9,7 @@ import { api, assetUrl } from '../lib/api.js';
 import { Spinner, ThemeToggle } from '../ui/kit.jsx';
 import Footer from '../ui/Footer.jsx';
 import { UpdateButton } from '../ui/Update.jsx';
+import Welcome from './welcome/Welcome.jsx';
 
 // Each series keeps one cover color.
 export const hue = (id) => [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 4;
@@ -42,8 +44,8 @@ function Stage({ color, art, only, children }) {
 }
 
 export default function Library() {
-  const { toast } = useStudio();
-  const [list, setList] = useState(null);
+  const { toast, route, settings } = useStudio();
+  const [list, setList] = useState(null), [first, setFirst] = useState(null);
   const [at, setAt] = useState(null);
   const [busy, setBusy] = useState(false);
   const file = useRef(), wait = useRef();
@@ -51,8 +53,11 @@ export default function Library() {
     api.get('/series').then(setList).catch((e) => { setList([]); toast(e.message, 'error'); });
     return () => clearTimeout(wait.current);
   }, []);
+  // Only someone with nothing but the demo may be new here, so only they wait for the connections to be known.
+  useEffect(() => { if (list && first === null && (settings || !untouched(list))) setFirst(firstTime(list, settings)); }, [list, settings, first]);
+  const welcome = first || route.view === 'welcome', shown = !!list && (first !== null || welcome);
   // Tell the launch screen the covers are painted, so it opens onto a finished page.
-  useEffect(() => { if (list) Promise.allSettled([...document.querySelectorAll('.lib img')].map((i) => i.decode())).then(() => dispatchEvent(new Event('ink:library'))); }, [list]);
+  useEffect(() => { if (shown) Promise.allSettled([...document.querySelectorAll('.lib img')].map((i) => i.decode())).then(() => dispatchEvent(new Event('ink:library'))); }, [shown]);
   const open = (s, view = doorOf(s)) => (location.hash = `/s/${s.id}/${view}`);
   const run = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
   const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series', data: { wizard: {} } }), 'start'));
@@ -61,12 +66,13 @@ export default function Library() {
   // Passing over a volume on the way elsewhere should not change the stage.
   const look = (s, ms) => { clearTimeout(wait.current); wait.current = setTimeout(() => setAt(s.id), ms); };
   const now = list?.find((s) => s.id === at) || list?.[0];
+  if (list && welcome) return <Welcome list={list} leave={(to) => { setFirst(false); location.hash = to; if (!to) api.get('/series').then(setList).catch(() => {}); }} />;
   return (
     <div className="lib">
       <header className="lib-h"><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
         <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ThemeToggle /></header>
       <input ref={file} type="file" accept=".inkframe,application/json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) imp(f); }} />
-      {!list ? <div className="lib-b"><Spinner /></div> : !now ? (
+      {!shown ? <div className="lib-b"><Spinner /></div> : !now ? (
         <div className="lib-b"><Stage only color={0} art={{ key: 'first', node: <Mark /> }}>
           <h1>Make your first series</h1>
           <div className="row wrap"><button className="btn lg dark" onClick={add}><Plus size={18} />New series</button><button className="btn lg plain" onClick={sample}>Open the sample</button></div>
@@ -87,7 +93,7 @@ export default function Library() {
           </div>
         </div>
       )}
-      {list && <Footer />}
+      {shown && <Footer />}
     </div>
   );
 }

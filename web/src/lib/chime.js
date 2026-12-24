@@ -21,12 +21,12 @@ function noiseBuffer(ctx, sec, fall = 0) {
   return buf;
 }
 
-function kit(ctx) {
+export function kit(ctx, out = ctx.destination) {
   const master = ctx.createGain(), squeeze = ctx.createDynamicsCompressor(), room = ctx.createConvolver(), wet = ctx.createGain();
   master.gain.value = 0.6; wet.gain.value = 0.34;
   squeeze.threshold.value = -12; squeeze.ratio.value = 4; squeeze.attack.value = 0.004; squeeze.release.value = 0.2;
   room.buffer = noiseBuffer(ctx, 2.6, 3.4);
-  room.connect(wet).connect(master); master.connect(squeeze).connect(ctx.destination);
+  room.connect(wet).connect(master); master.connect(squeeze).connect(out);
 
   const voice = (t, peak, attack, fall, pan = 0) => {
     const g = ctx.createGain(), p = ctx.createStereoPanner();
@@ -36,6 +36,7 @@ function kit(ctx) {
   };
   const tone = (t, hz, to, sec, type = 'sine') => { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(hz, t); if (to !== hz) o.frequency.exponentialRampToValueAtTime(to, t + sec); o.start(t); o.stop(t + sec + 0.1); return o; };
   return {
+    tone(t, hz, to, sec, type, vol, pan) { tone(t, hz, to, sec, type).connect(voice(t, vol, 0.005, sec, pan)); },
     pluck(t, hz, vol, pan) { const s = ctx.createBufferSource(); s.buffer = pluckBuffer(ctx, hz); s.connect(voice(t, vol, 0.002, 3.2, pan)); s.start(t); },
     // Struck metal: partials that are not whole multiples, the high ones dying first.
     bell(t, hz, vol, sec, pan) { for (const [k, v, d] of [[1, 1, 1], [2.0, 0.42, 0.7], [2.99, 0.2, 0.45], [4.21, 0.1, 0.25], [5.43, 0.05, 0.14]]) tone(t, hz * k, hz * k, sec * d).connect(voice(t, vol * v, 0.003, sec * d, pan)); },

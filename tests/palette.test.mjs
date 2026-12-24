@@ -60,7 +60,8 @@ test('every drawing gets the exact colors', () => {
 });
 
 test('black and white manga locks tones, not hues', () => {
-  const p = framePrompt({ a: aki() }, { frame: { cast: [{ id: 'a' }], action: 'Aki runs' }, medium: 'manga' });
+  assert.match(framePrompt({ a: aki() }, { frame: { cast: [{ id: 'a' }], action: 'Aki runs' }, medium: 'manga' }), /#e6d9a8/);
+  const p = framePrompt({ a: aki() }, { series: { data: { mangaInk: 'bw' } }, frame: { cast: [{ id: 'a' }], action: 'Aki runs' }, medium: 'manga' });
   assert.match(p, /locked tones.*hair Yamanaka Blond \(light grey\)/);
   assert.ok(!p.includes('#e6d9a8'));
   assert.ok(isMono('Black and white, heavy ink') && !isMono('Full color painted pages'));

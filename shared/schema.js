@@ -343,7 +343,7 @@ const LEN = {
     concept: '1 sentence', height: '1-3 words, e.g. 178 cm (5\'10")', build: '1-4 words', face: '2-8 words', hair: '2-8 words', eyes: '1-4 words', skin: '1-3 words', marks: '1-8 words',
     traits: '4-6 items, 1-2 words each', goals: '1-2 words, e.g. Avenge Father', fears: '1-2 words, e.g. Deep water', likes: '3-5 items, 1-2 words each', dislikes: '3-5 items, 1-2 words each', speech: '1-2 words, e.g. Blunt', catchphrases: '1-2 lines, 2-5 words each',
     backstory: '4-8 sentences in 1-2 short paragraphs', voiceAccent: '1-3 words, e.g. British RP, Kansai, Neutral American', voiceTone: '2-4 items, 1-2 words each, from Warm, Rich, Gravelly, Husky, Breathy, Soft, Bright, Nasal, Crisp, Sharp, with Slightly or Very in front where it fits', voiceDesc: '8-18 words on texture, rhythm and habits; no gender, age, pitch or accent, they have their own fields',
-    outfits: '1 item', abilities: '3-4 items, powers or fighting techniques, never chores, hobbies or everyday tasks', forms: '1-2 items', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
+    outfits: '1 item', abilities: '1-4 items, only what their part in the story needs: powers or fighting techniques where this world has them, else trained skills that decide a scene, never chores, hobbies or everyday tasks', forms: '1 item', arcs: '2-3 items', trivia: '2-3 items', relations: '1-4 items',
     'outfits.name': '2-4 words', 'outfits.description': '1-2 sentences',
     'abilities.name': '1-4 words', 'abilities.rank': '1 word, e.g. S', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-6 words', 'abilities.chant': '1-5 words',
     'forms.name': '1-4 words', 'forms.trigger': '1-5 words', 'forms.appearance': '1-2 sentences', 'forms.effects': '1 sentence', 'forms.cost': '1-5 words',
@@ -354,8 +354,8 @@ const LEN = {
   faction: { ...KIN, motto: '3-8 words', powers: '0-4 items, 1-4 words each, signature techniques or bloodlines', founded: '1-5 words', founders: '1-3 names', notable: '3-8 names', history: '3-6 sentences', emblem: '1 sentence', palette: '2-4 colors', ranks: '4-8 items, highest first', 'ranks.name': '1-3 words', 'ranks.insignia': '3-10 words, what shows it on clothing', 'ranks.duties': '1 sentence' },
   uniform: { summary: '1-2 sentences', description: '2-3 sentences, garments from head to shoes', accessories: '2-12 words', insignia: '3-12 words', materials: '2-6 words', palette: '2-5 colors', ranks: '0-4 items, empty when every rank wears it' },
   power: { rank: '1-2 words', counters: '2-8 words', stages: '0-4 items, weakest first', 'stages.name': '1-4 words', 'stages.description': '1 sentence', 'stages.visual': '3-10 words' },
-  creature: { speech: '1-4 words', weakness: '2-8 words', size: '1-5 words', abilities: '1-4 items', 'abilities.name': '1-4 words', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-8 words' },
-  item: { materials: '2-6 words', size: '1-4 words', 'abilities.name': '1-4 words', 'abilities.limits': '3-10 words' },
+  creature: { speech: '1-4 words', weakness: '2-8 words', size: '1-5 words', abilities: '0-3 items, what makes it a danger or a wonder in the story', 'abilities.name': '1-4 words', 'abilities.description': '1 sentence', 'abilities.visual': '1 sentence', 'abilities.limits': '2-8 words' },
+  item: { materials: '2-6 words', size: '1-4 words', abilities: '0-2 items, none for an ordinary object', 'abilities.name': '1-4 words', 'abilities.limits': '3-10 words' },
   lore: { topic: '1-3 words', body: '1-3 paragraphs' },
 };
 const LEN_DEFAULT = { text: 'short phrase, under 10 words', long: '2-4 sentences', tags: '1-3 words each' };
@@ -397,7 +397,6 @@ export function revealed(unlockVal, point) {
 export const SHOT_TYPES = ['Extreme wide', 'Wide', 'Full', 'Medium', 'Medium close-up', 'Close-up', 'Extreme close-up', 'Over-the-shoulder', 'POV', 'Insert'];
 export const ANGLES = ['Eye level', 'Low angle', 'High angle', "Bird's eye", "Worm's eye", 'Dutch'];
 export const MOVES = MOVE_NAMES;
-export const PAGE_LAYOUTS = { '1': [[0, 0, 1, 1]], '2h': [[0, 0, 1, .5], [0, .5, 1, .5]], '3': [[0, 0, 1, .4], [0, .4, .5, .6], [.5, .4, .5, .6]], '4': [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]], '5': [[0, 0, 1, .3], [0, .3, .5, .35], [.5, .3, .5, .35], [0, .65, .6, .35], [.6, .65, .4, .35]], '6': [[0, 0, .5, .33], [.5, 0, .5, .33], [0, .33, .5, .34], [.5, .33, .5, .34], [0, .67, .5, .33], [.5, .67, .5, .33]], 'splash': [[0, 0, 1, 1]], 'spread3': [[0, 0, .62, .55], [.62, 0, .38, .55], [0, .55, 1, .45]] };
 
 // ---------- Production pipeline ----------
 // Every chapter / episode moves through these stages. Each stage is approved against a
@@ -413,8 +412,8 @@ export const STAGES = [
 // picture: image | video (every shot) | key (video only for key shots, stills elsewhere)
 export const FORMATS = {
   manga: [
-    { id: 'studio', label: 'Studio manga', picture: 'image', note: 'Inked B&W pages, full lettering' },
-    { id: 'stills', label: 'Still-image manga', picture: 'image', autoLayout: true, note: 'One illustration per panel, auto layouts' },
+    { id: 'studio', label: 'Studio manga', picture: 'image', note: 'Inked pages, full lettering' },
+    { id: 'stills', label: 'Still-image manga', picture: 'image', note: 'One illustration per panel' },
     { id: 'webtoon', label: 'Vertical webtoon', picture: 'image', color: true, vertical: true, note: 'Full color, vertical scroll' },
   ],
   anime: [

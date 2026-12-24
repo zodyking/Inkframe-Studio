@@ -2,6 +2,7 @@ import { X, ListChecks, Check, AlertCircle, Clock } from 'lucide-react';
 import { useJobs, progressOf, useTick, LIVE } from '../lib/jobs.jsx';
 import { Menu, useMenu } from './kit.jsx';
 import { useStudio } from '../lib/store.jsx';
+import { money } from '@shared/spend.js';
 
 const STATE = { queued: 'Waiting', running: 'Working', done: 'Done', error: 'Failed', cancelled: 'Cancelled' };
 
@@ -30,6 +31,7 @@ export default function Tasks() {
                 <div className="row">
                   {j.state === 'done' ? <Check size={14} className="ok" /> : j.state === 'error' ? <AlertCircle size={14} className="err" /> : j.state === 'queued' ? <Clock size={14} className="mute" /> : null}
                   <b className="sp ell">{j.label}</b>
+                  {j.cost > 0 && <span className="small task-c" title="Cost so far">{money(j.cost)}</span>}
                   <span className="small mute">{j.total ? `${j.done}/${j.total}` : ready.includes(j) ? '' : STATE[j.state]}</span>
                   {ready.includes(j) && <button className="btn sm pri" onClick={() => { m.close(); review(j.id); }}>Review</button>}
                   {LIVE(j) && <button className="icon-btn" title="Cancel" onClick={() => cancel(j.id)}><X size={13} /></button>}

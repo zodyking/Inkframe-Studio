@@ -29,6 +29,9 @@ import { animeMode, hasDirector } from './views/Episode.jsx';
 import Voice from './views/voice/Voice.jsx';
 import Settings from './views/Settings.jsx';
 import Checks from './views/Checks.jsx';
+import Spending from './views/Spending.jsx';
+import { WalletProvider } from './lib/wallet.jsx';
+import { WalletChip } from './ui/Wallet.jsx';
 import { ChecksProvider, useChecks } from './lib/checks.jsx';
 import { doorOf } from '@shared/wizard.js';
 import Wizard from './views/wizard/Wizard.jsx';
@@ -37,7 +40,7 @@ const NAV = [
   ['Plan', [['story', 'story', 'Story'], ['characters', 'character', 'Characters'], ['world', 'world', 'World'], ['codex', 'codex', 'Codex']]],
   ['Make', [['manga', 'chapter', 'Manga'], ['anime', 'episode', 'Anime'], ['voice', 'voice', 'Voices']]],
 ];
-const LABEL = { home: 'Home', assets: 'Media', settings: 'Settings', checks: 'Checks', ...Object.fromEntries(NAV.flatMap(([, items]) => items.map(([v, , l]) => [v, l]))) };
+const LABEL = { home: 'Home', assets: 'Media', settings: 'Settings', checks: 'Checks', spending: 'Spending', ...Object.fromEntries(NAV.flatMap(([, items]) => items.map(([v, , l]) => [v, l]))) };
 
 function SeriesSwitcher({ series }) {
   const m = useMenu();
@@ -118,6 +121,7 @@ function Shell() {
   else if (view === 'voice') body = <Voice id={id} />;
   else if (view === 'assets') body = <Assets />;
   else if (view === 'checks') body = <Checks />;
+  else if (view === 'spending') body = <Spending />;
   else if (view === 'settings') body = <Settings />;
   else body = <Home />;
   const full = (view === 'manga' || view === 'anime') && id;
@@ -141,6 +145,7 @@ function Shell() {
         <div className="grow" />
         <ChecksNav on={view === 'checks'} go={() => nav('checks')} />
         {item('assets', 'assets', 'Media')}
+        {item('spending', 'spending', 'Spending')}
         <div className="rail-f">
           <button className={'nav' + (view === 'settings' ? ' on' : '')} onClick={() => nav('settings')} title="Settings"><TypeIcon type="settings" /><span className="lbl">Settings<small className="ver">v{__VERSION__}</small></span></button>
           <ThemeToggle />
@@ -151,6 +156,7 @@ function Shell() {
           {view === 'story' ? <StoryCrumbs /> : <Crumbs full={full} />}
           <span className="sp" />
           <UpdateButton />
+          <WalletChip />
           <Tasks />
           <ReadPage />
           <button className={'btn sm asst-tg' + (assistant ? ' on' : '')} onClick={() => setAssistant(!assistant)} title={`${editing ? 'Director' : 'Assistant'} (Ctrl J)`}><Sparkles size={15} /><span className="lbl">{editing ? 'Director' : 'Assistant'}</span></button>
@@ -167,4 +173,4 @@ function Shell() {
   );
 }
 
-export default function App() { return <><StudioProvider><JobsProvider><UpdateProvider><ChecksProvider><Shell /></ChecksProvider></UpdateProvider></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }
+export default function App() { return <><StudioProvider><JobsProvider><WalletProvider><UpdateProvider><ChecksProvider><Shell /></ChecksProvider></UpdateProvider></WalletProvider></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }

@@ -9,13 +9,14 @@ import * as update from './update.mjs';
 import { auditSeries, due } from './ai/audit.mjs';
 import { Series, Entities, Assets, Audits, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
-import { writeCast } from './ai/cast.mjs';
+import { fillFaces, writeCast } from './ai/cast.mjs';
 import { finishDressed } from './ai/dress.mjs';
 import { drawEmblem } from './ai/emblems.mjs';
 import { research } from './ai/research.mjs';
 import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
+import * as openrouter from './ai/openrouter.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, drawPlate, drawSample, styleScene, buildImageJob, draft, quick, attach } from './ai/media.mjs';
 import { writeStory, planUnits, writeSummary, writeText } from './ai/story.mjs';
@@ -39,6 +40,8 @@ import { MODELS, SAMPLES } from '../shared/narrator.js';
 import { writeVoices } from './ai/voices.mjs';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
+import { bill } from './meter.mjs';
+import { spending, wallet } from './ai/spending.mjs';
 import { cutout } from '../shared/workflow.js';
 import { samplePrompt } from '../shared/style.js';
 import { LINKS } from '../shared/links.js';
@@ -131,7 +134,9 @@ on('GET', '/api/assets/:id', ({ p, req, res }) => {
 });
 
 // --- Settings & providers
-on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, voices: uses(), prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), usage: Usage.summary() }));
+on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, voices: uses(), prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session() }));
+on('GET', '/api/wallet', ({ q }) => wallet(q.get('fresh')));
+on('GET', '/api/spending', ({ q }) => { const sid = q.get('sid') || ''; if (sid && guard.locked(sid)) throw Object.assign(new Error('This series is locked.'), { status: 423 }); return spending({ range: q.get('range') || 'month', sid, from: +q.get('from') || 0, to: +q.get('to') || 0, kind: q.get('kind') || '', limit: Math.min(2000, +q.get('limit') || 40) }); });
 on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); if (b.voices) Settings.set('voiceUses', cleanUses(b.voices)); return { ok: true }; });
 on('GET', '/api/guard', () => guard.settings());
 on('PUT', '/api/guard', ({ b, req }) => guard.change(b, wayOf(req)));
@@ -149,7 +154,7 @@ on('PUT', '/api/providers/:id', ({ p, b }) => {
   return { ok: true };
 });
 on('GET', '/api/providers/:id/models', ({ p, q }) => listModels(p.id, q.get('refresh'), TASKS[q.get('task')]?.cap || q.get('cap') || 'text'));
-on('POST', '/api/providers/:id/test', async ({ p }) => { const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
+on('POST', '/api/providers/:id/test', async ({ p }) => { if (p.id === 'openrouter') await openrouter.check(); const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
 on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/place-price', () => sheetRate('imageWorld'));
 on('GET', '/api/style-price', () => sheetRate('imageStyle'));
@@ -157,6 +162,9 @@ on('GET', '/api/style-scene', ({ res }) => { const p = styleScene(); res.writeHe
 on('GET', '/api/series/:id/style-prompt', ({ p, q }) => ({ prompt: samplePrompt(Series.get(p.id), q.get('slot') || 'anime') }));
 on('GET', '/api/route/:task', ({ p }) => route(p.task));
 on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
+on('POST', '/api/chatgpt/cancel', async () => (await chatgpt.cancel(), { ok: true }));
+on('POST', '/api/openrouter/signin', async () => { Secrets.set('key:openrouter', await openrouter.signIn()); return { ok: true }; });
+on('POST', '/api/openrouter/cancel', () => (openrouter.cancel(), { ok: true }));
 on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
 on('GET', '/api/voicebox', () => voicebox.status());
 on('DELETE', '/api/voicebox', () => voicebox.remove());
@@ -195,7 +203,7 @@ on('POST', '/api/series/:id/chat', async ({ p, b, req, res }) => {
   try {
     const turn = [...history.slice(-16).map(({ role, content }) => ({ role, content })), { role: 'user', content: b.text, images: b.images }];
     const r = await runAgent({ seriesId: p.id, messages: turn, focus: b.focus, emit, signal: ac.signal });
-    Chats.set(p.id, [...history, { role: 'user', content: b.text, at: msg.at }, { role: 'assistant', content: r.text, changes: r.changes, at: Date.now() }]);
+    Chats.set(p.id, [...history, { role: 'user', content: b.text, at: msg.at }, { role: 'assistant', content: r.text, cues: r.cues, changes: r.changes, at: Date.now() }]);
   } catch (e) { emit({ type: 'error', error: e.message, code: e.code }); }
   res.end();
 });
@@ -258,6 +266,7 @@ const WORK = {
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
   text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
+  faces: { lane: 'text', run: (sid, b, x) => fillFaces(sid, b, x) },
   stats: { lane: 'text', run: (sid, b, x) => rateCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   research: { lane: 'text', run: (sid, b, x) => research(sid, b, x) },
@@ -284,7 +293,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -316,7 +325,7 @@ const setupOf = async (sid) => {
   return { ...s, price: s.plan ? await quote(sid) : null };
 };
 on('GET', '/api/series/:id/setup', ({ p }) => setupOf(p.id));
-on('POST', '/api/series/:id/setup', ({ p, b }) => { if (b.pick) choose(p.id, b); else if (b.answer != null) decide(p.id, b.answer); else editPlan(p.id, b); return setupOf(p.id); });
+on('POST', '/api/series/:id/setup', async ({ p, b }) => { if (b.pick) await choose(p.id, b); else if (b.answer != null) decide(p.id, b.answer); else editPlan(p.id, b); return setupOf(p.id); });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });
 on('POST', '/api/jobs/:id/close', ({ p }) => ({ ok: Jobs.close(p.id) }));
@@ -404,7 +413,8 @@ const server = createServer(async (req, res) => {
         const sid = url.pathname.match(/^\/api\/series\/([^/]+)/)?.[1] || (url.pathname.startsWith('/api/entities/') && Entities.get(match.groups.id)?.seriesId);
         if (sid && guard.locked(sid) && !(m === 'DELETE' && url.pathname === `/api/series/${sid}`) && !url.pathname.endsWith('/open')) return send(res, 423, { error: 'This series is locked.', code: 'locked', name: Series.get(sid)?.name });
         const b = ['POST', 'PUT'].includes(m) && !/assets$|import$|renders$/.test(url.pathname) ? await body(req) : {};
-        const out = await h({ p: match.groups || {}, q: url.searchParams, b, req, res });
+        const chat = url.pathname.endsWith('/chat');
+        const out = await bill({ sid, work: randomBytes(8).toString('hex'), label: chat ? 'Assistant' : '' }, () => h({ p: match.groups || {}, q: url.searchParams, b, req, res }));
         if (!res.headersSent && out !== undefined) send(res, 200, out ?? null);
       } catch (e) { if (!res.headersSent) fail(res, e); else res.end(); } finally { if (work) update.watch.end(); }
       return;
@@ -423,6 +433,8 @@ try { Settings.set('routing', cleanRouting(Settings.get('routing', { mode: 'bala
 try { upgradeSamples(); } catch (e) { console.error('Sample upgrade failed:', e.message); }
 try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`); } catch (e) { console.error('Record repair failed:', e.message); }
 try { linkAllRelations(); wordRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }
+
+Usage.onSpend = (cost) => Jobs.tell({ type: 'spent', cost });
 
 server.listen(PORT, '127.0.0.1', () => {
   update.start();

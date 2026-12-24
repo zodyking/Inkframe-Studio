@@ -1,5 +1,6 @@
 import { Secrets, Settings, Usage } from '../db.mjs';
 import * as chatgpt from './chatgpt.mjs';
+import { payer } from '../meter.mjs';
 import { pickSeconds, pickRes } from '../../shared/budget.js';
 
 // The two connections. caps decides which tasks can route to each.
@@ -24,7 +25,6 @@ export const TASKS = {
   scriptRevise: { label: 'Revisions and rewrites', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },
   storyboard: { label: 'Manga storyboard', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   shotlist: { label: 'Anime shot list', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
-  check: { label: 'Checking pictures and clips', cap: 'text', group: 'Images', sub: 'Production' },
   spot: { label: 'Music and sound spotting', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   records: { label: 'Character and wiki fill', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
   research: { label: 'Web research', cap: 'text', like: 'records', group: 'Writing', sub: 'Records' },
@@ -40,6 +40,7 @@ export const TASKS = {
   imagePanel: { label: 'Manga panels', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },
   imageBulk: { label: 'Manga pages (bulk)', cap: 'image', like: 'imagePanel', group: 'Images', sub: 'Production' },
   imageShot: { label: 'Anime stills', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },
+  check: { label: 'Checking pictures and clips', cap: 'text', group: 'Images', sub: 'Production' },
   video: { label: 'Anime clips', cap: 'video', group: 'Video', sub: 'Clips' },
   videoBulk: { label: 'Anime clips (bulk)', cap: 'video', like: 'video', group: 'Video', sub: 'Clips' },
   music: { label: 'Music', cap: 'music', group: 'Audio', sub: 'Score and effects' },
@@ -54,23 +55,35 @@ export function tuning(task) {
   return out;
 }
 
-// Preferred models per provider/task/mode: [regex against live list, fallback id]
-const P = (re, id) => [re, id];
+// What automatic picks use: families in order of preference, always at their newest release on sale. A name here is a
+// family, not a version, so a new release is picked up the day OpenRouter lists it.
+// OpenAI's text families (developers.openai.com model guide, December 2026): Astra for the hardest work, Sol for most
+// work, Terra for reading pictures, Luna for small quick jobs. "-pro", "-cyber" and dated variants don't match.
+const gpt = (family) => new RegExp(`^(openai/)?gpt-[\\d.]+-${family}$`);
+const ASTRA = gpt('astra'), SOL = gpt('sol'), TERRA = gpt('terra'), LUNA = gpt('luna'), GPT = /^(openai\/)?gpt-[\d.]+(-mini)?$/;
+// Sunburst is the careful one of OpenAI's two picture models, Flare the quick one.
+const SUNBURST = /^openai\/gpt-image-[\d.]+-sunburst$/, FLARE = /^openai\/gpt-image-[\d.]+-flare$/, GPT_IMAGE = /^openai\/gpt-image-[\d.]+$/;
+// Only when OpenRouter lists none of OpenAI's.
+const LITE = /^google\/gemini-[\d.]+-flash-lite$/, BANANA = /^google\/gemini.*flash-image$/;
 // Speech-catalog models that also make effects and ambience from a description.
 const SOUND_MODEL = /seed-audio/;
+const LYRIA = /lyria-[\d.]+(-pro.*)?$/;
+// effort: how long a text model thinks. quality: how finely a picture is drawn.
+const pick = (families, extra) => ({ families, ...extra });
 const PRESETS = {
-  openrouter: {
-    agent: { best: P(/^anthropic\/claude-fable/, 'anthropic/claude-fable-5.2'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash') },
-    write: { best: P(/^anthropic\/claude-opus/, 'anthropic/claude-opus-5.5'), balanced: P(/^anthropic\/claude-sonnet/, 'anthropic/claude-sonnet-5.5'), cheap: P(/^deepseek\/deepseek-chat|^google\/gemini-[\d.]+-flash$/, 'deepseek/deepseek-chat') },
-    quick: { best: P(/^anthropic\/claude-haiku/, 'anthropic/claude-haiku-5.5'), balanced: P(/flash-lite/, 'google/gemini-3.5-flash-lite'), cheap: P(/flash-lite/, 'google/gemini-3.5-flash-lite') },
-    check: { best: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash'), balanced: P(/^google\/gemini-[\d.]+-flash$/, 'google/gemini-3.8-flash'), cheap: P(/^google\/gemini-[\d.]+-flash-lite$/, 'google/gemini-3.5-flash-lite') },
-    image: { best: P(/^openai\/gpt-image/, 'openai/gpt-image-2'), balanced: P(/^google\/gemini.*flash-image/, 'google/gemini-3.1-flash-image'), cheap: P(/^google\/gemini.*image/, 'google/gemini-3.1-flash-lite-image') },
-    video: { best: P(/seedance-[\d.]+$/, 'bytedance/seedance-2.5'), balanced: P(/seedance-[\d.]+-(mini|fast)$/, 'bytedance/seedance-2.0-mini'), cheap: P(/veo-[\d.]+-lite$/, 'google/veo-3.1-lite') },
-    music: { best: P(/lyria-[\d.]+(-pro.*)?$/, 'google/lyria-4'), balanced: P(/lyria-[\d.]+(-pro.*)?$/, 'google/lyria-4'), cheap: P(/lyria-.*clip/, 'google/lyria-3-clip-preview') },
-    sfx: { best: P(SOUND_MODEL, 'bytedance-seed/seed-audio-1-5'), balanced: P(SOUND_MODEL, 'bytedance-seed/seed-audio-1-5'), cheap: P(SOUND_MODEL, 'bytedance-seed/seed-audio-1-5') },
-  },
-  chatgpt: { agent: {}, write: {}, quick: {} },
+  agent: { best: pick([ASTRA, SOL, GPT], { effort: 'medium' }), balanced: pick([SOL, TERRA, GPT], { effort: 'low' }), cheap: pick([LUNA, GPT, LITE], { effort: 'low' }) },
+  write: { best: pick([ASTRA, SOL, GPT], { effort: 'medium' }), balanced: pick([SOL, TERRA, GPT], { effort: 'medium' }), cheap: pick([LUNA, GPT, LITE], { effort: 'medium' }) },
+  quick: { best: pick([SOL, TERRA, GPT], { effort: 'low' }), balanced: pick([LUNA, GPT, LITE], { effort: 'low' }), cheap: pick([LUNA, GPT, LITE], { effort: 'low' }) },
+  check: { best: pick([SOL, TERRA, GPT], { effort: 'low' }), balanced: pick([TERRA, SOL, GPT], { effort: 'low' }), cheap: pick([LUNA, GPT, LITE], { effort: 'low' }) },
+  image: { best: pick([SUNBURST, GPT_IMAGE, BANANA], { quality: 'xhigh' }), balanced: pick([SUNBURST, GPT_IMAGE, BANANA], { quality: 'high' }), cheap: pick([FLARE, /^google\/gemini.*lite-image$/, GPT_IMAGE], { quality: 'low' }) },
+  video: { best: pick([/seedance-[\d.]+$/]), balanced: pick([/seedance-[\d.]+-(mini|fast)$/]), cheap: pick([/veo-[\d.]+-lite$/]) },
+  music: { best: pick([LYRIA]), balanced: pick([LYRIA]), cheap: pick([/lyria-.*clip/, LYRIA]) },
+  sfx: { best: pick([SOUND_MODEL]), balanced: pick([SOUND_MODEL]), cheap: pick([SOUND_MODEL]) },
 };
+// While the live list can't be read, the newest one known when this was written.
+const KNOWN = new Map([[ASTRA, 'openai/gpt-6.3-astra'], [SOL, 'openai/gpt-6.2-sol'], [TERRA, 'openai/gpt-6.1-terra'], [LUNA, 'openai/gpt-6-luna'], [SUNBURST, 'openai/gpt-image-2.6-sunburst'], [FLARE, 'openai/gpt-image-2.6-flare'], [LYRIA, 'google/lyria-4'], [SOUND_MODEL, 'bytedance-seed/seed-audio-1-5']]);
+// OpenAI's models can't watch a clip yet; Google's Flash can.
+export const WATCHES = /^google\/gemini-[\d.]+-flash$/;
 // Order to try when the user hasn't pinned a provider. Cost-first in cheap mode.
 const ORDER = {
   best: ['openrouter', 'chatgpt'],
@@ -143,7 +156,10 @@ export function cleanRouting(r = {}) {
   return out;
 }
 
-// Resolve provider + model for a task: user pin > mode preset (matched against live list) > fallback.
+export const newest = (list, re) => list.filter((x) => re.test(x.id)).sort((a, b) => (b.created || 0) - (a.created || 0) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))[0]?.id;
+
+// Resolve provider + model for a task: the user's own pick, else the newest of the families this quality level uses.
+// An automatic pick also says how hard to think (effort) or how finely to draw (quality); the user's own pick runs as its maker set it.
 export async function route(task, override = {}) {
   const r = cleanRouting(Settings.get('routing', {}));
   const mode = override.mode || r.mode || 'balanced';
@@ -156,15 +172,13 @@ export async function route(task, override = {}) {
     if (!cfg(id).caps?.includes(cap) || !(await connected(id))) continue;
     const rich = await listModels(id, false, cap).catch(() => []);
     const live = rich.map((x) => x.id);
-    const newest = (re) => rich.filter((x) => re.test(x.id)).sort((a, b) => (b.created || 0) - (a.created || 0) || String(b.id).localeCompare(String(a.id), undefined, { numeric: true }))[0]?.id;
     // A pinned model is used only while the provider still offers it for this task.
     if (pin.model && OR_VARIANT.test(pin.model)) pin.model = cleanModel(pin.model);
     if (pin.provider === id && pin.model && (!live.length || live.includes(pin.model))) return { provider: id, model: pin.model, mode };
-    const pre = PRESETS[id]?.[task]?.[mode] || PRESETS[id]?.[rootOf(task)]?.[mode];
-    let model = '';
-    if (pre) model = live.includes(pre[1]) ? pre[1] : newest(pre[0]) || (live.length ? '' : pre[1]);
-    if (!model) model = live[0] || '';
-    if (model) return { provider: id, model, mode };
+    const { families = [], ...how } = PRESETS[rootOf(task)]?.[mode] || {};
+    const known = live.length ? '' : KNOWN.get(families[0]) || '';
+    const model = families.map((re) => newest(rich, re)).find(Boolean) || live[0] || (id === 'chatgpt' ? known.replace('openai/', '') : known);
+    if (model) return { provider: id, model, mode, ...how };
   }
   return null;
 }
@@ -184,18 +198,19 @@ async function jfetch(url, opt = {}) {
 
 // messages: [{role:'user'|'assistant'|'tool', content, toolCalls?, toolCallId?, images?:[dataUrl], videos?:[dataUrl]}]
 // tools: [{name, description, parameters}] -> { text, toolCalls:[{id,name,args}] }
-export async function chat({ task = 'write', provider, model, system, messages, tools, json, signal, maxTokens = 4096 }) {
+export async function chat({ task = 'write', provider, model, effort, system, messages, tools, json, signal, maxTokens = 4096 }) {
   const tune = tuning(task);
   if (tune.maxTokens) maxTokens = tune.maxTokens;
   const temperature = tune.temperature;
-  const rt = provider ? { provider, model } : await route(task);
+  const rt = provider ? { provider, model, effort } : await route(task);
   if (!rt) { const e = new Error('Connect ChatGPT or OpenRouter in Settings to use this.'); e.code = 'no_provider'; throw e; }
   rt.model = cleanModel(rt.model);
   const p = cfg(rt.provider), key = keyOf(rt.provider);
   let out;
   try {
+    const thinks = !p.signin && !!(await modelInfo(rt.provider, 'text', rt.model))?.params?.includes?.('reasoning');
     const call = (temp) => p.signin ? chatgptChat(rt.model, { system, messages, tools, signal })
-      : openrouterChat(p, key, rt.model, { system, messages, tools, json, signal, maxTokens, temperature: temp });
+      : openrouterChat(p, key, rt.model, { system, messages, tools, json, signal, maxTokens, temperature: temp, effort: thinks ? rt.effort : undefined, thinks });
     // Some models refuse a creativity setting; drop it rather than fail.
     out = await call(temperature).catch((e) => (temperature != null && /temperature/i.test(e.message) ? call(undefined) : Promise.reject(e)));
   } catch (e) { tag(rt, e); }
@@ -203,7 +218,7 @@ export async function chat({ task = 'write', provider, model, system, messages, 
   return { ...out, provider: rt.provider, model: rt.model };
 }
 
-async function openrouterChat(p, key, model, { system, messages, tools, json, signal, maxTokens, temperature }) {
+async function openrouterChat(p, key, model, { system, messages, tools, json, signal, maxTokens, temperature, effort, thinks }) {
   const msgs = [];
   if (system) msgs.push({ role: 'system', content: system });
   for (const m of messages) {
@@ -211,17 +226,26 @@ async function openrouterChat(p, key, model, { system, messages, tools, json, si
     else if (m.role === 'assistant') msgs.push({ role: 'assistant', content: m.content || null, ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.args) } })) } : {}) });
     else msgs.push({ role: 'user', content: m.images?.length || m.videos?.length ? [{ type: 'text', text: m.content }, ...(m.images || []).map((u) => ({ type: 'image_url', image_url: { url: u } })), ...(m.videos || []).map((u) => ({ type: 'video_url', video_url: { url: u } }))] : m.content });
   }
-  const body = { model, messages: msgs, max_tokens: maxTokens, usage: { include: true } };
+  // Thinking counts against max_tokens, so OpenAI's models get room for it on top of the reply.
+  const room = thinks && /^openai\//.test(model) ? (effort === 'low' ? 4000 : 12000) : 0;
+  const body = { model, messages: msgs, max_tokens: maxTokens + room };
+  if (effort) body.reasoning = { effort };
   if (temperature != null) body.temperature = temperature;
   if (tools?.length) body.tools = tools.map((t) => ({ type: 'function', function: t }));
-  if (json && !tools?.length) body.response_format = { type: 'json_object' };
-  const r = await jfetch(`${p.base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' }, body: JSON.stringify(body) });
+  if (json && !tools?.length) {
+    body.response_format = { type: 'json_object' };
+    // OpenAI refuses this format unless the word is somewhere in the messages.
+    if (!/json/i.test(JSON.stringify([system, messages.map((m) => m.content)]))) body.messages = [{ role: 'system', content: `${system || ''}\nReply with JSON only.`.trim() }, ...msgs.filter((m) => m.role !== 'system')];
+  }
+  const send = () => jfetch(`${p.base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' }, body: JSON.stringify(body) });
+  // Near the end of the credit OpenRouter refuses the longest possible reply. The room for thinking can shrink; the reply can't.
+  const r = await send().catch((e) => { const can = e.status === 402 && +e.message.match(/afford (\d+)/)?.[1]; if (!(can >= maxTokens && can < body.max_tokens)) throw e; body.max_tokens = can; return send(); });
   const msg = r.choices?.[0]?.message || {};
   return {
     cut: r.choices?.[0]?.finish_reason === 'length',
     text: msg.content || '',
     toolCalls: (msg.tool_calls || []).map((t) => ({ id: t.id, name: t.function.name, args: safeJSON(t.function.arguments) })),
-    usage: { tin: r.usage?.prompt_tokens, tout: r.usage?.completion_tokens, cost: r.usage?.cost },
+    usage: tokens(r.usage),
   };
 }
 
@@ -229,8 +253,8 @@ async function openrouterChat(p, key, model, { system, messages, tools, json, si
 export async function webSearch(query, signal) {
   const rt = await route('quick'); if (rt?.provider !== 'openrouter') return [];
   const r = await jfetch(`${cfg('openrouter').base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(keyOf('openrouter')), 'X-Title': 'Inkframe Studio' },
-    body: JSON.stringify({ model: rt.model, max_tokens: 300, usage: { include: true }, plugins: [{ id: 'web', engine: 'parallel', mode: 'turbo', max_results: 6 }], messages: [{ role: 'user', content: query }] }) });
-  Usage.log({ task: 'research', provider: 'openrouter', model: rt.model, tin: r.usage?.prompt_tokens, tout: r.usage?.completion_tokens, cost: r.usage?.cost });
+    body: JSON.stringify({ model: rt.model, max_tokens: 300 + (/^openai\//.test(rt.model) ? 2000 : 0), ...(rt.effort ? { reasoning: { effort: rt.effort } } : {}), plugins: [{ id: 'web', engine: 'parallel', mode: 'turbo', max_results: 6 }], messages: [{ role: 'user', content: query }] }) });
+  Usage.log({ task: 'research', provider: 'openrouter', model: rt.model, ...tokens(r.usage) });
   return (r.choices?.[0]?.message?.annotations || []).map((x) => x.url_citation).filter((x) => x?.url).map((x) => ({ title: x.title || x.url, url: x.url, text: x.content || '' }));
 }
 
@@ -250,20 +274,26 @@ async function chatgptChat(model, { system, messages, tools, signal }) {
   return { text: j?.reply ?? text, toolCalls: [], usage: {} };
 }
 
+const tokens = (u) => ({ tin: u?.prompt_tokens, tout: u?.completion_tokens, cached: u?.prompt_tokens_details?.cached_tokens, cost: +u?.cost || 0 });
+
 // Name the model in provider errors so a bad pick in Settings is easy to spot.
-const tag = (rt, e) => { if (e?.status && !String(e.message).startsWith(rt.model)) e.message = `${rt.model}: ${e.message}`; throw e; };
+const tag = (rt, e) => {
+  if (rt.provider === 'openrouter' && (e?.status === 402 || (e?.status === 403 && /limit/i.test(e.message)))) throw Object.assign(new Error(e.status === 402 ? 'No OpenRouter credits left' : 'This OpenRouter key has reached its spending limit'), { status: e.status, code: 'no_credit' });
+  if (e?.status && !String(e.message).startsWith(rt.model)) e.message = `${rt.model}: ${e.message}`;
+  throw e;
+};
 
 const safeJSON = (s) => { try { return typeof s === 'string' ? JSON.parse(s || '{}') : s || {}; } catch { const m = String(s).match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : {}; } catch { return {}; } } };
 export { safeJSON };
 
 // ---------------- Images ----------------
 // refs: [{mime, b64}] reference images for consistency. Returns [{mime, buf}]
-export async function image({ task = 'image', prompt, refs = [], aspect = '1:1', transparent, resolution, provider, model, signal }) {
-  const rt = provider ? { provider, model } : await route(task);
+export async function image({ task = 'image', prompt, refs = [], aspect = '1:1', transparent, resolution, provider, model, quality, signal }) {
+  const rt = provider ? { provider, model, quality } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect OpenRouter in Settings, or copy the prompt to use elsewhere.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
   const p = cfg(rt.provider), key = keyOf(rt.provider);
-  let out = [], cost = 0;
+  let out = [], use = {}, drawn;
   const info = await modelInfo('openrouter', 'image', rt.model);
   const alpha = !!info?.params?.background?.values?.includes?.('transparent');
   // Models without real alpha get a flat white backdrop that the importer keys out.
@@ -277,17 +307,28 @@ export async function image({ task = 'image', prompt, refs = [], aspect = '1:1',
     const body = { model: rt.model, prompt, response_format: 'b64_json' };
     if (resolution && prm.resolution?.values?.includes?.(resolution)) body.resolution = resolution;
     const ar = pickAspect(aspect, prm.aspect_ratio?.values); if (ar) body.aspect_ratio = ar;
+    drawn = rt.quality && pickQuality(rt.quality, prm.quality?.values); if (drawn) body.quality = drawn;
+    // OpenAI's models have no 2K setting but take a size in pixels, which stands in for the ratio.
+    const px = resolution === '2K' && !body.resolution && takesSize(rt.model) && bigSize(aspect); if (px) { body.size = px; delete body.aspect_ratio; }
     if (refs.length && maxRefs) body.input_references = refs.slice(0, maxRefs).map((x) => ({ type: 'image_url', image_url: { url: `data:${x.mime};base64,${x.b64}` } }));
     if (transparent && alpha) Object.assign(body, { background: 'transparent', output_format: 'png' });
     else if (transparent && prm.output_format?.values?.includes?.('png')) body.output_format = 'png';
-    const r = await jfetch(`${p.base}/images`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' }, body: JSON.stringify(body) });
-    cost = +r.usage?.cost || 0;
+    const send = () => jfetch(`${p.base}/images`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' }, body: JSON.stringify(body) });
+    const r = await send().catch((e) => { if (!px || e.status !== 400) throw e; delete body.size; if (ar) body.aspect_ratio = ar; return send(); });
+    use = tokens(r.usage);
     for (const d of r.data || []) out.push(d.b64_json ? { mime: d.media_type || 'image/png', buf: Buffer.from(d.b64_json, 'base64') } : await fetchMedia(d.url));
   } catch (e) { tag(rt, e); }
+  Usage.log({ task, provider: rt.provider, model: rt.model, ...use });
   if (!out.length) throw new Error('The image service returned no image. Try again or switch model.');
-  Usage.log({ task, provider: rt.provider, model: rt.model, cost });
-  return { images: out, cost, provider: rt.provider, model: rt.model };
+  return { images: out, cost: use.cost, quality: drawn || undefined, provider: rt.provider, model: rt.model };
 }
+
+export const takesSize = (id) => /^openai\/gpt-image-(2|[3-9])/.test(id);
+// About 2560x1440 pixels in any shape, on the 16-pixel steps OpenAI asks for.
+function bigSize(aspect) { const [a, b] = String(aspect).split(':').map(Number), r = a && b ? a / b : 1, at = (x) => Math.round(x / 16) * 16; return `${at(Math.sqrt(3686400 * r))}x${at(Math.sqrt(3686400 / r))}`; }
+// The finest the model offers that is no finer than asked for.
+const FINE = ['low', 'medium', 'high', 'xhigh', 'max'];
+const pickQuality = (want, values) => (Array.isArray(values) ? FINE.slice(0, FINE.indexOf(want) + 1).findLast((q) => values.includes(q)) : undefined);
 
 // Nearest ratio the model accepts; undefined when the model lists none.
 function pickAspect(want, values) {
@@ -342,21 +383,30 @@ export async function sound({ kind = 'music', prompt, seconds, instrumental = tr
   const rt = await route(task);
   if (!rt) throw Object.assign(new Error(`Connect OpenRouter in Settings to generate ${task === 'music' ? 'music, or import a track' : 'sound effects, or import a file'}.`), { code: 'no_provider' });
   const key = keyOf(rt.provider);
-  let res, cost = 0;
+  let res, cost = 0, gen;
   const len = Math.round(Math.max(1, +seconds || (task === 'music' ? 30 : 3)));
   try {
     if (task === 'music') ({ cost, ...res } = await orMusic(key, rt.model, `${prompt}\n${instrumental ? 'Instrumental, no vocals. ' : ''}About ${len} seconds long.`, signal));
     // These models read the text as a description of the sound, so no voice is sent.
-    else res = await orSpeech(key, rt.model, { text: `${kind === 'ambience' ? 'Steady background ambience, even from start to end' : 'One isolated sound effect'}, no speech, no music: ${prompt}\nExactly ${Math.min(120, len)} seconds long.`, signal });
+    else ({ gen, ...res } = await orSpeech(key, rt.model, { text: `${kind === 'ambience' ? 'Steady background ambience, even from start to end' : 'One isolated sound effect'}, no speech, no music: ${prompt}\nExactly ${Math.min(120, len)} seconds long.`, signal }));
   } catch (e) { tag(rt, e); }
-  Usage.log({ task, provider: rt.provider, model: rt.model, cost });
+  const row = Usage.log({ task, provider: rt.provider, model: rt.model, cost });
+  if (!cost && gen) priceLater(row, gen, key);
   return { ...res, cost, provider: rt.provider, model: rt.model };
+}
+// Speech answers with the sound alone. Its price can be looked up a moment later.
+function priceLater(row, gen, key, waits = [3e3, 20e3, 90e3]) {
+  const to = payer();
+  setTimeout(async () => {
+    const d = await jfetch(`${cfg('openrouter').base}/generation?id=${encodeURIComponent(gen)}`, { headers: bearer(key), timeout: 20e3 }).catch(() => null);
+    if (+d?.data?.total_cost > 0) Usage.price(row, +d.data.total_cost, to); else if (waits.length > 1) priceLater(row, gen, key, waits.slice(1));
+  }, waits[0]).unref();
 }
 
 // OpenRouter music models answer a streamed chat request with base64 audio in pieces.
 async function orMusic(key, model, prompt, signal) {
   const r = await fetch(`${PROVIDERS.openrouter.base}/chat/completions`, { method: 'POST', signal: signal || AbortSignal.timeout(300000), headers: { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' },
-    body: JSON.stringify({ model, modalities: ['text', 'audio'], audio: { format: 'mp3' }, stream: true, usage: { include: true }, messages: [{ role: 'user', content: prompt }] }) });
+    body: JSON.stringify({ model, modalities: ['text', 'audio'], audio: { format: 'mp3' }, stream: true, messages: [{ role: 'user', content: prompt }] }) });
   if (!r.ok) { const b = await r.json().catch(() => ({})); throw Object.assign(new Error(b.error?.message || `Music error ${r.status}`), { status: r.status }); }
   const parts = []; let cost = 0;
   for (const line of (await r.text()).split('\n')) {
@@ -379,8 +429,8 @@ async function orSpeech(key, model, { text, voice, direction, signal }) {
   let r = await ask(first);
   if (r.status === 400 && /format/i.test(await r.clone().text())) r = await ask(first === 'mp3' ? 'pcm' : 'mp3');
   if (!r.ok) { const b = await r.json().catch(() => ({})); throw Object.assign(new Error(b.error?.message || `Voice error ${r.status}`), { status: r.status }); }
-  const type = r.headers.get('content-type') || '', buf = Buffer.from(await r.arrayBuffer());
-  return /pcm|l16/i.test(type) ? { mime: 'audio/wav', buf: wav(buf, +type.match(/rate=(\d+)/)?.[1] || 24000) } : { mime: 'audio/mpeg', buf };
+  const gen = r.headers.get('x-generation-id') || '', type = r.headers.get('content-type') || '', buf = Buffer.from(await r.arrayBuffer());
+  return /pcm|l16/i.test(type) ? { gen, mime: 'audio/wav', buf: wav(buf, +type.match(/rate=(\d+)/)?.[1] || 24000) } : { gen, mime: 'audio/mpeg', buf };
 }
 
 function wav(pcm, rate) {

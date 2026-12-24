@@ -6,7 +6,9 @@ import { entityBlock, sceneContext, refImages, reletter, optimizePrompt } from '
 import { chat, image, safeJSON, route, tuning } from './providers.mjs';
 import { overlong, fitPatch } from '../../shared/fit.js';
 import { artFor, artRules, guardDraft } from '../../shared/seen.js';
-import { scriptText, mediumOf, layoutFor, frames, frameAspect, animated } from '../../shared/director.js';
+import { layPages, orderOf, FEELS } from '../../shared/pages.js';
+import { soundOf } from '../../shared/onoma.js';
+import { scriptText, mediumOf, frames, frameAspect, animated } from '../../shared/director.js';
 import { formatOf, SHOT_TYPES, ANGLES } from '../../shared/schema.js';
 import { planOf } from '../../shared/budget.js';
 import { relationChoices, ownTypes, keepToList } from '../../shared/relations.js';
@@ -30,6 +32,7 @@ import { economize, stockOf, fromStock } from '../../shared/thrift.js';
 import { polish } from '../../shared/grammar.js';
 import { flagged, remedy } from '../../shared/takes.js';
 import { samplePrompt, withStyle, styleSig, addTake, SLOTS } from '../../shared/style.js';
+import { POWER_RULE } from '../../shared/showrunner.js';
 import { cutGrid } from './grid.mjs';
 import { guideRef, gridGuideRef } from './guide.mjs';
 import { learn, imageKey, engineFor, keepEngine } from './costs.mjs';
@@ -116,12 +119,12 @@ export async function generateFor(sid, args, signal, task) {
   const job = buildImageJob(sid, { ...args, guide: true });
   const e = Entities.get(args.id), anime = args.frame && e.type === 'episode';
   const rt = anime ? await engineFor(e, 'image') : null, f0 = anime && framePath(e, args.frame, frameId), sig = anime && pictureSig(e, sceneOf(e, f0), f0);
-  const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame, frameId), args.prompt) : args.prompt;
+  const own = args.frame && e.type === 'chapter' ? reletter(graphOf(sid), framePath(e, args.frame, frameId), args.prompt, orderOf(Series.get(sid), e) === 'rtl') : args.prompt;
   // Drawn again because the last take was broken: say what to put right, unless the set-up has changed since.
   const fix = anime && f0.drawn === sig ? remedy(flagged(f0, 'image')) : '';
   const prompt = [own || job.prompt, fix].filter(Boolean).join('\n');
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
-  learn(imageKey(r.model), 1, r.cost);
+  learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
   attach({ ...args, frameId, ...(anime ? { drawn: sig, by: r.model } : {}) }, asset.id);
   if (anime) keepEngine(e.id, 'image', rt, r.model);
@@ -139,7 +142,7 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   if (anime && list.some((f) => f.placed)) refs.push(gridGuideRef(list, (f) => peopleIn(g, f), (x) => g[x].name));
   const rt = anime ? await engineFor(e, 'image') : null;
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(refs), aspect, resolution: '2K', signal });
-  learn(imageKey(r.model, '2K'), 1, r.cost);
+  learn(imageKey(r.model, '2K', r.quality), 1, r.cost);
   let cells;
   try { cells = cutGrid(r.images[0], aspect); } catch (err) { throw Object.assign(err, { code: 'grid', cost: r.cost }); }
   shots.forEach(({ path, frameId }, i) => {
@@ -159,7 +162,7 @@ export async function drawSample(sid, { slot = 'anime' }, signal) {
   if (!Object.hasOwn(SLOTS, slot)) throw new Error('Unknown style sample');
   const series = Series.get(sid), of = styleSig(series.data, slot), prompt = optimizePrompt(samplePrompt(series, slot)).text;
   const r = await image({ task: 'imageStyle', prompt, refs: refData([{ mime: styleScene().mime, b64: styleScene().buf.toString('base64') }]), aspect: '1:1', signal });
-  learn(imageKey(r.model), 1, r.cost);
+  learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
   const cur = Series.get(sid); if (!cur) throw new Error('This series was deleted');
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: `${SLOTS[slot].label} style sample`, meta: { prompt, provider: r.provider, model: r.model, style: slot } });
   const take = { asset: asset.id, of };
@@ -176,7 +179,7 @@ export async function drawPlate(sid, { id, scene, empty }, signal) {
   const { refs } = withStyle({ prompt: '', refs: [loc && { asset: loc, note: `the setting, ${g[s.location].name}. Keep its architecture and palette` }, look && { asset: look, note: 'another set of this episode. Match only how it is drawn, never its place or light' }].filter(Boolean) }, Series.get(sid).data, 'anime');
   const prompt = optimizePrompt(platePrompt(g, { series: Series.get(sid), e, scene: s })).text + (empty ? '\nMost important in this take: a deserted place, only architecture, ground, objects and sky' : ''), rt = await engineFor(e, 'image');
   const r = await image({ task: 'imageShot', ...(rt || {}), prompt, refs: refData(refs), aspect: '16:9', signal });
-  learn(imageKey(r.model), 1, r.cost);
+  learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: `${g[s.location]?.name || 'Scene'} set`, meta: { prompt, provider: r.provider, model: r.model } });
   const cur = Entities.get(id); if (cur) { const d = structuredClone(cur.data), x = d.scenes.find((y) => y.id === scene); if (x) { x.plate = asset.id; Entities.update(id, { data: d }, { source: 'ai' }); } }
   keepEngine(id, 'image', rt, r.model);
@@ -246,7 +249,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const kin = e.type === 'character' && sec.fields.some((f) => ['hair', 'eyes', 'skin', 'face', 'marks', 'build', 'concept', 'palette'].includes(f.k)) ? traitRule(e, g) : '';
     const rankNames = sec.fields.some((f) => f.ranks) ? `\nExisting ranks: ${rankChoices(g, e.data.factions).map((r) => `${r.name} (${r.from})`).slice(0, 60).join('; ') || 'none'}. In "ranks", use only these names, without the part in brackets.` : '';
     const related = (e.data.relations || []).map((r) => r.target).filter((x) => g[x]).slice(0, 4);
-    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters and only the listed words for "is", copied exactly; never make up a relationship type, and put anything more in "detail". At most one entry each unless two truly apply. An automatic relationship already holds by itself: write an entry with that character only if something more specific is true.` : ''}${sources ? SOURCE_RULE : ''}\n${sources && !seen ? '' : artRules(e, sec, shown, { seen, asked: one })}${wears}${kin ? `\n${kin}${asked ? ' Break this only if the direction says so outright.' : ''}` : ''}${rankNames}\nShape:\n{${spec}}`;
+    system = `You are a senior story developer on an anime/manga series. ${bible}\nFill the "${sec.label}" section for this ${TYPES[e.type].label.toLowerCase()}. Keep everything consistent with known facts. ${EXPAND_RULE} Change more than that only where the direction asks. Fill blanks with specific, production-usable detail. Respect the length given for each field: short fields get a word or two, never a sentence; only prose fields get sentences. For list sections, return the complete list (existing items kept with their "id" and built on, new ones added). ${JSON_RULE}${sec.fields.some((f) => f.k === 'relations') ? ` In relations, "is" says what ${e.name} is to target, never the reverse: if ${e.name} is the child of Mark, target is Mark and "is" is the word for child. Use only the listed characters and only the listed words for "is", copied exactly; never make up a relationship type, and put anything more in "detail". At most one entry each unless two truly apply. An automatic relationship already holds by itself: write an entry with that character only if something more specific is true.` : ''}${sources ? SOURCE_RULE : ''}\n${sources && !seen ? '' : artRules(e, sec, shown, { seen, asked: one })}${sec.fields.some((f) => ['abilities', 'forms'].includes(f.k)) ? `\n${POWER_RULE}${asked ? ' What the direction asks for is decided: write it.' : ''}` : ''}${wears}${kin ? `\n${kin}${asked ? ' Break this only if the direction says so outright.' : ''}` : ''}${rankNames}\nShape:\n{${spec}}`;
     // Links only work with records that exist, so the writer sees which ones do.
     const wants = new Set(sec.fields.flatMap((f) => (f.manual ? [] : [f.ref, ...(f.of || []).map((x) => x.ref)])).filter(Boolean));
     const roster = [...wants].map((t) => {
@@ -261,7 +264,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const scoped = Number.isInteger(scope) && cur[scope];
     const target = medium === 'manga' ? `about ${e.data.targetPages || 18} manga pages` : `a ${e.data.targetMinutes || 22} minute episode`;
     task = scoped || (cur.length && revise) ? 'scriptRevise' : 'scriptScenes';
-    system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? `Revise the script below. Keep everything the direction does not ask to change.${grow}` : `Write the full script for ${target}.${cur.some((s) => s.summary || s.beats?.some((b) => b.text)) ? " CURRENT SCRIPT is the author's own draft: keep its events and best lines, and develop them." : ''}`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. ${CAST_RULE} ${CASTING_RULE.replace(` ${FILLER_RULE}`, '')} ${STORY_RULE} Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
+    system = `You are the head writer of an ${medium} series. ${bible}\n${scoped ? `Rewrite ONLY scene ${scope + 1} of the script below, keeping it consistent with the scenes around it.` : cur.length && revise ? `Revise the script below. Keep everything the direction does not ask to change.${grow}` : `Write the full script for ${target}.${cur.some((s) => s.summary || s.beats?.some((b) => b.text)) ? " CURRENT SCRIPT is the author's own draft: keep its events and best lines, and develop them." : ''}`} Scenes have a heading, a location, time of day, a one-line summary and ordered beats. Beat kinds: action (what we see), line (spoken), thought, caption (narration), sfx, music (score cue), transition. ${medium === 'manga' ? `${SFX_RULE} ` : ''}Lines need a speaker and may have a delivery direction. Use character and location NAMES exactly as given. ${CAST_RULE} ${CASTING_RULE.replace(` ${FILLER_RULE}`, '')} ${STORY_RULE} Respect world rules and what each character knows at this point. ${JSON_RULE}\nShape: {"scenes":[{"heading":"","location":"name","time":"","summary":"","beats":[{"kind":"action|line|thought|caption|sfx|music|transition","speaker":"name","text":"","direction":""}]}]}`;
     const place = (full) => storyContext(series, units, e, { full });
     // people: who gets a full profile. The outline picks from the whole cast; a scene only needs its own.
     const write = (story, people = who, whole) => `${medium === 'manga' ? 'Chapter' : 'Episode'} ${e.data.number}: ${e.name}\n${planText(e)}\n\n${story}\n${instruction ? 'Direction: ' + instruction : ''}\n${src.map((c) => `SOURCE Chapter ${c.data.number} ${c.name}:\n` + (c.data.script?.scenes?.length ? scriptText(c.data.script, nameIn(g)) : c.data.synopsis || '')).join('\n')}\n${cur.length ? `CURRENT SCRIPT:\n${JSON.stringify({ scenes: cur.map((x) => named(g, x)) })}` : ''}\n\n${whole ? `${castBook(Object.values(g), g, { series, ...pointOf(e), first: who })}\n\n${sceneContext(g, { series, loc: e.data.location, focus: 'story', point: pointOf(e) })}` : sceneContext(g, { series, cast: people.map((x) => ({ id: x })), loc: e.data.location, focus: 'story', point: pointOf(e) })}\n\n${standing(Object.values(g), g, people, pointOf(e))}\n\n${whole ? worldBook(g, { point: pointOf(e) }) : roster(g, people, pointOf(e))}`;
@@ -281,7 +284,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     const scoped = Number.isInteger(scope) && cur[scope];
     const script = e.data.script?.scenes?.length ? scriptText(e.data.script, nameIn(g)) : '';
     const wardrobe = wardrobeText(g, who, pointOf(e));
-    system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' + grow : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 3-6 panels per page'}. Use character and location NAMES exactly as given. ${CAST_RULE} ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"pages":[{"layout":"1|2h|3|4|5|6|splash","panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":${wardrobe ? CAST_DRESSED : '["name"]'},"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
+    system = `You are a manga storyboard artist (name/nēmu). ${bible}\n${scoped ? `Redo ONLY page ${scope + 1}; return {"pages":[that one page]}.` : cur.length && revise ? 'Revise the storyboard below; keep pages the direction does not touch.' + grow : script ? 'Break the SCRIPT into pages and panels. Every beat must land on a panel; do not add story.' : 'Break the chapter into pages and panels.'} Pacing for ${fmt.label.toLowerCase()}: ${fmt.vertical ? 'one panel per row, generous vertical spacing, cliffhanger at the bottom of each scroll' : 'page-turn reveals on odd→even turns, splash pages for big moments, 2-7 panels per page, a different number from one page to the next'}. The book reads ${{ rtl: 'right to left', ltr: 'left to right', scroll: 'top to bottom, one panel under the other' }[orderOf(series, e)]}. The app cuts each page into panels: "feel" says what the page is like, and "focus" is the number of the panel that deserves the most room, or 0. ${SFX_RULE} Use character and location NAMES exactly as given. ${CAST_RULE} ${wardrobe ? WARDROBE_RULE + ' ' : ''}${JSON_RULE}\nShape: {"pages":[{"feel":"${Object.keys(FEELS).join('|')}","focus":0,"panels":[{"shot":"Wide|Medium|Close-up|...","angle":"Eye level|Low angle|...","action":"what is drawn","location":"name","cast":${wardrobe ? CAST_DRESSED : '["name"]'},"dialogue":[{"speaker":"name","kind":"speech|thought|caption|sfx","text":""}]}]}]}`;
     user = `Chapter ${e.data.number}: ${e.name}\n${planText(e)}\n${instruction ? 'Direction: ' + instruction : ''}\n${script ? `SCRIPT:\n${script}\n` : `${storyContext(series, units, e)}\n\n${standing(Object.values(g), g, who, pointOf(e))}\n\n${roster(g, who, pointOf(e))}\n`}${cur.length && (revise || scoped) ? `CURRENT STORYBOARD:\n${JSON.stringify({ pages: (scoped ? [cur[scope]] : cur).map((x) => named(g, x)) })}\n` : ''}\n${wardrobe ? `${wardrobe}\n\n` : ''}${sceneContext(g, { series, cast, loc: e.data.location, focus: 'story', point: pointOf(e) })}`;
   } else if (kind === 'scenes') {
     task = 'shotlist';
@@ -325,6 +328,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
   if (key && !out?.[key]?.length) throw unusable(r, kind);
   if (kind === 'scenes') out.scenes = knownShots(out.scenes, revise || Number.isInteger(scope) ? e.data.scenes : []);
   let patch = resolveNames(sid, kind, out, e.type, e.data);
+  if (kind === 'pages') patch.pages = laidOut(series, e, patch.pages, Number.isInteger(scope) ? scope : undefined);
   if (kind === 'scenes') patch.scenes = finishShots(sid, e, patch.scenes, stock, cur0(e) && (revise || Number.isInteger(scope)));
   // Models sometimes answer for other sections as well; those were not asked for.
   if (sec) patch = Object.fromEntries(Object.entries(patch).filter(([k]) => k === 'name' || sec.fields.some((f) => f.k === k)));
@@ -408,6 +412,9 @@ async function writeScript(sid, e, { medium, system, context, brief, signal, onS
   return { patch, model: plan.model };
 }
 
+// New pages get their panel patterns here, away from the ones the pages before them use.
+const laidOut = (series, e, pages, at) => layPages(pages, { vertical: orderOf(series, e) === 'scroll', before: at === undefined ? [] : (e.data.pages || []).slice(0, at).map((p) => p.layout) });
+
 // Storyboard or shot list built one script scene at a time.
 async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
   const g = graphOf(sid), name = nameIn(g);
@@ -423,7 +430,9 @@ async function breakDown(sid, e, { kind, task, system, user, signal, onStep }) {
     onStep?.({ done: ++done, total: sc.length });
     return kind === 'scenes' ? r.list.slice(0, 1) : r.list;
   });
-  return { patch: resolveNames(sid, kind, { [kind]: parts.flat() }, e.type) };
+  const patch = resolveNames(sid, kind, { [kind]: parts.flat() }, e.type);
+  if (kind === 'pages') patch.pages = laidOut(Series.get(sid), e, patch.pages);
+  return { patch };
 }
 
 // Names instead of ids, no media, for compact prompts.
@@ -446,6 +455,8 @@ const named = (g, x) => {
   };
   return strip(walk(x));
 };
+// Lettered sounds are drawn word for word, so the text has to be the sound.
+const SFX_RULE = 'An sfx text is the sound itself, spelled the way manga letters it (BOOM, KRRSH, tap tap), three words at most, never a description or the name of what makes it. Music, singing and background noise are not sfx: leave them out.';
 const CAST_DRESSED = '[{"name":"","outfit":"from WARDROBE, or empty"}]';
 const CAST_SHOT = (wardrobe) => `[{"name":""${wardrobe ? ',"outfit":"from WARDROBE, or empty"' : ''},"holds":"what they pick up here, or empty"}]`;
 // What a clip model can act on: things a camera sees, as one movement, in positive words.
@@ -525,7 +536,7 @@ function resolveNames(sid, kind, out, type, cur = {}) {
     return { ...rest, ...(f.move ? { move: MOVE_NAMES.includes(moveOf(f.move).id) ? moveOf(f.move).id : 'Static' } : {}), ...(l ? { lens: l } : {}), ...(sp ? { speed: sp } : {}), ...(fxs.length ? { fx: fxs } : {}), ...(seen ? { on: seen } : {}), ...(link === true ? { link: true } : {}), ...(off === true ? { off: true } : {}), ...(li ? { light: li } : {}), ...(typeof leaves === 'string' && leaves.trim() && !/^(nothing|none|empty)\.?$/i.test(leaves.trim()) ? { leaves: leaves.trim() } : {}) };
   };
   if (kind === 'script') return { script: { scenes: (out.scenes || []).map((sc) => ({ id: uid(), heading: sc.heading || '', location: find('location', sc.location) || '', time: sc.time || '', summary: sc.summary || '', beats: (sc.beats || []).map((b) => ({ id: uid(), kind: b.kind || 'action', text: b.text || '', ...(b.speaker ? { speaker: ['line', 'thought'].includes(b.kind) ? says(b.speaker) : who(b.speaker) || '' } : {}), ...(b.direction ? { direction: b.direction } : {}) })) })) } };
-  if (kind === 'pages') return { pages: (out.pages || []).map((p) => { const panels = (p.panels || []).map(frame); return { id: uid(), layout: p.layout || layoutFor(panels.length), panels }; }) };
+  if (kind === 'pages') return { pages: (out.pages || []).map(({ layout, feel, focus, ...p }) => { const panels = (p.panels || []).map(frame).map((f) => ({ ...f, dialogue: f.dialogue.flatMap((d) => (d.kind !== 'sfx' ? [d] : soundOf(d.text) ? [{ ...d, text: soundOf(d.text) }] : [])) })); return { ...p, id: uid(), panels, ...(layout ? { layout } : {}), ...(FEELS[feel] ? { feel } : {}), ...(+focus > 0 && +focus <= panels.length ? { focus: +focus } : {}) }; }) };
   if (kind === 'scenes') return { scenes: (out.scenes || []).map((s) => ({ id: uid(), ...s, light: lightOf(s.light)?.id || '', location: find('location', s.location) || '', shots: linkBank((s.shots || []).map((f, i) => { const x = frame(staged(f)); if (!i) delete x.link; return x; })) })) };
   // section
   const fix = {};
