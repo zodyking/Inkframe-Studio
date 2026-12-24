@@ -28,8 +28,10 @@ import { suggestNames, sayName } from './ai/names.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
 import * as voicebox from './ai/voicebox.mjs';
-import { aloud, readerVoice } from './ai/aloud.mjs';
-import { cleanRequest, cleanVoice, narratorVoice, request, voicesOf } from '../shared/voices.js';
+import { aloud } from './ai/aloud.mjs';
+import { narrator, uses } from './ai/voiceuse.mjs';
+import { cleanUses } from '../shared/voiceuse.js';
+import { cleanRequest, cleanVoice, request, voicesOf } from '../shared/voices.js';
 import { MODELS } from '../shared/narrator.js';
 import { writeVoices } from './ai/voices.mjs';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
@@ -121,8 +123,8 @@ on('GET', '/api/assets/:id', ({ p, req, res }) => {
 });
 
 // --- Settings & providers
-on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), usage: Usage.summary() }));
-on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); return { ok: true }; });
+on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, voices: uses(), prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), usage: Usage.summary() }));
+on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); if (b.voices) Settings.set('voiceUses', cleanUses(b.voices)); return { ok: true }; });
 on('GET', '/api/guard', () => guard.settings());
 on('PUT', '/api/guard', ({ b, req }) => guard.change(b, wayOf(req)));
 on('GET', '/api/update', () => update.status());
@@ -157,7 +159,6 @@ const wav = (res, buf, mime = 'audio/wav') => { res.writeHead(200, { 'content-ty
 on('POST', '/api/voicebox/export', async ({ b, res }) => { wav(res, await voicebox.exportVoice(request(cleanVoice(b))), 'application/zip'); });
 on('POST', '/api/series/:id/voicebox/import', async ({ p, req }) => voicebox.importVoice(p.id, await body(req, true)));
 // The narrator reading the page. Turning the page off stops the voice being made.
-on('GET', '/api/series/:id/aloud', ({ p, q }) => readerVoice(p.id, q.get('exact') === '1'));
 on('POST', '/api/series/:id/aloud', async ({ p, b, res }) => {
   const ac = new AbortController(); res.on('close', () => ac.abort());
   const buf = await aloud(p.id, b, ac.signal).catch((e) => { if (!ac.signal.aborted) throw e; }); if (buf && !ac.signal.aborted) wav(res, buf);
@@ -214,7 +215,7 @@ const WORK = {
   } },
   // A line of the narrator's, or a try of any voice.
   voice: { lane: 'audio', run: async (sid, b, x) => {
-    const voice = b.voice ? cleanRequest(b.voice) : request(narratorVoice(Series.get(sid)));
+    const voice = b.voice ? cleanRequest(b.voice) : narrator(Series.get(sid), 'line');
     if (!voice) throw new Error('This voice is not finished yet.');
     const r = await voicebox.speak({ text: b.text, direction: b.direction, voice, signal: x.signal, note: (note) => x.step({ note }) });
     return Assets.add(sid, { kind: 'audio', mime: r.mime, buf: r.buf, name: `${b.voice ? 'Take' : 'Narrator'}: ${b.text.slice(0, 40)}`, meta: { text: b.text, provider: r.provider, model: r.model, ...(b.voice ? { take: true } : {}) } });

@@ -7,6 +7,7 @@ import { useNarrator, loadNarrator } from '../../lib/narrator.js';
 import { Menu, Spinner, useMenu } from '../../ui/kit.jsx';
 import { dressed as shaped, fetchAsset, openTake, playTake, stopTake, usePlaying } from '../../lib/voiceplay.js';
 import { DESIGNER, ENGINES, LANGS, MOODS, TAGS, codeOf, effect, hzOf, paceAt, paceOf, pitchAt, quickRequest, request, speakable } from '@shared/voices.js';
+import { requestFor } from '@shared/voiceuse.js';
 import { heardAccent } from '@shared/accents.js';
 import { MODELS, SAMPLES } from '@shared/narrator.js';
 import { PacePick } from './Shape.jsx';
@@ -28,11 +29,11 @@ function Wave({ take, sound, k }) {
 
 // Trying a voice: say something, hear it, keep the good ones.
 export default function Takes({ subject, onLock, onPace }) {
-  const { sid, series, saveSeries, toast } = useStudio(), jobs = useJobs(), state = useNarrator(), on = usePlaying(), { id, t, v, c } = subject;
+  const { sid, series, saveSeries, settings, toast } = useStudio(), jobs = useJobs(), state = useNarrator(), on = usePlaying(), { id, t, v, c } = subject;
   const all = series.data.voiceTakes || {}, takes = all[id] || [], latest = useRef(); latest.current = series;
   const keep = (l) => saveSeries({ data: { voiceTakes: { ...(latest.current.data.voiceTakes || {}), [id]: l } } }), drop = (gone) => gone.forEach((x) => setTimeout(() => api.del(`/series/${sid}/takes/${x.id}`).catch(() => {}), 1500));
   const designed = !v || v.src === 'design', has = (m) => state?.models?.includes(m);
-  const [full, setFull] = useState(false), real = !designed || full, req = real ? request(v || { src: 'design', traits: t, lang: codeOf(t.lang) }) : quickRequest(t, c?.name || v?.name || '');
+  const [full, setFull] = useState(false), real = !designed || full, req = real ? requestFor(v || { src: 'design', traits: t, lang: codeOf(t.lang) }, 'take', settings?.voices) : quickRequest(t, c?.name || v?.name || '');
   const eng = ENGINES[req.model], lang = LANGS[req.lang], sample = (c?.data.catchphrases || []).find((x) => lang === 'English' && x.split(' ').length > 4) || SAMPLES[lang] || SAMPLES.English;
   const [typed, setTyped] = useState(null), text = typed ?? sample, [mood, setMood] = useState(''), box = useRef(), moods = useMenu(), tags = useMenu();
   const [job, setJob] = useState(null), live = job && jobs.jobs[job], busy = !!job, [open, setOpen] = useState(null), take = takes.find((x) => x.id === open) || takes[0];

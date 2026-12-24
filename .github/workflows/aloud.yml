@@ -3,7 +3,7 @@ permissions:
   contents: read
 on:
   pull_request:
-    paths: [server/ai/aloud.mjs, shared/aloud.js, tests/live/aloud.mjs, .github/workflows/aloud.yml]
+    paths: [server/ai/aloud.mjs, server/ai/voiceuse.mjs, shared/voiceuse.js, shared/aloud.js, tests/live/aloud.mjs, .github/workflows/aloud.yml]
   workflow_dispatch:
 # The real narrator reading a page on real Windows: how soon it starts and whether it keeps up.
 jobs:

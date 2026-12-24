@@ -5,14 +5,14 @@ import { pieces } from '@shared/aloud.js';
 import { plain } from '@shared/rich.js';
 import { stretch } from '@shared/wave.js';
 import { narratorVoice } from '@shared/voices.js';
-import { api, ApiError } from './api.js';
+import { ApiError } from './api.js';
 import { useStudio } from './store.jsx';
 import { loadNarrator } from './narrator.js';
 import { decodeSound, now, playTake, stopTake } from './voiceplay.js';
 
-const IDLE = { phase: 'idle', key: null, title: '', i: 0, n: 0, text: '', bar: false, error: '', slow: false, quick: false };
+const IDLE = { phase: 'idle', key: null, title: '', i: 0, n: 0, text: '', bar: false, error: '' };
 const pref = (k, d) => { try { return JSON.parse(localStorage.getItem(`ink.aloud.${k}`)) ?? d; } catch { return d; } };
-let S = { ...IDLE, voice: 'narrator', setup: false, auto: pref('auto', true), exact: pref('exact', false), rate: pref('rate', 1) };
+let S = { ...IDLE, voice: 'narrator', setup: false, auto: pref('auto', true), rate: pref('rate', 1) };
 const subs = new Set(), set = (p) => { S = { ...S, ...p }; subs.forEach((f) => f()); };
 const keepPref = (k, v) => { localStorage.setItem(`ink.aloud.${k}`, JSON.stringify(v)); set({ [k]: v }); };
 export const RATES = [0.75, 1, 1.25, 1.5, 2];
@@ -20,12 +20,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- The narrator's voice ----------
 const made = new Map(); // what is asked for -> { sound: promise of an AudioBuffer, ac, held }
-const keyOf = ({ sid, series }, text) => JSON.stringify([sid, narratorVoice(series), S.exact, text]);
+const keyOf = ({ sid, series }, text) => JSON.stringify([sid, narratorVoice(series), text]);
 function get(who, text, held) {
   const key = keyOf(who, text); let x = made.get(key);
   if (!x) {
     const ac = new AbortController();
-    x = { ac, sound: fetch(`/api/series/${who.sid}/aloud`, { method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, exact: S.exact }) }).then(async (r) => {
+    x = { ac, sound: fetch(`/api/series/${who.sid}/aloud`, { method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) }).then(async (r) => {
       if (!r.ok) { const d = await r.json().catch(() => ({})); throw new ApiError(d.error || 'The narrator could not read that.', r.status, d); }
       const b = await decodeSound(await r.arrayBuffer()); x.done = true; return b;
     }) };
@@ -96,7 +96,6 @@ async function speak(who, text, { key = 'text', title = '', bar = true, onPiece 
     set({ setup: system, voice: system ? 'system' : 'narrator' });
     if (!system) localStorage.setItem('ink.aloud.used', 'true');
     if (system && !voice) throw new Error('Set up the narrator to hear this.');
-    if (!system) api.get(`/series/${who.sid}/aloud${S.exact ? '?exact=1' : ''}`).then((v) => !gone() && set({ quick: v.quick, slow: v.slow })).catch(() => {});
     for (let i = 0; i < list.length;) {
       const p = list[i]; set({ i, text: p.say }); jump = null;
       let heard;
@@ -144,7 +143,7 @@ export function useAloud() {
   const { sid, series } = useStudio(), s = useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => S);
   const calls = useMemo(() => { const who = { sid, series }; return {
     speak: (text, o) => (series ? speak(who, text, o) : Promise.resolve('error')), prepare: (text) => (series ? prepare(who, text).catch(() => {}) : Promise.resolve()), warm: () => series && warm(who), expect: () => series && expect(who),
-    stop, pause, resume, skip, setAuto: (v) => keepPref('auto', !!v), setExact: (v) => keepPref('exact', !!v), setRate: (v) => keepPref('rate', v),
+    stop, pause, resume, skip, setAuto: (v) => keepPref('auto', !!v), setRate: (v) => keepPref('rate', v),
   }; }, [sid, series]);
   return { ...s, ...calls };
 }
