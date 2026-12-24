@@ -31,3 +31,9 @@ test('prose is held to its sentences and every short field has a limit', () => {
   assert.equal(fitPatch('character', { summary: 'One day. Two "days!" Three? Four.' }).summary, 'One day. Two "days!" Three?');
   for (const f of fieldsOf('character').filter((x) => ['text', 'long', 'tags'].includes(x.t) && !x.manual)) { const l = limitOf('character', f.k, f); assert.ok(l.words || l.sentences, f.k); }
 });
+
+test('a height is always a number', () => {
+  const h = (height, d = {}) => fitPatch('character', { height, ...d }).height;
+  for (const x of ['Tall', 'average', 'Taller than most']) assert.match(h(x, { gender: 'Male', age: '30' }), /^1[78]\d cm \(\d'\d+"\)$/);
+  assert.match(h('Tall', { age: '8' }), /^13\d cm/); assert.equal(h("5'10\""), "178 cm (5'10\")"); assert.equal(fitPatch('character', { height: 'Tall' }, { height: 'Tall' }).height, 'Tall', 'what the user typed stays');
+});

@@ -50,7 +50,7 @@ test('a new character gets a whole profile, keeps what was typed, and links to t
   assert.deepEqual(missingSections(d), []);
   // Nothing the AI can write is left blank.
   const blank = fieldsOf('character').filter((f) => f.t !== 'images' && !f.manual && isEmpty(d.data[f.k])).map((f) => f.k);
-  assert.deepEqual(blank, ['aliases', 'origin', 'affiliation', 'marks', 'abilities', 'forms', 'voiceAccent']);
+  assert.deepEqual(blank, ['aliases', 'origin', 'affiliation', 'marks', 'fighting', 'abilities', 'forms', 'voiceAccent']);
   assert.deepEqual(d.data.outfits.map((x) => x.name), ['Coat']);
   const knife = Entities.get(d.data.gear[0]);
   assert.equal(knife.name, 'Tide Knife'); assert.equal(knife.data.owner, c.id); assert.equal(knife.data.appearance, 'Curved.');

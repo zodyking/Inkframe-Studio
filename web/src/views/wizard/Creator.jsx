@@ -2,9 +2,11 @@
 // you watch. Leaving keeps the talk; the plain form is one click away on the Characters page.
 import './wizard.css';
 import './creator.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Dices, ImagePlus, RefreshCw, Shirt, UserPlus, Wand2, X } from 'lucide-react';
-import { SAID, SHEET_PARTS, WANTS, creatorProgress, saidCues } from '@shared/creator.js';
+import { LOOKS, SAID, SHEET_PARTS, WANTS, creatorProgress, saidCues, standIn, uniformsAt } from '@shared/creator.js';
+import { allTraits } from '@shared/kin.js';
+import { scaleOf, statsFor } from '@shared/stats.js';
 import { fieldOf } from '@shared/schema.js';
 import { undecided } from '@shared/uniforms.js';
 import { api, assetUrl } from '../../lib/api.js';
@@ -14,6 +16,7 @@ import { useJobs } from '../../lib/jobs.jsx';
 import { useConnected, useStudio } from '../../lib/store.jsx';
 import { Brain } from '../../ui/Brain.jsx';
 import { Living, spoken } from '../../ui/living/Living.jsx';
+import { Radar } from '../../ui/Radar.jsx';
 import { DressModal } from '../Dress.jsx';
 import { hue } from '../Library.jsx';
 import { Choices, Composer, useFollow, usePicks, Orb, Strings, TINT, Words, money } from './Talk.jsx';
@@ -23,19 +26,47 @@ import { useCreator } from './useCreator.js';
 
 const labelOf = (id) => WANTS.find((n) => n.id === id)?.label;
 
+const LOOK_WORDS = Object.fromEntries(LOOKS.map((k) => [k, fieldOf('character', k).label]));
+// A line of the page that can be typed over. What the clan fixes comes back by itself.
+function Line({ value, label, off, onSave, area, placeholder }) {
+  const [v, setV] = useState(value), last = useRef(value), T = area ? 'textarea' : 'input'; last.current = value;
+  useEffect(() => setV(value), [value]);
+  const save = () => { if (v.trim() === value) return; onSave(v.trim()).then(() => setV(last.current)); };
+  return <T className="cs-type" rows={area ? 2 : undefined} value={v} disabled={off} aria-label={label} placeholder={placeholder} onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && e.currentTarget.blur()} />;
+}
+
 function Sheet({ s, w, off }) {
-  const p = s.sheet, [name, setName] = useState(p.name), [age, setAge] = useState(p.age), [price, setPrice] = useState(null), draws = useConnected('image');
+  const { ents, series } = useStudio(), p = s.sheet, [name, setName] = useState(p.name), [age, setAge] = useState(p.age), [price, setPrice] = useState(null), draws = useConnected('image');
   useEffect(() => { setName(p.name); setAge(p.age); }, [p.name, p.age]);
   useEffect(() => { api.get('/sheet-price').then(setPrice).catch(() => {}); }, []);
-  const Tag = ({ id, children }) => <span className="cs-tag">{children}<button disabled={off} aria-label={`Leave out ${id}`} title="Leave out" onClick={() => w.edit({ drop: id })}><X size={13} /></button></span>;
+  const me = useMemo(() => standIn(p, ents), [p, ents]), traits = allTraits(me, ents).filter((t) => !t.off), uniforms = uniformsAt(p, ents), stats = statsFor(me, ents);
+  const [held, setHeld] = useState(null), sent = useRef(); useEffect(() => setHeld(null), [p.stats]);
+  // Dragging a corner is saved once it rests.
+  const rate = (id, v) => { const next = { ...held, [id]: v }; setHeld(next); clearTimeout(sent.current); sent.current = setTimeout(() => w.edit({ stats: next }), 500); };
+  const Tag = ({ id, onDrop, children }) => <span className="cs-tag">{children}<button disabled={off} aria-label={`Leave out ${id}`} title="Leave out" onClick={onDrop || (() => w.edit({ drop: id }))}><X size={13} /></button></span>;
   const Pick = ({ k }) => <select className="cs-pick" aria-label={fieldOf('character', k).label} disabled={off} value={p[k]} onChange={(e) => w.edit({ [k]: e.target.value })}>{!p[k] && <option value="" />}{fieldOf('character', k).opts.map((o) => <option key={o}>{o}</option>)}</select>;
+  const Drop = ({ id, name: n }) => <button className="cs-off" disabled={off} aria-label={`Leave out ${n}`} title="Leave out" onClick={() => w.edit({ drop: id })}><X size={14} /></button>;
   return <section className="wz-plan cs-one" style={{ '--t': TINT[p.role] || '#aeb6b7' }}>
     <input className="wz-title" value={name} disabled={off} aria-label="Name" onChange={(e) => setName(e.target.value)} onBlur={() => (name.trim() && name !== p.name ? w.edit({ name }) : setName(p.name))} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
     {p.names.length > 0 && <div className="cs-names">or {p.names.map((n) => <button key={n} disabled={off} onClick={() => { play('pop'); w.edit({ name: n }); }}>{n}</button>)}</div>}
     <div className="cs-facts"><Pick k="role" /><Pick k="gender" /><label>Age<input value={age} disabled={off} onChange={(e) => setAge(e.target.value)} onBlur={() => age !== p.age && w.edit({ age })} /></label></div>
     <p className="wz-log">{p.concept}</p>
-    <dl className="cs-parts">{SHEET_PARTS.filter(([k]) => p[k]).map(([k, l], i) => <div key={k} style={{ '--i': i }}><dt>{l}</dt><dd>{p[k]}</dd></div>)}</dl>
     {(p.relations.length > 0 || p.affiliation || p.origin) && <div className="cs-tags">{p.relations.map((r) => <Tag key={r.target} id={r.target}>{r.is} of <b>{r.target}</b></Tag>)}{p.affiliation && <Tag id="affiliation"><b>{p.affiliation}</b>{p.rank}</Tag>}{p.origin && <Tag id="origin">from <b>{p.origin}</b></Tag>}</div>}
+    <dl className="cs-parts">{['want', 'flaw', 'past'].filter((k) => p[k]).map((k) => <div key={k}><dt>{SHEET_PARTS.find(([x]) => x === k)[1]}</dt><dd>{p[k]}</dd></div>)}</dl>
+
+    <h3>Looks</h3>
+    {traits.length > 0 && <div className="cs-tags">{traits.map((t) => <Tag key={t.id || t.part} id={t.part} onDrop={() => w.edit({ off: t.id })}>{t.colors.map((c) => <i key={c.hex} className="cs-dot" style={{ background: c.hex }} />)}{t.part} <b>{t.from.name}</b></Tag>)}</div>}
+    <div className="cs-looks">{LOOKS.map((k) => <label key={k}><span>{LOOK_WORDS[k]}</span><Line value={p[k]} label={LOOK_WORDS[k]} off={off} onSave={(v) => w.edit({ set: { [k]: v } })} /></label>)}
+      <label className="wide"><span>You notice</span><Line area value={p.look} label="You notice" off={off} onSave={(v) => w.edit({ set: { look: v } })} /></label>
+      <div className={'wide cs-wear' + (uniforms.length && !p.uniform ? ' open' : '')}><span>Wears</span>
+        {uniforms.length > 0 && <div className="cs-tags" role="group" aria-label="Wears">{[...uniforms.map((u) => [u.id, u.name]), ['own', 'Their own clothes']].map(([id, l]) => <button key={id} className="cs-opt" aria-pressed={p.uniform === id} disabled={off} onClick={() => { play('pop'); w.edit({ uniform: id }); }}>{l}</button>)}</div>}
+        {(!uniforms.length || p.uniform) && <Line area value={p.wear} label="Clothes" placeholder={p.uniform && p.uniform !== 'own' ? 'What is different about theirs' : 'Their clothes'} off={off} onSave={(v) => w.edit({ wear: v })} />}</div></div>
+
+    <h3>Fighting style</h3>
+    <Line area value={p.way} label="Fighting style" off={off} onSave={(v) => w.edit({ set: { way: v } })} />
+    {p.abilities.length > 0 && <><h3>Abilities</h3><ul className="cs-cards">{p.abilities.map((x) => <li key={x.name}><b>{x.name}</b>{x.type && <small>{x.type}</small>}<p>{x.description}</p>{x.limits && <em>{x.limits}</em>}<Drop id={`ability:${x.name}`} name={x.name} /></li>)}</ul></>}
+    {p.gear.length > 0 && <><h3>Weapons & tools</h3><ul className="cs-cards">{p.gear.map((x) => <li key={x.name}><b>{x.name}</b><small>{x.kind}</small><p>{x.summary}</p><Drop id={`gear:${x.name}`} name={x.name} /></li>)}</ul></>}
+    {stats.length > 0 && <><h3>Stats</h3><div className="cs-stats"><Radar label="Stats" values scale={scaleOf(series)} onChange={off ? undefined : rate} axes={stats.map((x) => ({ id: x.id, name: x.name, hint: x.data.meaning, value: held?.[x.id] ?? p.stats[x.id] ?? null }))} /></div></>}
     <div className="wz-go"><span className="wz-cost">{!draws ? <b>Text only</b> : <span><b>Character sheet</b>{price?.each > 0 && `, ${money(price.each)}`}</span>}</span>
       <button className="btn lg pri wz-build" disabled={off} onClick={w.make}><Wand2 size={18} />Bring them to life</button></div>
   </section>;
