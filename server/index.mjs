@@ -55,7 +55,7 @@ const PORT = Number(process.env.PORT || 0) || (process.env.INKFRAME_DESKTOP ? 0 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg', '.json': 'application/json' };
 
 const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
-const fail = (res, e) => send(res, e.status && e.status < 600 ? (e.status >= 500 ? 502 : e.status === 401 ? 424 : e.status) : e.code === 'no_provider' ? 412 : 500, { error: e.message, code: e.code, why: e.why });
+const fail = (res, e) => send(res, e.status && e.status < 600 ? (e.status >= 500 ? 502 : e.status === 401 ? 424 : e.status) : e.code === 'no_provider' ? 412 : 500, { error: e.message, code: e.code, why: e.why, guard: e.guard });
 async function body(req, raw) {
   const chunks = []; let n = 0;
   for await (const c of req) { n += c.length; if (n > 300 * 1024 * 1024) throw Object.assign(new Error('Too large'), { status: 413 }); chunks.push(c); }
@@ -102,7 +102,7 @@ on('DELETE', '/api/entities/:id', async ({ p, req }) => { await guard.check('rem
 // Undoing something just made. Nothing is wiped, so Windows is not asked.
 on('POST', '/api/entities/:id/unmake', ({ p }) => (Entities.remove(p.id), { ok: true }));
 on('GET', '/api/entities/:id/history', ({ p }) => Entities.history(p.id));
-on('POST', '/api/entities/:id/restore/:hid', ({ p }) => Entities.restore(p.id, +p.hid));
+on('POST', '/api/entities/:id/restore/:hid', async ({ p, req }) => { await guard.check('restore', `Restore ${nameOf(Entities.get(p.id))}`, wayOf(req)); return Entities.restore(p.id, +p.hid); });
 on('GET', '/api/series/:id/search', ({ p, q }) => search(p.id, q.get('q') || '', q.get('type') || undefined));
 
 // --- Assets
@@ -136,12 +136,17 @@ on('GET', '/api/assets/:id', ({ p, req, res }) => {
 });
 
 // --- Settings & providers
-on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, voices: uses(), prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session() }));
+on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, voices: uses(), prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), guard: guard.settings() }));
 on('GET', '/api/wallet', ({ q }) => wallet(q.get('fresh')));
 on('GET', '/api/spending', ({ q }) => { const sid = q.get('sid') || ''; if (sid && guard.locked(sid)) throw Object.assign(new Error('This series is locked.'), { status: 423 }); return spending({ range: q.get('range') || 'month', sid, from: +q.get('from') || 0, to: +q.get('to') || 0, kind: q.get('kind') || '', limit: Math.min(2000, +q.get('limit') || 40) }); });
 on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); if (b.voices) Settings.set('voiceUses', cleanUses(b.voices)); return { ok: true }; });
 on('GET', '/api/guard', () => guard.settings());
 on('PUT', '/api/guard', ({ b, req }) => guard.change(b, wayOf(req)));
+on('POST', '/api/guard/edit', async ({ b, req }) => { await guard.check('edit', `Edit ${b.name || 'page'}`, wayOf(req)); return { ok: true }; });
+on('POST', '/api/guard/change', async ({ req }) => { await guard.check('change', 'Change your PIN', wayOf(req)); return { pass: guard.pass(['pin']) }; });
+on('PUT', '/api/guard/pin', ({ b }) => guard.setPin(b.pin, b.pass));
+on('POST', '/api/guard/later', () => { guard.notNow(); return { ok: true }; });
+on('POST', '/api/guard/forgot', async ({ req }) => { await guard.forgot(wayOf(req)); return { ok: true }; });
 on('GET', '/api/update', () => update.status());
 on('POST', '/api/update/check', async () => { await update.check(); return update.status(); });
 on('GET', '/api/update/news', () => update.whatsNew());
@@ -149,9 +154,14 @@ on('POST', '/api/update/look', () => update.look());
 on('POST', '/api/update/install', () => update.install());
 on('POST', '/api/update/restart', ({ b }) => update.restart(b.force === true));
 on('POST', '/api/update/seen', () => (update.seen(), { ok: true }));
-on('PUT', '/api/providers/:id', ({ p, b }) => {
+const justAdded = new Map(); // a key that turns out not to work can be taken back right away
+on('PUT', '/api/providers/:id', async ({ p, b, req }) => {
   if (!PROVIDERS[p.id]) throw Object.assign(new Error('Unknown provider'), { status: 404 });
-  if ('key' in b) Secrets.set('key:' + p.id, (b.key || '').trim());
+  if ('key' in b) {
+    if (!Secrets.get('key:' + p.id)) justAdded.set(p.id, Date.now());
+    else if (Date.now() - (justAdded.get(p.id) || 0) > 60e3) await guard.check('keys', `Change ${PROVIDERS[p.id].name}`, wayOf(req));
+    Secrets.set('key:' + p.id, (b.key || '').trim());
+  }
   const all = Settings.get('providers', {}); const { key, ...rest } = b;
   all[p.id] = { ...(all[p.id] || {}), ...rest }; Settings.set('providers', all);
   return { ok: true };
@@ -169,7 +179,7 @@ on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
 on('POST', '/api/chatgpt/cancel', async () => (await chatgpt.cancel(), { ok: true }));
 on('POST', '/api/openrouter/signin', async () => { Secrets.set('key:openrouter', await openrouter.signIn()); return { ok: true }; });
 on('POST', '/api/openrouter/cancel', () => (openrouter.cancel(), { ok: true }));
-on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
+on('POST', '/api/chatgpt/signout', async ({ req }) => (await guard.check('keys', 'Sign out of ChatGPT', wayOf(req)), await chatgpt.signOut(), { ok: true }));
 on('GET', '/api/voicebox', () => voicebox.status());
 on('DELETE', '/api/voicebox', () => voicebox.remove());
 on('GET', '/api/voicebox/engines', () => voicebox.engines());
@@ -197,7 +207,7 @@ on('POST', '/api/series/:id/audit/ignore', ({ p, b }) => { Audits.change(p.id, (
 
 // --- AI
 on('GET', '/api/series/:id/chat', ({ p }) => Chats.get(p.id));
-on('DELETE', '/api/series/:id/chat', ({ p }) => (Chats.set(p.id, []), { ok: true }));
+on('DELETE', '/api/series/:id/chat', async ({ p, req }) => (await guard.check('remove', 'Clear the chat', wayOf(req)), Chats.set(p.id, []), { ok: true }));
 on('POST', '/api/series/:id/chat', async ({ p, b, req, res }) => {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
   const ac = new AbortController(); req.on('close', () => ac.abort());
@@ -383,7 +393,9 @@ on('POST', '/api/open', async ({ b }) => {
 });
 
 // --- Backup
-on('GET', '/api/series/:id/export', ({ p, res }) => {
+on('POST', '/api/series/:id/export', async ({ p, req }) => { await guard.check('backup', `Back up ${nameOf(Series.get(p.id))}`, wayOf(req)); return { pass: guard.pass([p.id]) }; });
+on('GET', '/api/series/:id/export', ({ p, q, res }) => {
+  if (guard.protects('backup') && !guard.spendPass(q.get('pass')).includes(p.id)) throw Object.assign(new Error('Start the backup from the app.'), { status: 403 });
   const s = Series.get(p.id), ents = Entities.all(p.id);
   const assets = Assets.list(p.id).map((a) => ({ ...a, b64: Assets.b64(a.id) }));
   res.writeHead(200, { 'content-type': 'application/json', 'content-disposition': `attachment; filename="${s.name.replace(/[^\w -]/g, '')}.inkframe"` });

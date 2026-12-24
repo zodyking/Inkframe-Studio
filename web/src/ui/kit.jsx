@@ -103,7 +103,7 @@ export function useAsync() {
   const run = useCallback(async (fn, okMsg) => {
     setBusy(true);
     try { const r = await fn(); if (okMsg) toast(okMsg, 'ok'); return r; }
-    catch (e) { toast(e.status === 412 ? e.message : e.message || 'Something went wrong', 'error', e.status === 412 ? { label: 'Settings', run: () => { location.hash = location.hash.replace(/\/s\/([^/]+).*/, '/s/$1/settings'); } } : undefined); }
+    catch (e) { if (!e.cancelled) toast(e.status === 412 ? e.message : e.message || 'Something went wrong', 'error', e.status === 412 ? { label: 'Settings', run: () => { location.hash = location.hash.replace(/\/s\/([^/]+).*/, '/s/$1/settings'); } } : undefined); }
     finally { setBusy(false); }
   }, [toast]);
   return [busy, run];

@@ -422,6 +422,7 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .stack { display: grid; gap: 14px; }
 @media (max-width: 700px) { .wiki .entry-pic { float: none; width: 100%; margin: 6px 0; } }
 .rec-h .name-wrap .name { field-sizing: content; width: auto; max-width: calc(100% - 34px); min-width: 4ch; }
+.rec-h h1.name { max-width: 100%; overflow-wrap: anywhere; }
 .inp-wrap .inp { flex: 1; }
 .like-drop { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px dashed var(--line2); border-radius: var(--r); background: var(--bg2); min-height: 52px; cursor: pointer; }
 .like-drop.drag { border-color: var(--acc2); }

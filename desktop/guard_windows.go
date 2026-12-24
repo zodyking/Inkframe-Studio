@@ -1,5 +1,5 @@
-// Proves the person at the keyboard is the one signed in to Windows, before a series opens or
-// anything is deleted. Windows shows the dialog and does the check. A password that is typed
+// Proves the person at the keyboard is the one signed in to Windows, to reset a forgotten PIN or
+// to use a face or fingerprint in place of it. Windows shows the dialog and does the check. A password that is typed
 // stays in this process for as long as the check takes and is then wiped. The studio service
 // only ever hears one word back.
 package main

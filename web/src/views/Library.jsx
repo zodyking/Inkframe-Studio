@@ -90,7 +90,7 @@ export default function Library() {
   const [list, setList] = useState(null), [first, setFirst] = useState(null);
   const [at, setAt] = useState(null);
   const [busy, setBusy] = useState(false);
-  const file = useRef(), wait = useRef();
+  const file = useRef(), wait = useRef(), root = useRef();
   useEffect(() => {
     api.get('/series').then(setList).catch((e) => { setList([]); toast(e.message, 'error'); });
     return () => clearTimeout(wait.current);
@@ -110,7 +110,6 @@ export default function Library() {
   const now = list?.find((s) => s.id === at) || list?.[0];
   if (list && welcome) return <Welcome list={list} leave={(to) => { setFirst(false); location.hash = to; if (!to) api.get('/series').then(setList).catch(() => {}); }} />;
   // The page shifts slightly in depth as the pointer moves.
-  const root = useRef();
   const move = (e) => { const st = root.current.style; st.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3)); st.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3)); };
   const show = now ? { key: now.id, color: hue(now.id), art: now.cast.length ? <Troupe ids={now.cast} /> : <Mark />, body: <>
     <Title name={now.name} />
