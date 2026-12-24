@@ -7,7 +7,8 @@
 import { TYPES, fieldsOf, isId, isEmpty, formatOf } from './schema.js';
 import { heightCm } from './height.js';
 import { ageOf, guessCm } from './lineup.js';
-import { peopleOf } from './casting.js';
+import { entrance, peopleOf } from './casting.js';
+import { EVENTS, STATUSES, lifeOf, statusAt } from './life.js';
 import { relationsFor } from './bonds.js';
 import { eligibleFor } from './uniforms.js';
 import { paramList, paramValue } from './params.js';
@@ -47,8 +48,11 @@ function extra(type, { ents, series }) {
     const seen = new Map(), units = [...inOrder(of('chapter')), ...inOrder(of('episode'))];
     for (const u of units) for (const id of peopleOf(u)) seen.set(id, [...(seen.get(id) || []), u.id]);
     const ties = new Map(), bonds = (e) => { if (!ties.has(e.id)) ties.set(e.id, uniq(relationsFor(e, ents).map((r) => r.target)).length); return ties.get(e.id); };
+    const at = (track, type) => (e) => entrance(e, track) || +ents[(seen.get(e.id) || []).find((id) => ents[id].type === type)]?.data.number || null;
     return {
       facets: [
+        { k: 'status', label: 'Status', of: (e) => arr(statusAt(e, all)), order: STATUSES, group: true },
+        { k: 'event', label: 'Life events', of: (e) => uniq(['manga', 'anime'].flatMap((t) => lifeOf(e, all, t)).map((x) => x.event)), order: EVENTS },
         { k: 'ageBand', label: 'Age', of: (e) => arr(ageBand(e)), order: AGES.map(([a]) => a), group: true },
         { k: 'in', label: 'Appears in', of: (e) => seen.get(e.id) || [], name: (v) => unitName(ents[v]), order: units.map((u) => u.id) },
         { k: 'can', label: 'Ability type', of: (e) => uniq(arr(e.data.abilities).map((a) => a.type).filter(Boolean)) },
@@ -58,9 +62,12 @@ function extra(type, { ents, series }) {
       sorts: [
         { k: 'height', label: 'Height', down: true, of: (e) => heightCm(e.data.height) ?? guessCm(e.data) },
         { k: 'age', label: 'Age', of: (e) => (/\d/.test(e.data.age || '') ? ageOf(e.data.age) : null) },
+        { k: 'debutM', label: 'First manga chapter', of: at('manga', 'chapter') },
+        { k: 'debutA', label: 'First anime episode', of: at('anime', 'episode') },
         { k: 'seen', label: 'Appearances', down: true, of: (e) => (seen.get(e.id) || []).length },
         { k: 'ties', label: 'Relationships', down: true, of: bonds },
       ],
+      drop: ['status'],
       first: ['role', 'affiliation', 'status', 'gender', 'ageBand', 'in'],
     };
   }

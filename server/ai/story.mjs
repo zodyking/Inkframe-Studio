@@ -8,6 +8,7 @@ import { scriptText } from '../../shared/director.js';
 import { bible, arcsOf, arcText, storyContext, castFor, roster, gist, titled, unitName, isBlank, inOrder, planText, hasDefaultName, STORY_RULE } from '../../shared/story.js';
 import { worldBook } from '../../shared/world.js';
 import { castBook, standing, waiting, trackOf, CASTING_RULE, ROTATION_RULE, CHANGE_SHAPE } from '../../shared/casting.js';
+import { eventOf } from '../../shared/life.js';
 import { speakerName } from '../../shared/filler.js';
 import { EXPAND_RULE, textSpec, readText } from '../../shared/expand.js';
 import { limitsIn, sentencesIn, clip } from '../../shared/fit.js';
@@ -39,7 +40,7 @@ const byName = (all, type, n) => {
 };
 const castIds = (all, v, point) => [...new Set((Array.isArray(v) ? v : []).map((n) => byName(all, 'character', n?.name ?? n)).filter((id) => id && !waiting(all.find((e) => e.id === id), point)))];
 // What a chapter or episode leaves different for each character: the next writer starts from here.
-const changesIn = (all, v) => (Array.isArray(v) ? v : []).map((x) => ({ who: byName(all, 'character', x?.name), text: text(x?.now).slice(0, 200) })).filter((x) => x.who && x.text).map((x) => ({ id: uid(), ...x }));
+const changesIn = (all, v) => (Array.isArray(v) ? v : []).map((x) => ({ who: byName(all, 'character', x?.name), text: text(x?.now).slice(0, 200), ...(eventOf(x?.event) ? { event: eventOf(x.event) } : {}) })).filter((x) => x.who && (x.text || x.event)).map((x) => ({ id: uid(), ...x }));
 
 const STAGE = ['world', 'faction', 'power', 'creature'];
 // The whole story, beginning to end, split into arcs. Blank premise fields are filled in too.
