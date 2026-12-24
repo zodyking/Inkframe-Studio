@@ -191,7 +191,7 @@ export function editPlan(sid, { title, size, drop } = {}) {
 
 // What drawing all of it costs, before anything is drawn. null: the price is not known. No pictures without an image service.
 export async function quote(sid) {
-  const s = getSetup(sid), p = s.plan, rate = async (task) => { const r = await route(task); return r && { ...r, each: imageRate(r.model), four: imageRate(r.model, '2K') }; };
+  const s = getSetup(sid), p = s.plan, rate = async (task) => { const r = await route(task); return r && { ...r, each: imageRate(r), four: imageRate(r, '2K') }; };
   const [who, thing, place, page] = await Promise.all(['imageChar', 'imageItem', 'imageWorld', s.picks.medium === 'chapter' ? 'imageBulk' : 'imageShot'].map(rate));
   if (!p || !who) return { pictures: !!who };
   const places = p.nations.reduce((a, n) => a + 1 + n.places.length, 0), size = lengthOf(s.picks.medium, s.size);

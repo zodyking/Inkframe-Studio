@@ -6,6 +6,9 @@ import { guarded } from '../lib/guard.jsx';
 import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 import { UpdateCard } from '../ui/Update.jsx';
 import VoiceModels from './VoiceModels.jsx';
+import { ArrowRight } from 'lucide-react';
+import { useWallet } from '../lib/wallet.jsx';
+import { money } from '@shared/spend.js';
 import { SignalBoard } from '../ui/Showpiece.jsx';
 
 const MODES = [{ id: 'best', label: 'Best quality', icon: Crown }, { id: 'balanced', label: 'Balanced', icon: Gauge }, { id: 'cheap', label: 'Lowest cost', icon: Coins }];
@@ -19,14 +22,13 @@ export default function Settings() {
   if (!settings) return <div className="page"><Spinner /></div>;
   return (
     <div className="page" style={{ maxWidth: 1100 }}>
-      <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['voices', 'Voice models'], ['conn', 'Connections'], ['safety', 'Protection'], ['usage', 'Usage'], ['updates', 'Updates']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
+      <div className="page-h"><h1>Settings</h1><div className="sp" /><div className="seg">{[['ai', 'Defaults'], ['voices', 'Voice models'], ['conn', 'Connections'], ['safety', 'Protection'], ['updates', 'Updates']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div></div>{(() => { if (!tab) setTimeout(() => setTab(Object.values(settings.providers).some((p) => p.connected) ? 'ai' : 'conn')); return null; })()}
       {tab !== 'voices' && <SignalBoard settings={settings} onSource={() => setTab('conn')} onJob={(g) => { localStorage.setItem('ink.aiGroups', JSON.stringify([g])); setPick(g); setTab('ai'); }} />}
       {tab === 'ai' && <Defaults key={pick} settings={settings} reload={loadSettings} />}
       {tab === 'voices' && <VoiceModels settings={settings} reload={loadSettings} />}
       {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div><button className="btn" style={{ marginTop: 16 }} onClick={() => { location.hash = '/welcome'; }}><Play size={15} />Play the welcome</button></div>}
       {tab === 'safety' && <Protection />}
       {tab === 'updates' && <UpdateCard />}
-      {tab === 'usage' && <Usage rows={settings.usage} />}
     </div>
   );
 }
@@ -93,7 +95,7 @@ function TaskRow({ t, info, settings, pin, r, connected, setTask }) {
         <select className="sel" style={{ width: 200 }} value={pin.provider || ''} disabled={!opts.length} onChange={(e) => setTask(t, { provider: e.target.value || undefined, model: undefined })}>
           <option value="">{like ? `Same as ${like.label}` : 'Automatic'}</option>{opts.map(([id, p]) => <option key={id} value={id}>{p.name}</option>)}
         </select>
-        {pin.provider ? <ModelPick provider={pin.provider} task={t} value={pin.model || ''} onChange={(m) => setTask(t, { model: m || undefined })} /> : <span className="sp" />}
+        {pin.provider ? <ModelPick provider={pin.provider} task={t} value={pin.model || ''} best={r?.model} onChange={(m) => setTask(t, { model: m || undefined })} /> : <span className="sp" />}
         {text && <button className={'btn ghost sm icon' + (more || tuned ? ' on' : '')} title="Fine-tune" onClick={() => setMore(!more)}><SlidersHorizontal size={14} /></button>}
       </div>
       {more && text && (
@@ -108,16 +110,16 @@ function TaskRow({ t, info, settings, pin, r, connected, setTask }) {
 }
 
 // Only models the provider offers for this kind of task, searchable.
-function ModelPick({ provider, task, value, onChange }) {
+function ModelPick({ provider, task, value, best, onChange }) {
   const [list, setList] = useState(null);
   const m = useMenu();
   const load = (refresh) => api.get(`/providers/${provider}/models?task=${task}${refresh ? '&refresh=1' : ''}`).then(setList).catch(() => setList([]));
   useEffect(() => { setList(null); load(); }, [provider, task]);
-  const cur = list?.find((x) => x.id === value);
+  const cur = list?.find((x) => x.id === value), named = (id) => { const x = list?.find((y) => y.id === id); return x && (x.short || x.name); };
   const gone = value && list && list.length && !cur;
   return <>
     <button className="sel model-pick" style={{ flex: 1 }} onClick={m.open} disabled={!list}>
-      <span className="sp ell">{!list ? 'Loading models…' : value ? (cur ? `${cur.maker} · ${cur.short || cur.name}` : value) : 'Recommended'}</span>
+      <span className="sp ell">{!list ? 'Loading models…' : value ? (cur ? `${cur.maker} · ${cur.short || cur.name}` : value) : named(best) ? `Recommended · ${named(best)}` : 'Recommended'}</span>
       {gone && <span className="chip warn" title="This model isn't offered for this task any more. The recommended model is used instead.">Unavailable</span>}
     </button>
     <button className="btn ghost sm icon" title="Refresh models" onClick={() => load(true)}><RefreshCw size={13} /></button>
@@ -128,14 +130,14 @@ function ModelPick({ provider, task, value, onChange }) {
 }
 
 function Provider({ id, p, chatgpt, reload }) {
-  const { toast } = useStudio();
+  const { toast, nav } = useStudio(), { wallet } = useWallet();
   const [key, setKey] = useState('');
   const [busy, run] = useAsync();
   const put = (b, msg) => run(async () => { await api.put(`/providers/${id}`, b); if (b.key) { try { const t = await api.post(`/providers/${id}/test`); toast(`${p.name} connected · ${t.models} models`, 'ok'); } catch (e) { toast(`${p.name}: ${e.message}`, 'error'); } } else if (msg) toast(msg); setKey(''); reload(); });
   return (
     <div className="card">
       <div className="row" style={{ marginBottom: 10 }}>
-        <span className={'dotc' + (p.connected ? ' on' : '')} /><b className="sp">{p.name}</b></div>
+        <span className={'dotc' + (p.connected ? ' on' : '')} /><b className="sp">{p.name}</b>{id === 'openrouter' && p.connected && wallet && <button className="btn sm ghost" onClick={() => nav('spending')}>{wallet.left == null ? 'Spending' : `${money(Math.max(0, wallet.left))} left`}<ArrowRight size={14} /></button>}</div>
       <div className="row wrap" style={{ gap: 6, marginBottom: 14 }}>{p.caps.map((c) => <span key={c} className="chip" style={{ fontSize: 11, padding: '1px 8px' }}>{CAP[c]}</span>)}</div>
       {p.signin ? (
         chatgpt.status === 'unavailable' ? <p className="small mute">Not included in this build.</p> :
@@ -167,20 +169,6 @@ function Protection() {
         {[['open', 'Opening a series'], ['remove', 'Deleting']].map(([k, l]) => <label key={k} className="sw-row"><b className="sp">{l}</b><input type="checkbox" disabled={!g.can} checked={g[k]} onChange={(e) => set({ [k]: e.target.checked })} /></label>)}
         <label className="sw-row"><b className="sp">Confirm with</b><select className="sel" style={{ width: 260 }} disabled={!g.can} value={g.way} onChange={(e) => set({ way: e.target.value })}><option value="hello">PIN, face, fingerprint or password</option><option value="password">Always the password</option></select></label>
       </div>
-    </div>
-  );
-}
-
-function Usage({ rows }) {
-  if (!rows?.length) return <p className="dim">No AI usage in the last 30 days.</p>;
-  const total = rows.reduce((a, r) => a + (r.cost || 0), 0);
-  return (
-    <div className="card">
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-        <thead><tr className="dim" style={{ textAlign: 'left' }}><th style={{ padding: 12 }}>Model</th><th>Calls</th><th>Tokens in</th><th>Tokens out</th><th>Cost</th></tr></thead>
-        <tbody>{rows.map((r) => <tr key={r.provider + r.model} style={{ borderTop: '1px solid var(--line)' }}><td style={{ padding: 12 }}>{r.model}<div className="small mute">{r.provider}</div></td><td>{r.calls}</td><td>{(r.tin || 0).toLocaleString()}</td><td>{(r.tout || 0).toLocaleString()}</td><td>{r.cost ? `$${r.cost.toFixed(3)}` : '—'}</td></tr>)}</tbody>
-      </table>
-      {total > 0 && <div style={{ padding: 12, borderTop: '1px solid var(--line)' }} className="small dim">Reported cost: ${total.toFixed(2)} (OpenRouter only).</div>}
     </div>
   );
 }

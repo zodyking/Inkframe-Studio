@@ -47,7 +47,7 @@ test('bulk tasks follow the single task until pinned; stale pins fall back', asy
   Settings.set('routing', { mode: 'balanced', image: { provider: 'openrouter', model: 'openai/gpt-image-2' } });
   assert.equal((await P.route('imageBulk')).model, 'openai/gpt-image-2');
   Settings.set('routing', { mode: 'balanced', image: { provider: 'openrouter', model: 'openai/gpt-image-2' }, imageBulk: { provider: 'openrouter', model: 'gone/model' } });
-  assert.equal((await P.route('imageBulk')).model, 'google/gemini-2.5-flash-image');
+  assert.equal((await P.route('imageBulk')).model, 'openai/gpt-image-2');
   assert.equal((await P.route('video')).model, 'google/veo-3.1');
 });
 
@@ -75,7 +75,7 @@ test('settings saved for a removed connection move to the ones left', async () =
   const old = { mode: 'balanced', write: { provider: 'anthropic', model: 'claude-opus-5-5', temperature: '0.7' }, image: { provider: 'fal', model: 'x' }, quick: { provider: 'ollama' } };
   assert.deepEqual(P.cleanRouting(old), { mode: 'balanced', write: { temperature: '0.7' } });
   Settings.set('routing', old);
-  assert.deepEqual(await P.route('scriptScenes'), { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', mode: 'balanced' });
+  assert.deepEqual(await P.route('scriptScenes'), { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5', mode: 'balanced', effort: 'medium' });
   assert.equal(P.tuning('write').temperature, 0.7);
   assert.equal((await P.route('imageChar')).provider, 'openrouter');
 });

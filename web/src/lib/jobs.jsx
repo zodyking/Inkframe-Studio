@@ -37,6 +37,7 @@ export function JobsProvider({ children }) {
       es.onmessage = (m) => {
         const d = JSON.parse(m.data);
         if (d.type === 'snapshot') return setJobs(Object.fromEntries(d.jobs.map((j) => [j.id, j])));
+        if (d.type === 'spent') return dispatchEvent(new CustomEvent('ink-spent', { detail: d.cost }));
         setJobs((s) => ({ ...s, [d.id]: d }));
         // Profiles are saved section by section: show each as it lands.
         if (['profile', 'stats', 'cast', 'dress', 'research', 'places', 'mockups'].includes(d.kind) && LIVE(d) && d.done > (seen.current[d.id] || 0)) { seen.current[d.id] = d.done; if (d.sid === ctx.current.sid) ctx.current.refresh(d.target?.id); }

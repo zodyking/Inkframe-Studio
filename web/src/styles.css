@@ -600,6 +600,7 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .task { padding: 8px 8px 9px; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; }
 .task + .task { border-top: 1px solid var(--line); border-radius: 0; }
 .task .row { gap: 8px; min-width: 0; }
+.task .task-c { font-weight: 600; font-variant-numeric: tabular-nums; }
 .task b { font-weight: 550; font-size: 13px; min-width: 0; }
 .task .ok { color: var(--ok); } .task .err, .task .small.err { color: var(--bad); }
 .menu .task .icon-btn { width: auto; padding: 3px; border-radius: 6px; color: var(--mute); }

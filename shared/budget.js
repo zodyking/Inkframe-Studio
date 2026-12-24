@@ -35,14 +35,20 @@ const VIDEO = {
   'runway/gen-4.5': { '720p': [0.12, 0.12] },
 };
 // USD per standard (1K) image.
+// A release newer than this list is priced like the one before it until its first real bill.
 const IMAGE = {
   'google/gemini-3.1-flash-image': 0.0672, 'google/gemini-3.1-flash-lite-image': 0.0336, 'google/gemini-3-pro-image': 0.1344,
   'openai/gpt-image-2': 0.0135, 'openai/gpt-image-1-mini': 0.0333, 'bytedance-seed/seedream-5-0-lite': 0.035, 'bytedance-seed/seedream-5-0-pro': 0.045,
   'black-forest-labs/flux.2-pro': 0.03, 'black-forest-labs/flux.2-max': 0.07, 'qwen/qwen-image-3': 0.03,
 };
+// OpenAI's Sunburst and Flare cost the same; how finely they draw sets the price (landscape or portrait, 1.5K).
+const GPT_IMAGE = { low: 0.02, medium: 0.034, high: 0.0412, xhigh: 0.074, max: 0.165 };
 // A 2K image against a 1K one: token-priced Gemini grows slowly, per-megapixel models by area.
-const bigger = (id) => (/gemini/.test(id) ? 1.5 : /seedream-5-0-lite/.test(id) ? 1 : /flux/.test(id) ? 4 : 2);
-export const imagePrice = (id, res = '1K') => (IMAGE[id] == null ? null : IMAGE[id] * (res === '2K' ? bigger(id) : 1));
+const bigger = (id) => (/gemini/.test(id) ? 1.5 : /seedream-5-0-lite/.test(id) ? 1 : /flux/.test(id) ? 4 : /^openai/.test(id) ? 1.4 : 2);
+export function imagePrice(id, res = '1K', quality) {
+  const one = IMAGE[id] ?? (/^openai\/gpt-image-/.test(id) ? GPT_IMAGE[quality || 'high'] : /^google\/gemini.*flash-image$/.test(id) ? IMAGE['google/gemini-3.1-flash-image'] : null);
+  return one == null ? null : one * (res === '2K' ? bigger(id) : 1);
+}
 
 const PX = { '480p': [854, 480], '720p': [1280, 720], '768p': [1366, 768], '1080p': [1920, 1080] };
 // Catalog price names say what they cover ("duration_seconds_with_audio_1080p", "video_tokens"...).

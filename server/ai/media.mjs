@@ -122,7 +122,7 @@ export async function generateFor(sid, args, signal, task) {
   const fix = anime && f0.drawn === sig ? remedy(flagged(f0, 'image')) : '';
   const prompt = [own || job.prompt, fix].filter(Boolean).join('\n');
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
-  learn(imageKey(r.model), 1, r.cost);
+  learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
   attach({ ...args, frameId, ...(anime ? { drawn: sig, by: r.model } : {}) }, asset.id);
   if (anime) keepEngine(e.id, 'image', rt, r.model);
@@ -140,7 +140,7 @@ export async function generateGrid(sid, { id, shots, aspect }, signal, task) {
   if (anime && list.some((f) => f.placed)) refs.push(gridGuideRef(list, (f) => peopleIn(g, f), (x) => g[x].name));
   const rt = anime ? await engineFor(e, 'image') : null;
   const r = await image({ task, ...(rt || {}), prompt, refs: refData(refs), aspect, resolution: '2K', signal });
-  learn(imageKey(r.model, '2K'), 1, r.cost);
+  learn(imageKey(r.model, '2K', r.quality), 1, r.cost);
   let cells;
   try { cells = cutGrid(r.images[0], aspect); } catch (err) { throw Object.assign(err, { code: 'grid', cost: r.cost }); }
   shots.forEach(({ path, frameId }, i) => {
@@ -160,7 +160,7 @@ export async function drawSample(sid, { slot = 'anime' }, signal) {
   if (!Object.hasOwn(SLOTS, slot)) throw new Error('Unknown style sample');
   const series = Series.get(sid), of = styleSig(series.data, slot), prompt = optimizePrompt(samplePrompt(series, slot)).text;
   const r = await image({ task: 'imageStyle', prompt, refs: refData([{ mime: styleScene().mime, b64: styleScene().buf.toString('base64') }]), aspect: '1:1', signal });
-  learn(imageKey(r.model), 1, r.cost);
+  learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
   const cur = Series.get(sid); if (!cur) throw new Error('This series was deleted');
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: `${SLOTS[slot].label} style sample`, meta: { prompt, provider: r.provider, model: r.model, style: slot } });
   const take = { asset: asset.id, of };
@@ -177,7 +177,7 @@ export async function drawPlate(sid, { id, scene, empty }, signal) {
   const { refs } = withStyle({ prompt: '', refs: [loc && { asset: loc, note: `the setting, ${g[s.location].name}. Keep its architecture and palette` }, look && { asset: look, note: 'another set of this episode. Match only how it is drawn, never its place or light' }].filter(Boolean) }, Series.get(sid).data, 'anime');
   const prompt = optimizePrompt(platePrompt(g, { series: Series.get(sid), e, scene: s })).text + (empty ? '\nMost important in this take: a deserted place, only architecture, ground, objects and sky' : ''), rt = await engineFor(e, 'image');
   const r = await image({ task: 'imageShot', ...(rt || {}), prompt, refs: refData(refs), aspect: '16:9', signal });
-  learn(imageKey(r.model), 1, r.cost);
+  learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
   const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: `${g[s.location]?.name || 'Scene'} set`, meta: { prompt, provider: r.provider, model: r.model } });
   const cur = Entities.get(id); if (cur) { const d = structuredClone(cur.data), x = d.scenes.find((y) => y.id === scene); if (x) { x.plate = asset.id; Entities.update(id, { data: d }, { source: 'ai' }); } }
   keepEngine(id, 'image', rt, r.model);
