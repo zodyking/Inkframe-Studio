@@ -80,7 +80,7 @@
 .wz-acts { padding-left: 80px; gap: 10px; }
 
 /* The page being drawn. Paper stays white in both themes. */
-.wzp { --rx: 0; --ry: 0; position: relative; overflow: hidden; margin: 0 24px 8px 0; border-radius: 26px; background: var(--c); display: grid; place-items: center; perspective: 1500px; }
+.wzp { --rx: 0; --ry: 0; position: relative; overflow: hidden; margin: 0 24px 8px 0; border-radius: 26px; background: var(--c); display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; perspective: 1500px; }
 .wzp .rays { left: 50%; top: 50%; } .s-build .wzp .rays { animation: turn 60s linear infinite; } .thinking .wzp .rays { animation: turn 40s linear infinite; }
 .wzp-sheet { position: relative; height: 92%; max-height: 100%; max-width: 88%; aspect-ratio: 600 / 860; overflow: visible; transform: rotate(-1.6deg) rotateX(calc(var(--rx) * -7deg)) rotateY(calc(var(--ry) * 9deg)); transition: transform .35s ease-out; animation: wz-land .9s .1s cubic-bezier(.2, .9, .25, 1) backwards; }
 .wzp-sheet > rect { filter: drop-shadow(0 18px 0 #00000026); }
@@ -157,4 +157,4 @@
 @media (max-width: 900px) { .wz-m { grid-template-columns: 1fr; } .wzp { display: none; } .wz-ready { grid-template-columns: 1fr; } .wz-ready-t { padding: 24px; } .wz-choices, .wz-feed, .wz-acts { padding-left: 0; } }
 @media (max-height: 760px) { .wz-col { padding-top: 40px; } .wz-line { font-size: 25px; } .wz-now { gap: 16px; } .wz-parts li { padding: 5px 4px; } .wz-feed { height: 90px; } }
 @media (prefers-reduced-motion: reduce) { .wz *, .wz *::before { animation: none !important; } .wz-confetti { display: none; } }
-body:has(.wz) .toasts { bottom: 104px; }
+body:has(.wz) .toasts { bottom: 104px; } body:has(.wz.s-ready) .toasts { bottom: 24px; }

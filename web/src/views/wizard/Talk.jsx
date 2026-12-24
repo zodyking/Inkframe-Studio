@@ -88,14 +88,17 @@ export function Plan({ s, edit, build, busy, connect }) {
 
 // ---------- All of it ----------
 export default function Talk({ w, guide, again, connect }) {
-  const { s, busy, problem } = w, scroll = useRef(), end = useRef();
+  const { s, busy, problem } = w, scroll = useRef();
   const lastAi = s.turns.findLastIndex((t) => t.who === 'ai'), waiting = !!busy || s.turns.at(-1).who === 'me', now = waiting ? null : s.turns[lastAi];
   const lead = now && s.turns[lastAi - 1]?.kind === 'note' ? 1 : 0, past = waiting ? s.turns : s.turns.slice(0, lastAi - lead), reply = now && (now.reply || (lead ? s.turns[lastAi - 1].text : ''));
   const asked = s.turns.filter((t) => t.who === 'me').length, ideas = useMemo(() => [...IDEAS].sort(() => Math.random() - 0.5).slice(0, 3), []);
   const [chosen, setChosen] = useState(false);
   useEffect(() => { if (!busy) setChosen(false); }, [busy]);
-  // The newest line stays in view; a plan is read from its top.
-  useLayoutEffect(() => { const el = now?.kind === 'plan' ? scroll.current.querySelector('.wz-now') : null; if (el) scroll.current.scrollTo({ top: el.offsetTop - 12, behavior: 'smooth' }); else end.current?.scrollIntoView({ behavior: past.length > 1 ? 'smooth' : 'auto', block: 'end' }); }, [s.turns.length, waiting, problem]);
+  // The newest line stays in view, and a question longer than the window is read from its top.
+  useLayoutEffect(() => {
+    const el = scroll.current.querySelector('.wz-now'), low = scroll.current.scrollHeight - scroll.current.clientHeight;
+    scroll.current.scrollTo({ top: el ? Math.min(low, el.offsetTop - 40) : low, behavior: past.length > 1 ? 'smooth' : 'auto' });
+  }, [s.turns.length, waiting, problem]);
   const pick = async (k, v, l) => { setChosen(true); await w.pick(k, v, l); setChosen(false); }, off = !!busy || chosen;
   const open = now?.kind === 'ask';
   return <div className={'wz-talk' + (now?.kind === 'plan' ? ' planning' : '')}>
@@ -110,10 +113,9 @@ export default function Talk({ w, guide, again, connect }) {
           {now.kind === 'plan' && <Plan s={s} edit={w.edit} build={w.start} busy={off} connect={connect} />}
           {problem && <p className="wz-bad" role="alert">{problem.message}</p>}
         </div>}
-      <div ref={end} />
     </div></div>
     {now?.kind !== 'medium' && <Composer busy={off} focus={now?.id} placeholder={now?.kind === 'look' ? 'Or describe your own style' : now?.kind === 'plan' ? 'Change anything' : asked ? 'Your answer' : 'My series is about'}
-      onSend={(t) => (now?.kind === 'look' ? pick('look', t, t) : now?.kind === 'plan' ? w.change(t) : waiting ? w.say(t) : w.say(t))}>
+      onSend={(t) => (now?.kind === 'look' ? pick('look', t, t) : now?.kind === 'plan' ? w.change(t) : w.say(t))}>
       {(open || (waiting && !s.enough)) && <><button className="btn ghost" disabled={off} onClick={w.decide}><Dices size={16} />You decide</button>{asked >= 3 && <button className="btn ghost" disabled={off} onClick={w.enough}><Wand2 size={16} />That's enough, plan it</button>}</>}
     </Composer>}
   </div>;
