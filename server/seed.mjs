@@ -1,3 +1,4 @@
+import { SAMPLE_FINISH } from '../shared/style.js';
 import { readFileSync } from 'node:fs';
 import { approve, builtFrom } from '../shared/director.js';
 import { Series, Entities, Assets, Settings, uid } from './db.mjs';
@@ -71,7 +72,7 @@ export function seed() {
     logline: 'In a drowned archipelago where memories wash ashore as glass, a salvager girl finds one that remembers the end of the world.',
     genre: ['Fantasy', 'Adventure', 'Mystery'], tone: 'Wistful, bright, with sudden dread', audience: 'Shonen / young adult',
     artStyle: 'soft cel shading, sea-glass color accents, expressive eyes, clean confident lineart',
-    mangaStyle: 'black and white manga, fine screentones, heavy blacks for night scenes',
+    mangaStyle: SAMPLE_FINISH,
     animeStyle: 'anime key visual, cinematic backlight, watercolor backgrounds', coloring: 'teal, coral and pearl palette',
     negative: 'text, watermark, extra fingers, deformed hands',
     story: [

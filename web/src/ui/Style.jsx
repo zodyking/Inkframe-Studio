@@ -3,7 +3,8 @@
 import './style.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Copy, Images, Maximize2, SquareSplitHorizontal, Trash2, Upload, Wand2, X } from 'lucide-react';
-import { SLOTS, PRESETS, STYLE_KEYS, addTake, chooseTake, dropTake, isCurrent, presetFields, presetOf, sampleOf, styleSig, takesOf } from '@shared/style.js';
+import { SLOTS, PRESETS, STYLE_KEYS, addTake, chooseTake, dropTake, isCurrent, mangaFinish, mangaMono, presetFields, presetOf, sampleOf, styleSig, takesOf } from '@shared/style.js';
+import { isMono } from '@shared/palette.js';
 import { api, assetUrl } from '../lib/api.js';
 import { copyWithImage } from '../lib/copyprompt.js';
 import { useConnected, useStudio } from '../lib/store.jsx';
@@ -103,10 +104,13 @@ function Presets() {
 
 // compact: for a wizard step. Shows the fields that matter most.
 export function StylePicker({ compact }) {
-  const { series, saveSeries } = useStudio(), [slot, setSlot] = useState('anime'), art = useStyleArt(slot);
+  const { series, saveSeries } = useStudio(), [slot, setSlot] = useState('anime'), [typing, setTyping] = useState(false), art = useStyleArt(slot);
   if (!series) return null;
   const d = series.data, finish = SLOTS[slot].finish;
-  const line = (k, label, ph) => <div key={k}><Label text={{ at: 'series', k }}>{label}</Label><AutoText className="ta" value={d[k]} onChange={(v) => saveSeries({ data: { [k]: v } })} placeholder={ph} aria-label={label} /></div>;
+  const bw = mangaMono(d), ink = (v) => saveSeries({ data: { mangaInk: v, mangaStyle: mangaFinish({ ...d, mangaInk: v }) } });
+  // Writing the finish in the other ink is a change of mind about the pick.
+  const type = (k, v) => saveSeries({ data: { [k]: v, ...(k === 'mangaStyle' && d.mangaInk && isMono(v) !== bw ? { mangaInk: '' } : {}) } });
+  const line = (k, label, ph) => <div key={k}><Label text={{ at: 'series', k }}>{label}</Label><AutoText className="ta" value={k === 'mangaStyle' && !typing ? mangaFinish(d) : d[k]} onFocus={k === 'mangaStyle' ? () => { if (mangaFinish(d) !== (d.mangaStyle || '').trim()) saveSeries({ data: { mangaStyle: mangaFinish(d) } }); setTyping(true); } : undefined} onBlur={k === 'mangaStyle' ? () => setTyping(false) : undefined} onChange={(v) => type(k, v)} placeholder={ph} aria-label={label} /></div>;
   return (
     <div className={'sty' + (compact ? ' compact' : '')}><div className="sty-in">
       <Stage slot={slot} setSlot={setSlot} art={art} />
@@ -114,7 +118,8 @@ export function StylePicker({ compact }) {
         <Presets />
         {line('artStyle', 'Style', 'Line weight, shading, proportions')}
         {line('coloring', 'Color script', 'Teal, coral and pearl')}
-        {line(finish, `${SLOTS[slot].label} finish`, slot === 'manga' ? 'Black and white, screentones' : 'Cel shading, cinematic lighting')}
+        {slot === 'manga' && <div><label className="f">Manga pages</label><div className="seg" role="group" aria-label="Manga pages">{[[false, 'Color'], [true, 'Black and white']].map(([v, l]) => <button key={l} className={bw === v ? 'on' : ''} aria-pressed={bw === v} onClick={() => ink(v ? 'bw' : 'color')}>{l}</button>)}</div></div>}
+        {line(finish, `${SLOTS[slot].label} finish`, slot === 'manga' ? bw ? 'Black and white, screentones' : 'Clean inking, soft shading' : 'Cel shading, cinematic lighting')}
         {!compact && line('negative', 'Never draw', 'text, watermark')}
       </div>
     </div></div>

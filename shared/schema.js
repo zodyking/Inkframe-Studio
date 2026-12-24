@@ -412,7 +412,7 @@ export const STAGES = [
 // picture: image | video (every shot) | key (video only for key shots, stills elsewhere)
 export const FORMATS = {
   manga: [
-    { id: 'studio', label: 'Studio manga', picture: 'image', note: 'Inked B&W pages, full lettering' },
+    { id: 'studio', label: 'Studio manga', picture: 'image', note: 'Inked pages, full lettering' },
     { id: 'stills', label: 'Still-image manga', picture: 'image', note: 'One illustration per panel' },
     { id: 'webtoon', label: 'Vertical webtoon', picture: 'image', color: true, vertical: true, note: 'Full color, vertical scroll' },
   ],

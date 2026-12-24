@@ -66,7 +66,7 @@ export const TEXTS = {
   'series.artStyle': { label: 'Art style', len: '2-4 sentences', hint: 'line weight, shading, proportions, faces and backgrounds, for an image model', look: true },
   'series.coloring': { label: 'Color script', len: '3-15 words', hint: 'the palette, by color names', look: true },
   'series.negative': { label: 'Never draw', len: '3-15 words', hint: 'comma-separated things to keep out of every picture', look: true },
-  'series.mangaStyle': { label: 'Manga finish', len: '1-2 sentences', hint: 'inking, screentones, black and white or color', look: true },
+  'series.mangaStyle': { label: 'Manga finish', len: '1-2 sentences', hint: 'inking, shading, texture; in color unless the art style is black and white', look: true },
   'series.animeStyle': { label: 'Anime finish', len: '1-2 sentences', hint: 'shading, lighting, compositing', look: true },
   'arc.summary': { label: 'Arc', len: '2-3 sentences', hint: 'goal, conflict, how it ends' },
   'unit.moments': { label: 'Key moments', len: '4-6 items, 1 sentence each', list: true, hint: 'what happens, in order' },

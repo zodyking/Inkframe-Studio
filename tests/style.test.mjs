@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { framePrompt } from '../shared/compile.js';
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
@@ -54,7 +55,22 @@ test('later pictures carry the sample, told to lend only its look', async () => 
   assert.ok(!buildImageJob(sid, { id: clan, slot: 'Emblem' }).refs.some((x) => x.style), 'emblems are flat marks');
 });
 
+test('the art style decides whether manga is in color', () => {
+  const words = (d) => S.styleWords(d, 'manga').filter(Boolean).join(' | '), clean = S.PRESETS[0], bw = /black and white|screentone/i;
+  assert.doesNotMatch(words({}), bw); assert.doesNotMatch(words({ artStyle: 'Soft watercolor', coloring: 'teal and peach' }), bw);
+  assert.match(words({ artStyle: 'Soft watercolor', coloring: 'teal and peach' }), /full color.*teal and peach/i);
+  assert.match(words({ artStyle: 'Monochrome ink wash' }), /black and white/); assert.match(words({ artStyle: 'Thick ink', mangaStyle: 'Black and white, dry brush.' }), /^Black and white, dry brush/);
+  // Finishes that came with a starting point, now or in older versions, never asked for ink.
+  for (const p of S.PRESETS) for (const mangaStyle of [p.bw, p.mangaStyle]) { const d = { ...S.presetFields(p), mangaStyle }; assert.equal(S.mangaMono(d), false, p.id); assert.doesNotMatch(words(d), bw); assert.equal(S.presetOf(d), p); assert.equal(words({ ...d, mangaInk: 'bw' }), `${p.bw} | ${p.artStyle}`); }
+  assert.equal(S.mangaMono({ artStyle: 'Monochrome', mangaInk: 'color' }), false);
+  assert.equal(S.mangaFinish({ mangaStyle: 'Black and white, dry brush, coarse screentones.', mangaInk: 'color' }), 'Dry brush.');
+  assert.equal(S.mangaMono({ mangaStyle: 'Full color with light screentones' }), false);
+  const f = { cast: [], action: 'Waves' }, prompt = (data) => framePrompt({}, { series: { data }, frame: f });
+  assert.doesNotMatch(prompt(S.presetFields(clean)), bw); assert.match(prompt({ ...S.presetFields(clean), mangaInk: 'bw' }), /Black and white/);
+});
+
 test('black and white panels use the manga sample, or only the linework of the anime one', () => {
+  set({ mangaInk: 'bw' });
   const ch = Entities.create(sid, 'chapter', 'One', { pages: [{ panels: [{ id: 'p', action: 'Waves', cast: [] }] }] }).id;
   const last = () => buildImageJob(sid, { id: ch, frame: 'p0.f0' }).refs.at(-1);
   assert.match(last().note, /another medium.*black and white/);
