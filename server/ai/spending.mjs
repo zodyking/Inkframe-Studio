@@ -49,7 +49,7 @@ function read(credit, key, who) {
   if (left != null && (!same || full !== was.full)) Settings.set('wallet', { who, bought, full });
   const perDay = pace();
   return {
-    left, full, balance, perDay, days: runway(left, perDay), empty: left != null && left <= 0, low: left != null && left < Math.max(1, perDay * 2),
+    left, full, balance, perDay, days: runway(left, perDay), empty: left != null && left <= 0, low: left != null && left < Math.max(1, perDay * 3),
     capped: under != null && (balance == null || under < balance) ? { limit: num(key.limit), reset: key.limit_reset || null } : null,
     key: key ? { today: num(key.usage_daily), week: num(key.usage_weekly), month: num(key.usage_monthly) } : null,
   };

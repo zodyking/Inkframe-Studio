@@ -7,10 +7,12 @@ import { Bottle, RESET, TOP_UP, levelOf } from '../ui/Wallet.jsx';
 import { TypeIcon } from '../ui/icons.jsx';
 import { Spinner } from '../ui/kit.jsx';
 import { KINDS, RANGES, count, lasts, money } from '@shared/spend.js';
+import { TYPES } from '@shared/schema.js';
 import './spending.css';
 
 const ICON = { text: PenLine, image: Image, video: Clapperboard, audio: AudioLines };
 const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+const labelOf = (t) => TYPES[t]?.label || { chapter: 'Chapter', episode: 'Episode', arc: 'Arc', story: 'Story', note: 'Note' }[t];
 const VIEW = { character: 'characters', world: 'world', location: 'world', chapter: 'manga', episode: 'anime', story: 'story', arc: 'story', note: 'story' };
 
 // What is left, as ink.
@@ -48,16 +50,16 @@ function Chart({ range, bars, kind, at, pick }) {
   const lines = scaleOf(Math.max(...bars.map(sum))), top = lines.at(-1), every = bars.length > 12 ? Math.ceil(bars.length / 8) : 1;
   const b = over != null && bars[over], spot = over != null ? ((over + .5) / bars.length) * 100 : 0;
   return (
-    <div className={'sc-chart' + (at ? ' picked' : '')}>
-      <div className="sc-axis" aria-hidden="true">{lines.map((v) => <i key={v} style={{ bottom: `${(v / top) * 100}%` }}><span>{money(v)}</span></i>)}<i className="zero" style={{ bottom: 0 }}><span>$0</span></i></div>
-      <div className="sc-cols" onPointerLeave={() => setOver(null)}>
+    <div className={'spd-chart' + (at ? ' picked' : '')}>
+      <div className="spd-axis" aria-hidden="true">{lines.map((v) => <i key={v} style={{ bottom: `${(v / top) * 100}%` }}><span>{money(v)}</span></i>)}<i className="zero" style={{ bottom: 0 }}><span>$0</span></i></div>
+      <div className="spd-cols" onPointerLeave={() => setOver(null)}>
         {bars.map((x, i) => { const n = sum(x), on = at === x.from; return (
           <button key={x.from} className={on ? 'on' : ''} disabled={!n} aria-pressed={on} aria-label={`${nameOf(range, x, true)}: ${money(n)}`} onPointerEnter={() => setOver(i)} onFocus={() => setOver(i)} onBlur={() => setOver(null)} onClick={() => pick(on ? null : x)}>
-            <span className="sc-stack" style={{ height: `${(n / top) * 100}%` }}>{kinds.map((k) => x[k.id] > 0 && <i key={k.id} className={`k-${k.id}`} style={{ flexGrow: x[k.id] }} />)}</span>
+            <span className="spd-stack" style={{ height: `${(n / top) * 100}%` }}>{kinds.map((k) => x[k.id] > 0 && <i key={k.id} className={`k-${k.id}`} style={{ flexGrow: x[k.id] }} />)}</span>
           </button>); })}
-        {b && <div className="sc-tip" style={spot > 60 ? { right: `${100 - spot + 2}%` } : { left: `${spot + 2}%` }}><small>{nameOf(range, b, true)}</small><b>{money(sum(b))}</b>{kinds.filter((k) => b[k.id] > 0).map((k) => <div key={k.id}><i className={`k-${k.id}`} /><b>{money(b[k.id])}</b><span>{k.label}</span></div>)}</div>}
+        {b && <div className="spd-tip" style={spot > 60 ? { right: `${100 - spot + 2}%` } : { left: `${spot + 2}%` }}><small>{nameOf(range, b, true)}</small><b>{money(sum(b))}</b>{kinds.filter((k) => b[k.id] > 0).map((k) => <div key={k.id}><i className={`k-${k.id}`} /><b>{money(b[k.id])}</b><span>{k.label}</span></div>)}</div>}
       </div>
-      <div className="sc-x" aria-hidden="true">{bars.map((x, i) => <span key={x.from}>{(bars.length - 1 - i) % every === 0 ? nameOf(range, x) : ''}</span>)}</div>
+      <div className="spd-x" aria-hidden="true">{bars.map((x, i) => <span key={x.from}>{(bars.length - 1 - i) % every === 0 ? nameOf(range, x) : ''}</span>)}</div>
     </div>
   );
 }
@@ -66,12 +68,12 @@ const BY = [['work', 'Made'], ['task', 'Task'], ['model', 'Model']], FEW = 8;
 function Where({ by, open }) {
   const [tab, setTab] = useState('work'), [all, setAll] = useState(false), list = by[tab], most = list[0]?.cost || 0;
   return (
-    <section className="sc-where">
+    <section className="spd-where">
       <div className="sec-h"><h3>Where it went</h3><span className="sp" /><div className="seg">{BY.map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setAll(false); }}>{l}</button>)}</div></div>
       <ol>{(all ? list : list.slice(0, FEW)).map((x) => { const Icon = ICON[x.kind], Tag = x.id ? 'button' : 'div'; return (
-        <li key={x.key}><Tag className="sc-row" onClick={x.id ? () => open(x) : undefined} title={`${count(x.tin)} tokens in, ${count(x.tout)} out`}>
+        <li key={x.key}><Tag className="spd-row" onClick={x.id ? () => open(x) : undefined} title={`${count(x.tin)} tokens in, ${count(x.tout)} out`}>
           {x.type ? <TypeIcon type={x.type} size={17} /> : Icon ? <Icon size={17} /> : <ReceiptText size={17} />}
-          <span className="sc-n"><b>{x.name}</b><small>{[x.note, plural(x.calls, 'request')].filter(Boolean).join(' · ')}</small><i><u style={{ width: `${most ? (x.cost / most) * 100 : 0}%` }} /></i></span>
+          <span className="spd-n"><b>{x.name}</b><small>{[labelOf(x.type), x.note, plural(x.calls, 'request')].filter(Boolean).join(' · ')}</small><i><u style={{ width: `${most ? (x.cost / most) * 100 : 0}%` }} /></i></span>
           <em>{x.cost ? money(x.cost) : 'Free'}</em>
         </Tag></li>); })}</ol>
       {list.length > FEW && <button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</button>}
@@ -82,12 +84,12 @@ function Where({ by, open }) {
 const when = (t) => { const d = new Date(t), same = d.toDateString() === new Date().toDateString(); return d.toLocaleString([], same ? { hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); };
 function Receipts({ list, more, loadMore, open }) {
   return (
-    <section className="sc-rec">
+    <section className="spd-rec">
       <div className="sec-h"><h3>Receipts</h3></div>
       <ol>{list.map((x) => { const Icon = ICON[x.kind], Tag = x.id ? 'button' : 'div'; return (
-        <li key={x.key}><Tag className="sc-row" onClick={x.id ? () => open(x) : undefined}>
+        <li key={x.key}><Tag className="spd-row" onClick={x.id ? () => open(x) : undefined}>
           <Icon size={17} className={`t-${x.kind}`} />
-          <span className="sc-n"><b>{x.name}</b><small>{[when(x.at), x.note, x.models.slice(0, 2).join(', ') + (x.models.length > 2 ? ` +${x.models.length - 2}` : ''), x.tin + x.tout > 0 && `${count(x.tin + x.tout)} tokens`].filter(Boolean).join(' · ')}</small></span>
+          <span className="spd-n"><b>{x.name}</b><small>{[when(x.at), x.note, x.models.slice(0, 2).join(', ') + (x.models.length > 2 ? ` +${x.models.length - 2}` : ''), x.tin + x.tout > 0 && `${count(x.tin + x.tout)} tokens`].filter(Boolean).join(' · ')}</small></span>
           <em>{x.plan ? 'ChatGPT plan' : x.cost ? money(x.cost) : 'Free'}</em>
         </Tag></li>); })}</ol>
       {more > 0 && <button className="btn sm ghost" onClick={loadMore}>Show more</button>}
@@ -112,21 +114,21 @@ export default function Spending() {
     <div className="page spending">
       <div className="page-h"><h1>Spending</h1></div>
       <Hero />
-      <div className="sc-bar">
+      <div className="spd-bar">
         <div className="seg">{RANGES.map((r) => <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => { setRange(r.id); setCol(null); }}>{r.label}</button>)}</div>
         <div className="seg"><button className={mine ? '' : 'on'} onClick={() => setMine(false)}>All series</button><button className={mine ? 'on' : ''} onClick={() => setMine(true)}><span className="ell">{series.name}</span></button></div>
         {col && <span className="chip acc">{nameOf(d?.range || range, col, true)}<button onClick={() => setCol(null)} aria-label="Show the whole range"><X size={13} /></button></span>}
       </div>
-      {error ? <p className="err">{error}</p> : !d ? <Spinner /> : <div className={'sc-body' + (wait ? ' wait' : '')}>
-        <div className="sc-sum">
+      {error ? <p className="err">{error}</p> : !d ? <Spinner /> : <div className={'spd-body' + (wait ? ' wait' : '')}>
+        <div className="spd-sum">
           <div><strong>{money(d.total.cost)}</strong><span>spent</span>{change != null && Math.abs(change) >= 0.01 && <small>{money(Math.abs(change))} {change > 0 ? 'more' : 'less'} than {range === 'today' ? 'yesterday' : `the ${RANGES.find((r) => r.id === d.range).label} before`}</small>}</div>
           <div><b>{count(d.total.tin)}</b><span>tokens read</span>{d.total.cached > 0 && <small>{Math.round((d.total.cached / d.total.tin) * 100)}% at the cheaper repeat price</small>}</div>
           <div><b>{count(d.total.tout)}</b><span>tokens written</span></div>
           <div><b>{d.total.calls.toLocaleString()}</b><span>{d.total.calls === 1 ? 'request' : 'requests'}</span></div>
         </div>
-        <div className="sc-kinds">{d.kinds.map((k) => { const Icon = ICON[k.id]; return <button key={k.id} className={(kind === k.id ? 'on' : '') + (kind && kind !== k.id ? ' off' : '')} aria-pressed={kind === k.id} disabled={!k.calls && kind !== k.id} onClick={() => setKind(kind === k.id ? '' : k.id)}><i className={`k-${k.id}`} /><Icon size={17} /><span>{k.label}</span><b>{money(k.cost)}</b></button>; })}</div>
+        <div className="spd-kinds">{d.kinds.map((k) => { const Icon = ICON[k.id]; return <button key={k.id} className={(kind === k.id ? 'on' : '') + (kind && kind !== k.id ? ' off' : '')} aria-pressed={kind === k.id} disabled={!k.calls && kind !== k.id} onClick={() => setKind(kind === k.id ? '' : k.id)}><i className={`k-${k.id}`} /><Icon size={17} /><span>{k.label}</span><b>{money(k.cost)}</b></button>; })}</div>
         <Chart range={d.range} bars={d.bars} kind={kind} at={col?.from} pick={setCol} />
-        {busy ? <div className="sc-two"><Where by={d.by} open={open} /><Receipts list={d.receipts} more={d.more} loadMore={() => setLimit(limit + 40)} open={open} /></div>
+        {busy ? <div className="spd-two"><Where by={d.by} open={open} /><Receipts list={d.receipts} more={d.more} loadMore={() => setLimit(limit + 40)} open={open} /></div>
           : <div className="empty"><div className="ico"><ReceiptText size={30} /></div><h3>Nothing spent {range === 'today' ? 'today' : 'here yet'}</h3></div>}
       </div>}
     </div>

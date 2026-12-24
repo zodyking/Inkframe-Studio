@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS gone(id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, task TEXT, provider TEXT, model TEXT, tin INTEGER, tout INTEGER, cost REAL);
 CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
 `);
-// What each request was for, added in v1.60.
+// What each request was for. Older vaults have the table without it.
 {
   const have = new Set(db.prepare('PRAGMA table_info(usage)').all().map((c) => c.name));
   for (const [name, type] of [['cached', 'INTEGER'], ['sid', 'TEXT'], ['work', 'TEXT'], ['ref', 'TEXT'], ['label', 'BLOB']]) if (!have.has(name)) db.exec(`ALTER TABLE usage ADD COLUMN ${name} ${type}`);

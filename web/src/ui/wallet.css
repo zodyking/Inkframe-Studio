@@ -11,8 +11,9 @@
 
 /* top bar */
 .wallet { position: relative; font-variant-numeric: tabular-nums; }
-.wl-drop { position: relative; width: 13px; height: 17px; overflow: hidden; border: 1.8px solid currentColor; border-radius: 3px 3px 5px 5px; flex: none; }
-.wl-drop b { position: absolute; inset: auto 0 0; background: var(--hi); transition: height .8s; }
+.wl-drop { position: relative; width: 15px; height: 13px; margin: 5px 1px 0 0; border: 1.8px solid currentColor; border-radius: 6px 6px 4px 4px; flex: none; }
+.wl-drop::before { content: ''; position: absolute; left: 50%; bottom: calc(100% + 1px); width: 7px; height: 4px; margin-left: -3.5px; border-radius: 1.5px; background: currentColor; }
+.wl-drop b { position: absolute; inset: auto 0 0; border-radius: 2px; background: var(--hi); transition: height .8s; }
 .wallet.low { border-color: color-mix(in srgb, var(--warn) 55%, transparent); color: var(--warn); } .wallet.low .wl-drop b { background: currentColor; }
 .wallet.empty { border-color: var(--bad); color: var(--bad); }
 .wl-ticks { position: absolute; left: 0; right: 0; top: 100%; display: grid; justify-items: center; pointer-events: none; z-index: 5; }
