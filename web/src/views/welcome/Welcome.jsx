@@ -83,7 +83,7 @@ export default function Welcome({ list, leave }) {
   const light = live.hands ? 'on' : live.brain ? 'glow' : at.part === 'end' ? 'glow' : at.part === 'intro' && (at.n < 2 || !ready) ? 'dark' : 'torch';
   const plugs = Object.fromEntries(PLUGS.map((p, i) => [p.id, live[p.id] ? 'live' : !offered.includes(p) ? 'up' : at.part === 'intro' ? (at.n >= INTRO.indexOf('w-plugs') ? 'hang' : 'up') : plug === p ? (['wait', 'plugged'].includes(at.act) ? 'in' : at.act === 'later' ? 'hang' : 'ask') : 'hang']));
   const asks = plug && ['ask', 'fail'].includes(at.act), linked = plug && settings?.providers[plug.provider]?.connected, text = line ? WELCOME[line] : '';
-  return <div className={`wlc l-${light}${live.brain ? ' has-brain' : ''}${live.hands ? ' has-hands' : ''}${ready ? ' ready' : ''}${show || page ? ' has-tv' : ''} at-${at.part}`} data-stage="">
+  return <div className={`wlc l-${light}${live.brain ? ' has-brain' : ''}${live.hands ? ' has-hands' : ''}${ready ? ' ready' : ''}${show || page ? ' has-tv' : ''}${pull ? ' has-cord' : ''} at-${at.part}`} data-stage="">
     <Stage guide={guide} plugs={plugs} light={light} mood={MOOD[line]} awake={ready} cord={ready && pull} onCord={lamp} onPlug={(id) => connect(PLUGS.find((p) => p.id === id))} />
     {(show || page) && <Tv guide={guide} show={show ? line : ''} page={page} url={url} stuck={stuck} onOut={moveOut} onClose={() => (at.act === 'pay' ? next() : cancel(plug))} />}
     <header className="wl-h"><img src="/logo.svg" width="28" alt="" /><b>Inkframe Studio</b>
