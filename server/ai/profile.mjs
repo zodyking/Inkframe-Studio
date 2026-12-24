@@ -11,6 +11,8 @@ import { entityBlock } from '../../shared/compile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { draft, fitDraft } from './media.mjs';
 import { autoSheet, canDraw } from './sheets.mjs';
+import { rateCast } from './stats.mjs';
+import { unrated } from '../../shared/stats.js';
 
 // Abilities are left to the user: the Abilities tab writes them on request.
 const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['forms'], ['story', 'voice'], ['bonds']];
@@ -89,6 +91,8 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
     const all = Object.values(g0), early = all.some((x) => x.type === 'uniform') && (openParams(start, g0).some(isRankParam) || all.some((x) => x.type === 'faction' && x.data.ranks?.length));
     todo.splice(early ? +!!todo[0]?.includes('core') : todo.length, 0, 'extras');
   }
+  // Last, when there is a past, a rank and a role to judge from.
+  if (unrated(start, g0).length) todo.push('stats');
   const about = [
     concept.trim() && `Concept: ${concept.trim()}`,
     start.data.likeness?.length && 'Based on the attached likeness photo',
@@ -135,10 +139,11 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
   let waited = false;
   for (const ids of todo) {
     waited ||= ids.includes('outfits') && waits();
-    const extras = ids === 'extras';
-    step({ current: extras ? 'extras' : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : ids.map((x) => secs[x].label).join(', ') });
+    const extras = ids === 'extras', stats = ids === 'stats';
+    step({ current: extras || stats ? ids : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : stats ? 'Stats' : ids.map((x) => secs[x].label).join(', ') });
     try {
       if (extras) { if (!(await writeExtras(sid, id, about, signal))) throw new Error('The reply had no weapons or tools.'); }
+      else if (stats) await rateCast(sid, { ids: [id] }, { signal });
       else {
         const blanks = () => { const g = graphOf(sid); return blanksIn(g[id] || { data: {} }, ids, g); };
         const got = await write(ids, blanks());
@@ -156,7 +161,7 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
       failed++; last = err;
     }
     step({ current: '', done: ++done, failed });
-    if (ids !== 'extras' && ids.includes('look')) startArt();
+    if (Array.isArray(ids) && ids.includes('look')) startArt();
   }
   if (waits()) {
     const e = Entities.get(id);

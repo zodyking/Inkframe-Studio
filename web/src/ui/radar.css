@@ -1,0 +1,15 @@
+:root { --st-a: #e0412a; --st-b: #1f66cc; }
+:root[data-theme=dark] { --st-a: #ea5f45; --st-b: #5c93ea; }
+.radar { display: block; width: 100%; height: auto; user-select: none; }
+.radar.live { cursor: grab; touch-action: none; } .radar.live:active { cursor: grabbing; }
+.rd-ring { fill: none; stroke: var(--line2); stroke-width: 1; vector-effect: non-scaling-stroke; } .rd-ring.on { stroke: var(--st-a); }
+.rd-a { fill: color-mix(in srgb, var(--st-a) 24%, transparent); stroke: var(--st-a); stroke-width: 2; stroke-linejoin: round; }
+.rd-b { fill: color-mix(in srgb, var(--st-b) 16%, transparent); stroke: var(--st-b); stroke-width: 2; stroke-linejoin: round; }
+.rd-was { fill: none; stroke: var(--dim); stroke-width: 1.5; stroke-dasharray: 4 4; stroke-linejoin: round; }
+.rd-dot { fill: var(--st-a); stroke: var(--panel); stroke-width: 2; } .rd-dot.b { fill: var(--st-b); }
+.rd-t { fill: var(--text2); font-family: 'Figtree Variable', sans-serif; font-weight: 600; } .rd-t.on { fill: var(--text); font-weight: 700; }
+.rd-t.link { cursor: pointer; } .rd-t.link:hover { fill: var(--link); text-decoration: underline; }
+.rd-v { font-family: var(--display); font-weight: 700; fill: var(--text); }
+.rd-bars { display: grid; gap: 9px; } .rd-bars > div { display: grid; grid-template-columns: minmax(70px, 34%) 1fr 30px; align-items: center; gap: 10px; font-size: 13px; }
+.rd-bars i { height: 6px; border-radius: 9px; background: var(--panel2); overflow: hidden; } .rd-bars b { display: block; height: 100%; border-radius: 9px; background: var(--st-a); }
+.rd-bars em { font: 700 14px var(--display); text-align: right; }

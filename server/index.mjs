@@ -26,6 +26,7 @@ import { planWorld } from './ai/world.mjs';
 import { pitchSeries } from './ai/pitch.mjs';
 import { readMap, readPrompt, parseRead, writePlaces, drawPlaces } from './ai/atlas.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
+import { suggestStats, rateCast } from './ai/stats.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
 import * as voicebox from './ai/voicebox.mjs';
@@ -197,6 +198,7 @@ on('POST', '/api/series/:id/spot', ({ p, b }) => director.spot(p.id, b));
 on('POST', '/api/undo', ({ b }) => (undo(b.changes || []), { ok: true }));
 on('POST', '/api/series/:id/draft', ({ p, b }) => draft(p.id, b));
 on('POST', '/api/series/:id/names', ({ p, b }) => suggestNames(p.id, b));
+on('POST', '/api/series/:id/stats/suggest', ({ p }) => suggestStats(p.id));
 on('POST', '/api/series/:id/say', ({ p, b }) => sayName(p.id, b));
 on('POST', '/api/series/:id/quick', async ({ b }) => ({ text: await quick(b.prompt) }));
 on('POST', '/api/series/:id/image/preview', ({ p, b }) => buildImageJob(p.id, b));
@@ -243,6 +245,7 @@ const WORK = {
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
   text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
+  stats: { lane: 'text', run: (sid, b, x) => rateCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   research: { lane: 'text', run: (sid, b, x) => research(sid, b, x) },
   audit: { lane: 'text', run: (sid, b, x) => auditSeries(sid, b, x) },
@@ -268,7 +271,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', pitch: 'Ideas', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', pitch: 'Ideas', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];

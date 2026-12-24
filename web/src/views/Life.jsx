@@ -63,7 +63,7 @@ function EventMenu({ anchor, onClose, value, onPick, none }) {
 
 // ---------- Editor ----------
 // Chapter and episode as two small numbers. Applied when finished, so a row never jumps while it is typed in.
-function When({ value = {}, found = {}, onChange }) {
+export function When({ value = {}, found = {}, onChange }) {
   return <div className="lf-when">{TRACKS.map(([t, , w]) => <Num key={t} short={w === 'Chapter' ? 'Ch.' : 'Ep.'} label={w} value={value?.[t]} found={found[t]} onChange={(v) => onChange({ ...value, [t]: v })} />)}</div>;
 }
 function Num({ short, label, value, found, onChange }) {
