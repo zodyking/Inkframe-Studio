@@ -1,6 +1,6 @@
 // Project picker, one screen tall: the series in focus fills it, all of them stand on the shelf below.
 import { doorOf } from '@shared/wizard.js';
-import { firstTime, untouched } from '@shared/welcome.js';
+import { SAMPLE, firstTime, untouched } from '@shared/welcome.js';
 import './library.css';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Plus, Upload } from 'lucide-react';
@@ -132,7 +132,7 @@ export default function Library() {
         <Shelf at={list.indexOf(now)}>
           {list.map((s, i) => <button key={s.id} className={`vol c${hue(s.id)}${s === now ? ' on' : ''}`} style={{ '--i': Math.min(i, 10) }} title={s.name} onClick={() => open(s)} onPointerEnter={() => look(s, 160)} onPointerLeave={() => clearTimeout(wait.current)} onFocus={(e) => e.target.matches(':focus-visible') && look(s, 0)}>
             <span className="book"><BookFace series={s}>{s.cast.length ? <Troupe ids={s.cast.slice(0, 3)} /> : <Mark />}</BookFace></span></button>)}
-          {!list.some((s) => s.name === 'Tidebound') && <button key="sample" className="vol blank" style={{ '--i': Math.min(list.length, 10) }} onClick={sample}><span className="book"><span className="book-f"><b>Tidebound</b><span className="blank-p"><Plus size={26} />Add the sample</span></span></span></button>}
+          {!list.some((s) => s.name === SAMPLE) && <button key="sample" className="vol blank" style={{ '--i': Math.min(list.length, 10) }} onClick={sample}><span className="book"><span className="book-f"><b>{SAMPLE}</b><span className="blank-p"><Plus size={26} />Add the sample</span></span></span></button>}
         </Shelf>
         <button className="vol vol-new" style={{ '--i': Math.min(list.length + 1, 11) }} onClick={add}><span className="book"><span className="book-f"><span className="blank-p"><Plus size={30} />New series</span></span></span></button>
       </div>}

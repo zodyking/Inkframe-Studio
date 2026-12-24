@@ -1,10 +1,10 @@
 // The cartoons on the narrator's screen, one for each thing worth explaining: 800 x 500, flat ink colors, CSS motion.
-import kaede from '../../../../server/sample/kaede-front.webp';
-import goro from '../../../../server/sample/goro-front.webp';
+import suzu from '../../../../server/sample/bell/suzu-front.webp';
+import ritsu from '../../../../server/sample/bell/ritsu-front.webp';
 
 const INK = '#171a1b', RED = '#e0412a', BLUE = '#1f66cc', SUN = '#ffd23f', GREEN = '#187f49', ORANGE = '#f29e38';
-const Kaede = (p) => <image href={kaede} width="426" height="941" {...p} />;
-const Goro = (p) => <image href={goro} width="455" height="941" {...p} />;
+const Suzu = (p) => <image href={suzu} width="290" height="1065" {...p} />;
+const Ritsu = (p) => <image href={ritsu} width="358" height="1063" {...p} />;
 const Rays = ({ x = 400, y = 250, fill }) => <g className="wl-c-spin" style={{ transformOrigin: `${x}px ${y}px` }}>{Array.from({ length: 12 }, (_, i) => <path key={i} d={`M${x} ${y}L${x - 74} ${y - 700}h148z`} fill={fill} transform={`rotate(${i * 30} ${x} ${y})`} />)}</g>;
 const later = (s, more) => ({ animationDelay: `${s}s`, ...more });
 const Label = (p) => <text fontFamily="var(--display)" fontWeight="800" fill={INK} textAnchor="middle" stroke="none" {...p} />;
@@ -20,7 +20,7 @@ const What = () => <><rect width="800" height="500" fill="#f7efd8" />
 // The studio is a laptop with a roof on it, and everything made flies in and stays.
 const App = () => <><rect width="800" height="500" fill="#82b1ff" /><g stroke="none"><Rays fill="#9cc2ff" y={330} /></g><path d="M0 420h800v80H0z" fill={GREEN} />
   <g className="wl-c-lid" style={{ transformOrigin: '400px 400px' }}><rect x="190" y="150" width="420" height="256" rx="18" fill="#f2f4f4" /><rect x="208" y="168" width="384" height="222" rx="8" fill={SUN} />
-    <clipPath id="wl-lap"><rect x="211" y="171" width="378" height="216" rx="6" /></clipPath><g clipPath="url(#wl-lap)" stroke="none"><g className="wl-c-rise" style={later(1.3)}><Goro x="410" y="196" width="150" height="310" /></g><g className="wl-c-rise" style={later(1)}><Kaede x="250" y="190" width="150" height="330" /></g>
+    <clipPath id="wl-lap"><rect x="211" y="171" width="378" height="216" rx="6" /></clipPath><g clipPath="url(#wl-lap)" stroke="none"><g className="wl-c-rise" style={later(1.3)}><Ritsu x="410" y="196" width="150" height="310" /></g><g className="wl-c-rise" style={later(1)}><Suzu x="250" y="190" width="150" height="330" /></g>
       <g className="wl-c-rise" style={later(1.6)} stroke={INK} strokeWidth="5"><rect x="352" y="318" width="104" height="66" fill={INK} /><path className="wl-c-clap" d="M352 316l4-20h102l-2 20z" fill="#fff" /><path d="M372 316l10-20M398 316l10-20M424 316l10-20" /></g></g></g>
   <path d="M150 404h500l34 30H116z" fill="#cdd2d2" />
   <g className="wl-c-drop" style={later(2.3)}><path d="M150 156L400 34l250 122z" fill={RED} /><path d="M520 92V44h44v70" fill="#fff" /><rect x="318" y="92" width="164" height="46" rx="6" fill="#fff" strokeWidth="5" /><Label x="400" y="126" fontSize="32">STUDIO</Label></g>
@@ -46,7 +46,7 @@ const Gpt = () => <><rect width="800" height="500" fill={SUN} /><g stroke="none"
     <Label x="84" y="286" fontSize="34" fill={SUN} textAnchor="start">Chapter one.</Label><g className="wl-c-type" style={later(3.7)}><Label x="84" y="340" fontSize="34" fill="#fff" textAnchor="start">The soup was a trap.</Label></g></g></g></>;
 
 // Ideas become scripts, and everybody's grudges are kept in order.
-const Face = ({ x, y, who, fill }) => <g><circle cx={x} cy={y} r="74" fill={fill} /><clipPath id={`wl-h-${who}`}><circle cx={x} cy={y} r="70" /></clipPath><g clipPath={`url(#wl-h-${who})`}>{who === 'k' ? <Kaede x={x - 168} y={y - 82} width="330" height="729" /> : <Goro x={x - 146} y={y - 72} width="290" height="600" />}</g><circle cx={x} cy={y} r="74" fill="none" /></g>;
+const Face = ({ x, y, who, fill }) => <g><circle cx={x} cy={y} r="74" fill={fill} /><clipPath id={`wl-h-${who}`}><circle cx={x} cy={y} r="70" /></clipPath><g clipPath={`url(#wl-h-${who})`}>{who === 'k' ? <Suzu x={x - 168} y={y - 82} width="330" height="729" /> : <Ritsu x={x - 146} y={y - 72} width="290" height="600" />}</g><circle cx={x} cy={y} r="74" fill="none" /></g>;
 const GptUse = () => <><rect width="800" height="500" fill={RED} /><g stroke="none"><Rays fill="#ea5a44" x={180} y={250} /></g>
   {[-9, 5].map((r, i) => <rect key={r} className="wl-c-drop" style={later(i * 0.2)} x="74" y="104" width="230" height="310" fill="#fff" transform={`rotate(${r} 190 260)`} />)}
   <g className="wl-c-drop" style={later(0.4)}><rect x="74" y="104" width="230" height="310" fill="#fff" /><Label x="189" y="150" fontSize="28">EPISODE 1</Label>{[180, 208, 236, 276, 304, 332, 372].map((y, i) => <path key={y} className="wl-c-draw" pathLength="1" style={later(1 + i * 0.32, { animationDuration: '.35s' })} d={`M${i % 3 ? 98 : 134} ${y}h${[108, 176, 150, 110, 180, 130, 90][i]}`} strokeWidth="7" />)}</g>
@@ -67,7 +67,7 @@ const Or = () => <><rect width="800" height="500" fill={BLUE} /><g fill="#2b74dc
 // Pencil, paint, and then she runs.
 const OrUse = () => <><rect width="800" height="500" fill="#fff" /><path d="M0 60h800M0 440h800M120 0v500M680 0v500" stroke="#82b1ff" strokeWidth="2" />
   <g className="wl-c-cut" style={later(3)}><rect width="800" height="500" fill={ORANGE} stroke="none" /><g className="wl-c-rush" stroke="none">{Array.from({ length: 14 }, (_, i) => <rect key={i} x={(i * 331) % 1500} y={24 + i * 34} width={160 + ((i * 97) % 220)} height={i % 3 ? 8 : 18} fill={i % 2 ? SUN : '#fff'} />)}</g></g>
-  <g className="wl-c-dash"><g className="wl-c-sketch"><Kaede x="238" y="24" width="324" height="716" /></g><g className="wl-c-paint"><Kaede x="238" y="24" width="324" height="716" /></g></g>
+  <g className="wl-c-dash"><g className="wl-c-sketch"><Suzu x="238" y="24" width="324" height="716" /></g><g className="wl-c-paint"><Suzu x="238" y="24" width="324" height="716" /></g></g>
   <g className="wl-c-pencil"><path d="M0 0l10-34 90-90 24 24-90 90z" fill={SUN} /><path d="M0 0l10-34 24 24z" fill="#fff" /></g>
   <g className="wl-c-brush"><path d="M0 0q-8-44 26-54l24 24Q40 4 0 0z" fill={RED} /><path d="M26-54l84-84 24 24-84 84z" fill="#fff" /></g>
   <g className="wl-c-cut" style={later(3)}><path d="M0 0h800v44H0zM0 456h800v44H0z" fill={INK} /><g className="wl-c-reel" fill="#fff" stroke="none">{Array.from({ length: 16 }, (_, i) => <g key={i}><rect x={i * 60 + 10} y="10" width="34" height="24" rx="5" /><rect x={i * 60 + 10} y="466" width="34" height="24" rx="5" /></g>)}</g></g></>;
@@ -77,7 +77,7 @@ const OrPay = () => <><rect width="800" height="500" fill={GREEN} /><g stroke="n
   {[0, 1, 2, 3].map((i) => <g key={i} className="wl-c-coin" style={later(0.5 + i * 0.28)}><circle cx={170 + i * 62} cy="120" r="32" fill={SUN} /><Label x={170 + i * 62} y="135" fontSize="42">$</Label></g>)}
   <g className="wl-c-drop"><rect x="76" y="150" width="388" height="240" rx="26" fill={RED} /><path d="M180 150h180" stroke={INK} strokeWidth="14" /><Label x="110" y="228" fontSize="36" fill="#fff" textAnchor="start">PREPAID</Label><rect x="380" y="194" width="52" height="42" rx="8" fill={SUN} strokeWidth="5" />
     <rect x="110" y="308" width="320" height="42" rx="21" fill="#fff" strokeWidth="5" /><clipPath id="wl-meter"><rect x="116" y="314" width="308" height="30" rx="15" /></clipPath><g clipPath="url(#wl-meter)" stroke="none"><rect className="wl-c-meter" x="116" y="314" width="308" height="30" fill={SUN} /></g></g>
-  {[0, 1, 2].map((i) => <g key={i} className="wl-c-print" style={later(2.6 + i * 0.95, { '--r': `${[-8, 5, -3][i]}deg`, '--y': `${[-116, 8, 130][i]}px` })}><rect x="548" y="190" width="150" height="126" fill="#fff" /><rect x="560" y="202" width="126" height="84" fill={['#82b1ff', SUN, '#ff6d52'][i]} strokeWidth="4" /><clipPath id={`wl-p-${i}`}><rect x="562" y="204" width="122" height="80" /></clipPath><g clipPath={`url(#wl-p-${i})`}>{i % 2 ? <Goro x="566" y="198" width="116" height="240" /> : <Kaede x="560" y="200" width="126" height="278" />}</g></g>)}</>;
+  {[0, 1, 2].map((i) => <g key={i} className="wl-c-print" style={later(2.6 + i * 0.95, { '--r': `${[-8, 5, -3][i]}deg`, '--y': `${[-116, 8, 130][i]}px` })}><rect x="548" y="190" width="150" height="126" fill="#fff" /><rect x="560" y="202" width="126" height="84" fill={['#82b1ff', SUN, '#ff6d52'][i]} strokeWidth="4" /><clipPath id={`wl-p-${i}`}><rect x="562" y="204" width="122" height="80" /></clipPath><g clipPath={`url(#wl-p-${i})`}>{i % 2 ? <Ritsu x="566" y="198" width="116" height="240" /> : <Suzu x="560" y="200" width="126" height="278" />}</g></g>)}</>;
 
 const ALL = { 'w-what': What, 'w-app': App, 'w-ai': Ai, 'w-gpt': Gpt, 'w-gpt-use': GptUse, 'w-or': Or, 'w-or-use': OrUse, 'w-or-pay': OrPay };
 export default function Cartoon({ id }) {

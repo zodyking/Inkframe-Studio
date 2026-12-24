@@ -51,7 +51,8 @@ export const refused = (url) => /^https:\/\/accounts\.google\.com\/.*(rejected|d
 // on: whether each plug that was offered is in.
 export const lastLine = (on) => (on.every(Boolean) ? 'w-done' : on.some(Boolean) ? 'w-half' : 'w-none');
 
-export const SAMPLE = 'Tidebound';
-// Nothing here yet but the demo. Only then is it worth looking at the connections.
-export const untouched = (list) => list.every((s) => s.name === SAMPLE);
+export const SAMPLE = 'Thirteenth Bell';
+const DEMOS = [SAMPLE, 'Tidebound']; // the second came with the app before v1.78
+// Nothing here yet but a demo. Only then is it worth looking at the connections.
+export const untouched = (list) => list.every((s) => DEMOS.includes(s.name));
 export const firstTime = (list, settings) => untouched(list) && !!settings && !settings.prefs?.welcomed && !Object.values(settings.providers).some((p) => p.connected);

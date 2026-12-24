@@ -42,32 +42,32 @@ test('ordinary words and other people are left alone', () => {
 
 test('one rename reaches every record, the story and waiting drafts, and keeps approvals', async () => {
   const s = seed(), of = (t) => Entities.byType(s.id, t);
-  const goro = of('character').find((c) => c.name === 'Goro Akabane');
-  Series.update(s.id, { data: { ...s.data, story: 'Goro Akabane raised Nami. Goro never quits.' } });
-  Entities.create(s.id, 'item', "Goro's Katana", { owner: goro.id, kind: 'Weapon' });
-  Entities.update(goro.id, { data: { ...goro.data, aliases: ['Goro the Giant'] } });
+  const ritsu = of('character').find((c) => c.name === 'Ritsu Kagura');
+  Series.update(s.id, { data: { ...s.data, story: 'Ritsu Kagura guards the bell. Ritsu never quits.' } });
+  Entities.create(s.id, 'item', "Ritsu's Katana", { owner: ritsu.id, kind: 'Weapon' });
+  Entities.update(ritsu.id, { data: { ...ritsu.data, aliases: ['Ritsu the Giant'] } });
   const ch = of('chapter')[0], ep = of('episode')[0], before = [stageState(ch), stageState(ep)];
   let end; const running = new Promise((ok) => { end = ok; });
-  const done = Jobs.submit({ sid: s.id, kind: 'story', lane: 'text', keep: true }, async () => ({ patch: { story: 'Goro sails.' } }));
+  const done = Jobs.submit({ sid: s.id, kind: 'story', lane: 'text', keep: true }, async () => ({ patch: { story: 'Ritsu sails.' } }));
   const live = Jobs.submit({ sid: s.id, kind: 'summary', lane: 'text', keep: true }, () => running);
   await new Promise((r) => setTimeout(r, 20));
 
   const t = performance.now();
-  const r = Entities.update(goro.id, { name: 'Kenji Akabane' });
+  const r = Entities.update(ritsu.id, { name: 'Kenji Kagura' });
   assert.ok(performance.now() - t < 1000);
   assert.ok(r.linked.length && r.series);
-  assert.equal(Series.get(s.id).data.story, 'Kenji Akabane raised Nami. Kenji never quits.');
-  assert.ok(of('item').some((x) => x.name === "Kenji's Katana" && x.data.owner === goro.id));
-  const left = JSON.stringify([Series.get(s.id), Entities.all(s.id).map((e) => (e.id === goro.id ? { ...e.data, aliases: [] } : [e.name, e.data])), Assets.list(s.id).map((a) => a.name)]);
-  assert.ok(!/goro/i.test(left), left.match(/.{40}goro.{20}/i)?.[0]);
-  assert.deepEqual(Entities.get(goro.id).data.aliases, ['Goro the Giant']);
-  assert.ok(of('character').some((c) => c.name === 'Kaede Akabane'));
+  assert.equal(Series.get(s.id).data.story, 'Kenji Kagura guards the bell. Kenji never quits.');
+  assert.ok(of('item').some((x) => x.name === "Kenji's Katana" && x.data.owner === ritsu.id));
+  const left = JSON.stringify([Series.get(s.id), Entities.all(s.id).map((e) => (e.id === ritsu.id ? { ...e.data, aliases: [] } : [e.name, e.data])), Assets.list(s.id).map((a) => a.name)]);
+  assert.ok(!/ritsu/i.test(left), left.match(/.{40}ritsu.{20}/i)?.[0]);
+  assert.deepEqual(Entities.get(ritsu.id).data.aliases, ['Ritsu the Giant']);
+  assert.ok(of('character').some((c) => c.name === 'Suzu Amagiri'));
   assert.deepEqual([stageState(of('chapter')[0]), stageState(of('episode')[0])], before);
   assert.equal(Jobs.get(done.id).result.patch.story, 'Kenji sails.');
-  end({ text: 'Goro laughs.' }); await new Promise((r) => setTimeout(r, 20));
+  end({ text: 'Ritsu laughs.' }); await new Promise((r) => setTimeout(r, 20));
   assert.equal(Jobs.get(live.id).result.text, 'Kenji laughs.');
 
   // Going back to an earlier version of the character takes the name back everywhere.
-  Entities.restore(goro.id, Entities.history(goro.id)[0].id);
-  assert.equal(Series.get(s.id).data.story, 'Goro Akabane raised Nami. Goro never quits.');
+  Entities.restore(ritsu.id, Entities.history(ritsu.id)[0].id);
+  assert.equal(Series.get(s.id).data.story, 'Ritsu Kagura guards the bell. Ritsu never quits.');
 });
