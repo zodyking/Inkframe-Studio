@@ -12,6 +12,7 @@ import { normalizeData, fieldsOf, kindFromName, isId } from '../shared/schema.js
 import { renamer, renameIn, renameOwn, renameUnit } from '../shared/rename.js';
 import { idsIn, without } from '../shared/refs.js';
 import { Jobs } from './jobs.mjs';
+import { payer } from './meter.mjs';
 import { mirrorRelations, partnerOf, roleOf, genderOf, worded } from '../shared/relations.js';
 
 const win = process.platform === 'win32';
@@ -67,7 +68,13 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value BLOB);
 CREATE TABLE IF NOT EXISTS chats(series_id TEXT PRIMARY KEY, messages BLOB, updated INTEGER);
 CREATE TABLE IF NOT EXISTS gone(id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS usage(id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, task TEXT, provider TEXT, model TEXT, tin INTEGER, tout INTEGER, cost REAL);
+CREATE INDEX IF NOT EXISTS usage_at ON usage(at);
 `);
+// What each request was for, added in v1.60.
+{
+  const have = new Set(db.prepare('PRAGMA table_info(usage)').all().map((c) => c.name));
+  for (const [name, type] of [['cached', 'INTEGER'], ['sid', 'TEXT'], ['work', 'TEXT'], ['ref', 'TEXT'], ['label', 'BLOB']]) if (!have.has(name)) db.exec(`ALTER TABLE usage ADD COLUMN ${name} ${type}`);
+}
 
 const DEVICE = deviceKey();
 let KEY, adoptedFrom;
@@ -370,12 +377,12 @@ export const Wipe = {
     const cur = Entities.get(id); if (!cur) return 0;
     const ids = idsIn(cur.data);
     for (const h of db.prepare('SELECT data FROM history WHERE entity_id=?').all(id)) idsIn(J(h.data), ids);
-    tx(() => { db.prepare('DELETE FROM history WHERE entity_id=?').run(id); db.prepare('DELETE FROM entities WHERE id=?').run(id); Audits.forget(cur.seriesId, id); Series.touch(cur.seriesId); });
+    tx(() => { db.prepare('DELETE FROM history WHERE entity_id=?').run(id); db.prepare('DELETE FROM entities WHERE id=?').run(id); Usage.forget({ ref: id }); Audits.forget(cur.seriesId, id); Series.touch(cur.seriesId); });
     return this.unused(Assets.list(cur.seriesId).map((a) => a.id).filter((x) => ids.has(x)));
   },
   series(id) {
     for (const j of Jobs.list()) if (j.sid === id) { Jobs.cancel(j.id); Jobs.close(j.id); }
-    tx(() => { db.prepare('DELETE FROM history WHERE entity_id IN (SELECT id FROM entities WHERE series_id=?)').run(id); Audits.remove(id); Series.remove(id); });
+    tx(() => { db.prepare('DELETE FROM history WHERE entity_id IN (SELECT id FROM entities WHERE series_id=?)').run(id); Audits.remove(id); Usage.forget({ sid: id }); Series.remove(id); });
     shrink(true);
     this.onSound();
   },
@@ -427,8 +434,22 @@ export const Chats = {
 };
 
 export const Usage = {
-  log: (u) => db.prepare('INSERT INTO usage(at,task,provider,model,tin,tout,cost) VALUES(?,?,?,?,?,?,?)').run(now(), u.task, u.provider, u.model, u.tin || 0, u.tout || 0, u.cost || 0),
-  summary: () => db.prepare('SELECT provider, model, COUNT(*) calls, SUM(tin) tin, SUM(tout) tout, SUM(cost) cost FROM usage WHERE at > ? GROUP BY provider, model ORDER BY calls DESC').all(now() - 30 * 864e5),
+  onSpend() {}, // tells open pages, set in index.mjs
+  // Written with the piece of work it belongs to. Returns the row, so a price that arrives later can be filled in.
+  log(u) {
+    const to = payer();
+    const { lastInsertRowid: id } = db.prepare('INSERT INTO usage(at,task,provider,model,tin,tout,cost,cached,sid,work,ref,label) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(now(), u.task, u.provider, u.model, u.tin || 0, u.tout || 0, u.cost || 0, u.cached || 0, to.sid || null, to.work || null, to.ref || null, to.label ? E(to.label) : null);
+    if (u.cost > 0) this.paid(u.cost, to);
+    return id;
+  },
+  price(id, cost, to = payer()) { if (!(cost > 0)) return; db.prepare('UPDATE usage SET cost=? WHERE id=?').run(cost, id); this.paid(cost, to); },
+  paid(cost, to) { to.paid?.(cost); this.onSpend(cost, to.sid); },
+  rows: (from, to = Infinity, sid) => db.prepare(`SELECT * FROM usage WHERE at >= ? AND at < ?${sid ? ' AND sid = ?' : ''} ORDER BY at DESC, id DESC`).all(...[from, Math.min(to, Number.MAX_SAFE_INTEGER), ...(sid ? [sid] : [])]).map((r) => ({ ...r, label: r.label ? S(r.label) : '' })),
+  total: (from, to, sid) => db.prepare(`SELECT SUM(cost) c FROM usage WHERE at >= ? AND at < ?${sid ? ' AND sid = ?' : ''}`).get(...[from, to, ...(sid ? [sid] : [])]).c || 0,
+  first: () => db.prepare('SELECT MIN(at) t FROM usage WHERE cost > 0').get().t || 0,
+  // The money stays counted. What it was for goes with the record or series that was deleted.
+  forget: ({ ref, sid }) => (ref ? db.prepare('UPDATE usage SET label=NULL, ref=NULL WHERE ref=?').run(ref) : db.prepare('UPDATE usage SET label=NULL, ref=NULL WHERE sid=?').run(sid)),
 };
 
 // API keys: sealed again inside the (already sealed) settings row.
@@ -482,7 +503,7 @@ export function migrateLegacy(dir) {
       Settings.set('secrets', have);
     }
     for (const r of rows('chats')) db.prepare('INSERT OR IGNORE INTO chats VALUES(?,?,?)').run(r.series_id, E(str(r.messages) || '[]'), r.updated);
-    for (const r of rows('usage')) db.prepare('INSERT OR IGNORE INTO usage VALUES(?,?,?,?,?,?,?,?)').run(r.id, r.at, r.task, r.provider, r.model, r.tin, r.tout, r.cost);
+    for (const r of rows('usage')) db.prepare('INSERT OR IGNORE INTO usage(id,at,task,provider,model,tin,tout,cost) VALUES(?,?,?,?,?,?,?,?)').run(r.id, r.at, r.task, r.provider, r.model, r.tin, r.tout, r.cost);
   });
   L.close();
   for (const r of series) if (!db.prepare('SELECT 1 FROM series WHERE id=?').get(r.id)) throw new Error(`Series ${r.id} did not copy`);

@@ -161,7 +161,7 @@ test('a full run draws grids, reuses set-ups, animates key shots and voices line
   assert.ok(seen.indexOf('vid:s0.f0') > seen.indexOf('img:s0.f7'), 'clips wait for every still');
   const bill = 0.1 + 2 * 0.067 + 2 * 0.3 + 0.1;
   assert.ok(spentOn(e.id) >= bill && spentOn(e.id) < bill + 0.01);
-  assert.ok(Usage.summary().reduce((a, x) => a + x.cost, 0) >= bill - 1e-9);
+  assert.ok(Usage.total(0, Date.now() + 1) >= bill - 1e-9);
 });
 
 test('production stops before going over the spending limit', async () => {

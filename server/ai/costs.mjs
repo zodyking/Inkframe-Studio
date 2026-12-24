@@ -4,7 +4,7 @@ import { planJobs, frames, mediumOf, lineSeconds, frameAspect, clipLines, speech
 import { formatOf } from '../../shared/schema.js';
 import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds } from '../../shared/budget.js';
 import { gridGroups, wordless } from '../../shared/shots.js';
-import { route, listModels, cleanRouting } from './providers.mjs';
+import { route, listModels, cleanRouting, takesSize } from './providers.mjs';
 
 // ---------- Rates ----------
 const rateKey = (...x) => x.join('|');
@@ -17,15 +17,15 @@ export function learn(key, units, cost) {
   Settings.set('rates', all);
 }
 const learned = (key) => { const r = Settings.get('rates', {})[key]; return r?.units ? r.cost / r.units : null; };
-export const imageKey = (model, res) => rateKey('image', model, res || '1K');
+export const imageKey = (model, res, quality) => rateKey('image', model, res || '1K', ...(quality ? [quality] : []));
 export const clipKey = (model, res, sound) => rateKey('video', model, res || '', sound ? 'sound' : 'silent');
-export const imageRate = (model, res = '1K') => learned(imageKey(model, res)) ?? imagePrice(model, res);
+export const imageRate = ({ model, quality }, res = '1K') => learned(imageKey(model, res, quality)) ?? imagePrice(model, res, quality);
 
 // One character sheet, or one picture of another kind of task: { each } in dollars, null when the price is not known. Nothing when no image service is connected.
 export async function sheetRate(task = 'imageChar') {
   const rt = await route(task);
   if (!rt) return {};
-  return { model: rt.model, each: imageRate(rt.model) };
+  return { model: rt.model, each: imageRate(rt) };
 }
 
 // ---------- Money spent on a chapter or episode ----------
@@ -80,9 +80,9 @@ export function clipSeconds(e, f, clip) {
 export async function picturePlan(e) {
   const plan = planOf(e), rt = mediumOf(e) === 'anime' ? await engineFor(e, 'image') : await route(imageTaskOf(e));
   if (!rt) return null;
-  const one = imageRate(rt.model), four = imageRate(rt.model, '2K');
+  const one = imageRate(rt), four = imageRate(rt, '2K');
   const info = (await listModels('openrouter', false, 'image').catch(() => [])).find((m) => m.id === rt.model);
-  const big = !!info?.params?.resolution?.values?.includes?.('2K');
+  const big = takesSize(rt.model) || !!info?.params?.resolution?.values?.includes?.('2K');
   // Manga lettering is drawn into the art, so only panels without words can share a drawing.
   const canGrid = big && frames(e).filter((x) => wordless(e, x.f)).length > 2 && (one == null || four == null || four < one * 3);
   return { ...rt, one, four, canGrid, grid: plan.grid && canGrid };

@@ -39,6 +39,8 @@ import { MODELS, SAMPLES } from '../shared/narrator.js';
 import { writeVoices } from './ai/voices.mjs';
 import { estimateFor, spend, sheetRate } from './ai/costs.mjs';
 import { Jobs } from './jobs.mjs';
+import { bill } from './meter.mjs';
+import { spending, wallet } from './ai/spending.mjs';
 import { cutout } from '../shared/workflow.js';
 import { samplePrompt } from '../shared/style.js';
 import { LINKS } from '../shared/links.js';
@@ -131,7 +133,9 @@ on('GET', '/api/assets/:id', ({ p, req, res }) => {
 });
 
 // --- Settings & providers
-on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, voices: uses(), prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session(), usage: Usage.summary() }));
+on('GET', '/api/settings', async () => ({ routing: cleanRouting(Settings.get('routing', { mode: 'balanced' })), providers: await status(), tasks: TASKS, voices: uses(), prefs: Settings.get('prefs', {}), chatgpt: await chatgpt.session() }));
+on('GET', '/api/wallet', ({ q }) => wallet(q.get('fresh')));
+on('GET', '/api/spending', ({ q }) => { const sid = q.get('sid') || ''; if (sid && guard.locked(sid)) throw Object.assign(new Error('This series is locked.'), { status: 423 }); return spending({ range: q.get('range') || 'month', sid, from: +q.get('from') || 0, to: +q.get('to') || 0, kind: q.get('kind') || '', limit: Math.min(2000, +q.get('limit') || 40) }); });
 on('PUT', '/api/settings', ({ b }) => { if (b.routing) Settings.set('routing', cleanRouting(b.routing)); if (b.prefs) Settings.set('prefs', b.prefs); if (b.voices) Settings.set('voiceUses', cleanUses(b.voices)); return { ok: true }; });
 on('GET', '/api/guard', () => guard.settings());
 on('PUT', '/api/guard', ({ b, req }) => guard.change(b, wayOf(req)));
@@ -404,7 +408,8 @@ const server = createServer(async (req, res) => {
         const sid = url.pathname.match(/^\/api\/series\/([^/]+)/)?.[1] || (url.pathname.startsWith('/api/entities/') && Entities.get(match.groups.id)?.seriesId);
         if (sid && guard.locked(sid) && !(m === 'DELETE' && url.pathname === `/api/series/${sid}`) && !url.pathname.endsWith('/open')) return send(res, 423, { error: 'This series is locked.', code: 'locked', name: Series.get(sid)?.name });
         const b = ['POST', 'PUT'].includes(m) && !/assets$|import$|renders$/.test(url.pathname) ? await body(req) : {};
-        const out = await h({ p: match.groups || {}, q: url.searchParams, b, req, res });
+        const chat = url.pathname.endsWith('/chat');
+        const out = await bill({ sid, work: randomBytes(8).toString('hex'), label: chat ? 'Assistant' : '' }, () => h({ p: match.groups || {}, q: url.searchParams, b, req, res }));
         if (!res.headersSent && out !== undefined) send(res, 200, out ?? null);
       } catch (e) { if (!res.headersSent) fail(res, e); else res.end(); } finally { if (work) update.watch.end(); }
       return;
@@ -423,6 +428,8 @@ try { Settings.set('routing', cleanRouting(Settings.get('routing', { mode: 'bala
 try { upgradeSamples(); } catch (e) { console.error('Sample upgrade failed:', e.message); }
 try { const n = repairEntities(); if (n) console.log(`Repaired ${n} record(s)`); } catch (e) { console.error('Record repair failed:', e.message); }
 try { linkAllRelations(); wordRelations(); } catch (e) { console.error('Relationship linking failed:', e.message); }
+
+Usage.onSpend = (cost) => Jobs.tell({ type: 'spent', cost });
 
 server.listen(PORT, '127.0.0.1', () => {
   update.start();

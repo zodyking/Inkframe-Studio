@@ -6,7 +6,7 @@ import { useStudio } from '../lib/store.jsx';
 import { TypeIcon } from './icons.jsx';
 import { viewFor } from './fields.jsx';
 
-const VIEWS = [['home', 'Home'], ['story', 'Story'], ['characters', 'Characters'], ['world', 'World'], ['codex', 'Codex'], ['manga', 'Manga'], ['anime', 'Anime'], ['voice', 'Voices'], ['assets', 'Media'], ['settings', 'Settings']];
+const VIEWS = [['home', 'Home'], ['story', 'Story'], ['characters', 'Characters'], ['world', 'World'], ['codex', 'Codex'], ['manga', 'Manga'], ['anime', 'Anime'], ['voice', 'Voices'], ['assets', 'Media'], ['spending', 'Spending'], ['settings', 'Settings']];
 
 export default function Palette({ onClose }) {
   const { ents, nav, create, setAssistant } = useStudio();

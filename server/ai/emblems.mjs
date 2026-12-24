@@ -28,7 +28,7 @@ export async function drawEmblem(sid, args, signal) {
   for (const strict of [false, true]) {
     const job = buildImageJob(sid, { ...args, slot: 'Emblem', strict });
     const r = await image({ task: 'imageItem', prompt: !strict && args.prompt ? args.prompt : job.prompt, refs: refData(job.refs), aspect: job.aspect, transparent: true, signal });
-    learn(imageKey(r.model), 1, r.cost); cost += r.cost || 0;
+    learn(imageKey(r.model, '1K', r.quality), 1, r.cost); cost += r.cost || 0;
     const meta = { prompt: job.prompt, provider: r.provider, model: r.model, target: { id: args.id, slot: 'Emblem' } }, file = r.images[0], img = read(file);
     // A format only the app window can open is taken as it is.
     if (!img) return { ok: true, asset: setCrest(sid, args.id, file, meta), cost };

@@ -49,7 +49,7 @@ export async function readMap(sid, { world, asset, of, notes, box, signal }) {
   if (!VISION.test(a.mime)) throw new Error('This kind of image cannot be read. Save the map as PNG or JPG and import it again.');
   const rt = await eyes('image', 'mapread');
   if (!rt) throw Object.assign(new Error('Reading a map needs a model that can see images. Connect OpenRouter in Settings.'), { code: 'no_provider' });
-  const r = await chat({ task: 'mapread', provider: rt.provider, model: rt.model, json: true, signal, maxTokens: 16000,
+  const r = await chat({ task: 'mapread', provider: rt.provider, model: rt.model, effort: rt.effort, json: true, signal, maxTokens: 16000,
     messages: [{ role: 'user', content: readPrompt(sid, { world, of, notes, box }), images: [`data:${a.mime};base64,${Assets.b64(a.id)}`] }] });
   return { ...checked(normalizeRead(json(r), box)), model: r.model };
 }
