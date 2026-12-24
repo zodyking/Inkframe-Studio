@@ -2,7 +2,7 @@
 // server on this PC that lives only for the length of the sign-in.
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { browse } from '../browser.mjs';
+import { visit } from '../browser.mjs';
 import { Settings } from '../db.mjs';
 import { PROVIDERS, keyOf } from './providers.mjs';
 
@@ -16,7 +16,7 @@ let stop = null;
 export const cancel = () => stop?.();
 
 // Resolves with the user's new key. open is where the address goes, so tests can play the browser.
-export async function signIn({ open = browse, wait = WAIT } = {}) {
+export async function signIn({ inside = false, open = (url) => visit(url, inside), wait = WAIT } = {}) {
   cancel();
   const verifier = rand(), state = rand(), server = createServer();
   await new Promise((ok, no) => { server.once('error', no); server.listen(0, '127.0.0.1', ok); });
@@ -50,3 +50,5 @@ export async function check() {
   const r = await fetch(`${base()}/key`, { headers: { authorization: `Bearer ${keyOf('openrouter')}` }, signal: AbortSignal.timeout(20e3) });
   if (r.status === 401 || r.status === 403) throw Object.assign(new Error("OpenRouter doesn't know this key."), { status: 400 });
 }
+
+export const credits = (inside) => { visit('https://openrouter.ai/settings/credits', inside); return { ok: true }; };

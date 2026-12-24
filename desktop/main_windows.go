@@ -195,7 +195,7 @@ func run(u *update, opened, failed string) error {
 	cmd := exec.Command(filepath.Join(app, "runtime", "node.exe"), "--disable-warning=ExperimentalWarning", filepath.Join(app, "server", "index.mjs"))
 	cmd.Dir = app
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_GUARD=1", "INKFRAME_UPDATER=1", "INKFRAME_UPDATED="+opened, "INKFRAME_UPDATE_FAILED="+failed, "INKFRAME_HOME="+projects, "INKFRAME_STATE="+data, "INKFRAME_KEY="+key, "INKFRAME_LEGACY="+strings.Join(studios, string(os.PathListSeparator)), "NODE_OPTIONS=", "NODE_PATH=")
+	cmd.Env = append(os.Environ(), "INKFRAME_DESKTOP=1", "INKFRAME_GUARD=1", "INKFRAME_BROWSER=1", "INKFRAME_UPDATER=1", "INKFRAME_UPDATED="+opened, "INKFRAME_UPDATE_FAILED="+failed, "INKFRAME_HOME="+projects, "INKFRAME_STATE="+data, "INKFRAME_KEY="+key, "INKFRAME_LEGACY="+strings.Join(studios, string(os.PathListSeparator)), "NODE_OPTIONS=", "NODE_PATH=")
 	cmd.Stderr = log
 	stdin, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
@@ -215,6 +215,7 @@ func run(u *update, opened, failed string) error {
 	ready := make(chan string, 1)
 	var window atomic.Uintptr
 	restart := make(chan struct{}, 1)
+	visits := make(chan string, 4)
 	go func() {
 		s := bufio.NewScanner(out)
 		for s.Scan() {
@@ -225,6 +226,13 @@ func run(u *update, opened, failed string) error {
 			}
 			if strings.HasPrefix(line, "INKFRAME_UPDATE ") {
 				go u.answer(line, stdin)
+				continue
+			}
+			if strings.HasPrefix(line, "INKFRAME_BROWSE ") {
+				select {
+				case visits <- line:
+				default:
+				}
 				continue
 			}
 			if line == "INKFRAME_RESTART" && u.swapped() {
@@ -275,6 +283,18 @@ func run(u *update, opened, failed string) error {
 	view.least = func(width, height int) { w.SetSize(width, height, web.HintMin) }
 	view.open()
 	w.Bind("inkWindow", func(what string) bool { return view.act(what, w.Dispatch) })
+	inside := newBrowser(uintptr(w.Window()), filepath.Join(data, "SignIn"), w.Eval)
+	w.Bind("inkBrowser", func(what string, x, y, width, height int) {
+		w.Dispatch(func() { inside.act(what, [4]int{x, y, width, height}) })
+	})
+	go func() {
+		for line := range visits {
+			w.Dispatch(func() {
+				inside.visit(line)
+				w.Dispatch(func() {}) // opening it the first time can swallow the call for other waiting work
+			})
+		}
+	}()
 	w.Navigate(url)
 	if opened != "" {
 		os.WriteFile(opened, nil, 0600)

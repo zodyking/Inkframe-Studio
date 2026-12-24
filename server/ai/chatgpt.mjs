@@ -2,7 +2,7 @@
 // Loaded lazily so the app runs even if the DevKit or its dependencies are absent.
 import { join } from 'node:path';
 import { existsSync, readFileSync, renameSync } from 'node:fs';
-import { browse } from '../browser.mjs';
+import { visit } from '../browser.mjs';
 import { STATE, seal, unseal } from '../db.mjs';
 
 // The sign-in lives outside Documents but is sealed with the vault's key. With a new vault (the Documents folder was
@@ -18,7 +18,7 @@ export function settle(dir) {
   renameSync(file, spare); if (back) renameSync(aside, file); renameSync(spare, aside);
 }
 
-let client, failed;
+let client, failed, within = false;
 async function get() {
   if (client || failed) return client;
   try {
@@ -31,7 +31,7 @@ async function get() {
       credentialEncryption: { id: 'inkframe-aes-v1', isAvailable: () => true, encrypt: seal, decrypt: unseal },
       openBrowser: (url) => {
         if (new URL(url).origin !== 'https://auth.openai.com') throw Error('Unexpected sign-in destination');
-        browse(url);
+        visit(url, within);
       },
     });
   } catch (e) { failed = e; }
@@ -40,7 +40,7 @@ async function get() {
 
 export const available = async () => !!(await get());
 export async function session() { const c = await get(); if (!c) return { status: 'unavailable' }; try { return await c.getSession(); } catch (e) { return { status: 'disconnected', error: { message: e.message } }; } }
-export async function signIn() { const c = await get(); if (!c) throw new Error('ChatGPT sign-in is not included in this build.'); return c.signIn(); }
+export async function signIn(inside) { const c = await get(); if (!c) throw new Error('ChatGPT sign-in is not included in this build.'); within = !!inside; return c.signIn(); }
 export async function cancel() { (await get())?.cancelSignIn(); }
 export async function signOut() { const c = await get(); return c?.disconnect(); }
 export async function models() { const c = await get(); return c ? c.listModels() : []; }
