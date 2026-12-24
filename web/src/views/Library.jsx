@@ -12,7 +12,8 @@ import { UpdateButton } from '../ui/Update.jsx';
 import { ScreenToggle } from '../ui/Screen.jsx';
 import { BRUSH } from '../ui/Launch.jsx';
 import { titleOf } from '@shared/title.js';
-import { BookTitle } from '../ui/TitleArt.jsx';
+import { coverOf } from '@shared/cover.js';
+import { BookFace, CoverScene } from '../ui/TitleArt.jsx';
 import Welcome from './welcome/Welcome.jsx';
 
 // Each series keeps one cover color.
@@ -53,11 +54,11 @@ function Stage({ show, only }) {
   useEffect(() => { if (!last) return; const t = setTimeout(() => setLast(null), SWEEP); return () => clearTimeout(t); }, [last]);
   return (
     <main className={`lib-stage${only ? ' only' : ''}`}>
-      {[last?.key !== show.key && last, show].filter(Boolean).map((s) => <section key={s.key} className={`lib-scene c${s.color}${s === show ? '' : ' last'}${last && s === show ? ' sweep' : ''}`} inert={s !== show}>
-        <div className="rays-at"><div className="rays" /></div>
+      {[last?.key !== show.key && last, show].filter(Boolean).map((s) => <section key={s.key} className={`lib-scene c${s.color}${s.cover ? ' drawn' : ''}${s === show ? '' : ' last'}${last && s === show ? ' sweep' : ''}`} inert={s !== show}>
+        {s.cover ? <CoverScene id={s.cover} /> : <><div className="rays-at"><div className="rays" /></div>
         <div className="lib-dots" />
         <div className="lib-strokes" aria-hidden="true">{STROKES.map(([x, size, t, h], i) => <svg key={i} viewBox="12 13 39 39" style={{ left: `${x}%`, '--s': `${size}vh`, '--t': `${t}s`, '--h': `${-h}s` }}><path d={BRUSH} /></svg>)}</div>
-        <div className="stage-art">{s.art}</div>
+        <div className="stage-art">{s.art}</div></>}
         <div className="stage-t">{s.body}</div>
       </section>)}
     </main>
@@ -112,7 +113,7 @@ export default function Library() {
   if (list && welcome) return <Welcome list={list} leave={(to) => { setFirst(false); location.hash = to; if (!to) api.get('/series').then(setList).catch(() => {}); }} />;
   // The page shifts slightly in depth as the pointer moves.
   const move = (e) => { const st = root.current.style; st.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3)); st.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3)); };
-  const show = now ? { key: now.id, color: hue(now.id), art: now.cast.length ? <Troupe ids={now.cast} /> : <Mark />, body: <>
+  const show = now ? { key: now.id, color: hue(now.id), cover: coverOf(now)?.asset, art: now.cast.length ? <Troupe ids={now.cast} /> : <Mark />, body: <>
     {titleOf(now) ? <h1 className="stage-logo"><img src={assetUrl(titleOf(now))} alt={now.name} draggable={false} /></h1> : <Title name={now.name} />}
     {now.data.logline && <p>{now.data.logline}</p>}
     <button className="btn lg dark" onClick={() => open(now)}>{doorOf(now) === 'start' ? 'Set up' : 'Continue'}<ArrowRight size={18} /></button>
@@ -124,13 +125,13 @@ export default function Library() {
   return (
     <div ref={root} className={`lib home${shown && !now ? ' home-empty' : ''}`} onPointerMove={move}>
       {shown ? <Stage show={show} only={!now} /> : <div className="lib-wait"><Spinner /></div>}
-      <header className={`lib-h${shown ? ` c${show.color}` : ''}`}><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
+      <header className={`lib-h${shown ? ` c${show.color}${show.cover ? ' drawn' : ''}` : ''}`}><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
         <button className="btn ghost" onClick={() => file.current.click()}><Upload size={15} />Import backup</button><ScreenToggle /><ThemeToggle /></header>
       <input ref={file} type="file" accept=".inkframe,application/json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) imp(f); }} />
       {shown && now && <div className="lib-low">
         <Shelf at={list.indexOf(now)}>
           {list.map((s, i) => <button key={s.id} className={`vol c${hue(s.id)}${s === now ? ' on' : ''}`} style={{ '--i': Math.min(i, 10) }} title={s.name} onClick={() => open(s)} onPointerEnter={() => look(s, 160)} onPointerLeave={() => clearTimeout(wait.current)} onFocus={(e) => e.target.matches(':focus-visible') && look(s, 0)}>
-            <span className="book"><span className="book-f"><BookTitle series={s} />{s.cast.length ? <Troupe ids={s.cast.slice(0, 3)} /> : <Mark />}</span></span></button>)}
+            <span className="book"><BookFace series={s}>{s.cast.length ? <Troupe ids={s.cast.slice(0, 3)} /> : <Mark />}</BookFace></span></button>)}
           {!list.some((s) => s.name === 'Tidebound') && <button key="sample" className="vol blank" style={{ '--i': Math.min(list.length, 10) }} onClick={sample}><span className="book"><span className="book-f"><b>Tidebound</b><span className="blank-p"><Plus size={26} />Add the sample</span></span></span></button>}
         </Shelf>
         <button className="vol vol-new" style={{ '--i': Math.min(list.length + 1, 11) }} onClick={add}><span className="book"><span className="book-f"><span className="blank-p"><Plus size={30} />New series</span></span></span></button>

@@ -36,6 +36,7 @@ export const TASKS = {
   image: { label: 'All images', cap: 'image', group: 'Images', sub: 'Defaults' },
   imageStyle: { label: 'Art style sample', cap: 'image', like: 'image', group: 'Images', sub: 'Defaults' },
   imageChar: { label: 'Character art', cap: 'image', like: 'image', group: 'Images', sub: 'Characters' },
+  imageCover: { label: 'Series covers', cap: 'image', like: 'imageChar', group: 'Images', sub: 'Characters' },
   imageItem: { label: 'Items and outfits', cap: 'image', like: 'image', group: 'Images', sub: 'Characters' },
   imageWorld: { label: 'Locations and maps', cap: 'image', like: 'image', group: 'Images', sub: 'World' },
   imagePanel: { label: 'Manga panels', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },

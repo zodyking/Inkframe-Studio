@@ -13,7 +13,7 @@ import { drawSheet } from './sheets.mjs';
 import { keepPictured, keepRelations } from '../../shared/seen.js';
 import { Jobs } from '../jobs.mjs';
 import { drawEmblem, setCrest, mark } from './emblems.mjs';
-import { drawTitle } from './titleart.mjs';
+import { drawCover, drawTitle } from './titleart.mjs';
 import { research, canResearch } from './research.mjs';
 import * as web from './web.mjs';
 import { fillFaces, writeCast } from './cast.mjs';
@@ -72,6 +72,7 @@ const TOOLS = [
   { name: 'save_web_image', description: 'Download a picture from a link and put it on a record. slot: Emblem (faction; cut out on a transparent background), Likeness (character; the reference its art is drawn from), a character view (Front, Left, Right, Three-quarter, Back, Close-up), or Gallery.', parameters: { type: 'object', properties: { url: { type: 'string', description: 'direct link to a PNG, JPEG or WebP' }, id: { type: 'string' }, slot: { type: 'string' } }, required: ['url', 'id', 'slot'] } },
   { name: 'open', description: 'Show something in the app: a record id, or a view (home, story = every script, summary, arc and note as files, characters, world, manga, anime, voice, spending, library, settings). For a chapter, stage opens summary|script|board|production|delivery; for an episode, summary|script|edit (the video editor).', parameters: { type: 'object', properties: { id: { type: 'string' }, view: { type: 'string' }, stage: { type: 'string' } } } },
   { name: 'draw_title', description: 'Draw the title logo of the series for its book covers and banner. A long name is shortened to its strongest words. Use it for title art, a title logo or the lettering on the cover.', parameters: { type: 'object', properties: { words: { type: 'string', description: 'the words on the logo, only when the user chose them' }, notes: { type: 'string', description: 'what the lettering should look like' } } } },
+  { name: 'draw_cover', description: 'Draw the cover picture of the series, designed from its story, for its book and banner. The title is laid over it by the app. Use it for the cover, the book or a key visual of the series.', parameters: { type: 'object', properties: { notes: { type: 'string', description: 'what the cover should show, in the user\'s words' } } } },
   { name: 'generate_image', description: 'Generate artwork for a record: character reference slot (Sheet: all six views in one image, split into their slots; or Front, Left, Right, Three-quarter, Back, Close-up, Expressions), Emblem for a faction (a flat mark on a transparent background; use it for any emblem, crest, symbol or logo), Gallery for scenes and concept art, one scene of a location (pass place: the id in its scenes list), or a manga panel / anime shot (pass frame path like "p0.f2" for page 0 panel 2 or "s1.f0" for scene 1 shot 0).', parameters: { type: 'object', properties: { id: { type: 'string' }, slot: { type: 'string' }, frame: { type: 'string' }, place: { type: 'string', description: 'scene id of a location' }, extra: { type: 'string', description: 'extra art direction' } }, required: ['id'] } },
   { name: 'write_story', description: 'Write the story script of the whole series and its arcs, or revise it (revise: true keeps what the instruction does not touch). Saves directly and replaces the current story script, so when there is one, only use it if the user asks.', parameters: { type: 'object', properties: { instruction: { type: 'string' }, revise: { type: 'boolean' } } } },
   { name: 'plan_story_units', description: 'Plan the next chapters or episodes from the story script: title, summary, key moments, ending, cast and arc for each. Fills blank ones first, then adds new ones.', parameters: { type: 'object', properties: { type: { type: 'string', enum: ['chapter', 'episode'] }, count: { type: 'integer' }, arc: { type: 'string', description: 'arc id, to plan inside one arc' }, instruction: { type: 'string' } }, required: ['type', 'count'] } },
@@ -508,6 +509,11 @@ async function exec(sid, name, a, { emit, changes, signal }) {
       Entities.update(e.id, { data: { ...e.data, [key]: key === 'views' ? [...cur.filter((v) => v.slot !== slot), { slot, asset }] : key === 'likeness' ? [{ asset }] : [...cur, { asset }] } }, { source: 'ai' });
       changes.push({ id: e.id, hist: lastHist(e.id) }); emit({ type: 'changed', id: e.id });
       return { ok: true };
+    }
+    case 'draw_cover': {
+      const r = await drawCover(sid, { notes: a.notes, logo: true }, signal);
+      emit({ type: 'changed', series: true });
+      return { ok: true, asset: r.take.asset, idea: r.take.idea };
     }
     case 'draw_title': {
       const r = await drawTitle(sid, { notes: a.notes, words: a.words }, signal);

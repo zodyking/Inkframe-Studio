@@ -5,6 +5,7 @@ import { splitInto } from './sheet.js';
 import { copyPrompt } from './copyprompt.js';
 import { addTake } from '@shared/style.js';
 import { addTitle } from '@shared/title.js';
+import { addCover } from '@shared/cover.js';
 
 // Client side of the background task queue: live list, progress, and promises for callers that want the result.
 const Ctx = createContext(null);
@@ -61,6 +62,7 @@ export function JobsProvider({ children }) {
     // The server saved the sample already; edits still on their way there must carry it too.
     if (j.kind === 'style' && j.state === 'done' && j.sid === sid) ctx.current.saveSeries((s) => ({ data: { styleArt: addTake(s.data.styleArt, j.result.slot, j.result.take) } }));
     if (j.kind === 'title' && j.state === 'done' && j.sid === sid) ctx.current.saveSeries((s) => ({ data: { titleArt: addTitle(s.data.titleArt, j.result.take) } }));
+    if (j.kind === 'cover' && j.state === 'done' && j.sid === sid) ctx.current.saveSeries((s) => ({ data: { coverArt: addCover(s.data.coverArt, j.result.take), ...(j.result.title ? { titleArt: addTitle(s.data.titleArt, j.result.title) } : {}) } }));
     const art = j.state === 'done' && (j.result?.sheets || j.result);
     if (art?.uncut?.length || Object.keys(art?.problems || {}).length) finishSheets(j, art);
     const w = waiters.current[j.id]; delete waiters.current[j.id];
@@ -124,7 +126,7 @@ export function JobsProvider({ children }) {
     else if (j.state === 'done' && j.kind === 'dress') { const r = j.result || {}; if (r.made) toast(r.failed ? `Outfits: ${r.failed} unfinished. ${r.error}` : `Outfit${r.made > 1 ? 's' : ''} ready${r.drawn ? `, ${r.drawn} sheet${r.drawn > 1 ? 's' : ''} drawn` : ''}`, r.failed ? 'warn' : 'ok'); }
     else if (j.state === 'done' && j.kind === 'profile' && j.result?.ask && !j.result.failed) toast(`${j.result.name} needs an outfit`, 'ok', { label: 'Choose', run: () => { location.hash = `/s/${j.sid}/characters/${j.target.id}/outfits`; } });
     else if (j.state === 'done' && j.kind === 'profile') toast(j.result?.failed ? `${j.result?.name || j.label}: ${j.result.failed} part${j.result.failed > 1 ? 's' : ''} failed. ${j.result.error}` : `${j.result?.name || j.label} written`, j.result?.failed ? 'warn' : 'ok');
-    else if (j.state === 'done' && j.kind === 'title') toast('Title art ready', 'ok', j.sid === ctx.current.sid ? { label: 'Open', run: () => { location.hash = `/s/${j.sid}/story/look`; } } : undefined);
+    else if (j.state === 'done' && ['title', 'cover'].includes(j.kind)) toast(j.kind === 'cover' ? 'Cover ready' : 'Title logo ready', 'ok', j.sid === ctx.current.sid ? { label: 'Open', run: () => { location.hash = `/s/${j.sid}/story/look`; } } : undefined);
     else if (j.state === 'done' && j.kind === 'style') toast('Art style sample ready', 'ok', j.sid === ctx.current.sid ? { label: 'Open', run: () => { location.hash = `/s/${j.sid}/story/look`; } } : undefined);
     else if (j.state === 'done' && j.kind === 'episode') { const r = j.result || {}; toast(r.stopped ? `${j.label}: ${r.stopped}` : `${j.label}: ${r.failed ? `${r.failed} left to retry. ${r.error}` : 'ready'}`, r.failed || r.stopped ? 'warn' : 'ok', { label: 'Open', run: () => { location.hash = `/s/${j.sid}/anime/${j.target.id}/production`; } }); }
     else if (j.state === 'done' && j.kind === 'direct') toast(j.result?.stopped ? `${j.label}: ${j.result.stopped}` : `${j.label}: ${j.result?.ok ?? 0} done${j.result?.failed ? `, ${j.result.failed} failed` : ''}`, j.result?.failed ? 'warn' : 'ok');

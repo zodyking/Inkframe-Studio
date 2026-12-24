@@ -8,13 +8,14 @@ import { studio } from './lib/studio.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-title-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
-const { Assets, Secrets, Series, Settings, Wipe } = await import('../server/db.mjs');
-const { drawTitle } = await import('../server/ai/titleart.mjs');
+const { Assets, Entities, Secrets, Series, Settings, Wipe } = await import('../server/db.mjs');
+const { drawCover, drawTitle } = await import('../server/ai/titleart.mjs');
+const C = await import('../shared/cover.js');
 const T = await import('../shared/title.js');
 
-let says = [], full = false, plan = null, raw = null;
+let says = [], full = false, plan = null, raw = null, cover = null, asked = [];
 const flat = PNG.sync.write((() => { const p = new PNG({ width: 60, height: 40 }); for (let i = 0; i < 2400; i++) p.data.set([(i * 37) % 256, (i * 91) % 256, (i * 13) % 256, 255], i * 4); return p; })());
-const ai = await studio({ answer: (sys, usr) => (/logo designer/.test(sys) ? plan : /^Read the lettering/.test(usr) && says.length ? { text: says.shift() } : null), picture: () => (raw ? { b64_json: raw.toString('base64') } : full ? { b64_json: flat.toString('base64') } : null) });
+const ai = await studio({ answer: (sys, usr) => (/logo designer/.test(sys) ? (asked.push([sys, usr]), plan) : /art director of a manga publisher/.test(sys) ? (asked.push([sys, usr]), cover) : /^Read the lettering/.test(usr) && says.length ? { text: says.shift() } : null), picture: () => (raw ? { b64_json: raw.toString('base64') } : full ? { b64_json: flat.toString('base64') } : null) });
 test.after(() => ai.close());
 Settings.set('providers', { openrouter: { base: ai.base } }); Secrets.set('key:openrouter', 'test');
 const sid = Series.create('Salt Memory', { genre: ['Mystery'], logline: 'A girl finds a memory.' }).id, now = () => Series.get(sid);
@@ -84,4 +85,34 @@ test('flat lettering becomes vector shapes, shaded lettering stays a picture', (
 
 test('a picture nobody can cut is never used as a logo', async () => {
   const was = T.titleOf(now()); raw = Buffer.from('RIFF0000WEBPVP8 '); await assert.rejects(drawTitle(sid), /can't be cut out/); raw = null; assert.equal(T.titleOf(now()), was);
+});
+
+test('designers get the whole story, and nothing already on the shelf', async () => {
+  const id = Series.create('Low Bell', { genre: ['Romance'], logline: 'Two bell ringers never meet.', story: '<p>She rings at dawn, he rings at dusk.</p>' }).id;
+  Entities.create(id, 'item', 'The Cracked Bell', { summary: 'It only rings for the living.' }); Entities.create(id, 'location', 'Tower Isle', { summary: 'A tower with one stair.' });
+  asked = []; plan = { title: 'Low Bell', design: 'Thin pen strokes hang like ropes.', idea: 'thin rope letters, one line, rose and plum' }; says = ['Low Bell', 'Low Bell', 'Salt Memory']; await drawTitle(id);
+  assert.match(asked[0][1], /rings at dawn/); assert.match(asked[0][1], /only rings for the living/); assert.match(asked[0][1], /Tower Isle/); assert.match(ai.images.at(-1), /hang like ropes/); assert.doesNotMatch(ai.images.at(-1), /nicks|hooks/, 'no fixed look is added to the design');
+  assert.equal(T.titleTakes(Series.get(id).data)[0].idea, plan.idea);
+  await drawTitle(id); assert.match(asked[1][0], /Already used[^]*thin rope letters/, 'a redraw is a new idea');
+  plan = null; await drawTitle(sid); assert.match(asked[2][0], /Already used[^]*thin rope letters/, 'so is the logo of another series');
+});
+
+test('the cover is drawn from its own idea, with the people who are in it', async () => {
+  const id = Series.create('Harbor of Glass', { logline: 'A diver sells memories.' }).id, pic = Assets.add(id, { kind: 'image', mime: 'image/png', buf: flat, name: 'front' }).id;
+  const add = (name, role) => Entities.create(id, 'character', name, { role, hair: `${name} hair`, views: [{ slot: 'Front', asset: pic }] }).id, lune = add('Mother Lune', 'Antagonist'); add('Iri', 'Protagonist');
+  asked = []; cover = { picture: 'Lune seen from straight above, asleep in a drawer of beads.', logo: 'bottom', cast: ['Mother Lune'], idea: 'top view, a drawer of beads, ochre and ink' };
+  says = ['Harbor of Glass'];
+  const r = await drawCover(id, { logo: true, notes: 'rain' }), p = ai.images.at(-1);
+  assert.ok(T.titleOf(Series.get(id)), 'the logo comes along'); assert.ok(r.title.asset); assert.match(asked.at(-1)[1], /title logo that will be on it/);
+  assert.match(p, /drawer of beads/); assert.match(p, /bottom third of the page stays calm/); assert.match(p, /Reference image 1: Mother Lune/); assert.doesNotMatch(p, /Iri/); assert.match(p, /rain/i); assert.match(p, /No text of any kind/);
+  assert.deepEqual([C.coverOf(Series.get(id)).asset, C.coverOf(Series.get(id)).logo], [r.take.asset, 'bottom']);
+  asked = []; const again = await drawCover(id); assert.equal(asked.length, 1, 'the logo is kept'); assert.match(asked[0][0], /Already used[^]*drawer of beads/); assert.equal(C.coverTakes(Series.get(id).data).length, 2);
+  Wipe.everywhere(id, [again.take.asset]); assert.equal(C.coverOf(Series.get(id)).asset, r.take.asset); cover = null; assert.ok(lune);
+});
+
+test('without a text model the prompt still carries the story, and a cover can be picked and dropped', () => {
+  const list = [{ id: 'a', type: 'character', name: 'Iri', data: { role: 'Protagonist', hair: 'Red' } }], s = { name: 'Low Bell', data: { logline: 'Two ringers never meet.' } };
+  assert.match(C.coverJob(s, list).prompt, /never meet/); assert.match(C.coverJob(s, list).prompt, /Iri/); assert.match(T.titleJob(s, { list }).prompt, /never meet/);
+  const two = C.addCover(C.addCover({ notes: 'fog' }, { asset: 'x', logo: 'top' }), { asset: 'y', logo: 'bottom' }); assert.equal(two.notes, 'fog'); assert.equal(C.coverOf({ data: { coverArt: C.pickCover(two, 'x') } }).asset, 'x');
+  const none = C.dropCover(C.dropCover(two, 'x'), 'y'); assert.equal(C.coverOf({ data: { coverArt: none } }), undefined); assert.equal(none.notes, 'fog');
 });

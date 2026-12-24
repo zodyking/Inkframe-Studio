@@ -200,6 +200,6 @@ export async function quote(sid) {
   const places = p.nations.reduce((a, n) => a + 1 + n.places.length, 0), size = lengthOf(s.picks.medium, s.size);
   // Drawings in the first story: about 4.5 panels a page, or a new drawing every 4.5 seconds, four to a sheet where the model can.
   const frames = Math.round(s.picks.medium === 'chapter' ? size * 4.5 : (size * 60) / 4.5), one = page && (s.picks.medium === 'chapter' || page.four == null || page.each == null ? page.each : Math.min(page.each, page.four / 4 + page.each / 12));
-  const parts = [[p.cast.length, who.each], [p.items.length + p.groups.length + 1, thing?.each], [places + 1 + p.powers.length + p.creatures.length, place?.each], [frames, one]];
+  const parts = [[p.cast.length + 1, who.each], [p.items.length + p.groups.length + 1, thing?.each], [places + 1 + p.powers.length + p.creatures.length, place?.each], [frames, one]];
   return { pictures: true, count: parts.reduce((a, [n]) => a + n, 0), cost: parts.some(([n, x]) => n && x == null) ? null : parts.reduce((a, [n, x]) => a + n * (x || 0), 0) };
 }
