@@ -58,7 +58,7 @@ export function Tags({ value, onChange, placeholder = 'Add…' }) {
   );
 }
 
-export function RefField({ type, value, onChange, multi, exclude }) {
+export function RefField({ type, value, onChange, multi, exclude, add }) {
   const { byType, ents, create, nav } = useStudio();
   const m = useMenu();
   const items = (byType[type] || []).filter((e) => e.id !== exclude).map((e) => ({ id: e.id, label: e.name, hint: [e.data.kind || e.data.role, type === 'location' && ents[e.data.parent]?.name].filter(Boolean).join(' · '),
@@ -76,7 +76,7 @@ export function RefField({ type, value, onChange, multi, exclude }) {
         <span key={id} className="chip click pend" title={`Create ${TYPES[type].label.toLowerCase()}`} onClick={async () => swap(id, await make(id))}><Plus size={12} />{id}
           <button onClick={(e) => { e.stopPropagation(); onChange(multi ? value.filter((x) => x !== id) : ''); }}><X size={12} /></button></span>
       ))}
-      {(multi || !ids.length) && <button className="btn ghost sm" onClick={m.open}><Plus size={14} />{ids.length ? '' : `Add ${TYPES[type].label.toLowerCase()}`}</button>}
+      {(multi || !ids.length) && <button className="btn ghost sm" onClick={m.open}><Plus size={14} />{ids.length ? '' : add ?? `Add ${TYPES[type].label.toLowerCase()}`}</button>}
       {m.anchor && <Picker anchor={m.anchor} onClose={m.close} items={items} selected={ids} multi={multi}
         onPick={(i) => onChange(multi ? (ids.includes(i.id) ? value.filter((x) => x !== i.id) : [...value, i.id]) : i.id)}
         onCreate={async (name) => { const id = await make(name); onChange(multi ? [...value, id] : id); }} />}
@@ -162,12 +162,11 @@ function PartColor({ c, set, drop, free }) {
   );
 }
 
-// found: what the story itself already says, shown until a number is typed.
-export function Unlock({ value, onChange, found = {} }) {
+function Unlock({ value, onChange }) {
   return (
     <div className="row">
-      <input className="inp" type="number" min="0" placeholder={found.manga ? `Manga ch. ${found.manga}` : 'Manga ch.'} aria-label="Manga chapter" value={value.manga ?? ''} onChange={(e) => onChange({ ...value, manga: e.target.value ? +e.target.value : undefined })} />
-      <input className="inp" type="number" min="0" placeholder={found.anime ? `Anime ep. ${found.anime}` : 'Anime ep.'} aria-label="Anime episode" value={value.anime ?? ''} onChange={(e) => onChange({ ...value, anime: e.target.value ? +e.target.value : undefined })} />
+      <input className="inp" type="number" min="0" placeholder="Manga ch." aria-label="Manga chapter" value={value.manga ?? ''} onChange={(e) => onChange({ ...value, manga: e.target.value ? +e.target.value : undefined })} />
+      <input className="inp" type="number" min="0" placeholder="Anime ep." aria-label="Anime episode" value={value.anime ?? ''} onChange={(e) => onChange({ ...value, anime: e.target.value ? +e.target.value : undefined })} />
     </div>
   );
 }
