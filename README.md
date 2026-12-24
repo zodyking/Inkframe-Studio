@@ -2,126 +2,108 @@
 
 <a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/hero.webp" alt="Inkframe Studio: Create Anime & Manga Series With AI" width="100%"></a>
 
-<br>
-
-### You have the story. Now you have the studio.
+### You bring the idea. Walk out with a series.
 
 Write it, cast it, draw it, animate it and cut it, all in one free Windows app.
 
-<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/download.webp" width="420" alt="Download for Windows"></a>
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
 
-<sub><b>Free</b> · Windows 10 and 11 · One file, nothing to install · <a href="https://github.com/zodyking/Inkframe-Studio/releases/latest">Latest release</a></sub>
-
-<br><br>
-
-<img src="docs/promo/flow.webp" alt="One story runs through everything: story, characters, Codex, manga, anime." width="100%">
+<sub>Windows 10 and 11 · Nothing to install · <a href="https://github.com/zodyking/Inkframe-Studio/releases/latest">Latest release</a></sub>
 
 </div>
 
-## You know this feeling
+<br>
 
-The fight in chapter 12 has been in your head for years. Then you open six different tools, your hero comes back with a new face in every picture, and the idea goes back in the drawer.
+## This is what's inside when you open it
 
-Inkframe Studio keeps the whole series in one place. Your characters, your world and your story so far go into every page and every shot, so you spend your time on the scene and not on explaining it again.
+<img src="docs/promo/episode.webp" alt="Clips from episode 1 of Thirteenth Bell: a rooftop run at sunset, a duel inside a giant clock, and the moment the clock strikes thirteen." width="100%">
+
+**Thirteenth Bell** is the example series that comes with the app: six characters, a world, a 20-page chapter and a two-minute episode with voices and music. Its pictures and clips were made with AI. Take it apart, see how every page and shot was put together, then start your own.
 
 <br>
 
-## From one idea to episode one
+## Start with one sentence
 
-<img src="docs/promo/tour.webp" alt="A slideshow of the app: start with one idea, watch your series come to life, open episode one, follow every life, know who wins the fight, see the whole episode at a glance, direct every shot by eye, change the light in one click, make a voice from scratch, and catch plot holes before readers do." width="100%">
+<img src="docs/promo/setup.webp" alt="A slideshow of the setup: type one sentence, tap answers instead of menus, pick a look, watch the series build itself, and open it when it is ready." width="100%">
 
-<div align="center">
-
-<a href="docs/promo/tour/idea.webp"><img src="docs/promo/tour/idea-small.webp" width="18%" alt="Start with one idea"></a>
-<a href="docs/promo/tour/build.webp"><img src="docs/promo/tour/build-small.webp" width="18%" alt="Watch your series come to life"></a>
-<a href="docs/promo/tour/ready.webp"><img src="docs/promo/tour/ready-small.webp" width="18%" alt="Open episode one"></a>
-<a href="docs/promo/tour/life.webp"><img src="docs/promo/tour/life-small.webp" width="18%" alt="Follow every life"></a>
-<a href="docs/promo/tour/stats.webp"><img src="docs/promo/tour/stats-small.webp" width="18%" alt="Know who wins the fight"></a>
-
-<a href="docs/promo/tour/boards.webp"><img src="docs/promo/tour/boards-small.webp" width="18%" alt="See the whole episode at a glance"></a>
-<a href="docs/promo/tour/direct.webp"><img src="docs/promo/tour/direct-small.webp" width="18%" alt="Direct every shot by eye"></a>
-<a href="docs/promo/tour/light.webp"><img src="docs/promo/tour/light-small.webp" width="18%" alt="Change the light in one click"></a>
-<a href="docs/promo/tour/voice.webp"><img src="docs/promo/tour/voice-small.webp" width="18%" alt="Make a voice from scratch"></a>
-<a href="docs/promo/tour/checks.webp"><img src="docs/promo/tour/checks-small.webp" width="18%" alt="Catch plot holes before readers do"></a>
-
-<sub>Pick a slide to see it full size.</sub>
-
-</div>
-
-- **Start with a chat.** Say your idea in one line. The AI asks what the story still needs, then shows you the plan and the estimated price before it draws anything.
-- **Get a full start.** World, cast, script, storyboard and pictures for your first chapter or episode, ready to change.
-- **Keep the story straight.** Timelines and stats follow every character, and Checks points out plot holes while you work.
+**No blank page, ever.** Say your idea and the app asks what the story still needs, one question at a time. Tap an answer, write your own, or press **You decide**. You see the plan and the estimated price first. Then it builds your world, cast, script, storyboard and pictures while you watch the page fill in.
 
 <br>
 
-<img src="docs/promo/story.webp" alt="Your whole story in one place. Every arc, chapter, episode and script. Type / to add anything." width="100%">
+## Characters who stay themselves
 
-- **File it like a writer.** Arcs, chapters, episodes, summaries, scripts and notes sit in one tree of folders.
-- **Write scripts that look like scripts.** Scenes, dialogue, captions and sound each get their own style.
-- **Type / to add** a scene, a line, a character or a weapon without leaving the page.
-- **Start drawing from the same file.** The script you write here is the one your manga and anime use.
+<img src="docs/promo/cast.webp" alt="A slideshow of the characters: the whole cast to scale, a wiki for everyone, fighters compared, and a whole life on a timeline." width="100%">
 
-<br>
+**Made to keep the same face from panel 1 to panel 400.** Hair, eye and skin colors are locked and go into every art prompt.
 
-<img src="docs/promo/wiki.webp" alt="Every hero gets a wiki. Looks, outfits, powers, bonds and history, built as you write." width="100%">
-
-- **Start from anything.** A name, a sentence, or a photo.
-- **Read it like a fan wiki.** Every character gets a finished page you can export as a PDF.
-- **Tie them together.** Over 300 kinds of relationship, from twin sister to sworn enemy.
+- **Start from anything:** a name, a sentence or a photo.
+- **One drawing becomes a model sheet** with every angle and expression.
+- **Over 300 kinds of relationship,** from twin sister to sworn enemy.
+- **Every character gets a wiki page** you can export as a PDF.
 
 <br>
 
-<img src="docs/promo/cast.webp" alt="Draw them once. Cast them forever. One model sheet becomes every angle." width="100%">
+## A story that remembers everything
 
-- **Keep their look.** Hair, eye and skin colors are locked and written into every art prompt.
-- **Fill the cast.** Create several characters at once, then see them side by side at their real heights.
+<img src="docs/promo/story.webp" alt="A slideshow of the Story pages: every arc in one place, names that light up as you write, and loose ends that get caught." width="100%">
 
-<br>
-
-<img src="docs/promo/codex.webp" alt="Never lose a detail again. Clans, ranks, uniforms, weapons and lore live in the Codex." width="100%">
-
-- **Give clans their own** ranks, uniforms and family traits.
-- **Give every weapon and relic a page** with its owner, history and look.
-- **Rename anyone, anytime.** The new name shows up everywhere it was used.
+**Arcs, chapters, episodes and scripts live in one tree.** Type `/` to drop in a character, a place or a weapon. Rename someone and the new name appears everywhere. Checks looks for loose ends and plot holes, and Read aloud lets you hear any page.
 
 <br>
 
-<img src="docs/promo/world.webp" alt="Build the world they fight over. Maps, nations, cities and borders, all linked to your cast." width="100%">
+## A world worth fighting over
 
-- **Generate a map**, then draw borders and drop in cities.
-- **Set scenes in real places.** Every location can be the setting for a page or a shot.
+<img src="docs/promo/world.webp" alt="A slideshow of the world and Codex: a map, places ready to film, clans with banners, powers with rules, and creatures and relics." width="100%">
 
-<br>
-
-<img src="docs/promo/manga.webp" alt="Your manga, page after page. Script, storyboard, art and lettering in one flow." width="100%">
-
-- **Go from summary to script to storyboard to art**, with one clear next step on every screen.
-- **Direct each panel:** shot, angle, cast, outfit, dialogue and sound effects.
-- **Work in black and white manga, still-image manga or color webtoon.** Print it or save it as a PDF.
+**Generate a map or bring your own,** then draw the borders and drop in cities. The Codex holds the rest: clans with ranks, uniforms and special abilities, powers with real costs, weapons, creatures and lore. All of it can go into the pictures you make.
 
 <br>
 
-<img src="docs/promo/anime.webp" alt="Now press play. An episode playing in the Inkframe Studio video editor." width="100%">
+## Tell it twice
 
-- **A real storyboard.** Every shot is a numbered panel with its picture or clip, camera move, action, dialogue and time. Rearrange them, approve them, print the cut sheet or play the whole board.
-- **Direct by eye.** Move the cast, camera and light on a set, and pick lenses, angles and moves from live previews.
-- **Make a whole episode from its script** in the background: shots, key frames, clips and voices, with the savings TV studios use.
-- **Craft voices by eye** in the Voice Studio: drag pitch and age, pull the tone wheel, pick an accent, add effects, and hear it at once. Or start from 63 ready-made voices or a recording of your own.
-- **Edit on a real timeline** with clips, dialogue, music, ambience and sound effects.
-- **Tell the director what to change** and it recuts the scene for you.
-- **See the estimated price first,** and set a spending limit for the episode.
-- **Export for** YouTube, Shorts, TikTok, Reels, X or widescreen cinema, up to 4K.
+<img src="docs/promo/both.webp" alt="The same moments from Thirteenth Bell side by side, as black and white manga and as moving anime." width="100%">
+
+**One story, one cast, two ways to tell it.** Make the manga, the anime, or both.
 
 <br>
 
-<img src="docs/promo/ai.webp" alt="Bring the AI you already use. Sign in with ChatGPT, or paste one OpenRouter key." width="100%">
+## Make the manga
+
+<img src="docs/promo/manga.webp" alt="A slideshow of the manga pages: drawing panel by panel, then turning the pages in the reader." width="100%">
+
+- **Direct every panel:** shot, angle, cast, outfit, dialogue and sound effects.
+- **Pick a page layout** and move from script to storyboard to art, one clear step at a time.
+- **Read it like a real book,** right to left, with pages that turn.
+- **Black and white, still-image or color webtoon.** Print it or save a PDF.
+
+<br>
+
+## Make the anime
+
+<img src="docs/promo/anime.webp" alt="A slideshow of the anime pages: board every shot, pick the camera move, change the light, and cut the episode in the video editor." width="100%">
+
+- **Direct by eye.** Move the cast, the camera and the light on a set, and pick from live previews.
+- **Stage it in 3D** when a scene needs exact blocking.
+- **Make a whole episode from its script** while you do something else.
+- **Cut it on a real timeline** with dialogue, music, ambience and sound effects, or tell the director what to change.
+- **Export up to 4K** for YouTube, Shorts, TikTok, Reels, X or widescreen cinema.
+
+<br>
+
+## Never wonder what to do next
+
+<img src="docs/promo/easy.webp" alt="A slideshow of the easy parts: a guide who talks to you, always one next step, and a voice designer." width="100%">
+
+- **A spoken welcome** shows you around and helps you connect your AI.
+- **Home always shows the next step.**
+- **Design a voice** by dragging age and pitch, or start from 63 ready-made ones.
+- **See the estimated price first,** and set a spending limit.
+
+<br>
+
+## Bring the AI you already use
 
 The app is free. You pay only for the AI you use, through your ChatGPT plan or your OpenRouter account.
-
-<details>
-<summary><b>What each service can do</b></summary>
-
-<br>
 
 | | Writing | Images | Video | Narrator | Music and sound |
 |---|:---:|:---:|:---:|:---:|:---:|
@@ -129,7 +111,6 @@ The app is free. You pay only for the AI you use, through your ChatGPT plan or y
 | OpenRouter (one key for everything) | ✓ | ✓ | ✓ | | ✓ |
 | [Voicebox](https://github.com/jamiepine/voicebox) (free, runs on your PC) | | | | ✓ | |
 
-</details>
 
 ## Your series stays yours
 
@@ -149,7 +130,7 @@ No. Describe what you want and direct the result. If you do draw, upload your ow
 <details>
 <summary><b>Can I try it without paying for AI?</b></summary>
 <br>
-Yes. Open the built-in sample series and look around. You can write, plan and edit without any AI connected.
+Yes. The app comes with Thirteenth Bell, a finished example series. Read its chapter, play its episode and open every page. You can write, plan and edit without any AI connected.
 </details>
 
 <details>
@@ -168,11 +149,11 @@ The download is for Windows. On other systems you can run it from source, below.
 
 <div align="center">
 
-<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/start.webp" alt="Episode one is waiting." width="100%"></a>
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/waiting.webp" alt="Your episode one is waiting." width="100%"></a>
 
 <br><br>
 
-<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/download.webp" width="420" alt="Download for Windows"></a>
+<a href="https://github.com/zodyking/Inkframe-Studio/releases/latest/download/InkframeStudio.exe"><img src="docs/promo/download.webp" width="445" alt="Download for Windows"></a>
 
 </div>
 
