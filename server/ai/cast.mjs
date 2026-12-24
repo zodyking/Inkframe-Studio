@@ -1,6 +1,7 @@
 // Bulk character creator: one prompt ("six weak clan guards, nothing special") becomes several records.
 // A roster is planned first so everyone differs, the records are created, then filled in: a few people
 // per request for simple characters, or the whole profile writer for each full one.
+import { rateCast } from './stats.mjs';
 import { Entities, Series, tx, materializeRefs } from '../db.mjs';
 import { fieldOf, isEmpty, lenOf, normalizeData } from '../../shared/schema.js';
 import { entityBlock, sceneContext } from '../../shared/compile.js';
@@ -137,7 +138,7 @@ export async function writeCast(sid, { prompt = '', count, full, sheets, outfits
     try {
       if (full) {
         const e = Entities.get(part[0]);
-        const r = e && await writeProfile(sid, { id: e.id, concept: `${e.data.concept || e.name}. Group brief: ${prompt}. ${PLAIN}`, batch: ids[0] }, { signal, step() {} });
+        const r = e && await writeProfile(sid, { id: e.id, concept: `${e.data.concept || e.name}. Group brief: ${prompt}. ${PLAIN}`, batch: ids[0], stats: false }, { signal, step() {} });
         if (r && !r.failed) ok = 1; else if (r?.error) last = new Error(r.error);
       } else {
         ok = await fillSimple(sid, part, { prompt, group }, signal);
@@ -149,6 +150,8 @@ export async function writeCast(sid, { prompt = '', count, full, sheets, outfits
     done += part.length; failed += Math.max(0, part.length - ok);
     step({ done: 1 + done, failed, note: `${done} of ${ids.length} written` });
   });
+  // Rated together, so they come out right against each other.
+  if (!signal?.aborted) await rateCast(sid, { ids }, { signal }).catch((err) => { if (!signal?.aborted) last ||= err; });
   // One question for the whole group, asked on the Characters page; nobody is drawn before it is answered.
   const waiting = signal?.aborted ? [] : tx(() => { const g = graphOf(sid); return ids.filter((id) => g[id] && undecided(g[id], g)).map((id) => { Entities.update(id, { data: { ...g[id].data, outfitAsk: { batch: ids[0], sheet: !!sheets } } }, { source: 'ai' }); return id; }); });
   const ready = ids.filter((id) => !waiting.includes(id));

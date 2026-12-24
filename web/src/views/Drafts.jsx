@@ -1,5 +1,6 @@
 // Everything AI writing shows on top of the page, wherever the user is by then: the direction box that
 // starts a draft, and the review that applies it. Between the two the page is free.
+import { scaleOf, shown, statsFor } from '@shared/stats.js';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Wand2, Sparkles, Check, X, AlertTriangle, RefreshCw } from 'lucide-react';
 import { TYPES, isEmpty, normalizeData, formatOf } from '@shared/schema.js';
@@ -234,12 +235,12 @@ function PlanList({ units, pick, flip, arcs }) {
 const Compare = ({ label, before, after }) => <div className="diff"><div className="k">{label}</div><div>{before && <div className="v was"><Rich text={before} /></div>}<div className="v"><Rich text={after} /></div></div></div>;
 
 function SectionDiff({ e, patch, keys, mine, pick, flip }) {
-  const { ents } = useStudio();
+  const { ents, series } = useStudio();
   const fields = TYPES[e.type].sections.flatMap((s) => s.fields);
   const name = (x) => ents[x]?.name || x;
   const item = (it, i, k) => (k === 'life' ? <div key={i}><b>{[unlockText(it.unlock), it.event].filter(Boolean).join(' ')}</b>{it.detail ? `: ${it.detail}` : ''}</div> : k === 'relations' ? <div key={i}>{relationText(it, e.name, name(it.target))}</div>
     : <div key={i}><b>{it.name || it.rule || it.fact || name(it.target)}</b>{(it.description || it.detail || it.appearance) ? `: ${it.description || it.detail || it.appearance}` : ''}</div>);
-  const show = (f, v) => (f.t === 'list' ? (v || []).map((it, i) => item(it, i, f.k)) : f.ranks ? v.map((r) => rankName(r, ents)).join(' · ') : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? (f.parts ? [x.part, x.name || x.hex].filter(Boolean).join(': ') : x.name || x.hex) : name(x))).join(' · ') : String(name(v) ?? ''));
+  const show = (f, v) => (f.t === 'stats' ? statsFor(e, ents).filter((p) => v[p.id] != null).map((p) => `${p.name} ${shown(v[p.id], scaleOf(series))}`).join(' · ') : f.t === 'list' ? (v || []).map((it, i) => item(it, i, f.k)) : f.ranks ? v.map((r) => rankName(r, ents)).join(' · ') : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? (f.parts ? [x.part, x.name || x.hex].filter(Boolean).join(': ') : x.name || x.hex) : name(x))).join(' · ') : String(name(v) ?? ''));
   if (!keys.length) return <p className="dim">No changes suggested.</p>;
   return <div className="diff">{keys.map((k) => { const f = fields.find((x) => x.k === k); return [
     <label key={k + 'k'} className="k row"><input type="checkbox" checked={pick.has(k)} onChange={() => flip(k)} />{f.label}</label>,
