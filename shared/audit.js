@@ -6,7 +6,8 @@
 // sig: what the flag was raised about. An ignored flag comes back only when that changes.
 import { TYPES, CODEX, fieldsOf, isEmpty, isId } from './schema.js';
 import { ESSENTIALS, placeholder } from './profile.js';
-import { entrance, isFiller, peopleOf, trackOf, trails } from './casting.js';
+import { isGone, lifeOf, statusAt } from './life.js';
+import { appearances, entrance, isFiller, peopleOf, trackOf, trails } from './casting.js';
 import { dutyUniform, undecided } from './uniforms.js';
 import { traitState, traitsFor } from './kin.js';
 import { hasArt, unitSteps, unitWord } from './workflow.js';
@@ -132,6 +133,11 @@ export function audit(series, ents) {
     if (e.type === 'character') {
       for (const a of arr(d.abilities)) if (isChore(a.name)) add(abilityFlag(e, a));
       for (const t of traitsFor(e, g)) if (traitState(d, t) === 'differs') add({ id: `trait:${e.id}:${t.id || t.part}`, group: 'wrong', about: e.id, text: `${e.name}'s ${low(t.part)} ${/s$/i.test(t.part) ? "don't" : "doesn't"} match ${t.from.name}`, detail: `Everyone there has ${listed(t.colors.map((c) => c.name).filter(Boolean)) || 'other colors'}`, sig: sig([t.colors, d.palette, d.hair, d.eyes, d.skin]), go: goTo(e, 'hair') });
+      // Dead, but nothing says when, though the story shows them.
+      const dated = arr(d.life).some((x) => x.event) || ['manga', 'anime'].some((t) => lifeOf(e, all, t).some((x) => x.status));
+      if (isGone(d.status) && !dated && (seen.manga[e.id] || seen.anime[e.id])) add({ id: `when:${e.id}`, group: 'plot', about: e.id, text: `${e.name} is ${low(d.status)}, but nothing says when`, detail: 'The story shows them', sig: sig(d.status), go: goTo(e, 'life') });
+      const loose = arr(d.life).filter((x) => x.event && !+x.unlock?.manga && !+x.unlock?.anime);
+      if (loose.length) add({ id: `undated:${e.id}`, group: 'missing', weight: 1, about: e.id, text: `${e.name}'s timeline has an event with no chapter`, detail: listed(loose.map((x) => x.event)), sig: sig(loose.map((x) => x.id)), go: goTo(e, 'life') });
       const mine = years(e);
       for (const r of arr(d.relations)) {
         const o = g[r.target], theirs = o && years(o), role = roleOf(r.is); if (!(mine >= 0) || !(theirs >= 0)) continue;
@@ -142,10 +148,18 @@ export function audit(series, ents) {
       }
       for (const track of ['manga', 'anime']) {
         const from = entrance(e, track), first = seen[track][e.id]?.first, w = track === 'manga' ? 'chapter' : 'episode';
+        // Drawn or written where they were meant to come in, and they aren't there.
+        const there = of(track === 'manga' ? 'chapter' : 'episode').find((x) => +x.data.number === from);
+        if (from && first > from && there && peopleOf(there).size) add({ id: `late:${e.id}:${track}`, group: 'plot', about: e.id, text: `${e.name} isn't there yet`, detail: `Set to enter in ${w} ${from}, but first seen in ${w} ${first}`, sig: sig([from, first]), go: goTo(e, 'entrance'), fix: { label: `Enter in ${w} ${first}`, ops: [{ op: 'merge', id: e.id, k: 'entrance', v: { [track]: first } }] } });
+        // Shown after they died or were sealed, with nothing to bring them back.
+        const life = lifeOf(e, all, track), ends = life.some((x) => isGone(x.status)), after = ends ? appearances(e.id, all, track).map((x) => +x.data.number || 0).filter((n) => n && isGone(statusAt(e, all, { track, at: n }, { before: true })) && !life.some((x) => x.at === n && x.status && !isGone(x.status))) : [];
+        if (after.length) { const end = life.findLast((x) => isGone(x.status) && x.at < after[0]) || life.find((x) => isGone(x.status)); add({ id: `after:${e.id}:${track}`, group: 'plot', weight: 3, about: e.id, text: `${e.name} appears after ${end.event === 'Sealed' ? 'being sealed' : 'dying'}`, detail: `${end.event} in ${w} ${end.at}, back in ${w}${after.length > 1 ? 's' : ''} ${listed(after.map(String))}. Ignore it if that is a flashback`, sig: sig([end.at, after]), go: goTo(e, 'life') }); }
         if (from && first && first < from) add({ id: `early:${e.id}:${track}`, group: 'plot', weight: 3, about: e.id, text: `${e.name} appears too early`, detail: `In ${w} ${first}, but set to enter in ${w} ${from}`, sig: sig([from, first]), go: goTo(e, 'entrance'), fix: { label: `Enter in ${w} ${first}`, ops: [{ op: 'merge', id: e.id, k: 'entrance', v: { [track]: first } }] } });
       }
     }
     if (e.type === 'item' && isGear(e) && d.kind) add(plainKind(e.name) && kindFlag(e, plainKind(e.name)));
+    const head = e.type === 'faction' && d.status === 'Active' && g[d.leader];
+    if (head && isGone(statusAt(head, all))) add({ id: `head:${e.id}`, group: 'plot', about: e.id, text: `${e.name} is left without a leader`, detail: `${head.name} is ${low(statusAt(head, all))} by the end`, sig: sig(head.id), go: goTo(e, 'leader') });
     if (e.type === 'faction') { const both = arr(d.allies).filter((x) => arr(d.rivals).includes(x) && g[x]); if (both.length) add({ id: `sides:${e.id}`, group: 'wrong', about: e.id, text: `${e.name} is both ally and rival`, detail: `Of ${listed(both.map((x) => g[x].name))}`, sig: sig(both), go: goTo(e, 'allies') }); }
   }
 

@@ -6,6 +6,7 @@ import { Audits, Entities, Series, uid } from '../db.mjs';
 import { TYPES, fieldOf, fieldsOf, isEmpty, isId } from '../../shared/schema.js';
 import { abilityFlag, goTo, kindFlag, watched } from '../../shared/audit.js';
 import { castOrder, peopleOf } from '../../shared/casting.js';
+import { lifeOf, lifeText } from '../../shared/life.js';
 import { relationText } from '../../shared/relations.js';
 import { arcText, bible, gist, hasStory, inOrder, titled } from '../../shared/story.js';
 import { plain } from '../../shared/rich.js';
@@ -33,6 +34,7 @@ function line(e, n, g) {
     if (f.t !== 'list') return clip(v, f.t === 'long' ? 180 : 60);
     if (f.k === 'relations') return arr(v).filter((r) => g[r.target]).slice(0, 8).map((r) => relationText(r, e.name, g[r.target].name)).join('; ');
     if (f.k === 'abilities') return arr(v).slice(0, 12).map((a, i) => `a${i + 1} ${a.name || '?'}: ${clip(a.description, 70)}`).join('; ');
+    if (f.k === 'life') return arr(v).filter((x) => x.event).slice(0, 8).map((x) => `${x.event}${+x.unlock?.manga ? ` in chapter ${x.unlock.manga}` : ''}${+x.unlock?.anime ? ` in episode ${x.unlock.anime}` : ''}${x.detail ? `: ${clip(x.detail, 50)}` : ''}`).join('; ');
     const key = f.of.find((s) => ['text', 'long'].includes(s.t))?.k;
     return arr(v).slice(0, 6).map((x) => clip(x[key], 50)).filter(Boolean).join('; ');
   };
@@ -40,7 +42,7 @@ function line(e, n, g) {
 }
 const brief = (e) => [`${e.name} (${e.type})`, ...['kind', 'role', 'status', 'age'].map((k) => e.data[k] && `${k}=${e.data[k]}`), e.data.summary && clip(e.data.summary, 80)].filter(Boolean).join(' | ');
 
-const RECORD_RULES = `You check the database of an anime and manga series for mistakes. Each line is one record: #number, name, type, then field=value. Report only clear mistakes a careful editor would fix. Fantasy, exaggeration, mystery and unusual choices are not mistakes. Blank fields, wording, spelling and quality are not your concern. When unsure, leave it out. Most records are fine.
+const RECORD_RULES = `You check the database of an anime and manga series for mistakes. Each line is one record: #number, name, type, then field=value. Report only clear mistakes a careful editor would fix. Fantasy, exaggeration, mystery and unusual choices are not mistakes. Blank fields, wording, spelling and quality are not your concern. A character's status is how they start the story; life holds what happens later, so those two may differ. When unsure, leave it out. Most records are fine.
 "k" is one of:
 - "chore": an entry in abilities (a1, a2...) that is an ordinary everyday task, hobby or job duty anyone could do, not a power, technique or trained combat skill. Give "a".
 - "kind": the record's kind is wrong for what it is. Give "to", one of the kinds listed for its type. An item is a Weapon only if it is meant for fighting, and a Tool only if work or a mission is done with it. Food is Consumable, letters, books and photos are Document, clothes and keepsakes are Other.
@@ -89,7 +91,7 @@ async function readRecords(batch, g, signal) {
 
 // ---------- The plot ----------
 const told = (all) => ['chapter', 'episode'].flatMap((t) => inOrder(all.filter((e) => e.type === t && gist(e))));
-const unitSig = (e) => sig([e.data.number, gist(e, 1e5), e.data.hook, arr(e.data.changes).map((c) => [c.who, c.text]), [...peopleOf(e)].sort()]);
+const unitSig = (e) => sig([e.data.number, gist(e, 1e5), e.data.hook, arr(e.data.changes).map((c) => [c.who, c.text, c.event]), [...peopleOf(e)].sort()]);
 const code = (e) => `${e.type === 'chapter' ? 'M' : 'A'}${e.data.number || 0}`;
 
 const PLOT_RULES = `You are the continuity editor of an anime and manga series. Find holes in the plot: something that contradicts an earlier chapter, somebody who knows, has or does what they can't by then, somebody dead, absent or not yet introduced who acts, a setup or question the story drops although later parts should have dealt with it, a broken rule of the world, a jump nothing explains. Report only real problems a reader would notice. A question the story is still leaving open, and anything later parts can still answer, is not a hole. Manga (M) and anime (A) are separate tellings: never compare one with the other. At most 8, the worst first.
@@ -104,7 +106,7 @@ async function readPlot(series, all, g, changed, state, signal) {
   const laws = all.filter((e) => e.type === 'world').flatMap((w) => arr(w.data.laws).map((l) => clip([l.rule, l.detail].filter(Boolean).join(': '), 120))).slice(0, 10);
   const { out, cost } = await ask('auditPlot', PLOT_RULES, [
     bible(series), hasStory(series) && `STORY PLAN\n${clip(series.data.story, 2500)}`, arr(series.data.arcs).length && `ARCS\n${clip(arcText(series), 1500)}`,
-    laws.length && `RULES OF THE WORLD\n${laws.join('\n')}`, cast.length && `CAST\n${cast.map(brief).join('\n')}`,
+    laws.length && `RULES OF THE WORLD\n${laws.join('\n')}`, cast.length && `CAST\n${cast.map((c) => [brief(c), ...['manga', 'anime'].map((t) => { const l = lifeOf(c, all, t).slice(0, 6).map((x) => clip(lifeText(x, g, t), 90)).join('; '); return l && `${t}: ${l}`; })].filter(Boolean).join(' | ')).join('\n')}`,
     `TOLD SO FAR\n${units.map((e, i) => [`${code(e)} ${titled(e)}: ${gist(e, near.has(i) ? NEAR : FAR)}`, near.has(i) && e.data.hook && `ends on: ${clip(e.data.hook, 120)}`, ...arr(e.data.changes).filter((c) => g[c.who] && c.text).map((c) => `after it, ${g[c.who].name}: ${clip(c.text, 80)}`)].filter(Boolean).join(' | ')).join('\n')}`,
     open.length && `STILL OPEN\n${open.map((f, i) => `p${i + 1} ${f.text}. ${f.detail}`).join('\n')}`, off.length && `DISMISSED\n${off.join('\n')}`,
   ].filter(Boolean).join('\n\n'), signal, 2500);

@@ -68,6 +68,18 @@ test('holes in the numbering and the telling show up', () => {
   assert.deepEqual(applyFix(f.fix, graph(sid))[c.id].entrance, { manga: 2 });
 });
 
+test('deaths and entrances are held against the story', () => {
+  const sid = Series.create('L').id, E = (t, n, d) => Entities.create(sid, t, n, d);
+  const mara = E('character', 'Mara', { role: 'Ally', status: 'Alive', life: [{ id: 'd', event: 'Dies', unlock: { manga: 2 } }] }), old = E('character', 'Old Tam', { status: 'Deceased' }), kai = E('character', 'Kai', { entrance: { manga: 1 } });
+  E('faction', 'Ember Guild', { status: 'Active', leader: mara.id });
+  E('chapter', 'One', { number: 1, cast: [mara.id] }); E('chapter', 'Two', { number: 2, cast: [mara.id, kai.id] }); assert.ok(!has(sid, 'after:')); // the chapter they die in is fine
+  assert.ok(has(sid, `late:${kai.id}`)); assert.ok(has(sid, 'head:')); assert.ok(!has(sid, `when:${old.id}`));
+  E('chapter', 'Three', { number: 3, cast: [mara.id, old.id] });
+  assert.match(has(sid, `after:${mara.id}:manga`).detail, /Dies in chapter 2, back in chapter 3/); assert.ok(has(sid, `when:${old.id}`));
+  put(mara.id, { life: [{ id: 'd', event: 'Dies', unlock: { manga: 2 } }, { id: 'r', event: 'Revived', unlock: { manga: 3 } }, { id: 'x', event: 'Other' }] });
+  assert.ok(!has(sid, 'after:')); assert.ok(!has(sid, 'head:')); assert.ok(has(sid, `undated:${mara.id}`));
+});
+
 test('the AI reads only what changed, and its flags go once the record is put right', async () => {
   const sid = Series.create('A').id, E = (t, n, d) => Entities.create(sid, t, n, d); asked.length = 0;
   const a = E('character', 'Aki', { role: 'Protagonist', age: '16', occupation: 'Black hair', summary: 'Sixty years old.', abilities: [{ id: 'p1', name: 'Tidy Room', description: 'Keeps it neat.' }] });
