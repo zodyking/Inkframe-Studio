@@ -134,6 +134,18 @@ export const Series = {
     return this.get(id);
   },
   touch: (id) => db.prepare('UPDATE series SET updated=? WHERE id=?').run(now(), id),
+  // Whether anything in it was added, changed or taken out since it was made in one go. The app's own upkeep doesn't count.
+  changed(id) {
+    const s = db.prepare('SELECT * FROM series WHERE id=?').get(id), t = s.created + 10000, own = ['link', 'repair'];
+    if (s.updated > t || Settings.get(`setup:${id}`) || Settings.get(`creator:${id}`)) return true;
+    if (J(db.prepare('SELECT messages FROM chats WHERE series_id=?').get(id)?.messages, []).length) return true;
+    if (db.prepare('SELECT 1 FROM assets WHERE series_id=? AND created>?').get(id, t)) return true;
+    for (const e of db.prepare('SELECT id, created, updated FROM entities WHERE series_id=?').all(id)) {
+      const late = db.prepare('SELECT source FROM history WHERE entity_id=? AND at>?').all(e.id, t);
+      if (e.created > t || late.some((h) => !own.includes(h.source)) || (e.updated > t && !late.length)) return true;
+    }
+    return db.prepare("SELECT data FROM history WHERE source='delete'").all().some((h) => J(h.data).__deleted?.seriesId === id);
+  },
   remove: (id) => tx(() => {
     db.prepare('DELETE FROM assets WHERE series_id=?').run(id);
     db.prepare('DELETE FROM chats WHERE series_id=?').run(id);
