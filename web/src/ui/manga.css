@@ -1,0 +1,51 @@
+/* Manga pages and the reader */
+.mg { display: block; width: 100%; height: 100%; }
+.mg-bg { fill: #f3f1ec; }
+.mg-line { fill: none; stroke: #111; stroke-width: .55; stroke-linejoin: round; pointer-events: none; }
+.mg-on { fill: none; stroke: #e0412a; stroke-width: 1; stroke-linejoin: round; pointer-events: none; }
+.mg.pick g { cursor: pointer; outline: none; } .mg.pick g:focus-visible .mg-line { stroke: #1f66cc; stroke-width: 1.2; }
+.mg-t { display: grid; place-items: center; height: 100%; padding: 2px 3.5px; overflow: hidden; }
+.mg-t span { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; font: 500 2.1px/1.4 'Figtree Variable', sans-serif; color: #5b6465; text-align: center; }
+.mg g.running .mg-bg { animation: mg-wait 1.2s ease-in-out infinite alternate; } .mg g.running .mg-line { stroke: var(--acc2); stroke-width: 1.4; } .mg g.error .mg-line { stroke: var(--bad); stroke-width: 1.4; }
+@keyframes mg-wait { to { fill: #b9d2f6; } }
+.mg-shape { display: inline-block; width: 26px; aspect-ratio: 100 / 141.2; vertical-align: middle; border-radius: 2px; overflow: hidden; box-shadow: 0 0 0 1px var(--line2); }
+.mg-shape .mg-bg { fill: #ccd3d3; } .mg-shape .mg-line { stroke-width: 1.4; }
+
+.menu .mg-order { height: auto; padding: 8px 10px; gap: 12px; }
+.mg-order svg { flex: none; } .mg-order svg:first-child { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.mg-order b, .mg-order small { display: block; text-align: left; } .mg-order small { color: var(--mute); font-size: 12px; }
+
+.lay-tabs { display: flex; gap: 2px; padding: 4px 4px 8px; }
+.lay-tabs button { flex: 1; height: 30px; padding: 0; justify-content: center; border: 0; border-radius: 8px; background: none; color: var(--dim); font-weight: 600; cursor: pointer; }
+.lay-tabs button:hover { background: var(--hover); } .lay-tabs button.on { background: var(--text); color: var(--bg); }
+.lay-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; max-height: min(420px, 60vh); overflow: auto; padding: 4px; }
+.menu .lay-grid button { display: block; height: auto; width: 100%; padding: 0; border: 0; border-radius: 4px; background: none; overflow: hidden; box-shadow: 0 0 0 1px var(--line2); cursor: pointer; aspect-ratio: 100 / 141.2; }
+.menu .lay-grid button:hover { box-shadow: 0 0 0 2px var(--line-hover); } .menu .lay-grid button.on { box-shadow: 0 0 0 3px var(--acc); }
+.lay-grid .mg-bg { fill: #cfd6d6; } .lay-grid .mg-line { stroke-width: 1; }
+
+.mr { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #141617; color: #f2f4f4; }
+.mr-top, .mr-foot { flex: none; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; }
+.mr-top h1 { min-width: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mr .mr-b { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; min-width: 36px; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: #d8dddd; font-weight: 550; cursor: pointer; white-space: nowrap; }
+.mr .mr-b:hover:not(:disabled) { background: #ffffff1c; color: #fff; } .mr .mr-b:disabled { opacity: .35; cursor: default; } .mr .mr-b.on { background: #ffffff26; color: #fff; }
+.mr .mr-b.next { background: #ffd23f; color: #171a1b; padding: 0 14px; } .mr .mr-b.next:hover { background: #ffdf74; color: #171a1b; }
+.mr button:focus-visible, .mr input:focus-visible { outline: 2px solid #82b1ff; outline-offset: 2px; }
+.mr-zoom { display: flex; align-items: center; } .mr-zoom output { width: 48px; text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; }
+.mr-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; }
+.mr-stage.far { cursor: grab; } .mr-stage.far:active { cursor: grabbing; }
+.mr-book { position: absolute; top: 50%; left: 50%; perspective: 2600px; }
+.mr-side { position: absolute; top: 0; height: 100%; background: #fff; overflow: hidden; }
+.mr-side.blank { background: none; }
+.mr-side::after { content: ''; position: absolute; inset: 0; pointer-events: none; }
+.mr-side.l::after { background: linear-gradient(270deg, #0000003d, #0000 9%); } .mr-side.r::after { background: linear-gradient(90deg, #0000003d, #0000 9%); } .mr-side.one::after { background: none; }
+.mr-leaf { position: absolute; top: 0; height: 100%; transform-style: preserve-3d; z-index: 2; }
+.mr-leaf > div { position: absolute; inset: 0; width: 100%; backface-visibility: hidden; }
+.mr-leaf > div:last-child { transform: rotateY(180deg); }
+.mr-shade { position: absolute; inset: 0; background: #000; pointer-events: none; }
+.mr-title { display: flex; flex-direction: column; justify-content: center; gap: 6px; height: 100%; padding: 12%; background: #ffd23f; color: #171a1b; } .mr-title small { font-size: 15px; font-weight: 650; } .mr-title strong { font: 800 clamp(24px, 3.4vw, 46px)/1.08 var(--display); overflow-wrap: anywhere; }
+.mr-go { position: absolute; top: 50%; z-index: 3; display: grid; place-items: center; width: 48px; height: 48px; margin-top: -24px; padding: 0; border: 0; border-radius: 50%; background: #2b3031; color: #fff; cursor: pointer; }
+.mr-go:hover { background: #485051; } .mr-go.l { left: 14px; } .mr-go.r { right: 14px; }
+.mr-go:disabled { visibility: hidden; }
+.mr-foot input { flex: 1; min-width: 80px; accent-color: #ffd23f; } .mr-foot span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mr-scroll { flex: 1; min-height: 0; overflow: auto; } .mr-scroll > div { margin: 0 auto; } .mr-scroll .mg { height: auto; aspect-ratio: 100 / 141.2; }
+@media (max-width: 760px) { .mr-top { gap: 2px; padding: 0 8px; } .mr-top .hide { display: none; } }

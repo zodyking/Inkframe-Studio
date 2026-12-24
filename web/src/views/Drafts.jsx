@@ -3,10 +3,12 @@
 import { scaleOf, shown, statsFor } from '@shared/stats.js';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Wand2, Sparkles, Check, X, AlertTriangle, RefreshCw } from 'lucide-react';
-import { TYPES, isEmpty, normalizeData, formatOf } from '@shared/schema.js';
+import { orderOf } from '@shared/pages.js';
+import { PageShape } from '../ui/MangaPage.jsx';
+import { TYPES, isEmpty, normalizeData } from '@shared/schema.js';
 import { readText, placeText, textSpec, sameValue, stampOf } from '@shared/expand.js';
 import { arcsOf, hasStory, hasSummary, isBlank, unitName } from '@shared/story.js';
-import { builtFrom, writtenFrom, fitDurations, layoutFor } from '@shared/director.js';
+import { builtFrom, writtenFrom, fitDurations } from '@shared/director.js';
 import { keepAnchors } from '@shared/editor.js';
 import { keepBoard } from '@shared/board.js';
 import { unitWord } from '@shared/workflow.js';
@@ -139,8 +141,7 @@ function useApply() {
       undo = change(args.id, (cur) => ({ ...cur, name: r.patch.name && noName(cur.name) ? r.patch.name : cur.name, data: { ...cur.data, ...patch } }));
     } else {
       const k = args.kind, whole = !isScoped(args);
-      let made = k === 'script' ? r.patch.script.scenes : r.patch[k];
-      if (k === 'pages' && formatOf('manga', ents[args.id].data.format).autoLayout) made = made.map((p) => ({ ...p, layout: layoutFor(p.panels.length) }));
+      const made = k === 'script' ? r.patch.script.scenes : r.patch[k];
       const merge = (list) => { const i = whole ? -1 : at(list, job); const keep = (was, now) => (k === 'scenes' ? keepBoard(was, now) : now); return whole ? keep(list, made) : list.map((x, j) => (j === i ? keep([x], made.slice(0, 1))[0] || x : x)); };
       undo = change(args.id, (cur) => {
         const d = cur.data;
@@ -229,7 +230,7 @@ function Review({ job, onClose }) {
         : kind === 'summary' ? <>{r.name && <h3>{r.name}</h3>}<PlanView d={r.patch} /></>
         : kind === 'plan' ? <PlanList units={r.units} pick={pick} flip={flip} arcs={arcsOf(series)} />
         : section ? <SectionDiff e={e} patch={r.patch} keys={keys} mine={mine} pick={pick} flip={flip} />
-        : <DocView kind={args.kind} list={args.kind === 'script' ? r.patch.script.scenes : r.patch[args.kind]} first={isScoped(args) ? at(listOf(e, args.kind), job) : 0} />}
+        : <DocView kind={args.kind} e={ents[args.id]} list={args.kind === 'script' ? r.patch.script.scenes : r.patch[args.kind]} first={isScoped(args) ? at(listOf(e, args.kind), job) : 0} />}
       </div>
     </Modal>
   );
@@ -257,13 +258,13 @@ function SectionDiff({ e, patch, keys, mine, pick, flip }) {
   ]; })}</div>;
 }
 
-function DocView({ kind, list, first }) {
-  const { ents } = useStudio(), name = (id) => ents[id]?.name;
+function DocView({ kind, e, list, first }) {
+  const { ents, series } = useStudio(), name = (id) => ents[id]?.name;
   const lines = (f) => (f.dialogue || []).map((d) => <span key={d.id} className="dim"> {speakerName(ents, d.speaker) || d.kind || ''}: “{d.text}”</span>);
   return <div className="col">{list.map((x, i) => <div key={x.id} className="item" style={{ padding: 12 }}>
     {kind === 'script' ? <><b>{first + i + 1}. {x.heading || name(x.location) || 'Scene'}</b> <span className="mute small">{x.time}</span><div className="small dim">{plain(x.summary)}</div>
       {x.beats.slice(0, 40).map((b) => <div key={b.id} className="small" style={{ marginTop: 4 }}>{b.kind === 'line' || b.kind === 'thought' ? <><b>{speakerName(ents, b.speaker) || '?'}</b>{b.direction && <span className="mute"> ({b.direction})</span>}: {plainLine(b.text)}</> : <><span className="mute">[{b.kind}]</span> {plainLine(b.text)}</>}</div>)}</>
-      : kind === 'pages' ? <><b>Page {first + i + 1}</b> <span className="chip">{x.layout}</span>{x.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action}{lines(f)}</div>)}</>
+      : kind === 'pages' ? <><b>Page {first + i + 1}</b> <PageShape page={x} order={orderOf(series, e)} />{x.panels.map((f, j) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{j + 1}. {f.shot}</span> {f.action}{lines(f)}</div>)}</>
       : <><b>{first + i + 1}. {x.summary}</b> <span className="mute small">{name(x.location)} {x.time}</span>{x.shots.map((f) => <div key={f.id} className="small" style={{ marginTop: 5 }}><span className="mute">{f.shot} · {f.move} · {f.duration}s{f.key ? ' · key' : ''}</span> {f.action}{lines(f)}</div>)}</>}
   </div>)}</div>;
 }

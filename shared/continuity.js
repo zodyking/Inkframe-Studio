@@ -2,6 +2,7 @@
 // Every drawing and clip is asked for through here, so a shot never has to repeat what the one before it said.
 import { mediumOf, sig, animated } from './director.js';
 import { entityFacts, framePrompt } from './compile.js';
+import { orderOf, shapeLines } from './pages.js';
 import { heightCm } from './height.js';
 import { guessCm } from './lineup.js';
 import { hasArt } from './workflow.js';
@@ -86,7 +87,7 @@ export function awayWords(g, f) {
 
 export function shotPrompt(g, { series, e, scene, frame, color }) {
   const f = settle(e, scene, frame), anime = mediumOf(e) === 'anime';
-  return framePrompt(g, { series, frame: f, medium: mediumOf(e), color, point: pointOf(e), staging: anime ? [animated(e, f) && OPENING, ...stagingLines(g, f)] : [] });
+  return framePrompt(g, { series, frame: f, medium: mediumOf(e), color, point: pointOf(e), staging: anime ? [animated(e, f) && OPENING, ...stagingLines(g, f)] : shapeLines(e, frame, orderOf(series, e)), rtl: orderOf(series, e) === 'rtl' });
 }
 
 // The empty set: one picture of the place that every shot of the scene is drawn against.

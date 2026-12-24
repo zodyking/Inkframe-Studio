@@ -1,9 +1,11 @@
 // Production pipeline shared by manga chapters and anime episodes:
 // stage bar, director (production) and screening. Writing lives on the Story page.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, AlertTriangle, Sparkles, Wand2, Trash2, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Square, MapPin, Upload, Copy, ExternalLink, Timer } from 'lucide-react';
-import { STAGES, formatOf, PAGE_LAYOUTS } from '@shared/schema.js';
+import { Check, AlertTriangle, Sparkles, Wand2, Trash2, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Square, MapPin, Upload, Copy, ExternalLink, Timer, BookOpen, BookOpenText, Printer } from 'lucide-react';
+import { STAGES, formatOf } from '@shared/schema.js';
 import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
+import { orderOf } from '@shared/pages.js';
+import { MangaPage, OrderPicker } from '../ui/MangaPage.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { soundInfo } from '../lib/sound.js';
 import { api, assetUrl } from '../lib/api.js';
@@ -121,16 +123,12 @@ export function DirectorCard({ e, medium, onRun, bare }) {
 }
 
 function PageGrid({ e, run }) {
-  const { nav } = useStudio();
+  const { nav, series } = useStudio();
   return (
     <div className="pgrid">
       {(e.data.pages || []).map((p, i) => (
         <div key={p.id} className="pg" onClick={() => nav('manga', e.id, 'board')}>
-          <div className="pg-in">{(PAGE_LAYOUTS[p.layout] || PAGE_LAYOUTS['4']).map((r, j) => {
-            const f = p.panels[j]; if (!f) return null;
-            const st = run?.state[`img:p${i}.f${j}`];
-            return <div key={f.id} className={'pcell' + (st ? ' ' + st : '')} style={{ left: `calc(${r[0] * 100}% + 2px)`, top: `calc(${r[1] * 100}% + 2px)`, width: `calc(${r[2] * 100}% - 4px)`, height: `calc(${r[3] * 100}% - 4px)` }}>{f.image ? <img src={assetUrl(f.image)} alt="" /> : st === 'running' ? <Spinner /> : null}</div>;
-          })}</div>
+          <div className="pg-in"><MangaPage page={p} order={orderOf(series, e)} state={(j) => run?.state[`img:p${i}.f${j}`]} /></div>
           <span className="small mute">Page {i + 1}</span>
         </div>
       ))}
@@ -176,15 +174,17 @@ export function CueInspector({ e, id, tl, onClose }) {
 }
 
 // ---------- Delivery ----------
-export function DeliveryStage({ e, onPrint }) {
-  const { ents, toast } = useStudio();
+export function DeliveryStage({ e, onPrint, onRead }) {
+  const { ents, series, toast } = useStudio();
   const left = planJobs(e).filter((j) => !j.done).length;
   return (
     <div className="prod-body">
       <div className="director">
-        <div className="row"><h3 className="sp">Publish</h3>{left > 0 && <span className="pill edited">{left} items not produced</span>}</div>
+        <div className="row"><h3 className="sp">Publish</h3><OrderPicker sm />{left > 0 && <span className="pill edited">{left} items not produced</span>}</div>
         <div className="deliver">
-          <button className="tile" onClick={onPrint}><ImageIcon size={22} /><b>Print / PDF</b><span>B5 pages with lettering</span></button>
+          <button className="tile" disabled={!e.data.pages?.length} onClick={onRead}><BookOpenText size={22} /><b>Read</b><span>Turn the pages</span></button>
+          <button className="tile" disabled={!e.data.pages?.length} onClick={() => onPrint()}><Printer size={22} /><b>Print / PDF</b><span>B5 pages with lettering</span></button>
+          {orderOf(series, e) !== 'scroll' && <button className="tile" disabled={!e.data.pages?.length} onClick={() => onPrint(true)}><BookOpen size={22} /><b>Spreads / PDF</b><span>Two pages side by side</span></button>}
           <button className="tile" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={22} /><b>Script</b><span>Plain text</span></button>
         </div>
       </div>

@@ -397,7 +397,6 @@ export function revealed(unlockVal, point) {
 export const SHOT_TYPES = ['Extreme wide', 'Wide', 'Full', 'Medium', 'Medium close-up', 'Close-up', 'Extreme close-up', 'Over-the-shoulder', 'POV', 'Insert'];
 export const ANGLES = ['Eye level', 'Low angle', 'High angle', "Bird's eye", "Worm's eye", 'Dutch'];
 export const MOVES = MOVE_NAMES;
-export const PAGE_LAYOUTS = { '1': [[0, 0, 1, 1]], '2h': [[0, 0, 1, .5], [0, .5, 1, .5]], '3': [[0, 0, 1, .4], [0, .4, .5, .6], [.5, .4, .5, .6]], '4': [[0, 0, .5, .5], [.5, 0, .5, .5], [0, .5, .5, .5], [.5, .5, .5, .5]], '5': [[0, 0, 1, .3], [0, .3, .5, .35], [.5, .3, .5, .35], [0, .65, .6, .35], [.6, .65, .4, .35]], '6': [[0, 0, .5, .33], [.5, 0, .5, .33], [0, .33, .5, .34], [.5, .33, .5, .34], [0, .67, .5, .33], [.5, .67, .5, .33]], 'splash': [[0, 0, 1, 1]], 'spread3': [[0, 0, .62, .55], [.62, 0, .38, .55], [0, .55, 1, .45]] };
 
 // ---------- Production pipeline ----------
 // Every chapter / episode moves through these stages. Each stage is approved against a
@@ -414,7 +413,7 @@ export const STAGES = [
 export const FORMATS = {
   manga: [
     { id: 'studio', label: 'Studio manga', picture: 'image', note: 'Inked B&W pages, full lettering' },
-    { id: 'stills', label: 'Still-image manga', picture: 'image', autoLayout: true, note: 'One illustration per panel, auto layouts' },
+    { id: 'stills', label: 'Still-image manga', picture: 'image', note: 'One illustration per panel' },
     { id: 'webtoon', label: 'Vertical webtoon', picture: 'image', color: true, vertical: true, note: 'Full color, vertical scroll' },
   ],
   anime: [
