@@ -22,7 +22,7 @@ import { traitsFor, traitState } from '@shared/kin.js';
 import { dutyUniform, undecided, ranksOf, rankName, uniformsOfGroup } from '@shared/uniforms.js';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
-import { LifeList, LifeTab, lifeRows, useLife } from './Life.jsx';
+import { LifeTab, lifeRows, useLife } from './Life.jsx';
 import { peopleOf } from '@shared/casting.js';
 import { useJobs } from '../lib/jobs.jsx';
 import { useReadable } from '../lib/readable.js';
@@ -352,7 +352,7 @@ function Wiki({ e, onEdit }) {
 
   return (
     <div className="wiki">
-      <PrintSheet e={isChar ? { ...e, data: { ...e.data, status: life.status, affiliation: life.groups } } : e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} dates={dates} story={life?.story} auto={auto} />
+      <PrintSheet e={isChar ? { ...e, data: { ...e.data, status: life.status, affiliation: life.groups } } : e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} dates={dates} auto={auto} />
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
         {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : crestOf(e) && gallery[pic] === crestOf(e) ? ' crested' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
@@ -394,7 +394,6 @@ function Wiki({ e, onEdit }) {
         {isChar && <GearWiki e={e} />}
         {e.type === 'item' && <Wielders id={e.id} />}
         {e.type === 'lore' && d.param && <Holders e={e} />}
-        {isChar && life.story.length > 0 && <section className="wsec"><H t="life">Story so far</H><LifeList story={life.story} /></section>}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="wsec"><h2>Appearances</h2>
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
           {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</section>}
