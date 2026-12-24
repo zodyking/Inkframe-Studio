@@ -25,7 +25,7 @@ const uid = () => Math.random().toString(36).slice(2, 12);
 export function Field({ f, value, onChange, entity, compact }) {
   const body = <FieldInput f={f} value={value} onChange={onChange} entity={entity} />;
   if (f.t === 'list' || (f.t === 'images' && !compact && !f.source && !f.emblem)) return body;
-  return <div className="fld"><div className="f-h"><label className="f">{f.label}</label><FieldAi f={f} entity={entity} value={value} /></div>{body}</div>;
+  return <div className="fld"><div className="f-h"><label className="f">{f.edit || f.label}</label><FieldAi f={f} entity={entity} value={value} /></div>{body}</div>;
 }
 
 export function FieldInput({ f, value, onChange, entity, part }) {
@@ -58,7 +58,7 @@ export function Tags({ value, onChange, placeholder = 'Add…' }) {
   );
 }
 
-export function RefField({ type, value, onChange, multi, exclude }) {
+export function RefField({ type, value, onChange, multi, exclude, add }) {
   const { byType, ents, create, nav } = useStudio();
   const m = useMenu();
   const items = (byType[type] || []).filter((e) => e.id !== exclude).map((e) => ({ id: e.id, label: e.name, hint: [e.data.kind || e.data.role, type === 'location' && ents[e.data.parent]?.name].filter(Boolean).join(' · '),
@@ -76,7 +76,7 @@ export function RefField({ type, value, onChange, multi, exclude }) {
         <span key={id} className="chip click pend" title={`Create ${TYPES[type].label.toLowerCase()}`} onClick={async () => swap(id, await make(id))}><Plus size={12} />{id}
           <button onClick={(e) => { e.stopPropagation(); onChange(multi ? value.filter((x) => x !== id) : ''); }}><X size={12} /></button></span>
       ))}
-      {(multi || !ids.length) && <button className="btn ghost sm" onClick={m.open}><Plus size={14} />{ids.length ? '' : `Add ${TYPES[type].label.toLowerCase()}`}</button>}
+      {(multi || !ids.length) && <button className="btn ghost sm" onClick={m.open}><Plus size={14} />{ids.length ? '' : add ?? `Add ${TYPES[type].label.toLowerCase()}`}</button>}
       {m.anchor && <Picker anchor={m.anchor} onClose={m.close} items={items} selected={ids} multi={multi}
         onPick={(i) => onChange(multi ? (ids.includes(i.id) ? value.filter((x) => x !== i.id) : [...value, i.id]) : i.id)}
         onCreate={async (name) => { const id = await make(name); onChange(multi ? [...value, id] : id); }} />}
@@ -165,8 +165,8 @@ function PartColor({ c, set, drop, free }) {
 function Unlock({ value, onChange }) {
   return (
     <div className="row">
-      <input className="inp" type="number" min="0" placeholder="Manga ch." value={value.manga ?? ''} onChange={(e) => onChange({ ...value, manga: e.target.value ? +e.target.value : undefined })} />
-      <input className="inp" type="number" min="0" placeholder="Anime ep." value={value.anime ?? ''} onChange={(e) => onChange({ ...value, anime: e.target.value ? +e.target.value : undefined })} />
+      <input className="inp" type="number" min="0" placeholder="Manga ch." aria-label="Manga chapter" value={value.manga ?? ''} onChange={(e) => onChange({ ...value, manga: e.target.value ? +e.target.value : undefined })} />
+      <input className="inp" type="number" min="0" placeholder="Anime ep." aria-label="Anime episode" value={value.anime ?? ''} onChange={(e) => onChange({ ...value, anime: e.target.value ? +e.target.value : undefined })} />
     </div>
   );
 }
@@ -176,18 +176,18 @@ function ListField({ f, value, onChange, entity }) {
   const toggle = (id) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const set = (i, k, v) => onChange(value.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   const { ents, discard } = useStudio();
-  const title = (it) => it.name || it.rule || it.fact || (it.target && ents[it.target]?.name) || 'Untitled';
+  const title = (it) => it.name || it.rule || it.fact || it.event || (it.target && ents[it.target]?.name) || 'Untitled';
   const sub = f.of.find((s) => s.t === 'select');
   return (
     <div>
       {value.map((it, i) => {
-        const id = it.id || i, isOpen = open.has(id) || (!it.name && !it.rule && !it.fact && !it.target);
+        const id = it.id || i, isOpen = open.has(id) || (!it.name && !it.rule && !it.fact && !it.event && !it.target);
         return (
           <div className="item" key={id}>
             <div className="item-h" onClick={() => toggle(id)}>
               {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <b>{title(it)}</b>
-              {sub && it[sub.k] && <span className="chip">{it[sub.k]}</span>}
+              {sub && it[sub.k] && it[sub.k] !== title(it) && <span className="chip">{it[sub.k]}</span>}
               {(it.unlock?.manga || it.unlock?.anime) && <span className="chip vi">{it.unlock.manga ? `Ch ${it.unlock.manga}` : ''}{it.unlock.manga && it.unlock.anime ? ' · ' : ''}{it.unlock.anime ? `Ep ${it.unlock.anime}` : ''}</span>}
               <span onClick={(e) => e.stopPropagation()} className="row">
                 {i > 0 && <button className="btn ghost sm icon" title="Move up" onClick={() => { const n = [...value]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; onChange(n); }}><ArrowUp size={14} /></button>}

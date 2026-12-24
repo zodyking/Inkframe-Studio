@@ -21,6 +21,8 @@ const writable = (id) => secs[id].fields.filter((f) => f.t !== 'images' && !f.ma
 // Someone dressed in a uniform wears that, and someone who could be waits for the user's answer: no outfit is made up for them.
 const blanksIn = (e, ids, g) => ids.flatMap(writable).filter((k) => (isEmpty(e.data[k]) && !(k === 'outfits' && (dutyUniform(e, g) || undecided(e, g)))) || (k === 'palette' && missingParts(e.data).length > 0));
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
+// Answered, but with nothing for that part: a fish seller has no transformations and may carry no weapon.
+const blank = (text) => Object.assign(new Error(text), { blank: true });
 const gone = () => new Error('This character was deleted');
 
 const armed = (e, g) => (e.data.gear || []).length > 0 || Object.values(g).some((x) => x.type === 'item' && x.data.owner === e.id);
@@ -35,7 +37,7 @@ async function writeExtras(sid, id, about, signal) {
   const len = (k) => lenOf('item', k, fieldOf('item', k));
   const kinds = fieldOf('item', 'kind').opts;
   const shape = [
-    wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}"}] (1-3 items this character carries or fights with)`,
+    wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}"}] (1-3 weapons, tools or relics they fight or work with in the story; never food, clothes, letters, photos or keepsakes)`,
     params.length && `"params": {${params.map((p) => `"${p.name}": ${p.data.kind === 'many' ? '[strings]' : p.data.kind === 'number' ? 'number' : 'string, 1-3 words'}${p.data.options.length ? ` from ${p.data.options.join('|')}` : ''}`).join(', ')}}`,
     ladders.length && `"standing": {${ladders.map((f) => `"${f.name}": "one of ${f.data.ranks.map((r) => r.name).join('|')}"`).join(', ')}} (rank held in each group, fitting their age and role)`,
   ].filter(Boolean).join(',\n');
@@ -118,7 +120,7 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
     });
   };
 
-  let done = 0, failed = 0, last;
+  let done = 0, failed = 0, skipped = 0, last;
   // Drawn while the other sections are written, since a picture takes as long as several of them.
   const draw = !!sheet && await canDraw();
   let art, drawn, sheetError = '', artFrom, finished = false;
@@ -138,7 +140,7 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
     const extras = ids === 'extras';
     step({ current: extras ? 'extras' : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : ids.map((x) => secs[x].label).join(', ') });
     try {
-      if (extras) { if (!(await writeExtras(sid, id, about, signal))) throw new Error('The reply had no weapons or tools.'); }
+      if (extras) { if (!(await writeExtras(sid, id, about, signal))) throw blank('The reply had no weapons or tools.'); }
       else {
         const blanks = () => { const g = graphOf(sid); return blanksIn(g[id] || { data: {} }, ids, g); };
         const got = await write(ids, blanks());
@@ -146,14 +148,14 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
         // Models skip fields: ask once more for just the ones left out.
         const left = blanks().filter((k) => !OPTIONAL.has(k));
         const more = left.length ? await write(ids, left) : 0;
-        if (left.length && !got && !more) throw new Error(`Nothing usable came back for ${ids.map((x) => secs[x].label).join(', ')}.`);
+        if (left.length && !got && !more) throw blank(`Nothing usable came back for ${ids.map((x) => secs[x].label).join(', ')}.`);
       }
       if (signal?.aborted) return { ok: done, failed };
     } catch (err) {
       if (signal?.aborted) throw err;
       // Not signed in, or the record is gone: no other section will do better.
       if (err.code === 'no_provider' || !Entities.get(id)) throw err;
-      failed++; last = err;
+      failed++; last = err; if (err.blank && (ids === 'extras' || ids[0] === 'forms')) skipped++;
     }
     step({ current: '', done: ++done, failed });
     if (ids !== 'extras' && ids.includes('look')) startArt();
@@ -168,6 +170,6 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch }, { si
   if (waited && blanksIn(Entities.get(id) || { data: {} }, ['outfits'], graphOf(sid)).includes('outfits')) await write(['outfits'], ['outfits']).catch((err) => { if (signal?.aborted) throw err; failed++; last = err; });
   startArt();
   if (art && !finished) { step({ current: 'sheet', itemStarted: artFrom, note: 'Character sheet' }); await art; step({ current: '' }); }
-  if (failed && failed === total) throw last;
-  return { ok: done - failed, failed, name: Entities.get(id)?.name, error: last?.message, uncut: drawn?.uncut || [], problems: sheetError ? { [id]: sheetError } : {}, copy: !!sheet && !draw };
+  if (failed > skipped && failed === total) throw last;
+  return { ok: done - failed, failed, skipped, name: Entities.get(id)?.name, error: last?.message, uncut: drawn?.uncut || [], problems: sheetError ? { [id]: sheetError } : {}, copy: !!sheet && !draw };
 }

@@ -20,6 +20,7 @@ import { Modal, Spinner, useAsync } from '../ui/kit.jsx';
 import { Rich } from '../ui/RichText.jsx';
 import { plain, plainLine } from '@shared/rich.js';
 import { SmartText } from '../ui/SmartText.jsx';
+import { unlockText } from './Record.jsx';
 import { createMissingRefs } from '../ui/fields.jsx';
 import { GenerateWorld } from './WorldGenerate.jsx';
 import { MapReview } from './WorldImport.jsx';
@@ -186,7 +187,7 @@ const PlanView = ({ d }) => { const { ents } = useStudio(), names = (d.cast || [
   {d.moments?.length > 0 && <ol className="plan-m">{d.moments.map((m, i) => <li key={i}>{m}</li>)}</ol>}
   {d.hook && <p className="prose dim"><b>Ends on</b> {d.hook}</p>}
   {names.length > 0 && <p className="prose dim"><b>With</b> {names.join(', ')}</p>}
-  {after.length > 0 && <p className="prose dim"><b>Afterwards</b> {after.map((c) => `${ents[c.who].name}: ${c.text}`).join(' · ')}</p>}
+  {after.length > 0 && <p className="prose dim"><b>Afterwards</b> {after.map((c) => `${ents[c.who].name}: ${[c.event, c.text].filter(Boolean).join(', ')}`).join(' · ')}</p>}
 </>; };
 
 function Review({ job, onClose }) {
@@ -236,7 +237,7 @@ function SectionDiff({ e, patch, keys, mine, pick, flip }) {
   const { ents } = useStudio();
   const fields = TYPES[e.type].sections.flatMap((s) => s.fields);
   const name = (x) => ents[x]?.name || x;
-  const item = (it, i, k) => (k === 'relations' ? <div key={i}>{relationText(it, e.name, name(it.target))}</div>
+  const item = (it, i, k) => (k === 'life' ? <div key={i}><b>{[unlockText(it.unlock), it.event].filter(Boolean).join(' ')}</b>{it.detail ? `: ${it.detail}` : ''}</div> : k === 'relations' ? <div key={i}>{relationText(it, e.name, name(it.target))}</div>
     : <div key={i}><b>{it.name || it.rule || it.fact || name(it.target)}</b>{(it.description || it.detail || it.appearance) ? `: ${it.description || it.detail || it.appearance}` : ''}</div>);
   const show = (f, v) => (f.t === 'list' ? (v || []).map((it, i) => item(it, i, f.k)) : f.ranks ? v.map((r) => rankName(r, ents)).join(' · ') : Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? (f.parts ? [x.part, x.name || x.hex].filter(Boolean).join(': ') : x.name || x.hex) : name(x))).join(' · ') : String(name(v) ?? ''));
   if (!keys.length) return <p className="dim">No changes suggested.</p>;

@@ -22,12 +22,16 @@ import { traitsFor, traitState } from '@shared/kin.js';
 import { dutyUniform, undecided, ranksOf, rankName, uniformsOfGroup } from '@shared/uniforms.js';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
+import { LifeTab, lifeRows, useLife } from './Life.jsx';
+import { peopleOf } from '@shared/casting.js';
 import { useJobs } from '../lib/jobs.jsx';
 import { useReadable } from '../lib/readable.js';
 import { JobBar } from '../ui/Tasks.jsx';
 import { autoRelations } from '@shared/bonds.js';
 import { WikiAuto, WikiRelations, relationsOf } from '../ui/Relations.jsx';
+import { gist, inOrder } from '@shared/story.js';
 import { missingSections, nameTaken } from '@shared/profile.js';
+import { RecordChecks } from './Checks.jsx';
 import { hasArt } from '@shared/charprompt.js';
 
 export function portraitOf(e) {
@@ -88,13 +92,14 @@ export default function Record({ id }) {
       </div>
 
       {e.type === 'character' && <OutfitOffer key={id} e={e} />}
+      <RecordChecks e={e} />
       {mode === 'wiki' ? <Wiki e={e} onEdit={(t) => { setMode2('edit'); setTab(t); }} /> : (
         <>
           {e.type === 'character' && <StillBlank e={e} onOpen={setTab} />}
           <div className="tabs">{tabs.map((s) => <button key={s.id} className={s.id === sec.id ? 'on' : ''} onClick={() => setTab(s.id)}>{s.tab || s.label}{countOf(e, s, ents)}</button>)}</div>
           {sec.id !== 'uniforms' && <div className="sec" data-form="" ref={form}>
             <div className="sec-h"><h3>{sec.label}</h3><span className="sp" /><AiFill e={e} sec={sec} /></div>
-            {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : sec.id === 'traits' ? <GroupTraits e={e} /> : <div className={sec.fields.length === 1 || sec.id === 'outfits' ? '' : 'grid2'}>
+            {e.type === 'character' && sec.id === 'gear' ? <GearTab e={e} /> : sec.id === 'life' ? <LifeTab key={id} e={e} /> : sec.id === 'traits' ? <GroupTraits e={e} /> : <div className={sec.fields.length === 1 || sec.id === 'outfits' ? '' : 'grid2'}>
               {sec.id === 'outfits' && <Wardrobe e={e} />}
               {e.type === 'character' && sec.id === 'look' && <MemberTraits e={e} />}
               {sec.fields.filter((f) => f.k !== 'wearStyle').map((f) => (
@@ -163,11 +168,14 @@ function StillBlank({ e, onOpen }) {
 }
 
 function AiFill({ e, sec }) {
+  const { byType } = useStudio();
   const { drafts, ask } = useJobs();
   const on = useConnected('text');
-  if (!on || sec.fields.every((f) => f.t === 'images')) return null;
+  // The timeline is read from the story, so there has to be one.
+  const told = sec.id !== 'life' || [...(byType.chapter || []), ...(byType.episode || [])].some((u) => gist(u));
+  if (!on || !told || sec.fields.every((f) => f.t === 'images')) return null;
   const job = drafts.findLast((j) => j.kind === 'draft' && j.args.id === e.id && j.args.kind === 'section' && !j.args.only && j.args.section.split('+').includes(sec.id));
-  return <DraftSlot sm job={job} slot={`sec:${e.id}:${sec.id}`}><button className="btn sm ai-btn" onClick={() => ask({ kind: 'draft', args: { id: e.id, kind: 'section', section: sec.id } })}><Sparkles size={14} />Write with AI</button></DraftSlot>;
+  return <DraftSlot sm job={job} slot={`sec:${e.id}:${sec.id}`}><button className="btn sm ai-btn" onClick={() => ask({ kind: 'draft', args: { id: e.id, kind: 'section', section: sec.id } })}><Sparkles size={14} />{sec.id === 'life' ? 'Find in the story' : 'Write with AI'}</button></DraftSlot>;
 }
 
 export function HistoryModal({ e, onClose }) {
@@ -210,21 +218,16 @@ export function Linked({ text }) {
 export function Ref({ id }) { const { ents, nav } = useStudio(); const x = ents[id]; return x ? <a className="wl" onClick={() => nav(viewFor(x.type), x.id)}>{x.name}</a> : !isId(id) && id ? <span>{id}</span> : null; }
 export const Refs = ({ ids }) => (ids || []).map((id, i) => <span key={id}>{i ? ', ' : ''}<Ref id={id} /></span>);
 
-function useAppearances(id) {
+function useAppearances(id, pt) {
   const { byType, ents } = useStudio();
   return useMemo(() => {
+    const upto = (track, list) => inOrder(list).filter((c) => !pt || (pt.track === track && +c.data.number <= pt.at));
+    if (ents[id]?.type === 'character') return { ch: upto('manga', (byType.chapter || []).filter((c) => peopleOf(c).has(id))), ep: upto('anime', (byType.episode || []).filter((c) => peopleOf(c).has(id))) };
     const has = (f) => (f.cast || []).some((c) => c.id === id) || (f.dialogue || []).some((d) => d.speaker === id) || f.location === id;
     const ch = (byType.chapter || []).filter((c) => (c.data.pages || []).some((p) => p.panels.some(has)));
     const ep = (byType.episode || []).filter((c) => (c.data.scenes || []).some((s) => s.location === id || s.shots.some(has)));
-    return { ch, ep };
-  }, [byType, ents, id]);
-}
-
-// What each chapter and episode left different for a character, in story order.
-function useJourney(id, pt) {
-  const { byType } = useStudio();
-  return useMemo(() => [['chapter', 'manga', 'Ch.'], ['episode', 'anime', 'Ep.']].filter(([, track]) => !pt || pt.track === track).flatMap(([type, , w]) => [...(byType[type] || [])].sort((a, b) => (+a.data.number || 0) - (+b.data.number || 0))
-    .filter((e) => !pt || (+e.data.number || 0) <= pt.at).flatMap((e) => (e.data.changes || []).filter((c) => c.who === id && c.text).map((c) => ({ id: e.id + c.id, unit: e.id, at: `${w} ${e.data.number}`, text: c.text })))), [byType, id, pt?.track, pt?.at]);
+    return { ch: upto('manga', ch), ep: upto('anime', ep) };
+  }, [byType, ents, id, pt?.track, pt?.at]);
 }
 
 // Short fields that sit in the side panel instead of the article.
@@ -323,8 +326,9 @@ function Wiki({ e, onEdit }) {
   const pt = point ? { track: point[0] === 'm' ? 'manga' : 'anime', at: +point.slice(1) } : null;
   const { byType, ents, series } = useStudio();
   const T = TYPES[e.type];
-  const d = e.type === 'character' ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
-  const app = useAppearances(e.id), journey = useJourney(e.id, pt);
+  const life = useLife(e, pt);
+  const d = e.type === 'character' ? { ...e.data, status: life.status, affiliation: life.groups, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
+  const app = useAppearances(e.id, pt);
   const shown = (list) => (list || []).filter((x) => revealed(x.unlock, pt));
   const order = fieldsOf(e.type).find((f) => f.k === 'views')?.slots || [];
   const views = (d.views || []).filter((v) => v.slot !== 'Sheet').sort((a, b) => (order.indexOf(a.slot) + 1 || 99) - (order.indexOf(b.slot) + 1 || 99));
@@ -333,12 +337,12 @@ function Wiki({ e, onEdit }) {
   const isChar = e.type === 'character';
   const info = infoKeys(e.type);
   const infoFields = fieldsOf(e.type).filter((f) => info.has(f.k) && !isEmpty(d[f.k]));
-  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear', ...(isChar ? ['palette'] : [])]);
+  const skip = new Set([...info, 'summary', 'epithet', 'pronunciation', 'gear', ...(isChar ? ['palette', 'life', 'entrance'] : [])]);
   const params = paramFacts(e, ents);
   const kin = isChar ? traitsFor(e, ents).filter((t) => t.detail || traitState(d, t) === 'open') : [];
   const ranks = isChar ? ranksOf(e, ents).filter((r) => r.group) : [];
   const groups = [...new Set(params.map((x) => x.p.data.group))].sort((a, b) => (a ? 1 : 0) - (b ? 1 : 0));
-  const debutM = app.ch[0], debutA = app.ep[0];
+  const dates = isChar ? lifeRows(life, e) : [], debutM = !isChar && app.ch[0], debutA = !isChar && app.ep[0];
   const auto = isChar && autoRelations(e, ents, pt || undefined).length > 0 && <WikiAuto e={e} point={pt || undefined} chip={unlockText} />;
   const H = ({ children, t }) => <h2 className="row">{children}<span className="sp" /><button className="btn ghost sm" onClick={() => onEdit(t)}><PencilLine size={13} />Edit</button></h2>;
   const sections = T.sections.flatMap((s) => [<Section key={s.id} s={s} d={d} skip={skip} shown={shown} H={H} onPic={setZoom} after={s.id === 'bonds' && auto} />,
@@ -348,7 +352,7 @@ function Wiki({ e, onEdit }) {
 
   return (
     <div className="wiki">
-      <PrintSheet e={e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} journey={journey} auto={auto} />
+      <PrintSheet e={isChar ? { ...e, data: { ...e.data, status: life.status, affiliation: life.groups } } : e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} dates={dates} auto={auto} />
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
         {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : crestOf(e) && gallery[pic] === crestOf(e) ? ' crested' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
@@ -363,6 +367,7 @@ function Wiki({ e, onEdit }) {
             gname && <tr key={'g' + gname}><td colSpan={2} className="grp">{gname}</td></tr>,
             ...params.filter((x) => x.p.data.group === gname).map(({ p, value }) => <tr key={p.id}><th>{p.name}</th><td><ParamValue p={p} value={value} /></td></tr>),
           ])}
+          {dates.length > 0 && <><tr><td colSpan={2} className="grp">Timeline</td></tr>{dates.map((r) => <tr key={r.k}><th>{r.label}</th><td>{r.value}</td></tr>)}</>}
           {(debutM || debutA) && <><tr><td colSpan={2} className="grp">Debut</td></tr>
             {debutM && <tr><th>Manga</th><td>Chapter {debutM.data.number}: <Ref id={debutM.id} /></td></tr>}
             {debutA && <tr><th>Anime</th><td>Episode {debutA.data.number}: <Ref id={debutA.id} /></td></tr>}</>}
@@ -389,7 +394,6 @@ function Wiki({ e, onEdit }) {
         {isChar && <GearWiki e={e} />}
         {e.type === 'item' && <Wielders id={e.id} />}
         {e.type === 'lore' && d.param && <Holders e={e} />}
-        {isChar && journey.length > 0 && <section className="wsec"><h2>Story so far</h2><ul className="bul">{journey.map((x) => <li key={x.id}><b>{x.at}</b> <Linked text={x.text} /></li>)}</ul></section>}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="wsec"><h2>Appearances</h2>
           {app.ch.length > 0 && <p><b>Manga:</b> {app.ch.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ch. {c.data.number})</span>)}</p>}
           {app.ep.length > 0 && <p><b>Anime:</b> {app.ep.map((c, i) => <span key={c.id}>{i ? ', ' : ''}<Ref id={c.id} /> (ep. {c.data.number})</span>)}</p>}</section>}

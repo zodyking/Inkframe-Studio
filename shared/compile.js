@@ -11,6 +11,7 @@ import { traitFacts } from './kin.js';
 import { placeArt } from './world.js';
 import { extraLines, extraLabel } from './filler.js';
 import { styleWords } from './style.js';
+import { lifeText, statusAt, storyOf } from './life.js';
 
 export const tokens = (s) => Math.ceil(String(s || '').length / 4);
 
@@ -28,8 +29,14 @@ export function entityFacts(e, g, { focus = 'story', point, outfit, form, abilit
   if (!e) return [];
   const d = e.data || {};
   const want = (f) => focus === 'all' || f[focus];
-  const out = [];
+  const out = [], who = e.type === 'character' && g && Object.values(g);
   for (const f of fieldsOf(e.type)) {
+    // Status and events as they are at this point of the story, chapters' own entries included.
+    if (who && f.k === 'status') { const s = want(f) && statusAt(e, who, point); if (s) out.push([f.label, s]); continue; }
+    if (who && f.k === 'life') {
+      if (want(f)) for (const x of storyOf(e, who, point).filter((x) => x.event)) { const at = [x.at.manga && `chapter ${x.at.manga}`, x.at.anime && `episode ${x.at.anime}`].filter(Boolean).join(', '); out.push(['Life event', `${at ? `${at}: ` : ''}${lifeText(x, g)}`]); }
+      continue;
+    }
     if (!want(f) || isEmpty(d[f.k]) || f.t === 'images' || f.k === 'unlock') continue;
     if (f.t === 'list') {
       let items = (d[f.k] || []).filter((x) => revealed(x.unlock, point));

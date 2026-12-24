@@ -4,7 +4,7 @@ import { crestOf } from '@shared/emblem.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { Say } from '../ui/names.jsx';
-import { gearOf, picOf } from './Gear.jsx';
+import { gearOf, picOf, sorted } from './Gear.jsx';
 import { lookRows, LookColor, portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
 import { Wielders } from './Gear.jsx';
 import { UniformsWiki, Wearers } from './Uniforms.jsx';
@@ -12,7 +12,7 @@ import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
 const SHORT = ['text', 'select', 'ref', 'refs', 'num'];
 
-export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app, journey = [], auto }) {
+export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app, dates = [], auto }) {
   const { series, ents } = useStudio();
   const T = TYPES[e.type], isChar = e.type === 'character';
   const d = isChar ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
@@ -57,7 +57,11 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
               </div>
             </div>
           ))}
-          {(app.ch[0] || app.ep[0]) && <>
+          {dates.length > 0 && <>
+            <div className="ps-card-h sub">Timeline</div>
+            <div className="ps-facts">{dates.map((r) => <div key={r.k} className="ps-fact w"><small>{r.label}</small><b>{r.value}</b></div>)}</div>
+          </>}
+          {!isChar && (app.ch[0] || app.ep[0]) && <>
             <div className="ps-card-h sub">Debut</div>
             <div className="ps-facts">
               {app.ch[0] && <div className="ps-fact w"><small>Manga · Ch. {app.ch[0].data.number}</small><b>{app.ch[0].name}</b></div>}
@@ -74,7 +78,6 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
         {e.type === 'faction' && <div className="ps-extra"><Members id={e.id} /></div>}
         {e.type === 'item' && <div className="ps-extra"><Wielders id={e.id} /></div>}
         {e.type === 'lore' && d.param && <div className="ps-extra"><Holders e={e} /></div>}
-        {isChar && journey.length > 0 && <section className="ps-sec"><H>Story so far</H><ul className="bul">{journey.map((x) => <li key={x.id}><b>{x.at}</b> {x.text}</li>)}</ul></section>}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="ps-sec">
           <H>Appearances</H>
           <div className="ps-apps">
@@ -164,11 +167,10 @@ function PModelSheet({ views, sheet, H }) {
 
 function PGear({ e, ents, H }) {
   const list = gearOf(e, ents);
-  if (!list.length) return null;
-  return (
-    <section className="ps-sec">
-      <H>Tools and weapons</H>
-      <div className="ps-gear">{list.map((it) => {
+  return sorted(list).map((s) => (
+    <section key={s.label} className="ps-sec">
+      <H>{s.label === 'Belongings' ? s.label : 'Tools and weapons'}</H>
+      <div className="ps-gear">{s.list.map((it) => {
         const pic = picOf(it), abil = (it.data.abilities || []).map((a) => a.name).filter(Boolean);
         return (
           <div key={it.id} className="ps-gi">
@@ -178,5 +180,5 @@ function PGear({ e, ents, H }) {
         );
       })}</div>
     </section>
-  );
+  ));
 }

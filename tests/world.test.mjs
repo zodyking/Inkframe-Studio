@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { voronoi, divide, contains, area, centroid, regionAt } from '../web/src/lib/regions.js';
 import { heightField, isLand, toLand, DEFAULTS } from '../web/src/lib/mapgen.js';
-import { normalizePlan } from '../server/ai/worldplan.mjs';
+import { normalizePlan } from '../shared/worldplan.js';
 
 const pins = [{ x: 0.2, y: 0.3 }, { x: 0.7, y: 0.3 }, { x: 0.5, y: 0.8 }];
 

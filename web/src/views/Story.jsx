@@ -1,6 +1,7 @@
 // The Story page: everything written for the series as folders and files, one open at a time.
 // Files are windows on the records that hold the text (shared/files.js); the manga and anime steps use the same ones.
 import './story.css';
+import { AfterRow } from './Life.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, ArrowUp, ArrowDown, Wand2, FileText, ChevronRight, Folder, FolderOpen, FolderPlus, FilePlus2, BookOpen, Clapperboard, Feather, Lightbulb, Palette as Brush, Milestone, StickyNote, AlignLeft, ScrollText, Search, X, MoreHorizontal, Pencil, FolderInput, AlertTriangle, Sparkles, Copy, Check, LibraryBig } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
@@ -358,9 +359,7 @@ function SummaryDoc({ e }) {
       </section>
       <section className="st-sec">
         <h2>Afterwards</h2>
-        {changes.map((c, i) => <div key={c.id} className="moment"><select className="sel after-who" aria-label={`Character ${i + 1}`} value={c.who || ''} onChange={(ev) => setChange(i, { who: ev.target.value })}><option value="">Character</option>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-          <SmartText names className="ta bare" value={c.text} onChange={(v) => setChange(i, { text: v })} placeholder="What is different for them now" aria-label={`Change ${i + 1}`} />
-          <button className="btn sm ghost icon danger" title="Delete" onClick={() => set({ changes: changes.filter((_, j) => j !== i) })}><Trash2 size={14} /></button></div>)}
+        {changes.length > 0 && <ul className="aft">{changes.map((c, i) => <AfterRow key={c.id} c={c} n={i + 1} people={people} onChange={(p) => setChange(i, p)} onRemove={() => set({ changes: changes.filter((_, j) => j !== i) })} />)}</ul>}
         <button className="btn sm" onClick={() => set({ changes: [...changes, { id: uid(), who: '', text: '' }] })}><Plus size={14} />Add change</button>
       </section>
     </UnitFrame>

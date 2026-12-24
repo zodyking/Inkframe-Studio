@@ -1,0 +1,66 @@
+/* Timeline tab: one rail from first introduced to killed off */
+.lf { max-width: 860px; }
+.lf-now { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; color: var(--dim); }
+.lf-now b { color: var(--text); font-weight: 600; }
+.lf-status { font-weight: 600; font-size: 13px; padding: 4px 12px; border-radius: 99px; background: var(--panel2); color: var(--text); }
+.lf-status.good { background: color-mix(in srgb, var(--ok) 16%, transparent); color: color-mix(in srgb, var(--ok) 75%, var(--text)); }
+.lf-status.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); color: color-mix(in srgb, var(--bad) 80%, var(--text)); }
+
+.lf-map { display: grid; gap: 8px; margin-bottom: 30px; }
+.lf-map > div { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; font-size: 13px; color: var(--dim); }
+.lf-map > div > div { display: flex; gap: 3px; }
+.lf-map button { flex: 1 1 0; min-width: 0; max-width: 46px; height: 30px; padding: 0; display: grid; place-items: center; overflow: hidden; border: 0; border-radius: 6px; background: var(--panel2); color: var(--mute); font: 600 12px 'Figtree Variable', sans-serif; cursor: pointer; }
+.lf-map button.on { background: var(--hi); color: var(--hi-ink); }
+.lf-map button.off:not(.on) { background: repeating-linear-gradient(-45deg, var(--panel2) 0 4px, transparent 4px 8px); color: transparent; }
+.lf-map button:hover { outline: 2px solid var(--line2); outline-offset: 1px; }
+
+.lf-rail { list-style: none; margin: 0; padding: 0; }
+.lf-row { position: relative; display: grid; grid-template-columns: 124px 34px minmax(0, 1fr); column-gap: 14px; padding-bottom: 26px; }
+.lf-row::before { content: ''; position: absolute; left: 154px; top: 34px; bottom: 0; width: 2px; background: var(--line); }
+.lf-row.add { padding-bottom: 0; align-items: center; } .lf-row.add::before { display: none; }
+.lf-dot { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; padding: 0; background: var(--panel2); color: var(--text2); }
+.lf-row.first .lf-dot { background: var(--hi); color: var(--hi-ink); }
+.lf-row.good .lf-dot { background: color-mix(in srgb, var(--ok) 18%, var(--bg)); color: var(--ok); }
+.lf-row.bad .lf-dot { background: color-mix(in srgb, var(--bad) 14%, var(--bg)); color: var(--bad); }
+.lf-row.ghost .lf-dot, .lf-row.add .lf-dot { background: none; box-shadow: inset 0 0 0 1.5px var(--line2); color: var(--mute); }
+.lf-row.add .lf-dot { cursor: pointer; }
+.lf-row.add:hover .lf-dot { background: var(--hi); box-shadow: none; color: var(--hi-ink); }
+.lf-add { justify-self: start; border: 0; background: none; padding: 6px 0; font: inherit; font-weight: 600; color: var(--dim); cursor: pointer; } .lf-row.add:hover .lf-add { color: var(--text); }
+
+.lf-when { display: flex; gap: 4px; margin-left: -7px; height: 34px; align-items: center; }
+.lf-when label { display: flex; flex: 0 0 60px; align-items: center; gap: 3px; height: 28px; padding: 0 7px; border-radius: 8px; font-size: 13px; color: var(--mute); cursor: text; }
+.lf-when label:hover { background: var(--panel2); } .lf-when label:focus-within { background: var(--panel2); box-shadow: inset 0 0 0 1.5px var(--acc2); }
+.lf-when label.on { color: var(--dim); }
+.lf-when input { width: 22px; border: 0; padding: 0; background: none; outline: none; font: inherit; font-weight: 700; color: var(--text); field-sizing: content; min-width: 10px; max-width: 44px; }
+.lf-when input::placeholder { color: var(--mute); font-weight: 600; }
+.lf-when.still { font-size: 13px; font-weight: 600; color: var(--dim); padding-left: 7px; }
+
+.lf-body { min-width: 0; }
+.lf-top { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+.lf-top > b, .lf-name { font: 700 16px var(--display); color: var(--text); }
+.lf-row.ghost .lf-top > b { color: var(--dim); }
+.lf-name { display: flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; cursor: pointer; } .lf-name svg { opacity: 0; } .lf-row:hover .lf-name svg, .lf-name:focus-visible svg { opacity: .6; }
+.lf-x { margin-left: auto; opacity: 0; } .lf-row:hover .lf-x, .lf-row:focus-within .lf-x { opacity: 1; }
+.lf-body p { margin: 0; color: var(--text2); }
+.lf-text { display: block; width: calc(100% + 16px); margin-left: -8px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; outline: none; resize: none; font: inherit; font-size: 15px; color: var(--text2); }
+.lf-text:hover { background: var(--bg2); } .lf-text:focus { background: var(--panel); box-shadow: inset 0 0 0 1.5px var(--acc2); }
+.lf-src { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; color: var(--link); cursor: pointer; } .lf-src:hover { text-decoration: underline; }
+.lf-ties { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 4px; }
+.lf-tie { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--mute); }
+.lf-tie .tags { border: 0; background: none; padding: 0; min-height: 30px; }
+.lf-tie .tags .btn { padding: 2px 6px; height: 26px; margin-left: -4px; color: var(--mute); font-weight: 500; } .lf-tie .tags .btn:hover { color: var(--text); }
+
+/* Afterwards, on chapters and episodes */
+.aft { list-style: none; margin: 0; padding: 0; }
+.aft li { display: grid; grid-template-columns: 176px minmax(0, 1fr) auto 30px; align-items: center; gap: 8px; padding: 6px 0; } .aft li + li { border-top: 1px solid var(--line); }
+.aft-who { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 4px 8px 4px 4px; margin-left: -4px; border: 0; border-radius: 99px; background: none; font: inherit; font-weight: 600; color: var(--text); text-align: left; cursor: pointer; } .aft-who:hover { background: var(--panel2); }
+.aft-face { flex: none; width: 30px; height: 30px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--panel2); font: 700 13px var(--display); color: var(--dim); } .aft-face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+.aft-ev { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px 0 9px; border: 0; border-radius: 99px; background: none; font: inherit; font-size: 13px; font-weight: 500; color: var(--mute); white-space: nowrap; cursor: pointer; } .aft-ev:hover { background: var(--panel2); color: var(--text); }
+.aft-ev.on { background: var(--panel2); color: var(--text); font-weight: 600; }
+.aft-ev.on.good { background: color-mix(in srgb, var(--ok) 16%, transparent); } .aft-ev.on.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.aft-x { opacity: 0; } .aft li:hover .aft-x, .aft li:focus-within .aft-x { opacity: 1; }
+@media (hover: none) { .aft-x, .lf-x { opacity: 1; } }
+@media (max-width: 800px) {
+  .aft li { grid-template-columns: minmax(0, 1fr) auto 30px; } .aft li .nm-box { grid-column: 1 / -1; grid-row: 2; }
+  .lf-row { grid-template-columns: 34px minmax(0, 1fr); } .lf-row > .lf-when { grid-column: 2; justify-content: flex-start; margin-left: -7px; } .lf-row > .lf-dot { grid-column: 1; grid-row: 1; } .lf-row > .lf-body { grid-column: 2; } .lf-row::before { left: 16px; } .lf-row.add > span { display: none; }
+}

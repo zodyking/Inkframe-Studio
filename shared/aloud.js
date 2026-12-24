@@ -1,7 +1,5 @@
 // Reading a page aloud: text into short pieces, so the first words are heard while the rest is still being made,
 // and the voice that can keep up with a listener on this PC.
-import { ENGINES, LANGS, cleanVoice, narratorVoice, pitchAt, quickRequest, request, speakable, traitsOf } from './voices.js';
-import { VOICES } from './narrator.js';
 
 const FIRST = 90, MOST = 230; // letters in the opening piece and in the ones after it
 const END = /[.!?…]+["'”’)\]]*(?=\s|$)|[。！？]+[」』”）]*/g, SOFT = /[,;:](?=\s)|\s[–—-](?=\s)|[、，；：]/g;
@@ -39,18 +37,4 @@ export function pieces(blocks) {
     if (own.length) { own.at(-1).pause = b.pause ?? 0.35; out.push(...own); }
   });
   return out;
-}
-
-// ---------- The voice ----------
-// Ready-made Kokoro voices speak as fast as they are listened to on any PC. The others need a graphics card for that.
-export const keepsUp = (voice, card) => ENGINES[cleanVoice(voice).model].speed >= 5 || !!card;
-// The narrator as Voicebox should speak them. exact: their own voice, however long it takes; otherwise a voice that keeps
-// up, picked to match. hz: how high the narrator's recording speaks, when it has been measured.
-export function aloudVoice(series, { exact, card, hz } = {}) {
-  const v = narratorVoice(series), own = speakable(v) && (exact || keepsUp(v, card));
-  if (own) return { ...request(v), quick: false };
-  const note = v.src === 'preset' ? VOICES.find((x) => x.id === v.preset)?.note || '' : '', gender = hz ? (hz < 165 ? 'Male' : 'Female') : v.traits.gender;
-  const t = { ...(v.src === 'design' ? v.traits : { ...traitsOf({ data: { voiceDesc: note } }), ...(v.src === 'own' ? { gender, age: 'Adult', pitch: hz ? pitchAt(hz, { gender, age: 'Adult' }) : v.traits.pitch } : {}), pace: 'Natural', accent: v.was ? v.traits.accent : '' }), lang: LANGS[v.lang] };
-  const { hz: _, ...near } = quickRequest(t, v.name); // tuning each piece by itself would make the voice drift
-  return { ...near, pace: v.src === 'design' ? near.pace : v.pace, fx: v.fx, quick: true };
 }

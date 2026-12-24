@@ -7,6 +7,7 @@ import { useNarrator, loadNarrator } from '../../lib/narrator.js';
 import { AutoText, Spinner, useAsync } from '../../ui/kit.jsx';
 import { fetchAsset, openTake, playTake, record, toWav } from '../../lib/voiceplay.js';
 import { ENGINES, LANGS, langOfPreset, codeOf } from '@shared/voices.js';
+import { pinned } from '@shared/voiceuse.js';
 import { VOICES, MODELS, naturalOf } from '@shared/narrator.js';
 import { HUE } from './Shape.jsx';
 import { gb } from './Takes.jsx';
@@ -55,10 +56,10 @@ export function Recordings({ v, set }) {
 // Which engine speaks this voice, for voices that leave a choice. One line until it is wanted.
 const enginesOf = (v) => Object.entries(ENGINES).filter(([, e]) => e.use === v.src && (v.src === 'own' || e.engine === ENGINES[v.model].engine));
 export function EnginePick({ v, set }) {
-  const state = useNarrator(), [open, setOpen] = useState(false), list = enginesOf(v);
+  const { settings, nav } = useStudio(), state = useNarrator(), [open, setOpen] = useState(false), list = enginesOf(v), other = pinned(v, 'take', settings?.voices);
   if (list.length < 2) return null;
   return (<>
-    <div><label className="f">Engine</label><button className="sel vs-acc" aria-expanded={open} onClick={() => setOpen(!open)}><span className="ell">{ENGINES[v.model].name}</span></button></div>
+    <div><label className="f">Engine</label><button className="sel vs-acc" aria-expanded={open} onClick={() => setOpen(!open)}><span className="ell">{ENGINES[v.model].name}</span></button>{other && other !== v.model && <button className="wl small vs-pin" onClick={() => nav('settings', 'voices')}>Heard here with {ENGINES[other].name}</button>}</div>
     {open && <div className="vgal eng wide">{list.map(([id, e]) => <button key={id} className={'vpick' + (id === v.model ? ' on' : '')} aria-pressed={id === v.model} onClick={() => { set({ model: id }); setOpen(false); }}><span><b>{e.name}</b><small>{e.note}</small></span><Speed n={e.speed} /><em>{state?.models?.includes(id) ? <Check size={13} /> : <><Download size={11} />{gb(MODELS[id])}</>}</em></button>)}</div>}
   </>);
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { outlines, fillRings, wand, spread, guessWater, cut, nudge, dense, stamp } from '../web/src/lib/trace.js';
 import { area, contains } from '../web/src/lib/regions.js';
 import { touching, worldBook, placeArt, mockupPrompt, mockupRefs, VIEWS, TIMES } from '../shared/world.js';
-import { normalizeRead } from '../server/ai/worldplan.mjs';
+import { normalizeRead } from '../shared/worldplan.js';
 import { fieldOf } from '../shared/schema.js';
 
 // A drawn map: blue sea, an island of two nations split by a black line, a third nation of its own color, lettering.
