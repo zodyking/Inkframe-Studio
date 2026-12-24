@@ -187,7 +187,7 @@ function Monitor({ tl, cues, cfg, preset, out, player, run }) {
     ro.observe(box.current); return () => ro.disconnect();
   }, [preset.w, preset.h]);
   const T = tl.shots.map((s) => s.start).concat(tl.total);
-  const full = () => { const el = box.current?.parentElement; if (document.fullscreenElement) document.exitFullscreen(); else el?.requestFullscreen?.(); };
+  const full = () => { const el = box.current?.parentElement; if (el && document.fullscreenElement === el) document.exitFullscreen(); else el?.requestFullscreen?.(); };
   return (
     <div className="mon">
       <div className="mon-stage" ref={box} onDoubleClick={full}>

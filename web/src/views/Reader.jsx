@@ -18,10 +18,10 @@ export default function MangaReader({ e }) {
   const root = useRef();
   const next = useMemo(() => { const l = inOrder(byType.chapter || []); return l.slice(l.findIndex((c) => c.id === e.id) + 1).find((c) => c.data.pages?.length); }, [byType.chapter, e.id]);
   useEffect(() => { try { localStorage.setItem(memo, page); } catch { /* storage is full */ } }, [page]);
-  useEffect(() => { const f = () => setFull(!!document.fullscreenElement); document.addEventListener('fullscreenchange', f); return () => { document.removeEventListener('fullscreenchange', f); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); }; }, []);
+  useEffect(() => { const f = () => setFull(!!root.current && document.fullscreenElement === root.current); document.addEventListener('fullscreenchange', f); return () => { document.removeEventListener('fullscreenchange', f); if (document.fullscreenElement && document.fullscreenElement !== document.documentElement) document.exitFullscreen().catch(() => {}); }; }, []);
   useEffect(() => { root.current?.focus(); }, []);
   const close = () => nav('manga', e.id, 'board', true);
-  const screen = () => (document.fullscreenElement ? document.exitFullscreen() : root.current.requestFullscreen()).catch(() => {});
+  const screen = () => (document.fullscreenElement === root.current ? document.exitFullscreen() : root.current.requestFullscreen()).catch(() => {});
   // Zoom around a point of the stage, measured from its middle.
   const zoom = useCallback((to, at = { x: 0, y: 0 }) => setView((v) => { const z = clamp(typeof to === 'function' ? to(v.z) : to, 1, MAX), k = z / v.z; return z === 1 ? { z, x: 0, y: 0 } : { z, x: at.x - (at.x - v.x) * k, y: at.y - (at.y - v.y) * k }; }), []);
   const book = useRef(null); // what the open book can do: turn(±1), go(page)

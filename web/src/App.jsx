@@ -17,6 +17,7 @@ import Footer from './ui/Footer.jsx';
 import Home, { Assets } from './views/Home.jsx';
 import Library from './views/Library.jsx';
 import Launch from './ui/Launch.jsx';
+import { ScreenBar, ScreenToggle } from './ui/Screen.jsx';
 import { GuardHost } from './lib/guard.jsx';
 import { UpdateProvider, UpdateButton } from './ui/Update.jsx';
 import { Story, StoryCrumbs } from './views/Story.jsx';
@@ -150,6 +151,7 @@ function Shell() {
         {item('spending', 'spending', 'Spending')}
         <div className="rail-f">
           <button className={'nav' + (view === 'settings' ? ' on' : '')} onClick={() => nav('settings')} title="Settings"><TypeIcon type="settings" /><span className="lbl">Settings<small className="ver">v{__VERSION__}</small></span></button>
+          <ScreenToggle />
           <ThemeToggle />
         </div>
       </nav>
@@ -175,4 +177,4 @@ function Shell() {
   );
 }
 
-export default function App() { return <><StudioProvider><JobsProvider><WalletProvider><UpdateProvider><ChecksProvider><Shell /></ChecksProvider></UpdateProvider></WalletProvider></JobsProvider></StudioProvider><GuardHost /><Launch /></>; }
+export default function App() { return <><StudioProvider><JobsProvider><WalletProvider><UpdateProvider><ChecksProvider><Shell /></ChecksProvider></UpdateProvider></WalletProvider></JobsProvider></StudioProvider><GuardHost /><Launch /><ScreenBar /></>; }
