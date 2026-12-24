@@ -43,6 +43,6 @@ export function Ready({ guide, s, finish }) {
     <div className="wz-ready-t"><h2>{name || 'Your series'}</h2><p>{series.data.logline}</p>
       <dl>{made.map(([k, l]) => <div key={l}><dt>{k}</dt><dd>{l}</dd></div>)}</dl>
       <div className="wz-ready-s"><Orb guide={guide} onClick={() => (guide.key ? guide.stop() : guide.say('ready'))} /><Words as="p" text={LINES.ready} guide={guide} id="ready" /></div>
-      <div className="wz-doors"><button className="main" onClick={() => go(type === 'chapter' ? 'manga' : 'anime', id)}>{type === 'chapter' ? <BookOpen size={24} /> : <Clapperboard size={24} />}<b>{type === 'chapter' ? 'Chapter 1' : 'Episode 1'}</b></button><button onClick={() => go('characters')}><Users size={24} /><b>Characters</b></button><button onClick={() => go('world')}><Compass size={24} /><b>World</b></button></div></div>
+      <div className="wz-doors"><button className="first" onClick={() => go(type === 'chapter' ? 'manga' : 'anime', id)}>{type === 'chapter' ? <BookOpen size={24} /> : <Clapperboard size={24} />}<b>{type === 'chapter' ? 'Chapter 1' : 'Episode 1'}</b></button><button onClick={() => go('characters')}><Users size={24} /><b>Characters</b></button><button onClick={() => go('world')}><Compass size={24} /><b>World</b></button></div></div>
   </div>;
 }

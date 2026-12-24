@@ -15,6 +15,7 @@ import { arcsOf, hasSummary, inOrder, unitName } from './story.js';
 import { isExtra } from './filler.js';
 import { roleOf } from './relations.js';
 import { sig } from './director.js';
+import { artOf } from './world.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const low = (s) => String(s ?? '').trim().toLowerCase();
@@ -60,7 +61,7 @@ export function kindFlag(e, to, why, ai) {
 const pic = (label) => [(e) => hasArt(e), label];
 const NEEDS = {
   world: ['summary', 'genre', 'era'],
-  location: ['kind', 'summary', ['architecture', 'climate'], pic('picture')],
+  location: ['kind', 'summary', ['architecture', 'climate'], [(e) => !!artOf(e), 'picture']],
   faction: ['kind', 'summary', 'leader', 'base', 'goals', [(e) => arr(e.data.crest).some((x) => x.asset), 'emblem']],
   uniform: ['description', ['factions', 'places', 'wearers'], pic('picture')],
   power: ['kind', ['summary', 'effect'], 'limits'],

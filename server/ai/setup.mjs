@@ -94,6 +94,7 @@ export async function makePlan(sid, { change = '', signal } = {}) {
   let s = getSetup(sid);
   if (s.build && s.build.state !== 'done') throw new Error('The build has already started');
   if (!s.picks.medium) throw new Error('Answer the questions first');
+  if (s.plan && !change) return s;
   if (change) s = saveSetup(sid, (x) => { if (last(x).who === 'me') x.turns.pop(); say(x, 'me', change); });
   const type = s.picks.medium, unit = type === 'episode' ? 'anime episode' : 'manga chapter', series = Series.get(sid), old = s.plan;
   const system = `You are the showrunner of an anime and manga studio. From the interview, plan everything the FIRST ${unit} of the series needs, and nothing beyond it: a firm foundation, not an encyclopedia.
@@ -106,7 +107,7 @@ Keep everything the author said. Decide what they left open, boldly and specific
 Reply with JSON only. Shape: {"title":"series title, 1-4 words","logline":"one gripping sentence","genre":["2-4"],"tone":"2-5 words","audience":"${AUDIENCES.join('|')}",
 "world":{"name":"","summary":"2-3 sentences","era":"1-4 words","powerSystem":"1-3 sentences, or empty"},"map":${WORLD_KINDS},
 "nations":[{"name":"","kind":"Nation|Realm|Region|Wilderness","color":"#rrggbb","summary":"1-2 sentences","climate":"","government":"","culture":"1 sentence","x":0.3,"y":0.4,"places":[{"name":"","kind":"City|Town|Village|Landmark|Building|Wilderness","summary":"1 sentence","x":0.3,"y":0.4}]}],
-"groups":[{"name":"","kind":"${opts('faction', 'kind')}","nation":"","summary":"1-2 sentences"}],"powers":[{"name":"","kind":"${opts('power', 'kind')}","group":"","summary":"1 sentence"}],"items":[{"name":"","kind":"${opts('item', 'kind')}","owner":"cast name or empty","summary":"1 sentence"}],"creatures":[{"name":"","kind":"${opts('creature', 'kind')}","summary":"1 sentence"}],"lore":[{"name":"","category":"${opts('lore', 'category')}","summary":"1-2 sentences"}],
+"groups":[{"name":"","kind":"${opts('faction', 'kind')}","nation":"","leader":"cast name, or empty when it is nobody in the cast","summary":"1-2 sentences"}],"powers":[{"name":"","kind":"${opts('power', 'kind')}","group":"","summary":"1 sentence"}],"items":[{"name":"","kind":"${opts('item', 'kind')}","owner":"cast name or empty","summary":"1 sentence"}],"creatures":[{"name":"","kind":"${opts('creature', 'kind')}","summary":"1 sentence"}],"lore":[{"name":"","category":"${opts('lore', 'category')}","summary":"1-2 sentences"}],
 "cast":[{"name":"","role":"${ROLES.join('|')}","gender":"${opts('character', 'gender')}","age":"number","nation":"","group":"","concept":"1-2 sentences: who they are, what they want, what sets them apart"}],"extras":["gate guard"],
 "story":{"opening":"1-2 sentences","turn":"1-2 sentences: what changes everything","ending":"1-2 sentences"},
 "first":{"title":"2-6 words","summary":"4-6 sentences: what happens, start to finish","moments":["4-6 key moments in order, one sentence each"],"hook":"the last image or line","cast":["names"]}}`;

@@ -117,7 +117,7 @@ export async function build(sid, _, { signal, step }) {
       const m = made(), world = m.world, ids = { ...m.codex };
       const add = (t, x, data) => { const k = `${t}:${low(x.name)}`; if (!got(ids[k])) ids[k] = byName(sid, t, x.name) || Entities.create(sid, t, x.name, normalizeData(t, { summary: x.summary, ...data }), 'ai').id; return ids[k]; };
       tx(() => {
-        for (const x of plan.groups) { const home = byName(sid, 'location', x.nation); add('faction', x, { kind: x.kind, status: 'Active', ...(home ? { territory: [home] } : {}) }); }
+        for (const x of plan.groups) { const home = byName(sid, 'location', x.nation), base = byName(sid, 'location', plan.nations.find((n) => low(n.name) === low(x.nation))?.places[0]?.name); add('faction', x, { kind: x.kind, status: 'Active', ...(home ? { territory: [home] } : {}), ...(base ? { base } : {}) }); }
         for (const x of plan.powers) { const g = byName(sid, 'faction', x.group), id = add('power', x, { kind: x.kind, ...(g ? { factions: [g] } : {}) }); if (g) setData(g, (d) => ({ powers: [...new Set([...(d.powers || []), id])] })); }
         for (const x of plan.creatures) add('creature', x, { kind: x.kind });
         for (const x of plan.items) add('item', x, { kind: x.kind });
@@ -139,6 +139,7 @@ export async function build(sid, _, { signal, step }) {
         const group = byName(sid, 'faction', c.group), home = byName(sid, 'location', c.nation);
         ids[k] = byName(sid, 'character', c.name) || Entities.create(sid, 'character', c.name, materializeRefs(sid, 'character', normalizeData('character', { role: c.role, gender: c.gender, age: c.age, concept: c.concept, ...(group ? { affiliation: [group] } : {}), ...(home ? { origin: home } : {}) }), 'ai'), 'ai').id;
       } });
+      for (const x of plan.groups) { const id = byName(sid, 'faction', x.name), leader = ids[low(x.leader)]; if (id && leader) setData(id, (d) => ({ leader: d.leader || leader })); }
       for (const x of plan.items) { const id = byName(sid, 'item', x.name), owner = ids[low(x.owner)]; if (id && owner) { setData(id, (d) => ({ owner: d.owner || owner })); setData(owner, (d) => ({ gear: [...new Set([...(d.gear || []), id])] })); } }
       keep('cast', ids); count(1); step({ note: 'The whole story, start to finish' });
       if (!Series.get(sid).data.story) {
@@ -194,6 +195,7 @@ export async function build(sid, _, { signal, step }) {
         const r = await makeEpisode(sid, { id, until: 'frames', signal, step: (p) => step({ ...(p.total ? { total: p.total } : {}), ...(p.done != null ? { done: p.done } : {}), note: p.note || 'Pictures' }) });
         stop(); if (r.failed) { failed += r.failed; last = new Error(r.stopped || r.error); } return;
       }
+      setData(id, (d, e) => ({ stages: approve(e, 'board') }));
       for (let turn = 0; turn < 2; turn++) {
         const left = planJobs(got(id)).filter((j) => j.kind === 'image' && !j.done); if (!left.length) return;
         count(left.length); step({ note: 'Pages' });

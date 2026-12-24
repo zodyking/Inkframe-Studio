@@ -68,6 +68,7 @@ test('without an image service everything is written and nothing is drawn', asyn
   assert.equal(of('location').length, 4); assert.ok(of('location').every((l) => l.data.history && l.data.scenes.length && l.data.pin)); assert.equal(of('map').length, 1);
   assert.deepEqual(of('character').map((x) => x.name), ['Cael Morrow', 'Iri Vantell', 'Mother Lune', 'Oshen Daur']);
   for (const x of of('character')) assert.ok(x.data.backstory && x.data.hair && x.data.outfits.length === 1, x.name);
+  const guild = of('faction')[0].data; assert.deepEqual([Entities.get(guild.leader).name, Entities.get(guild.base).name], ['Oshen Daur', 'Bell Market']);
   const iri = of('character').find((x) => x.name === 'Iri Vantell'); assert.equal(iri.data.affiliation[0], of('faction')[0].id); assert.equal(Entities.get(iri.data.origin).name, 'Hollow Bay');
   assert.equal(Entities.get(of('item').find((x) => x.name === 'The Low Bell').data.owner).name, 'Iri Vantell');
   for (const t of ['faction', 'power', 'creature', 'lore']) assert.equal(of(t).length, 1, t);

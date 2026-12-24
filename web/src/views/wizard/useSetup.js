@@ -7,9 +7,14 @@ import { LIVE, progressOf as jobProgress, useJobs, useTick } from '../../lib/job
 
 export function useSetup() {
   const { sid, refresh, saved } = useStudio(), { jobs, run, cancel } = useJobs();
-  const [s, setS] = useState(null), [pending, setPending] = useState(''), [problem, setProblem] = useState(null), latest = useRef(0);
+  const [s, setS] = useState(null), [pending, setPending] = useState(''), [problem, setProblem] = useState(null), latest = useRef(null);
   // Answers can cross each other on the way back: only the newest request is shown.
-  const take = useCallback(async (call) => { const n = ++latest.current, r = await call; if (n === latest.current) setS(r); return r; }, []);
+  const take = useCallback(async (call) => {
+    const mine = latest.current = call;
+    const r = await call;
+    if (mine === latest.current) { setS(r); return r; }
+    return latest.current; // whoever waits goes on with the state the page will show
+  }, []);
   const load = useCallback(() => take(api.get(`/series/${sid}/setup`)), [sid, take]);
   const at = (kind) => Object.values(jobs).find((j) => j.kind === kind && j.sid === sid && LIVE(j));
   const talk = at('interview'), plan = at('blueprint'), build = at('build');

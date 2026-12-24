@@ -30,7 +30,7 @@ const STROKE = 'M14.2 46.8c-1.6 2.6.4 5.6 3.6 4.4 3-1.2 5.2-3.4 7.8-6C33 37.4 41
 const ART = {
   premise: () => <><path d={lines(470, 96, 60, 84, 3)} fill="#ffd23f" /><path d={STROKE} transform="translate(408 26) scale(2.1)" fill="#171a1b" /></>,
   world: () => <><rect x="24" y="160" width="360" height="250" fill="url(#wzp-t1)" /><circle cx="246" cy="262" r="56" fill="#ffd23f" /><path d="M24 330l54-46 40 30 62-64 48 52 44-30 100 60v80H24z" fill="#aeb6b7" /><path d="M24 402v-52h26v-34h18v26h34v-60l12-18 12 18v72h40v-22h22v-34h16v34h44v-18h28v40h52v44z" fill="#171a1b" /></>,
-  nations: ({ plan }) => { const c = plan?.nations.map((n) => n.color) || []; return <>{[0, 1, 2].map((i) => <g key={i} transform={`translate(${412 + i * 56} ${182 + (i % 2) * 14})`}><path d="M0 0v120" stroke="#171a1b" strokeWidth="4" /><path className="wzp-flag" d="M2 2c14-6 24 6 40 0v40c-16 6-26-6-40 0z" fill={c[i] || ['#ffd23f', '#171a1b', '#aeb6b7'][i]} style={{ '--i': i }} /></g>)}</>; },
+  nations: ({ plan }) => { const c = plan?.nations.map((n) => n.color) || []; return <>{[0, 1, 2].map((i) => <g key={i} transform={`translate(${412 + i * 56} ${196 + (i % 2) * 12})`}><path d="M0 0v120" stroke="#171a1b" strokeWidth="4" /><path className="wzp-flag" d="M2 2c14-6 24 6 40 0v40c-16 6-26-6-40 0z" fill={c[i] || ['#ffd23f', '#171a1b', '#aeb6b7'][i]} style={{ '--i': i }} /></g>)}</>; },
   rules: () => <><path d={lines(474, 347, 40, 60, 8)} fill="#171a1b" /><polygon className="wzp-star" points={star(474, 347, 46, 18, 8)} fill="#ffd23f" stroke="#171a1b" strokeWidth="3" /></>,
   lead: () => <><path d={lines(160, 500, 92, 90, 5)} fill="#171a1b" opacity=".85" /><Bust x={34} y={420} k={2.5} fill="#ffd23f" stroke="#171a1b" strokeWidth="1.6" /></>,
   circle: () => <><rect x="320" y="410" width="260" height="120" fill="url(#wzp-t1)" /><Bust x={352} y={432} k={1.05} fill="#8f9a9a" /><Bust x={478} y={428} k={1.05} fill="#566061" /><Bust x={410} y={418} k={1.25} fill="#171a1b" stroke="#fff" strokeWidth="2" /></>,
@@ -40,7 +40,7 @@ const ART = {
 
 function useMap(plan) {
   const key = plan ? JSON.stringify(plan.map) : '', [url, setUrl] = useState('');
-  useEffect(() => { if (!key) return setUrl(''); const t = setTimeout(() => { const c = document.createElement('canvas'); renderMap(c, { ...DEFAULTS, ...JSON.parse(key), seed: 7 }); setUrl(c.toDataURL('image/webp', 0.85)); }, 60); return () => clearTimeout(t); }, [key]);
+  useEffect(() => { if (!key) return setUrl(''); const t = setTimeout(() => { const c = document.createElement('canvas'); renderMap(c, { ...DEFAULTS, ...JSON.parse(key), seed: 7 }); setUrl(c.toDataURL('image/jpeg', 0.88)); }, 60); return () => clearTimeout(t); }, [key]);
   return url;
 }
 const first = (list) => (list || []).map((v) => v?.asset).find(Boolean);

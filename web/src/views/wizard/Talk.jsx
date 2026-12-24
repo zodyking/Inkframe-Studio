@@ -66,21 +66,21 @@ const UNIT = { episode: ['Episode', 'min'], chapter: ['Chapter', 'pages'] };
 export function Plan({ s, edit, build, busy, connect }) {
   const { plan } = s, type = s.picks.medium, [title, setTitle] = useState(plan.title), price = s.price, codex = [['groups', plan.groups], ['powers', plan.powers], ['items', plan.items], ['creatures', plan.creatures], ['lore', plan.lore]].flatMap(([part, l]) => l.map((x) => ({ part, name: x.name, note: x.summary, kind: x.kind || x.category })));
   useEffect(() => setTitle(plan.title), [plan.title]);
-  const X = ({ part, name }) => <button className="wz-x" disabled={busy} aria-label={`Leave out ${name}`} title="Leave out" onClick={() => edit({ drop: { part, name } })}><X size={13} /></button>;
+  const Drop = ({ part, name }) => <button className="wz-x" disabled={busy} aria-label={`Leave out ${name}`} title="Leave out" onClick={() => edit({ drop: { part, name } })}><X size={13} /></button>;
   return <section className="wz-plan">
     <input className="wz-title" value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => title.trim() && title !== plan.title && edit({ title })} aria-label="Series title" />
     <p className="wz-log">{plan.logline}</p>
     <h3>Characters <span>{headcount(plan).map(([r, n]) => <i key={r} style={{ '--t': TINT[r] || '#8f9a9a' }}>{n} {r.toLowerCase()}</i>)}</span></h3>
-    <div className="wz-cast">{plan.cast.map((c, i) => <article key={c.name} style={{ '--t': TINT[c.role] || '#8f9a9a', '--i': i }}><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c-13 0-21 9-21 22 0 8 3 15 8 20l-1 8c-14 3-25 9-28 22v14h84V86c-3-13-14-19-28-22l-1-8c5-5 8-12 8-20 0-13-8-22-21-22z" /></svg><div><b>{c.name}</b><small>{[c.role, c.age].filter(Boolean).join(', ')}</small><p>{c.concept}</p></div>{plan.cast.length > 1 && <X part="cast" name={c.name} />}</article>)}</div>
+    <div className="wz-cast">{plan.cast.map((c, i) => <article key={c.name} style={{ '--t': TINT[c.role] || '#8f9a9a', '--i': i }}><svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 14c-13 0-21 9-21 22 0 8 3 15 8 20l-1 8c-14 3-25 9-28 22v14h84V86c-3-13-14-19-28-22l-1-8c5-5 8-12 8-20 0-13-8-22-21-22z" /></svg><div><b>{c.name}</b><small>{[c.role, c.age].filter(Boolean).join(', ')}</small><p>{c.concept}</p></div>{plan.cast.length > 1 && <Drop part="cast" name={c.name} />}</article>)}</div>
     {plan.extras.length > 0 && <p className="wz-extras">{plan.extras.join(', ')}</p>}
     <h3>{plan.world.name}</h3>
     <div className="wz-lands">{plan.nations.map((n) => <div key={n.name} style={{ '--t': n.color }}><b>{n.name}</b><small>{n.places.map((p) => p.name).join(', ')}</small></div>)}</div>
-    {codex.length > 0 && <div className="wz-codex">{codex.map((x) => <span key={x.part + x.name} title={x.note}><b>{x.name}</b>{x.kind}<X part={x.part} name={x.name} /></span>)}</div>}
+    {codex.length > 0 && <div className="wz-codex">{codex.map((x) => <span key={x.part + x.name} title={x.note}><b>{x.name}</b>{x.kind}<Drop part={x.part} name={x.name} /></span>)}</div>}
     <h3>{UNIT[type][0]} 1: {plan.first.title}</h3>
     <ol className="wz-moments">{plan.first.moments.map((m) => <li key={m}>{m}</li>)}</ol>
     <div className="wz-go">
       <div className="seg" role="group" aria-label="Length">{LENGTHS[type].map((n) => <button key={n} className={s.size === n ? 'on' : ''} aria-pressed={s.size === n} disabled={busy} onClick={() => edit({ size: n })}>{n} {UNIT[type][1]}</button>)}</div>
-      <span className="wz-cost">{price?.pictures ? <><b>{price.count} pictures</b>{price.cost != null && `, ${money(price.cost)}`}</> : <><b>Text only</b>{connect && <Router label="Connect OpenRouter for pictures" />}</>}</span>
+      <span className="wz-cost">{price?.pictures ? <span><b>{price.count} pictures</b>{price.cost != null && `, ${money(price.cost)}`}</span> : <><b>Text only</b>{connect && <Router label="Connect OpenRouter for pictures" />}</>}</span>
       <button className="btn lg pri wz-build" disabled={busy} onClick={build}><Wand2 size={18} />Build it</button>
     </div>
   </section>;

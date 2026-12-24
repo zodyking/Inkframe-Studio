@@ -84,7 +84,7 @@ export function cleanPlan(o) {
   const plan = {
     title: str(o.title, 60).replace(/^["“]|["”]$/g, ''), logline: str(o.logline, 300), genre: list(o.genre).map((x) => str(x, 24)).filter(Boolean).slice(0, 4), tone: str(o.tone, 60), audience: pick(o.audience, AUDIENCES),
     world: { name: str(w.name, 60) || 'The world', summary: str(w.summary, 900), era: str(w.era, 60), powerSystem: str(w.powerSystem, 900) }, map: geo.map, nations: geo.regions,
-    groups: rows(o.groups, PART.groups, (x) => ({ name: x.name, kind: pick(x.kind, opts('faction', 'kind'), 'Other'), nation: str(x.nation, 60), summary: str(x.summary) })),
+    groups: rows(o.groups, PART.groups, (x) => ({ name: x.name, kind: pick(x.kind, opts('faction', 'kind'), 'Other'), nation: str(x.nation, 60), leader: str(x.leader, 60), summary: str(x.summary) })),
     powers: rows(o.powers, PART.powers, (x) => ({ name: x.name, kind: pick(x.kind, opts('power', 'kind'), 'Other'), group: str(x.group, 60), summary: str(x.summary) })),
     items: rows(o.items, PART.items, (x) => ({ name: x.name, kind: pick(x.kind, ITEM_KINDS, 'Other'), owner: str(x.owner, 60), summary: str(x.summary) })),
     creatures: rows(o.creatures, PART.creatures, (x) => ({ name: x.name, kind: pick(x.kind, opts('creature', 'kind'), 'Other'), summary: str(x.summary) })),
