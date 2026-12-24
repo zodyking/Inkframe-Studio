@@ -9,7 +9,7 @@ import * as update from './update.mjs';
 import { auditSeries, due } from './ai/audit.mjs';
 import { Series, Entities, Assets, Audits, Wipe, Settings, Secrets, Chats, Usage, VAULT, EXPORTS, repairEntities, linkAllRelations, wordRelations } from './db.mjs';
 import { writeProfile } from './ai/profile.mjs';
-import { writeCast } from './ai/cast.mjs';
+import { fillFaces, writeCast } from './ai/cast.mjs';
 import { finishDressed } from './ai/dress.mjs';
 import { drawEmblem } from './ai/emblems.mjs';
 import { research } from './ai/research.mjs';
@@ -262,6 +262,7 @@ const WORK = {
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
   text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
+  faces: { lane: 'text', run: (sid, b, x) => fillFaces(sid, b, x) },
   stats: { lane: 'text', run: (sid, b, x) => rateCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   research: { lane: 'text', run: (sid, b, x) => research(sid, b, x) },
@@ -288,7 +289,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', faces: 'New people', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];

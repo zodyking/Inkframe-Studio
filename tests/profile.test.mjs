@@ -43,14 +43,14 @@ test('a new character gets a whole profile, keeps what was typed, and links to t
   onAsk = () => { onAsk = null; const cur = Entities.get(c.id); Entities.update(c.id, { data: { ...cur.data, goals: 'Typed meanwhile' } }); };
   const r = await writeProfile(sid, { id: c.id, concept: 'A diver' }, ctx);
   const d = Entities.get(c.id);
-  assert.deepEqual([r.ok, r.failed], [6, 0]);
+  assert.deepEqual([r.ok, r.failed], [5, 0]);
   assert.equal(d.name, 'Lily 1'); // named once, not again by every section
   assert.equal(d.data.age, '17'); assert.equal(d.data.goals, 'Typed meanwhile');
   assert.ok(!d.data.origin && !d.data.voiceId && !d.data.pronunciation);
   assert.deepEqual(missingSections(d), []);
   // Nothing the AI can write is left blank.
   const blank = fieldsOf('character').filter((f) => f.t !== 'images' && !f.manual && isEmpty(d.data[f.k])).map((f) => f.k);
-  assert.deepEqual(blank, ['aliases', 'origin', 'affiliation', 'marks', 'abilities', 'voiceAccent']);
+  assert.deepEqual(blank, ['aliases', 'origin', 'affiliation', 'marks', 'abilities', 'forms', 'voiceAccent']);
   assert.deepEqual(d.data.outfits.map((x) => x.name), ['Coat']);
   const knife = Entities.get(d.data.gear[0]);
   assert.equal(knife.name, 'Tide Knife'); assert.equal(knife.data.owner, c.id); assert.equal(knife.data.appearance, 'Curved.');
@@ -66,7 +66,7 @@ test('one failed part does not lose the others', async () => {
   fail = '"Appearance, Outfits"';
   const r = await writeProfile(sid, { id: c.id }, ctx);
   fail = '';
-  assert.deepEqual([r.ok, r.failed], [5, 1]);
+  assert.deepEqual([r.ok, r.failed], [4, 1]);
   const d = Entities.get(c.id);
   assert.equal(d.data.goals, 'Avenge Father'); // the model was asked to shorten it
   assert.equal(d.name, 'Bo'); assert.deepEqual(missingSections(d), ['look', 'outfits']);

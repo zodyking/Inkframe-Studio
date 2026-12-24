@@ -3,6 +3,7 @@
 // finished or skipped, then { done: true }.
 import { fieldOf } from './schema.js';
 import { normalizePlan } from './worldplan.js';
+import { cleanFace } from './showrunner.js';
 
 export const UNNAMED = 'Untitled series';
 
@@ -99,32 +100,47 @@ export function cleanQuestion(o) {
 }
 
 // ---------- The plan ----------
-const PART = { cast: 9, groups: 4, powers: 4, items: 5, creatures: 3, lore: 3 };
+const PART = { cast: 7, recurring: 14, extras: 14, groups: 4, powers: 4, items: 5, creatures: 3, lore: 3 };
+// How common powers are in the story: nobody has any, a few do, or they are part of life.
+export const POWERED = ['none', 'rare', 'common'];
 export const ROLES = opts('character', 'role');
 // Weapons, tools and the like; a habit, a place or a skill is not an item.
 const ITEM_KINDS = opts('item', 'kind');
 export function cleanPlan(o) {
   if (!o || typeof o !== 'object') return null;
-  const w = o.world || {}, geo = normalizePlan({ world: w, map: o.map, regions: o.nations }, { nations: 4 }), f = o.first || {}, s = o.story || {};
+  const w = o.world || {}, powered = pick(o.powered, POWERED), none = powered === 'none', geo = normalizePlan({ world: w, map: o.map, regions: o.nations }, { nations: 4 }), f = o.first || {}, s = o.story || {};
   const plan = {
     title: str(o.title, 60).replace(/^["“]|["”]$/g, ''), logline: str(o.logline, 300), genre: list(o.genre).map((x) => str(x, 24)).filter(Boolean).slice(0, 4), tone: str(o.tone, 60), audience: pick(o.audience, AUDIENCES),
-    world: { name: str(w.name, 60) || 'The world', summary: str(w.summary, 900), era: str(w.era, 60), powerSystem: str(w.powerSystem, 900) }, map: geo.map, nations: geo.regions,
+    world: { name: str(w.name, 60) || 'The world', summary: str(w.summary, 900), era: str(w.era, 60), powerSystem: none ? '' : str(w.powerSystem, 900) }, powered, map: geo.map, nations: geo.regions,
     groups: rows(o.groups, PART.groups, (x) => ({ name: x.name, kind: pick(x.kind, opts('faction', 'kind'), 'Other'), nation: str(x.nation, 60), leader: str(x.leader, 60), summary: str(x.summary) })),
-    powers: rows(o.powers, PART.powers, (x) => ({ name: x.name, kind: pick(x.kind, opts('power', 'kind'), 'Other'), group: str(x.group, 60), summary: str(x.summary) })),
-    items: rows(o.items, PART.items, (x) => ({ name: x.name, kind: pick(x.kind, ITEM_KINDS, 'Other'), owner: str(x.owner, 60), summary: str(x.summary) })),
+    powers: rows(none ? [] : o.powers, PART.powers, (x) => ({ name: x.name, kind: pick(x.kind, opts('power', 'kind'), 'Other'), group: str(x.group, 60), summary: str(x.summary) })),
+    items: rows(o.items, PART.items, (x) => ({ name: x.name, kind: pick(x.kind, ITEM_KINDS, 'Other'), owner: str(x.owner, 60), summary: str(x.summary), special: none ? '' : str(x.special, 200) })),
     creatures: rows(o.creatures, PART.creatures, (x) => ({ name: x.name, kind: pick(x.kind, opts('creature', 'kind'), 'Other'), summary: str(x.summary) })),
     lore: rows(o.lore, PART.lore, (x) => ({ name: x.name, category: pick(x.category, opts('lore', 'category'), 'Other'), summary: str(x.summary) })),
-    cast: rows(o.cast, PART.cast, (x) => ({ name: x.name, role: pick(x.role, ROLES, 'Supporting'), gender: pick(x.gender, opts('character', 'gender')), age: str(x.age, 12), concept: str(x.concept, 300), nation: str(x.nation, 60), group: str(x.group, 60) })),
-    extras: [...new Set(list(o.extras).map((x) => str(x?.name ?? x, 40).toLowerCase()).filter(Boolean))].slice(0, 8),
+    cast: rows(o.cast, PART.cast, (x) => ({ name: x.name, role: pick(x.role, ROLES, 'Supporting'), gender: pick(x.gender, opts('character', 'gender')), age: str(x.age, 12), concept: str(x.concept, 300), nation: str(x.nation, 60), group: str(x.group, 60), gift: none ? '' : str(x.gift, 240), change: none ? '' : str(x.change, 240) })),
+    recurring: [], extras: [...new Set(list(o.extras).map((x) => str(x?.name ?? x, 40).toLowerCase()).filter(Boolean))].slice(0, PART.extras),
     story: { opening: str(s.opening, 600), turn: str(s.turn, 600), ending: str(s.ending, 600) },
     first: { title: str(f.title, 60), summary: str(f.summary, 1200), moments: list(f.moments).map((x) => str(x, 240)).filter(Boolean).slice(0, 6), hook: str(f.hook, 300), cast: list(f.cast).map((x) => str(x?.name ?? x, 60)).filter(Boolean) },
   };
+  // Where few have powers, one transformation is an event; a second would make it a habit.
+  if (powered === 'rare') { const first = plan.cast.find((c) => c.change); for (const c of plan.cast) if (c !== first) c.change = ''; }
+  const leads = new Set(plan.cast.map((c) => c.name.toLowerCase()));
+  plan.recurring = rows(o.recurring, PART.recurring, (x) => ({ ...cleanFace(x), nation: str(x.nation, 60), group: str(x.group, 60), enters: Math.min(99, Math.max(1, Math.round(+x.enters) || 1)) })).filter((x) => !leads.has(x.name.toLowerCase()));
+  // Somebody the first story is told with is there from the first story on.
+  for (const x of plan.recurring) if (plan.first.cast.some((n) => n.toLowerCase() === x.name.toLowerCase())) x.enters = 1;
   return plan.cast.length && plan.logline && plan.first.summary && plan.nations.length ? plan : null;
+}
+// What a producer would send back, or ''. Asked for once more, never insisted on.
+export function planFault(plan) {
+  if (plan.recurring.length < 4) return 'The leads have almost nobody around them. Add the recurring people this community needs, each with a thread of their own, unless the story truly takes place without anybody else.';
+  if (plan.extras.length < 3) return 'The places in the first story are empty. Name the everyday people seen in them under extras.';
+  if (plan.powered !== 'common' && plan.cast.length > 2 && plan.cast.filter((c) => c.gift).length > plan.cast.length / 2) return 'Too many of the cast have a power. Keep it for those whose part in the story fails without it, or say that powers are common in this world.';
+  return '';
 }
 // Who the first story needs, counted by the part they play.
 export function headcount(plan) {
   const n = {}; for (const c of plan?.cast || []) n[c.role] = (n[c.role] || 0) + 1;
-  return [...ROLES.filter((r) => n[r]).map((r) => [r, n[r]]), ...(plan?.extras?.length ? [['Filler', plan.extras.length]] : [])];
+  return [...ROLES.filter((r) => n[r]).map((r) => [r, n[r]]), ...(plan?.recurring?.length ? [['Recurring', plan.recurring.length]] : []), ...(plan?.extras?.length ? [['Filler', plan.extras.length]] : [])];
 }
 export const storyText = (b = {}) => [['The beginning', b.opening], ['What changes everything', b.turn], ['The end', b.ending]].filter(([, v]) => str(v)).map(([k, v]) => `${k}: ${v}`).join('\n\n');
 

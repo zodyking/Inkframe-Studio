@@ -19,12 +19,12 @@ const HIDDEN = new Set(['search', 'get', 'editor', 'production_status']);
 const DIRECTOR_SUGS = ['Tighten the pacing', 'Make a 60s vertical cut for Shorts', 'Add a title card and dissolves between scenes', 'Color captions by character with name prefixes', 'Spot music and SFX'];
 
 function suggestions(e, view) {
-  if (e?.type === 'character') return ['Write 3 signature abilities', 'Design a battle outfit and a transformation', 'Suggest relationships with the cast', 'Fill in everything missing'];
+  if (e?.type === 'character') return ['What does the story need from them?', 'Give them a secret that costs them', 'Suggest relationships with the cast', 'Fill in everything missing'];
   if (e?.type === 'location') return ['Write its history and culture', 'Add 3 landmarks', 'Create 3 notable residents'];
   if (e?.type === 'chapter') return ['Storyboard this chapter', 'Punch up the dialogue', 'Add a cliffhanger final page'];
   if (e?.type === 'episode') return ['Adapt the linked chapters', 'Add an anime-original scene', 'Write voice directions for every line'];
   if (view === 'world') return ['Create 3 nations with distinct cultures', 'Write the power system rules'];
-  return ['Create a rival for the protagonist', 'Outline chapters 2–5', 'Who is in the most scenes?'];
+  return ['Who is missing from this cast?', 'Outline chapters 2–5', 'Who is in the most scenes?'];
 }
 
 // Shown and said without the marks some models put around words.

@@ -15,6 +15,9 @@ import { draft, drawSample, generateFor, pool } from './media.mjs';
 import { writePlaces } from './atlas.mjs';
 import { drawEmblem } from './emblems.mjs';
 import { writeProfile } from './profile.mjs';
+import { fillSimple } from './cast.mjs';
+import { isFiller, trackOf } from '../../shared/casting.js';
+import { faceData } from '../../shared/showrunner.js';
 import { rateCast, setUpStats } from './stats.mjs';
 import { writeStory } from './story.mjs';
 import { makeEpisode } from './episode.mjs';
@@ -56,10 +59,10 @@ export async function build(sid, _, { signal, step }) {
     });
     stop(); if (over) throw over;
   };
-  const fill = async (id, about = '') => {
+  const fill = async (id, about = '', skip = []) => {
     const e = got(id); if (!e) return;
     // Links and people are set by the plan. A field that would create more records is left alone, or half-made ones pile up.
-    const only = fieldsOf(e.type).filter((f) => f.t !== 'images' && !f.manual && !f.create && !f.invent && !f.ranks && isEmpty(e.data[f.k])).map((f) => f.k);
+    const only = fieldsOf(e.type).filter((f) => f.t !== 'images' && !f.manual && !f.create && !f.invent && !f.ranks && !skip.includes(f.k) && isEmpty(e.data[f.k])).map((f) => f.k);
     const sections = TYPES[e.type].sections.filter((s) => s.fields.some((f) => only.includes(f.k))).map((s) => s.id);
     if (!only.length) return;
     const { patch } = await draft(sid, { id, kind: 'section', section: sections.join('+'), only, tidy: false, instruction: `Write the complete entry. ${about}`.trim(), signal });
@@ -128,7 +131,9 @@ export async function build(sid, _, { signal, step }) {
       const list = Object.values(ids).map(got).filter(Boolean);
       const wants = (e) => pictures && (e.type === 'faction' ? !e.data.crest?.length : ['power', 'item', 'creature'].includes(e.type) && !e.data.images?.length);
       count(list.length * 2 + 1);
-      await each(list, 3, (e) => e.name, (e) => fill(e.id));
+      // An object does something special only when the plan says so.
+      const special = new Map(plan.items.map((x) => [low(x.name), x.special]));
+      await each(list, 3, (e) => e.name, (e) => { const s = special.get(low(e.name)); return e.type !== 'item' || s ? fill(e.id, s ? `What it does: ${s}.` : '') : fill(e.id, 'It is an ordinary object without powers.', ['abilities']); });
       // What decides a fight here, read from the world and powers just written.
       await each(['Stats'], 1, (x) => x, () => setUpStats(sid, { signal }));
       await each(list, 3, (e) => e.name, async (e) => { const now = got(e.id); if (now && wants(now)) await (now.type === 'faction' ? drawEmblem(sid, { id: e.id }, signal) : generateFor(sid, { id: e.id }, signal)); });
@@ -142,6 +147,14 @@ export async function build(sid, _, { signal, step }) {
         const group = byName(sid, 'faction', c.group), home = byName(sid, 'location', c.nation);
         ids[k] = byName(sid, 'character', c.name) || Entities.create(sid, 'character', c.name, materializeRefs(sid, 'character', normalizeData('character', { role: c.role, gender: c.gender, age: c.age, concept: c.concept, ...(group ? { affiliation: [group] } : {}), ...(home ? { origin: home } : {}) }), 'ai'), 'ai').id;
       } });
+      // The people around them come and go: a light record each, and out of the story until they enter.
+      const faces = { ...made().faces };
+      tx(() => { for (const c of plan.recurring || []) {
+        const k = low(c.name); if (got(faces[k])) continue;
+        const group = byName(sid, 'faction', c.group), home = byName(sid, 'location', c.nation);
+        faces[k] = byName(sid, 'character', c.name) || Entities.create(sid, 'character', c.name, normalizeData('character', { ...faceData(c, trackOf(type), c.enters), ...(group ? { affiliation: [group] } : {}), ...(home ? { origin: home } : {}) }), 'ai').id;
+      } });
+      keep('faces', faces);
       for (const x of plan.groups) { const id = byName(sid, 'faction', x.name), leader = ids[low(x.leader)]; if (id && leader) setData(id, (d) => ({ leader: d.leader || leader })); }
       for (const x of plan.items) { const id = byName(sid, 'item', x.name), owner = ids[low(x.owner)]; if (id && owner) { setData(id, (d) => ({ owner: d.owner || owner })); setData(owner, (d) => ({ gear: [...new Set([...(d.gear || []), id])] })); } }
       keep('cast', ids); count(1); step({ note: 'The whole story, start to finish' });
@@ -154,25 +167,36 @@ export async function build(sid, _, { signal, step }) {
     async cast() {
       await consult('cast', 'the full profiles of the cast: who they are, their pasts and what ties them together');
       const ready = { ...made().ready }, list = Object.values(made().cast).map(got).filter((e) => e && !ready[e.id]);
-      count(list.length + 1);
+      const faces = Object.values(made().faces || {}).map(got).filter((e) => e && !ready[e.id]), parts = []; for (let i = 0; i < faces.length; i += 5) parts.push({ id: faces[i].id, people: faces.slice(i, i + 5) });
+      const planned = new Map(plan.cast.map((c) => [low(c.name), c])), grounded = plan.powered === 'none';
+      count(list.length + parts.length + 1);
       // The leads come first, so the others are written around them.
       const [first, rest] = [list.filter((e) => e.data.role === 'Protagonist'), list.filter((e) => e.data.role !== 'Protagonist')];
       const write = async (e) => {
-        const r = await writeProfile(sid, { id: e.id, concept: [e.data.concept, spec()].filter(Boolean).join('. '), sheet: pictures && !hasArt(e), stats: false }, { signal, step: (p) => p.note && step({ note: `${e.name}: ${p.note}` }) });
+        const c = planned.get(low(e.name)), can = c?.gift ? `What they can do: ${c.gift}` : grounded ? 'Nobody in this story has powers' : c?.gift === '' ? 'They have no powers' : '';
+        const r = await writeProfile(sid, { id: e.id, concept: [e.data.concept, can, spec()].filter(Boolean).join('. '), change: grounded ? '' : c?.change, sheet: pictures && !hasArt(e), stats: false }, { signal, step: (p) => p.note && step({ note: `${e.name}: ${p.note}` }) });
         stop(); sheets.uncut.push(...(r.uncut || [])); Object.assign(sheets.problems, r.problems);
         if (r.failed > (r.skipped || 0)) throw new Error(r.error || `${e.name} is unfinished`);
         put((b) => { b.made.ready = { ...b.made.ready, [e.id]: true }; });
       };
       await each(first, 2, (e) => e.name, write); await each(rest, 3, (e) => e.name, write);
+      // Five to a request and never drawn: a written look keeps them the same wherever they turn up.
+      await each(parts, 3, (p) => p.people.map((e) => e.name).join(', '), async (p) => {
+        const left = () => p.people.map((e) => got(e.id)).filter((e) => e && isEmpty(e.data.summary)), brief = 'The people around the leads of this story. They come and go, and each has a job, a home and a small story of their own.';
+        for (let i = 0; i < 2 && left().length; i++) { await fillSimple(sid, left().map((e) => e.id), { prompt: brief }, signal); stop(); }
+        const missing = left().map((e) => e.id);
+        put((b) => { b.made.ready = { ...b.made.ready, ...Object.fromEntries(p.people.filter((e) => !missing.includes(e.id)).map((e) => [e.id, true])) }; });
+        if (missing.length) throw new Error(`${got(missing[0]).name} is unfinished`);
+      });
       // Everyone in one go, so the numbers are right against each other.
-      await each(['Stats'], 1, (x) => x, () => rateCast(sid, { ids: Object.values(made().cast) }, { signal }));
+      await each(['Stats'], 1, (x) => x, () => rateCast(sid, { ids: [...Object.values(made().cast), ...Object.values(made().faces || {}).filter((id) => got(id) && !isFiller(got(id)))] }, { signal }));
       // Gear the profiles came up with is drawn too, so nobody holds something nobody has seen.
       if (pictures) { const bare = all(sid).filter((e) => e.type === 'item' && !e.data.images?.length); step({ total: total += bare.length }); await each(bare, 3, (e) => e.name, (e) => generateFor(sid, { id: e.id }, signal)); }
     },
 
     async script() {
       await consult('script', `the full script of the first ${type}`);
-      const f = plan.first, cast = made().cast, size = lengthOf(type, getSetup(sid).size);
+      const f = plan.first, cast = { ...made().faces, ...made().cast }, size = lengthOf(type, getSetup(sid).size);
       let id = got(made().unit)?.id;
       if (!id) {
         const old = Entities.byType(sid, type).find((e) => +e.data.number === 1), arc = arcsOf(Series.get(sid))[0]?.id;

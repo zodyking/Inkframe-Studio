@@ -74,13 +74,16 @@ test('replies and plans from the model are checked before they are shown', () =>
 test('without an image service everything is written and nothing is drawn', async () => {
   const sid = start({ ...text, image: { provider: 'chatgpt' } }); await talkTo(sid, 'chapter');
   assert.deepEqual(await quote(sid), { pictures: false });
-  const n = ai.images.length, c = ctx(), r = await build(sid, {}, c), s = getSetup(sid), of = (t) => Entities.byType(sid, t);
+  const n = ai.images.length, from = ai.log.length, c = ctx(), r = await build(sid, {}, c), s = getSetup(sid), of = (t) => Entities.byType(sid, t);
   assert.equal(r.type, 'chapter'); assert.equal(s.build.state, 'done'); assert.equal(progressOf(s), 1); assert.equal(ai.images.length, n);
   const now = Series.get(sid); assert.equal(now.name, 'Salt Memory'); assert.match(now.data.story, /a week old/); assert.equal(now.data.arcs.length, 2); assert.ok(now.data.artStyle);
   assert.equal(of('location').length, 4); assert.ok(of('location').every((l) => l.data.history && l.data.scenes.length && l.data.pin)); assert.equal(of('map').length, 1);
-  assert.deepEqual(of('character').map((x) => x.name), ['Cael Morrow', 'Iri Vantell', 'Mother Lune', 'Oshen Daur']);
+  assert.deepEqual(of('character').map((x) => x.name), ['Aunt Bibi', 'Cael Morrow', 'Doctor Sel', 'Ferro Vane', 'Iri Vantell', 'Mother Lune', 'Oshen Daur', 'Tam Reed']);
+  const face = (n) => of('character').find((x) => x.name === n).data; assert.deepEqual([face('Ferro Vane').entrance, face('Tam Reed').entrance, face('Aunt Bibi').arcs[0].detail], [{ manga: 3 }, undefined, 'She is losing her sight and tells nobody.']);
+  assert.ok(of('character').every((x) => !x.data.forms?.length && !x.data.abilities?.length), 'nobody gets a power by default');
+  assert.equal(ai.log.slice(from).filter((x) => /^You write characters/.test(x.sys)).length, 1, 'the people around the leads share one request');
   for (const x of of('character')) assert.ok(x.data.backstory && x.data.hair && x.data.outfits.length === 1, x.name);
-  assert.deepEqual(of('param').map((p) => [p.name, p.data.kind]), [['Diving', 'stat'], ['Memory', 'stat'], ['Nerve', 'stat']]); assert.ok(of('character').every((x) => Object.keys(x.data.stats).length === 3), 'everyone has their stats');
+  assert.deepEqual(of('param').map((p) => [p.name, p.data.kind]), [['Diving', 'stat'], ['Memory', 'stat'], ['Nerve', 'stat']]); assert.ok(of('character').filter((x) => x.data.role !== 'Minor').every((x) => Object.keys(x.data.stats).length === 3), 'everyone who stays has their stats');
   const guild = of('faction')[0].data; assert.deepEqual([Entities.get(guild.leader).name, Entities.get(guild.base).name], ['Oshen Daur', 'Bell Market']);
   const iri = of('character').find((x) => x.name === 'Iri Vantell'); assert.equal(iri.data.affiliation[0], of('faction')[0].id); assert.equal(Entities.get(iri.data.origin).name, 'Hollow Bay');
   assert.equal(Entities.get(of('item').find((x) => x.name === 'The Low Bell').data.owner).name, 'Iri Vantell');
@@ -94,7 +97,7 @@ test('with one, every record and every panel is drawn, and no clip is made', asy
   const q = await quote(sid); assert.ok(q.cost > 0 && q.count > 20);
   await build(sid, {}, ctx()); const s = getSetup(sid), of = (t) => Entities.byType(sid, t);
   assert.equal(s.build.state, 'done', s.build.error);
-  for (const x of of('character')) assert.ok(x.data.views.length > 5, x.name);
+  const light = PLAN.recurring.map((x) => x.name); for (const x of of('character')) assert.equal((x.data.views?.length || 0) > 5, !light.includes(x.name), x.name);
   for (const t of ['item', 'power', 'creature', 'world']) for (const x of of(t)) assert.ok(x.data.images?.length, `${t} ${x.name}`);
   assert.ok(of('faction')[0].data.crest.length); assert.ok(of('location').every((l) => l.data.scenes[0].image?.length)); assert.ok(Series.get(sid).data.styleArt.anime.asset);
   const shots = frames(of('episode')[0]).map((x) => x.f); assert.ok(shots.length && shots.every((f) => f.image && !f.video));
@@ -111,7 +114,7 @@ test('a build stops for a decision, carries the answer on, and picks up where it
   await assert.rejects(build(sid, {}, c)); assert.equal(getSetup(sid).build.state, 'paused'); assert.equal(getSetup(sid).build.done.cast, undefined);
   await build(sid, {}, ctx()); s = getSetup(sid); assert.equal(s.build.state, 'done');
   assert.ok(ai.log.slice(from).some((x) => /Fill the/.test(x.sys) && /She is her mother/.test(x.usr))); assert.ok(!ai.log.slice(from).some((x) => /Write the story script/.test(x.sys)), 'nothing is made twice');
-  assert.equal(Entities.byType(sid, 'character').length, 4); assert.ok(Entities.all(sid).length >= count);
+  assert.equal(Entities.byType(sid, 'character').length, 8); assert.ok(Entities.all(sid).length >= count);
 });
 
 test('out of credit stops at once and says why; one bad picture does not', async () => {

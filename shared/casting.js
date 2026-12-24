@@ -92,7 +92,7 @@ export function castBook(all, g, { series, track = 'manga', at = Infinity, max =
     cast.length && `CAST (from their own records):\n${cast.slice(0, max).map((c) => profile(c, g, { all, track, at, trail: seen[c.id], arcs })).join('\n\n')}`,
     cast.length > max && `MORE CAST:\n${cast.slice(max, max + 40).map(line).join('\n')}`,
     statGuide(cast.slice(0, max), g, point),
-    filler.length && `FILLER WITH A NAME (small parts only):\n${filler.slice(0, 30).map((c) => `${c.name}: ${[c.data.occupation, ...arr(c.data.affiliation).map((x) => g[x]?.name)].filter(Boolean).join(', ') || clip(c.data.summary, 60)}`).join('\n')}`,
+    filler.length && `FILLER WITH A NAME (small parts only):\n${filler.slice(0, 30).map((c) => `${c.name}: ${[c.data.occupation, ...arr(c.data.affiliation).map((x) => g[x]?.name)].filter(Boolean).join(', ') || clip(c.data.summary, 60)}${arr(c.data.arcs)[0]?.detail ? `. ${clip(c.data.arcs[0].detail, 140)}` : ''}${entrance(c, track) > at ? ` Enters in ${unitWord(track)} ${entrance(c, track)}.` : seen[c.id]?.times ? ` Last in ${unitWord(track)} ${seen[c.id].last}.` : ''}`).join('\n')}`,
   ].filter(Boolean).join('\n\n');
 }
 
@@ -120,7 +120,7 @@ export function standing(all, g, ids, point) {
     now.length && `WHERE THEY STAND NOW:\n${now.join('\n')}`, out.length && `NOT IN THE STORY YET (never show, name or mention): ${out.join(', ')}`].filter(Boolean).join('\n\n');
 }
 
-export const CASTING_RULE = `Grow the story out of the CAST. What they want, fear, hide and did before is what causes events, and their ties decide who helps, clashes or betrays. When a character appears, their own storyline moves a step. ${FILLER_RULE}`;
+export const CASTING_RULE = `Grow the story out of the CAST. What they want, fear, hide and did before is what causes events, and their ties decide who helps, clashes or betrays. When a character appears, their own storyline moves a step. Places are lived in: the people who work, wait and pass there are seen at it, and now and then one of them says or does the thing that matters. Give the leads quiet moments with them, so there is something to lose. ${FILLER_RULE}`;
 // For whoever decides who appears when.
 export const ROTATION_RULE = 'Choose who each one needs: usually 2 to 6 of the CAST, picked by role, place, ties and storyline. The leads carry most of them, the others come and go, and nobody appears just to be seen. Bring people into the story over time, each entrance with a reason and an effect; not everyone has to be in by the end. Somebody marked as entering later stays out, unnamed, until then. Somebody who has been away for long returns when the story calls for them. The dead and sealed appear only in memories until something brings them back.';
 export const CHANGE_SHAPE = '"changes":[{"name":"cast member","now":"what is different for them afterwards, under 15 words","event":"only for a real turning point in their life, one of ' + EVENTS.filter((x) => x !== 'Other').join('|') + '; else leave out"}]';

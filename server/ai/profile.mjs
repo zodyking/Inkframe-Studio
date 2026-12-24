@@ -10,12 +10,16 @@ import { withTraits } from '../../shared/kin.js';
 import { entityBlock } from '../../shared/compile.js';
 import { chat, safeJSON } from './providers.mjs';
 import { draft, fitDraft } from './media.mjs';
+import { POWER_RULE } from '../../shared/showrunner.js';
+import { isFiller } from '../../shared/casting.js';
+import { bible } from '../../shared/story.js';
 import { autoSheet, canDraw } from './sheets.mjs';
 import { rateCast } from './stats.mjs';
 import { unrated } from '../../shared/stats.js';
 
-// Abilities are left to the user: the Abilities tab writes them on request.
-const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['forms'], ['story', 'voice'], ['bonds']];
+// Abilities are left to the user: the Abilities tab writes them on request. A transformation is only written once
+// the story turns out to need one (see writeExtras).
+const BATCHES = [['core', 'mind'], ['look', 'outfits'], ['story', 'voice'], ['bonds']];
 // Rightly empty for some characters, so not worth asking for twice.
 const OPTIONAL = new Set(['aliases', 'marks', 'origin', 'affiliation', 'relations', 'voiceAccent']);
 const secs = Object.fromEntries(TYPES.character.sections.map((s) => [s.id, s]));
@@ -23,31 +27,44 @@ const writable = (id) => secs[id].fields.filter((f) => f.t !== 'images' && !f.ma
 // Someone dressed in a uniform wears that, and someone who could be waits for the user's answer: no outfit is made up for them.
 const blanksIn = (e, ids, g) => ids.flatMap(writable).filter((k) => (isEmpty(e.data[k]) && !(k === 'outfits' && (dutyUniform(e, g) || undecided(e, g)))) || (k === 'palette' && missingParts(e.data).length > 0));
 const graphOf = (sid) => Object.fromEntries(Entities.all(sid).map((x) => [x.id, x]));
-// Answered, but with nothing for that part: a fish seller has no transformations and may carry no weapon.
+// Answered, but with nothing usable for that part.
 const blank = (text) => Object.assign(new Error(text), { blank: true });
 const gone = () => new Error('This character was deleted');
 
 const armed = (e, g) => (e.data.gear || []).length > 0 || Object.values(g).some((x) => x.type === 'item' && x.data.owner === e.id);
+const asksChange = (e, change) => change === undefined && !isFiller(e) && isEmpty(e.data.forms);
 const openLadders = (e, g) => laddersOf(e, g).filter((f) => !e.data.standing?.[f.id]);
 const openParams = (e, g) => paramsFor(e, g).filter((p) => !hasValue(paramValue(p, e.data.params?.[p.id])));
 
-// Weapons and tools are records of their own, and Smart Parameters are the story's own fields.
-async function writeExtras(sid, id, about, signal) {
+// Whether anybody else has a second form, and what this world knows of powers: what a director would look at first.
+function powersHere(e, g) {
+  const all = Object.values(g), cast = all.filter((x) => x.type === 'character' && x.id !== e.id && !isFiller(x)), changed = cast.filter((x) => x.data.forms?.length);
+  return [all.filter((x) => x.type === 'world' && x.data.powerSystem).map((x) => `Power system of ${x.name}: ${x.data.powerSystem}`).join('\n') || 'No power system is written for this world.',
+    `Powers in the Codex: ${all.filter((x) => x.type === 'power').map((x) => x.name).slice(0, 20).join(', ') || 'none'}`,
+    `Others with a transformation: ${changed.map((x) => x.name).join(', ') || 'none'}, of ${cast.length} characters`].join('\n');
+}
+
+// Weapons and tools are records of their own, and Smart Parameters are the story's own fields. Here it is also decided
+// whether the story needs this character to have a transformation. Returns { change }: why it does, or ''.
+async function writeExtras(sid, id, about, { change, signal }) {
   const g = graphOf(sid), e = g[id];
-  const wantGear = !armed(e, g), params = openParams(e, g), ladders = openLadders(e, g);
+  const wantGear = !armed(e, g) && !isFiller(e), wantChange = asksChange(e, change), params = openParams(e, g), ladders = openLadders(e, g);
   const items = Object.values(g).filter((x) => x.type === 'item');
   const len = (k) => lenOf('item', k, fieldOf('item', k));
   const kinds = fieldOf('item', 'kind').opts;
   const shape = [
-    wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}"}] (1-3 weapons, tools or relics they fight or work with in the story; never food, clothes, letters, photos or keepsakes)`,
+    wantGear && `"gear": [{"name":"1-4 words","kind":"one of ${kinds.join('|')}","summary":"1 sentence","appearance":"1-2 sentences","materials":"${len('materials')}","size":"${len('size')}"}] (0-2 weapons or tools a scene will need in their hands; [] for most people. Never food, clothes, letters, photos, keepsakes, or things anybody in their job owns)`,
+    wantChange && `"change": "empty for nearly everyone. Only if the story fails without this character taking a second form: 1 sentence on what it is and which turn of the story needs it"`,
     params.length && `"params": {${params.map((p) => `"${p.name}": ${p.data.kind === 'many' ? '[strings]' : p.data.kind === 'number' ? 'number' : 'string, 1-3 words'}${p.data.options.length ? ` from ${p.data.options.join('|')}` : ''}`).join(', ')}}`,
     ladders.length && `"standing": {${ladders.map((f) => `"${f.name}": "one of ${f.data.ranks.map((r) => r.name).join('|')}"`).join(', ')}} (rank held in each group, fitting their age and role)`,
   ].filter(Boolean).join(',\n');
   const s = Series.get(sid);
   const r = await chat({ task: 'records', json: true, signal, maxTokens: 5000,
-    system: `You are a senior story developer on an anime/manga series. Series: ${s.name}. ${s.data?.logline || ''}\nComplete this character. Stay consistent with everything written. Reply with JSON only.\nShape:\n{${shape}}`,
-    messages: [{ role: 'user', content: `${entityBlock(e, g, { focus: 'all' })}\n\nItems that already exist: ${items.map((x) => x.name).slice(0, 60).join('; ') || 'none'}\n${about}` }] });
-  const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, '')) || {};
+    system: `You are the executive producer of an anime and manga series. ${bible(s)}\n${POWER_RULE}\nComplete this character with only what their part in the story calls for. Stay consistent with everything written. Reply with JSON only.\nShape:\n{${shape}}`,
+    messages: [{ role: 'user', content: `${entityBlock(e, g, { focus: 'all' })}\n\nItems that already exist: ${items.map((x) => x.name).slice(0, 60).join('; ') || 'none'}\n${wantChange ? `${powersHere(e, g)}\n` : ''}${about}` }] });
+  const out = safeJSON(r.text.replace(/^```(json)?|```\s*$/g, ''));
+  if (!out || typeof out !== 'object') throw blank('The reply had no weapons or tools.');
+  const why = wantChange && typeof out.change === 'string' && !/^\W*(none|no|empty|n\/a)?\W*$/i.test(out.change) ? out.change.trim() : '';
   const gear = [];
   for (const it of wantGear && Array.isArray(out.gear) ? out.gear.slice(0, 3) : []) {
     const name = typeof it?.name === 'string' ? it.name.trim() : '';
@@ -57,8 +74,8 @@ async function writeExtras(sid, id, about, signal) {
     if (!kinds.includes(data.kind)) data.kind = 'Other';
     gear.push({ name: name.split(/\s+/).slice(0, 6).join(' '), data: await fitDraft({ type: 'item', data: {} }, data, { signal }) });
   }
-  if (signal?.aborted) return true;
-  return tx(() => {
+  if (signal?.aborted) return { change: '' };
+  tx(() => {
     const now = graphOf(sid), cur = now[id]; if (!cur) throw gone();
     const vals = { ...(cur.data.params || {}) };
     for (const p of openParams(cur, now)) {
@@ -77,22 +94,27 @@ async function writeExtras(sid, id, about, signal) {
     });
     const found = ids.length > (cur.data.gear || []).length || Object.keys(vals).length > Object.keys(cur.data.params || {}).length || placed;
     if (found) Entities.update(id, { data: { ...cur.data, ...(ids.length ? { gear: ids } : {}), ...(Object.keys(vals).length ? { params: vals } : {}), ...(placed ? { standing } : {}) } }, { source: 'ai' });
-    return found;
   });
+  return { change: why };
 }
 
 // sheet: also draw the character sheet and split it into views, once the look and outfit are written.
 // Someone the AI places in a group with uniforms is left undressed and undrawn until the user picks (data.outfitAsk).
-export async function writeProfile(sid, { id, concept = '', sheet, batch, stats: rates = true }, { signal, step }) {
+// change: the transformation already planned for them, '' for none. Left out, it is decided here.
+export async function writeProfile(sid, { id, concept = '', change, sheet, batch, stats: rates = true }, { signal, step }) {
   const start = Entities.get(id);
   if (!start || start.seriesId !== sid || start.type !== 'character') throw new Error('Character not found');
   const alone = Entities.byType(sid, 'character').length < 2, g0 = graphOf(sid);
   const todo = BATCHES.map((ids) => ids.filter((x) => (x !== 'bonds' || !alone) && blanksIn(start, [x], g0).some((k) => !OPTIONAL.has(k) || ESSENTIALS[x]?.includes(k)))).filter((b) => b.length);
-  if (!armed(start, g0) || openParams(start, g0).length || openLadders(start, g0).length) {
+  const wantsGear = !armed(start, g0) && !isFiller(start);
+  if (wantsGear || asksChange(start, change) || openParams(start, g0).length || openLadders(start, g0).length) {
     // Rank decides the uniform, so where there are uniforms it is settled right after the profile, before the look and the sheet.
     const all = Object.values(g0), early = all.some((x) => x.type === 'uniform') && (openParams(start, g0).some(isRankParam) || all.some((x) => x.type === 'faction' && x.data.ranks?.length));
     todo.splice(early ? +!!todo[0]?.includes('core') : todo.length, 0, 'extras');
   }
+  const formsFor = (why) => { if (why && isEmpty(Entities.get(id)?.data.forms)) { planned = why; return true; } return false; };
+  let planned = '';
+  if (formsFor(change)) todo.push(['forms']);
   // Last, when there is a past, a rank and a role to judge from. stats: false when the caller rates a whole cast at once.
   if (rates && unrated(start, g0).length) todo.push('stats');
   const about = [
@@ -103,7 +125,7 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch, stats:
   // Ask for some fields and save the ones still blank. Returns how many were filled.
   const write = async (ids, only) => {
     const e = Entities.get(id); if (!e) throw gone();
-    const instruction = [about, 'Write the complete character: give every field listed a value. Leave one empty only if it cannot apply or would contradict what is written',
+    const instruction = [about, ids.includes('forms') && `One transformation, the one the story needs: ${planned}`, 'Write the complete character: give every field listed a value. Leave one empty only if it cannot apply or would contradict what is written',
       placeholder(e.name) && 'Also invent a fitting name; put it in "name"'].filter(Boolean).join('. ') + '.';
     const { patch } = await draft(sid, { id, kind: 'section', section: ids.join('+'), only, tidy: false, instruction, signal });
     if (signal?.aborted) return 0;
@@ -136,7 +158,7 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch, stats:
       .then(() => { finished = true; step({ done: ++done, failed }); });
   };
 
-  const total = todo.length + (draw ? 1 : 0);
+  let total = todo.length + (draw ? 1 : 0);
   step({ total, done: 0 });
   let waited = false;
   for (const ids of todo) {
@@ -144,7 +166,7 @@ export async function writeProfile(sid, { id, concept = '', sheet, batch, stats:
     const extras = ids === 'extras', stats = ids === 'stats';
     step({ current: extras || stats ? ids : ids[0], itemStarted: Date.now(), note: extras ? 'Weapons & tools' : stats ? 'Stats' : ids.map((x) => secs[x].label).join(', ') });
     try {
-      if (extras) { if (!(await writeExtras(sid, id, about, signal))) throw blank('The reply had no weapons or tools.'); }
+      if (extras) { const r = await writeExtras(sid, id, about, { change, signal }); if (formsFor(r.change)) { todo.splice(todo.indexOf(ids) + 1, 0, ['forms']); step({ total: ++total }); } }
       else if (stats) await rateCast(sid, { ids: [id] }, { signal });
       else {
         const blanks = () => { const g = graphOf(sid); return blanksIn(g[id] || { data: {} }, ids, g); };
