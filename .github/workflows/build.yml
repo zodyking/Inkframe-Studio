@@ -2,7 +2,7 @@ name: Build
 permissions:
   contents: write
 on:
-  push: { branches: [main], paths-ignore: ['**.md', 'docs/**'] }
+  push: { branches: [main], paths-ignore: ['**.md', 'docs/**', '.github/**'] }
   pull_request:
   workflow_dispatch:
 # One release at a time, so each gets its own number.
@@ -85,7 +85,8 @@ jobs:
         with: { name: InkframeStudio-windows-x64, path: dist }
       - name: Publish release
         run: |
-          gh release create "$TAG" --title "Inkframe Studio $TAG" --notes "Windows 10/11 x64. Portable: download and run." --target "$GITHUB_SHA" --latest || gh release view "$TAG"
+          # No --target: GitHub refuses a tag on a commit that another merge has already followed with a workflow change.
+          gh release create "$TAG" --title "Inkframe Studio $TAG" --notes "Windows 10/11 x64. Portable: download and run." --latest || gh release view "$TAG"
           gh release upload "$TAG" dist/InkframeStudio.exe --clobber
           # The app reads this when GitHub's API is not available to it.
           jq -n --arg t "$TAG" --arg u "https://github.com/$GH_REPO/releases/download/$TAG/InkframeStudio.exe" --arg d "sha256:$(sha256sum dist/InkframeStudio.exe | cut -d' ' -f1)" --argjson s "$(stat -c %s dist/InkframeStudio.exe)" \
