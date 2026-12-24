@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Inkframe Studio</title>
 <link rel="icon" href="/logo.svg" />
-<script>document.documentElement.dataset.theme = localStorage.getItem('ink.theme') || 'light';
+<script>// A cookie, because the desktop app opens on a new port each time and localStorage belongs to one port.
+document.documentElement.dataset.theme = document.cookie.match(/(?:^|; )ink-theme=(light|dark)/)?.[1] || localStorage.getItem('ink.theme') || 'dark';
 // The launch animation plays once per window, not on every reload.
 if (!sessionStorage.getItem('ink.launched')) document.documentElement.dataset.launch = 'on';</script>
 <style>html[data-launch] { background: #171a1b; }</style>
