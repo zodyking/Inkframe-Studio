@@ -25,7 +25,8 @@ export const PLUGS = [
   { id: 'brain', provider: 'chatgpt', line: 'w-brain', wait: 'w-brain-wait', on: 'w-brain-on', name: 'ChatGPT', note: 'Uses your ChatGPT plan' },
   { id: 'hands', provider: 'openrouter', line: 'w-hands', wait: 'w-hands-wait', on: 'w-hands-on', name: 'OpenRouter', note: 'Pay only for what you make' },
 ];
-export const lastLine = (on) => (on.openrouter ? (on.chatgpt || on.only ? 'w-done' : 'w-half') : on.chatgpt ? 'w-half' : 'w-none');
+// on: whether each plug that was offered is in.
+export const lastLine = (on) => (on.every(Boolean) ? 'w-done' : on.some(Boolean) ? 'w-half' : 'w-none');
 
 export const SAMPLE = 'Tidebound';
 // Nothing here yet but the demo. Only then is it worth looking at the connections.
