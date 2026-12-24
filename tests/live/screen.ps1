@@ -1,8 +1,8 @@
 # Runs the finished exe on Windows with a real mouse and keyboard, and checks that it fills the
-# screen and every way out:  tests/live/screen.ps1 <InkframeStudio.exe>
+# screen, every way out, and that the first launch opens a sign-in page inside the window:  tests/live/screen.ps1 <InkframeStudio.exe>
 param([string]$exe)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public struct Box { public int L, T, R, B; }
@@ -13,6 +13,8 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr h, IntPtr after, string c, string t);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
 }
 '@
@@ -75,4 +77,26 @@ Click $middle 24; Until 'the bar at the top edge leaves' { -not (Full) }
 Close
 Open
 Until 'opens over the whole screen again after leaving it' { Full } 30
+
+# The first launch, up to ChatGPT's sign-up page on the narrator's screen. What the site itself shows is only written
+# down: this must not fail because of somebody else's page.
+$ENTER = 0x0D
+function Named($name) {
+  $of = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $name
+  [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindFirst('Descendants', $of)
+}
+function Press($name) { (Named $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+function Page { [Win]::FindWindowEx($script:hwnd, [IntPtr]::Zero, 'Static', $null) }
+Start-Sleep 6
+[void][Win]::SetForegroundWindow($hwnd); Click $middle ([int]($screen.Height * 0.95))
+Until 'the welcome asks about a ChatGPT account' { if (Named 'No, make me one') { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 60
+Press 'No, make me one'
+Until 'the sign-up page opens inside the window' { [Win]::IsWindowVisible((Page)) } 40
+$r = New-Object Box; [void][Win]::GetWindowRect((Page), [ref]$r)
+if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300 -or $r.R -gt $screen.Width -or $r.B -gt $screen.Height) { throw "The page is at $($r.L),$($r.T),$($r.R),$($r.B)" }
+Start-Sleep 8; Shot 'welcome-page'
+$all = [Windows.Automation.AutomationElement]::FromHandle((Page)).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
+$all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 40 | ForEach-Object { Write-Host "    $_" }
+Press 'Close'
+Until 'closing it takes the page away' { -not [Win]::IsWindowVisible((Page)) }
 Close

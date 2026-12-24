@@ -9,6 +9,7 @@ var (
 	getPlacement  = user32.NewProc("GetWindowPlacement")
 	setPlacement  = user32.NewProc("SetWindowPlacement")
 	setWindowPos  = user32.NewProc("SetWindowPos")
+	setFocus      = user32.NewProc("SetFocus")
 	showWindow    = user32.NewProc("ShowWindow")
 	postMessage   = user32.NewProc("PostMessageW")
 	monitorOf     = user32.NewProc("MonitorFromWindow")
