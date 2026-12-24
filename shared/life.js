@@ -25,7 +25,7 @@ const TYPE = { manga: 'chapter', anime: 'episode' };
 export const unitWord = (track) => TYPE[track];
 
 // The episode that adapts a chapter, so a death set for the manga also counts in the anime.
-const adapted = (all, n) => {
+export const adapted = (all, n) => {
   const ch = all.find((e) => e.type === 'chapter' && num(e.data.number) === n);
   const eps = ch ? all.filter((e) => e.type === 'episode' && arr(e.data.adapts).includes(ch.id)).map((e) => num(e.data.number)).filter(Boolean) : [];
   return eps.length ? Math.max(...eps) : 0;

@@ -2,7 +2,7 @@
 // Returns a plan for the user to review; nothing is saved here.
 import { Entities, Series } from '../db.mjs';
 import { chat, safeJSON } from './providers.mjs';
-import { normalizePlan } from './worldplan.mjs';
+import { normalizePlan } from '../../shared/worldplan.js';
 
 
 export async function planWorld(sid, { world: wid, prompt = '', nations = 6, places = 2, signal }) {

@@ -23,9 +23,11 @@ import { textSpec } from '../shared/expand.js';
 import { TYPES, fieldOf } from '../shared/schema.js';
 import { seed, upgradeSamples } from './seed.mjs';
 import { planWorld } from './ai/world.mjs';
-import { pitchSeries } from './ai/pitch.mjs';
+import { choose, editPlan, getSetup, interview, makePlan, quote } from './ai/setup.mjs';
+import { build, decide } from './ai/build.mjs';
 import { readMap, readPrompt, parseRead, writePlaces, drawPlaces } from './ai/atlas.mjs';
 import { suggestNames, sayName } from './ai/names.mjs';
+import { suggestStats, rateCast } from './ai/stats.mjs';
 import * as director from './ai/director.mjs';
 import { makeEpisode } from './ai/episode.mjs';
 import * as voicebox from './ai/voicebox.mjs';
@@ -78,7 +80,12 @@ on('GET', '/api/series', () => Series.list().map((s) => ({ ...s, cast: Entities.
 on('POST', '/api/series', async ({ b }) => mine(b.sample ? await seed() : Series.create(b.name || 'Untitled series', b.data || {})));
 on('POST', '/api/series/:id/open', async ({ p, req }) => { if (guard.locked(p.id)) { await guard.check('open', `Open ${nameOf(Series.get(p.id))}`, wayOf(req)); guard.unlock(p.id); } return { ok: true }; });
 on('GET', '/api/series/:id', ({ p }) => ({ series: Series.get(p.id), entities: Entities.all(p.id) }));
-on('PUT', '/api/series/:id', ({ p, b }) => Series.update(p.id, b));
+// keys: only these fields changed here. The rest stays as the server has it, since tasks write to the series too.
+on('PUT', '/api/series/:id', ({ p, b }) => {
+  const cur = Array.isArray(b.keys) && Series.get(p.id); if (!cur) return Series.update(p.id, b);
+  const data = { ...cur.data }; for (const k of b.keys) if (b.data?.[k] === undefined) delete data[k]; else data[k] = b.data[k];
+  return Series.update(p.id, { name: b.name, data });
+});
 on('DELETE', '/api/series/:id', async ({ p, req }) => { await guard.check('remove', `Delete ${nameOf(Series.get(p.id))}`, wayOf(req)); Wipe.series(p.id); return { ok: true }; });
 
 // --- Records
@@ -197,6 +204,7 @@ on('POST', '/api/series/:id/spot', ({ p, b }) => director.spot(p.id, b));
 on('POST', '/api/undo', ({ b }) => (undo(b.changes || []), { ok: true }));
 on('POST', '/api/series/:id/draft', ({ p, b }) => draft(p.id, b));
 on('POST', '/api/series/:id/names', ({ p, b }) => suggestNames(p.id, b));
+on('POST', '/api/series/:id/stats/suggest', ({ p }) => suggestStats(p.id));
 on('POST', '/api/series/:id/say', ({ p, b }) => sayName(p.id, b));
 on('POST', '/api/series/:id/quick', async ({ b }) => ({ text: await quick(b.prompt) }));
 on('POST', '/api/series/:id/image/preview', ({ p, b }) => buildImageJob(p.id, b));
@@ -243,11 +251,14 @@ const WORK = {
   } },
   draft: { lane: 'text', run: (sid, b, x) => draft(sid, { ...b, signal: x.signal, onStep: (st) => x.step({ ...st, current: st.done < st.total ? 'part' : '', itemStarted: Date.now() }) }) },
   story: { lane: 'text', run: (sid, b, x) => writeStory(sid, { ...b, signal: x.signal }) },
-  pitch: { lane: 'text', run: (sid, b, x) => pitchSeries(sid, { ...b, signal: x.signal }) },
+  interview: { lane: 'text', run: (sid, b, x) => interview(sid, { ...b, signal: x.signal }) },
+  blueprint: { lane: 'text', run: (sid, b, x) => makePlan(sid, { ...b, signal: x.signal }) },
+  build: { lane: 'build', run: (sid, b, x) => build(sid, b, x) },
   plan: { lane: 'text', run: (sid, b, x) => planUnits(sid, { ...b, signal: x.signal }) },
   summary: { lane: 'text', run: (sid, b, x) => writeSummary(sid, { ...b, signal: x.signal }) },
   text: { lane: 'text', run: (sid, b, x) => writeText(sid, { ...b, signal: x.signal }) },
   cast: { lane: 'text', run: (sid, b, x) => writeCast(sid, b, x) },
+  stats: { lane: 'text', run: (sid, b, x) => rateCast(sid, b, x) },
   profile: { lane: 'text', run: (sid, b, x) => writeProfile(sid, b, x) },
   research: { lane: 'text', run: (sid, b, x) => research(sid, b, x) },
   audit: { lane: 'text', run: (sid, b, x) => auditSeries(sid, b, x) },
@@ -273,7 +284,7 @@ const WORK = {
 };
 // Two runs over the same episode would buy the same pictures twice.
 const alone = (id, x) => { if (Jobs.list().some((j) => ['direct', 'episode'].includes(j.kind) && j.state === 'running' && j.target?.id === id && j.id !== x.job().id)) throw new Error('Already in production'); };
-const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', pitch: 'Ideas', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
+const KIND = { audit: 'Checks', style: 'Art style sample', episode: 'Make episode', image: 'Image', map: 'Map', plate: 'Set', video: 'Clip', voice: 'Voice', audition: 'Audition', voicebox: 'Voice setup', voices: 'Character voices', hear: 'Listening', engine: 'Voice engine', card: 'Graphics card', sound: 'Sound', draft: 'Writing', profile: 'Profile', stats: 'Character stats', cast: 'New characters', dress: 'Outfits', research: 'Web research', story: 'Story script', interview: 'Interview', blueprint: 'Series plan', build: 'Building your series', plan: 'Story plan', summary: 'Summary', worldplan: 'World plan', mapread: 'Reading map', places: 'Places', mockups: 'Scenes', spot: 'Music and sound', direct: 'Produce' };
 function labelOf(kind, a) {
   const id = a.id || a.where?.id || a.character || a.world, e = id ? Entities.get(id) : null;
   const [x, y] = String(a.frame || '').match(/\d+/g) || [];
@@ -297,6 +308,15 @@ on('POST', '/api/series/:id/jobs', ({ p, b }) => {
   if (same) return same;
   return Jobs.submit({ sid: p.id, kind: b.kind, lane: b.front && w.lane === 'text' ? 'front' : w.lane, label: b.label || labelOf(b.kind, args), key: JSON.stringify(args), keep: b.keep, target: args.id ? { id: args.id, frame: args.frame, frameId: args.frameId, slot: args.slot, place: args.place } : null }, (ctx) => w.run(p.id, args, ctx));
 });
+// --- New series: the interview, its plan and the build
+const setupOf = async (sid) => {
+  const s = getSetup(sid), live = Jobs.list().some((j) => j.sid === sid && j.kind === 'build' && ['queued', 'running'].includes(j.state));
+  // Closed in the middle of a build: it waits to be carried on.
+  if (s.build?.state === 'running' && !live) s.build.state = 'paused';
+  return { ...s, price: s.plan ? await quote(sid) : null };
+};
+on('GET', '/api/series/:id/setup', ({ p }) => setupOf(p.id));
+on('POST', '/api/series/:id/setup', ({ p, b }) => { if (b.pick) choose(p.id, b); else if (b.answer != null) decide(p.id, b.answer); else editPlan(p.id, b); return setupOf(p.id); });
 on('GET', '/api/jobs', () => Jobs.list());
 on('GET', '/api/jobs/events', ({ res }) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' }); Jobs.subscribe(res); });
 on('POST', '/api/jobs/:id/close', ({ p }) => ({ ok: Jobs.close(p.id) }));

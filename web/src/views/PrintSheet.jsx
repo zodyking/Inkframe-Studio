@@ -7,13 +7,13 @@ import { Say } from '../ui/names.jsx';
 import { gearOf, picOf, sorted } from './Gear.jsx';
 import { lookRows, LookColor, portraitOf, Linked, Ref, Value, ParamValue, unlockText, Members, Children, Holders } from './Record.jsx';
 import { Wielders } from './Gear.jsx';
-import { LifeList } from './Life.jsx';
 import { UniformsWiki, Wearers } from './Uniforms.jsx';
+import { StatChart, hasStats } from './Stats.jsx';
 import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 
 const SHORT = ['text', 'select', 'ref', 'refs', 'num'];
 
-export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app, dates = [], story = [], auto }) {
+export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown, skip, app, dates = [], auto, point }) {
   const { series, ents } = useStudio();
   const T = TYPES[e.type], isChar = e.type === 'character';
   const d = isChar ? { ...e.data, relations: relationsOf(e, ents).filter((r) => r.target) } : e.data;
@@ -58,6 +58,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
               </div>
             </div>
           ))}
+          {isChar && hasStats(e, ents, point) && <><div className="ps-card-h sub">Stats</div><StatChart e={e} point={point} /></>}
           {dates.length > 0 && <>
             <div className="ps-card-h sub">Timeline</div>
             <div className="ps-facts">{dates.map((r) => <div key={r.k} className="ps-fact w"><small>{r.label}</small><b>{r.value}</b></div>)}</div>
@@ -79,7 +80,6 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
         {e.type === 'faction' && <div className="ps-extra"><Members id={e.id} /></div>}
         {e.type === 'item' && <div className="ps-extra"><Wielders id={e.id} /></div>}
         {e.type === 'lore' && d.param && <div className="ps-extra"><Holders e={e} /></div>}
-        {story.length > 0 && <section className="ps-sec"><H>Story so far</H><LifeList story={story} /></section>}
         {(app.ch.length > 0 || app.ep.length > 0) && <section className="ps-sec">
           <H>Appearances</H>
           <div className="ps-apps">

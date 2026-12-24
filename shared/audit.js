@@ -15,6 +15,8 @@ import { arcsOf, hasSummary, inOrder, unitName } from './story.js';
 import { isExtra } from './filler.js';
 import { roleOf } from './relations.js';
 import { sig } from './director.js';
+import { statsFor } from './stats.js';
+import { artOf } from './world.js';
 
 const arr = (v) => (Array.isArray(v) ? v : []);
 const low = (s) => String(s ?? '').trim().toLowerCase();
@@ -60,7 +62,7 @@ export function kindFlag(e, to, why, ai) {
 const pic = (label) => [(e) => hasArt(e), label];
 const NEEDS = {
   world: ['summary', 'genre', 'era'],
-  location: ['kind', 'summary', ['architecture', 'climate'], pic('picture')],
+  location: ['kind', 'summary', ['architecture', 'climate'], [(e) => !!artOf(e), 'picture']],
   faction: ['kind', 'summary', 'leader', 'base', 'goals', [(e) => arr(e.data.crest).some((x) => x.asset), 'emblem']],
   uniform: ['description', ['factions', 'places', 'wearers'], pic('picture')],
   power: ['kind', ['summary', 'effect'], 'limits'],
@@ -110,6 +112,7 @@ export function audit(series, ents) {
     if (KINFOLK.includes(d.kind) && e.type === 'faction' && !members.get(e.id)) lacks.push({ key: 'leader', label: 'members' });
     const weak = arr(d.abilities).filter((a) => a.name && isEmpty(a.description));
     if (weak.length) lacks.push({ key: 'abilities', label: `effect of ${listed(weak.map((a) => a.name), 3)}` });
+    if (e.type === 'character' && !isFiller(e) && isEmpty(d.stats) && statsFor(e, g).length) lacks.push({ key: 'stats', label: 'stats' });
     if (placeholder(e.name)) lacks.unshift({ key: fields[0]?.k, label: 'name' });
     if (lacks.length) {
       const used = e.type === 'character' ? seen.manga[e.id] || seen.anime[e.id] : false, total = e.type === 'character' ? (isFiller(e) ? 4 : 17) : (NEEDS[e.type] || []).length;

@@ -3,51 +3,119 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createServer } from 'node:http';
+import { studio, PLAN } from './lib/studio.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'ink-wizard-'));
 process.env.INKFRAME_HOME = join(root, 'home'); process.env.INKFRAME_STATE = join(root, 'state'); process.env.INKFRAME_LEGACY = '';
 const { Series, Entities, Settings, Secrets } = await import('../server/db.mjs');
-const { pitchSeries } = await import('../server/ai/pitch.mjs');
-const { LINES, STEPS, beatsText, cleanPitch, doorOf } = await import('../shared/wizard.js');
+const { choose, editPlan, getSetup, interview, makePlan, quote } = await import('../server/ai/setup.mjs');
+const { build, decide } = await import('../server/ai/build.mjs');
+const { LINES, PHASES, TOPICS, cleanPlan, cleanTurn, doorOf, headcount, progressOf } = await import('../shared/wizard.js');
 const { nextUp } = await import('../shared/workflow.js');
+const { frames } = await import('../shared/director.js');
 
-const asked = [], replies = [];
-const srv = createServer((req, res) => { let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
-  res.setHeader('content-type', 'application/json');
-  if (req.url.endsWith('/models')) return res.end(JSON.stringify({ data: [{ id: 'local' }] }));
-  const [sys, usr] = JSON.parse(b).messages.map((m) => m.content); asked.push({ sys, usr });
-  res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(replies.shift() || {}) }, finish_reason: 'stop' }], usage: {} }));
-}); });
-await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-Settings.set('providers', { openrouter: { base: `http://127.0.0.1:${srv.address().port}/v1` } }); Secrets.set('key:openrouter', 'test');
-Settings.set('routing', { mode: 'balanced', write: { provider: 'openrouter', model: 'local' } });
-test.after(() => srv.close());
+let broken = null, open = null;
+const ai = await studio({ fail: (b, url) => broken?.(b, url), consult: (usr) => open?.(usr) });
+test.after(() => ai.close());
+Settings.set('providers', { openrouter: { base: ai.base } }); Secrets.set('key:openrouter', 'test');
+const text = { mode: 'balanced', write: { provider: 'openrouter', model: 'local' } }, art = { image: { provider: 'openrouter', model: 'openai/gpt-image-2' } };
+const ctx = (ac = new AbortController()) => { const seen = []; return { signal: ac.signal, step: (p) => seen.push(p), seen, ac }; };
+const talkTo = async (sid, medium) => {
+  await interview(sid, { text: 'A girl finds a memory of the end of the world.' });
+  for (let i = 0; i < 20 && !getSetup(sid).enough; i++) await interview(sid, { text: `Answer ${i}` });
+  choose(sid, { pick: 'look', value: 'action' }); choose(sid, { pick: 'medium', value: medium });
+  await makePlan(sid);
+};
+const start = (routing) => { Settings.set('routing', routing); return Series.create('Untitled series', { wizard: {} }).id; };
 
-const full = { logline: 'A diver finds next week.', genre: ['Mystery'], tone: 'Tense', audience: 'shonen', titles: ['"Salt"', 'Bell', 'Bell'], world: { name: 'Reach', about: 'Drowned.', shape: 'ARCHIPELAGO', climate: 'swampy' }, cast: [{ name: 'Iri', role: 'protagonist', gender: 'female', age: 16, concept: 'Dives.' }, { name: 'iri' }, { role: 'Ally' }, 'x'], story: { opening: 'A', turn: 'B', ending: 'C' } };
-
-test('a proposal is cleaned before anything is shown', () => {
-  const p = cleanPitch(full);
-  assert.deepEqual(p.titles, ['Salt', 'Bell']); assert.equal(p.audience, 'Shonen');
-  assert.equal(p.world.shape, 'archipelago'); assert.equal(p.world.climate, 'temperate');
-  assert.deepEqual(p.cast, [{ name: 'Iri', role: 'Protagonist', gender: 'Female', age: '16', concept: 'Dives.' }]);
-  for (const bad of [null, 'x', [], { titles: 5, cast: {}, world: 'x', story: [] }]) assert.deepEqual(cleanPitch(bad), {});
+test('the interview asks one thing at a time, keeps a brief and stops when it knows enough', async () => {
+  const sid = start(text);
+  assert.equal(getSetup(sid).turns[0].text, LINES.premise);
+  let s = await interview(sid, { text: 'A girl finds a memory of the end of the world.' });
+  assert.equal(s.turns.length, 3); assert.equal(s.turns[2].topic, 'world'); assert.equal(s.turns[2].choices.length, 3); assert.match(s.brief.premise, /one week old/);
+  const early = progressOf(s); await interview(sid, { act: 'decide' });
+  assert.match(ai.log.at(-1).usr, /Author: You decide\./); assert.match(ai.log.at(-1).usr, /BRIEF SO FAR:\nPremise: Iri/);
+  assert.ok(progressOf(getSetup(sid)) > early);
+  for (let i = 0; i < 12 && !getSetup(sid).enough; i++) await interview(sid, { text: 'Yes' });
+  s = getSetup(sid); assert.ok(s.enough); assert.equal(s.turns.at(-1).kind, 'look');
+  assert.ok(ai.log.at(-1).usr.split('\n').filter((l) => /^(You|Author):/.test(l)).length <= 6, 'only the newest talk is sent again');
 });
 
-test('one idea proposes every step, and a bad reply is asked again', async () => {
-  const sid = Series.create('Untitled series', { wizard: { idea: 'A diver' } }).id;
-  replies.push({ titles: ['Only'] }, full);
-  const { pitch } = await pitchSeries(sid, { idea: 'A diver finds tomorrow' });
-  assert.deepEqual(Object.keys(pitch).sort(), ['audience', 'cast', 'genre', 'logline', 'story', 'titles', 'tone', 'world']);
-  assert.match(asked.at(-1).usr, /A diver finds tomorrow/); assert.equal(Entities.all(sid).length, 0);
+test('a failed answer is kept and sent again once, and the author can stop the questions', async () => {
+  const sid = start(text); broken = () => [500, 'down'];
+  await assert.rejects(interview(sid, { text: 'One' })); assert.equal(getSetup(sid).turns.at(-1).text, 'One'); broken = null;
+  let s = await interview(sid, { act: 'retry' }); assert.deepEqual(s.turns.map((t) => t.who), ['ai', 'me', 'ai']);
+  s = await interview(sid, { act: 'enough' }); assert.ok(s.enough); assert.equal(s.turns.at(-1).kind, 'look');
+  assert.throws(() => choose(sid, { pick: 'medium', value: 'film' })); await assert.rejects(makePlan(sid), /Answer the questions/);
 });
 
-test('other ideas for one part fit what was chosen and never repeat', async () => {
-  const sid = Series.create('Salt', { logline: 'A diver finds next week.', wizard: { idea: 'A diver', world: { name: 'Reach', about: 'Drowned.' }, cast: [{ name: 'Old', role: 'Ally', auto: true }, { name: 'Mine', role: 'Rival', concept: 'Loud' }] } }).id;
-  replies.push(full);
-  const { pitch } = await pitchSeries(sid, { only: 'cast', avoid: ['Old'] }), { sys, usr } = asked.at(-1);
-  assert.deepEqual(Object.keys(pitch), ['cast']); assert.ok(!sys.includes('"titles"'));
-  assert.match(usr, /Reach/); assert.match(usr, /Mine \(Rival\): Loud/); assert.match(usr, /do not repeat: Old/); assert.ok(!usr.includes('Old (Ally)'));
+test('replies and plans from the model are checked before they are shown', () => {
+  assert.equal(cleanTurn(null), null); assert.equal(cleanTurn({ reply: 'Hm' }), null);
+  const t = cleanTurn({ question: 'Q?', topic: 'nope', known: { premise: 90, world: 'x' }, choices: ['a', 'a', '', 'b'], brief: { evil: 'x' } }, { known: { world: 0.5 } });
+  assert.deepEqual([t.known.premise, t.known.world, t.topic, t.choices, t.brief], [0.9, 0.5, 'world', ['a', 'b'], {}]);
+  assert.ok(cleanTurn({ known: Object.fromEntries(TOPICS.map((x) => [x.id, 1])) }).enough);
+  for (const bad of [null, {}, { ...PLAN, cast: [] }, { ...PLAN, nations: 'x' }]) assert.equal(cleanPlan(bad), null);
+  const p = cleanPlan({ ...PLAN, items: [{ name: 'Knife', kind: 'weapon' }, { name: 'knife' }, 'x'] });
+  assert.deepEqual(p.items.map((x) => x.kind), ['Weapon']); assert.deepEqual(headcount(p).at(-1), ['Filler', 3]); assert.deepEqual(headcount(p)[0], ['Protagonist', 1]);
+});
+
+test('without an image service everything is written and nothing is drawn', async () => {
+  const sid = start({ ...text, image: { provider: 'chatgpt' } }); await talkTo(sid, 'chapter');
+  assert.deepEqual(await quote(sid), { pictures: false });
+  const n = ai.images.length, c = ctx(), r = await build(sid, {}, c), s = getSetup(sid), of = (t) => Entities.byType(sid, t);
+  assert.equal(r.type, 'chapter'); assert.equal(s.build.state, 'done'); assert.equal(progressOf(s), 1); assert.equal(ai.images.length, n);
+  const now = Series.get(sid); assert.equal(now.name, 'Salt Memory'); assert.match(now.data.story, /a week old/); assert.equal(now.data.arcs.length, 2); assert.ok(now.data.artStyle);
+  assert.equal(of('location').length, 4); assert.ok(of('location').every((l) => l.data.history && l.data.scenes.length && l.data.pin)); assert.equal(of('map').length, 1);
+  assert.deepEqual(of('character').map((x) => x.name), ['Cael Morrow', 'Iri Vantell', 'Mother Lune', 'Oshen Daur']);
+  for (const x of of('character')) assert.ok(x.data.backstory && x.data.hair && x.data.outfits.length === 1, x.name);
+  assert.deepEqual(of('param').map((p) => [p.name, p.data.kind]), [['Diving', 'stat'], ['Memory', 'stat'], ['Nerve', 'stat']]); assert.ok(of('character').every((x) => Object.keys(x.data.stats).length === 3), 'everyone has their stats');
+  const guild = of('faction')[0].data; assert.deepEqual([Entities.get(guild.leader).name, Entities.get(guild.base).name], ['Oshen Daur', 'Bell Market']);
+  const iri = of('character').find((x) => x.name === 'Iri Vantell'); assert.equal(iri.data.affiliation[0], of('faction')[0].id); assert.equal(Entities.get(iri.data.origin).name, 'Hollow Bay');
+  assert.equal(Entities.get(of('item').find((x) => x.name === 'The Low Bell').data.owner).name, 'Iri Vantell');
+  for (const t of ['faction', 'power', 'creature', 'lore']) assert.equal(of(t).length, 1, t);
+  const [ch] = of('chapter'); assert.equal(ch.name, 'One Week Old'); assert.equal(ch.data.script.scenes.length, 2); assert.ok(ch.data.pages.length); assert.equal(ch.data.cast.length, 3);
+  assert.ok(!PHASES.find((p) => p.pictures && s.build.done[p.id]));
+});
+
+test('with one, every record and every panel is drawn, and no clip is made', async () => {
+  const sid = start({ ...text, ...art }); await talkTo(sid, 'episode');
+  const q = await quote(sid); assert.ok(q.cost > 0 && q.count > 20);
+  await build(sid, {}, ctx()); const s = getSetup(sid), of = (t) => Entities.byType(sid, t);
+  assert.equal(s.build.state, 'done', s.build.error);
+  for (const x of of('character')) assert.ok(x.data.views.length > 5, x.name);
+  for (const t of ['item', 'power', 'creature', 'world']) for (const x of of(t)) assert.ok(x.data.images?.length, `${t} ${x.name}`);
+  assert.ok(of('faction')[0].data.crest.length); assert.ok(of('location').every((l) => l.data.scenes[0].image?.length)); assert.ok(Series.get(sid).data.styleArt.anime.asset);
+  const shots = frames(of('episode')[0]).map((x) => x.f); assert.ok(shots.length && shots.every((f) => f.image && !f.video));
+});
+
+test('a build stops for a decision, carries the answer on, and picks up where it was', async () => {
+  const sid = start({ ...text, image: { provider: 'chatgpt' } }); await talkTo(sid, 'chapter');
+  open = (usr) => /full profiles/.test(usr) && { text: 'Does Iri know Mother Lune?', choices: ['Never met', 'She is her mother'] };
+  assert.ok((await build(sid, {}, ctx())).waiting);
+  let s = getSetup(sid); assert.equal(s.build.state, 'waiting'); assert.equal(s.turns.at(-1).text, 'Does Iri know Mother Lune?'); await assert.rejects(build(sid, {}, ctx()), /Answer/);
+  decide(sid, 'She is her mother'); open = null; const from = ai.log.length, count = Entities.all(sid).length;
+  // Stopped by the user in the middle of the characters.
+  const c = ctx(); c.step = (p) => { if (/Mother Lune/.test(p.note || '')) c.ac.abort(); };
+  await assert.rejects(build(sid, {}, c)); assert.equal(getSetup(sid).build.state, 'paused'); assert.equal(getSetup(sid).build.done.cast, undefined);
+  await build(sid, {}, ctx()); s = getSetup(sid); assert.equal(s.build.state, 'done');
+  assert.ok(ai.log.slice(from).some((x) => /Fill the/.test(x.sys) && /She is her mother/.test(x.usr))); assert.ok(!ai.log.slice(from).some((x) => /Write the story script/.test(x.sys)), 'nothing is made twice');
+  assert.equal(Entities.byType(sid, 'character').length, 4); assert.ok(Entities.all(sid).length >= count);
+});
+
+test('out of credit stops at once and says why; one bad picture does not', async () => {
+  const sid = start({ ...text, ...art }); await talkTo(sid, 'chapter');
+  broken = (b, url) => url.endsWith('/images') && [402, 'Insufficient credits']; await assert.rejects(build(sid, {}, ctx()), /credits/);
+  assert.equal(getSetup(sid).build.state, 'failed'); assert.match(getSetup(sid).build.error, /credits/);
+  broken = (b, url) => url.endsWith('/images') && /Lantern Eel/.test(b.prompt) && [400, 'refused'];
+  assert.ok((await build(sid, {}, ctx())).partly); let s = getSetup(sid); assert.equal(s.build.state, 'partly'); assert.ok(s.build.done.board); assert.ok(!s.build.done.codex);
+  broken = null; await build(sid, {}, ctx()); assert.equal(getSetup(sid).build.state, 'done'); assert.equal(Entities.byType(sid, 'chapter').length, 1);
+});
+
+test('the plan can be changed by asking and by hand', async () => {
+  const sid = start(text); await talkTo(sid, 'chapter');
+  assert.equal((await makePlan(sid, { change: 'Call it Low Bell' })).plan.title, 'Low Bell'); assert.match(ai.log.at(-1).usr, /everything else kept as it is: Call it Low Bell/);
+  const s = editPlan(sid, { title: 'Bell', size: 30, drop: { part: 'cast', name: 'Cael Morrow' } }); assert.deepEqual([s.plan.title, s.size, s.plan.cast.length], ['Bell', 30, 3]);
+  Series.remove(sid); assert.equal(Settings.get(`setup:${sid}`), undefined);
 });
 
 test('home offers to finish the setup until it is done or skipped', () => {
@@ -55,11 +123,7 @@ test('home offers to finish the setup until it is done or skipped', () => {
   for (const data of [{ wizard: { done: true } }, {}]) assert.notEqual(nextUp({ data }, {})[0].view, 'start');
 });
 
-test('every step has a line, every line a recording', () => {
-  for (const s of STEPS) assert.ok(LINES[s.id], s.id);
-  for (const id of Object.keys(LINES)) assert.ok(existsSync(new URL(`../web/public/guide/${id}.mp3`, import.meta.url)), id);
-  assert.equal(beatsText({ opening: 'A', ending: 'C' }), 'A\n\nC');
-});
+test('every fixed line has a recording', () => { for (const id of Object.keys(LINES)) assert.ok(existsSync(new URL(`../web/public/guide/${id}.mp3`, import.meta.url)), id); });
 
 test('a series opens on the wizard until it is set up', () => {
   const at = (data, counts = {}) => doorOf({ data, counts });

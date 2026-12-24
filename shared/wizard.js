@@ -1,33 +1,40 @@
-// The new series wizard: its steps, what the narrator says, and the ideas that prefill each step.
-// series.data.wizard = { step, done, idea, pitch, world, cast, beats }. Everything lands in the normal series fields as it goes.
+// The new series wizard: an interview with the AI, a plan of what the first episode or chapter needs, then the build.
+// The conversation is kept apart from the series (server/ai/setup.mjs). series.data.wizard is {} until the setup is
+// finished or skipped, then { done: true }.
 import { fieldOf } from './schema.js';
+import { normalizePlan } from './worldplan.js';
 
-export const STEPS = [
-  { id: 'hello', label: 'Welcome' }, { id: 'idea', label: 'Idea' }, { id: 'title', label: 'Title' }, { id: 'look', label: 'Style' },
-  { id: 'world', label: 'World' }, { id: 'cast', label: 'Characters' }, { id: 'story', label: 'Story' }, { id: 'ready', label: 'Begin' },
-];
 export const UNNAMED = 'Untitled series';
-export const stepAt = (id) => Math.max(0, STEPS.findIndex((s) => s.id === id));
+
+// What the interview has to find out, in the order it is asked. ask: what the AI should learn there.
+export const TOPICS = [
+  { id: 'premise', label: 'Premise', ask: 'the idea of the series: who it follows, what happens to them, why it is worth telling' },
+  { id: 'world', label: 'World', ask: 'the world it plays in: what it is like to live there, the era or technology, what is wrong in it' },
+  { id: 'nations', label: 'Nations', ask: 'the nations, cities, clans or groups that share this world, and who stands against whom' },
+  { id: 'rules', label: 'Powers and rules', ask: 'powers, magic, technology or special skills and what they cost, or that there are none' },
+  { id: 'lead', label: 'Lead', ask: 'the main character: age, what they want, what holds them back' },
+  { id: 'circle', label: 'People close to them', ask: 'the friends, family, rivals or mentors who matter from the start' },
+  { id: 'foe', label: 'What stands in the way', ask: 'who or what works against them; there may be no villain yet' },
+  { id: 'opening', label: 'How it opens', ask: 'what the very first episode or chapter shows, and how it should leave people feeling' },
+];
+// Asked by the app itself after the AI has what it needs, answered with one click.
+export const PICKS = [{ id: 'look', label: 'Art style' }, { id: 'medium', label: 'Manga or anime' }];
+export const MAX_ASKED = 14;
+const topicIds = TOPICS.map((t) => t.id);
 
 // Recorded once in the default narrator's voice, so a first series is guided before any voice is downloaded.
 // After changing a line, run the Narrator workflow with part "guide": it saves them to web/public/guide.
 export const LINES = {
-  hello: "Welcome. I'm your narrator. Answer a few questions, and together we'll build a series: its story, its look, its world, and the people in it.",
-  idea: "Every series starts with one idea. What's yours? One sentence is enough.",
-  title: 'Now give it a name.',
-  'title-ai': 'I like where this is going. Here are a few names for it. Pick one, or write your own.',
+  hello: "Welcome. I'm your narrator. Tell me about the series in your head, and together we'll build it, all the way to its first episode.",
+  premise: 'Do you have an idea for your series? Tell me what it is about. One line is enough.',
   look: 'What should it look like? The style you choose here guides every picture we draw.',
-  world: 'Now, where does it happen? Give the place a name, and shape the land.',
-  'world-made': 'There it is. Your world.',
-  cast: "Who is this story about? Start with the people it can't happen without.",
-  story: 'Time to tell it. How does it begin, what changes everything, and how does it end?',
-  'story-made': "And there's your story, from the first page to the last.",
-  ready: 'Your series is ready. Where do we begin: the manga, or the anime?',
+  medium: 'One more thing. Do we begin with the manga, or the anime?',
+  plan: "I know enough. Here is everything your first story needs. Look it over, and I'll build it.",
+  build: "Now watch. I'm building your world, your people, and your first story.",
+  question: 'Before I go on, I need a decision only you can make.',
+  ready: 'It is done. Your series is ready, and the first story is waiting for you.',
 };
 
-export const GENRES = ['Action', 'Adventure', 'Fantasy', 'Sci-fi', 'Mystery', 'Romance', 'Comedy', 'Drama', 'Horror', 'Slice of life', 'Sports', 'Mecha', 'Supernatural', 'Historical'];
-export const MOODS = ['Hopeful', 'Dark', 'Funny', 'Wistful', 'Tense', 'Epic', 'Cozy', 'Strange'];
-export const AUDIENCES = ['Shonen', 'Shojo', 'Seinen', 'Josei', 'All ages'];
 export const IDEAS = [
   'A salvager girl finds a memory of the end of the world, and it is only a week old.',
   'The last lamplighter in a city without sunrise learns that the dark is hiding someone.',
@@ -38,38 +45,82 @@ export const IDEAS = [
   'A mecha pilot discovers that her machine remembers its last pilot, and misses him.',
   'A ghost has one summer to win the cooking contest she died before entering.',
 ];
-export const WORLD_SHAPES = ['continents', 'twin', 'pangaea', 'archipelago', 'ring'];
-export const WORLD_CLIMATES = ['temperate', 'tropical', 'arid', 'frozen'];
-export const MAX_CAST = 6;
-export const BEATS = [['opening', 'The beginning'], ['turn', 'What changes everything'], ['ending', 'The end']];
-export const FIRST_ROLES = ['Protagonist', 'Ally', 'Rival', 'Antagonist'];
+export const AUDIENCES = ['Shonen', 'Shojo', 'Seinen', 'Josei', 'All ages'];
+// How long the first episode or chapter is.
+export const LENGTHS = { episode: [6, 12, 22], chapter: [8, 18, 30] };
+export const lengthOf = (type, n) => (LENGTHS[type].includes(+n) ? +n : LENGTHS[type][type === 'episode' ? 2 : 1]);
 
 const str = (v, n = 400) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\s+/g, ' ').trim().slice(0, n) : '');
-const list = (v) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[,\n]/) : []);
-const words = (v, n) => [...new Set(list(v).map((x) => str(x, 40)).filter(Boolean))].slice(0, n);
-const pick = (v, opts, d = '') => opts.find((o) => o.toLowerCase() === str(v).toLowerCase()) || d;
+const list = (v) => (Array.isArray(v) ? v : []);
+const pick = (v, all, d = '') => all.find((x) => x.toLowerCase() === str(v).toLowerCase()) || d;
+const rows = (v, max, fn) => { const seen = new Set(); return list(v).map((x) => x && typeof x === 'object' && { ...x, name: str(x.name, 60) }).filter((x) => x && x.name && !seen.has(x.name.toLowerCase()) && seen.add(x.name.toLowerCase())).slice(0, max).map(fn); };
+const opts = (type, k) => fieldOf(type, k).opts;
 
-// What the AI proposes for the coming steps, made safe to show. Parts it left out are left out here too.
-export function cleanPitch(raw) {
-  const o = raw && typeof raw === 'object' ? raw : {}, out = {};
-  const titles = words(o.titles, 6).map((t) => t.replace(/^["“]|["”]$/g, '')), genre = words(o.genre, 4), logline = str(o.logline);
-  if (titles.length) out.titles = titles;
-  if (logline) out.logline = logline;
-  if (genre.length) out.genre = genre;
-  if (str(o.tone)) out.tone = str(o.tone, 80);
-  if (str(o.audience)) out.audience = pick(o.audience, AUDIENCES, str(o.audience, 30));
-  const w = o.world;
-  if (w && typeof w === 'object' && (str(w.name) || str(w.about))) out.world = { name: str(w.name, 60), about: str(w.about, 500), era: str(w.era, 60), shape: pick(w.shape, WORLD_SHAPES, 'continents'), climate: pick(w.climate, WORLD_CLIMATES, 'temperate') };
-  const seen = new Set();
-  const cast = list(o.cast).filter((c) => c && typeof c === 'object' && str(c.name) && !seen.has(str(c.name).toLowerCase()) && seen.add(str(c.name).toLowerCase())).slice(0, MAX_CAST).map((c) => ({ name: str(c.name, 60), role: pick(c.role, fieldOf('character', 'role').opts, 'Supporting'), gender: pick(c.gender, fieldOf('character', 'gender').opts), age: str(c.age, 12), concept: str(c.concept, 300) }));
-  if (cast.length) out.cast = cast;
-  const s = o.story, beats = s && typeof s === 'object' ? Object.fromEntries(BEATS.map(([k]) => [k, str(s[k], 600)]).filter(([, v]) => v)) : {};
-  if (Object.keys(beats).length) out.story = beats;
-  return out;
+// ---------- The interview ----------
+export const choicesOf = (v) => [...new Set(list(v).map((x) => str(x, 140)).filter(Boolean))].slice(0, 4);
+// One reply of the interviewer, checked. Returns null when there is nothing to show.
+export function cleanTurn(o, { known = {} } = {}) {
+  if (!o || typeof o !== 'object') return null;
+  const brief = {}, now = { ...known };
+  for (const k of topicIds) { const v = str(o.brief?.[k], 700); if (v) brief[k] = v; const n = Number(o.known?.[k]); if (Number.isFinite(n)) now[k] = Math.max(+known[k] || 0, Math.min(1, Math.max(0, n > 1 ? n / 100 : n))); }
+  const question = str(o.question, 400), enough = o.enough === true || topicIds.every((k) => now[k] >= 0.7);
+  if (!question && !enough) return null;
+  return { reply: str(o.reply, 400), question: enough ? '' : question, topic: topicIds.includes(o.topic) ? o.topic : topicIds.find((k) => !(now[k] >= 0.7)) || 'premise', choices: choicesOf(o.choices), brief, known: now, enough };
+}
+// A decision the build needs from the author, or null.
+export function cleanQuestion(o) {
+  const text = str(o?.question?.text ?? o?.question, 400), choices = choicesOf(o?.question?.choices ?? o?.choices);
+  return text && choices.length > 1 ? { text, choices } : null;
 }
 
-// The three story boxes as one text: the story script itself when no AI writes it, the direction when one does.
-export const beatsText = (b = {}, labels) => BEATS.filter(([k]) => str(b[k])).map(([k, l]) => (labels ? `${l}: ${String(b[k]).trim()}` : String(b[k]).trim())).join('\n\n');
+// ---------- The plan ----------
+const PART = { cast: 9, groups: 4, powers: 4, items: 5, creatures: 3, lore: 3 };
+export const ROLES = opts('character', 'role');
+// Weapons, tools and the like; a habit, a place or a skill is not an item.
+const ITEM_KINDS = opts('item', 'kind');
+export function cleanPlan(o) {
+  if (!o || typeof o !== 'object') return null;
+  const w = o.world || {}, geo = normalizePlan({ world: w, map: o.map, regions: o.nations }, { nations: 4 }), f = o.first || {}, s = o.story || {};
+  const plan = {
+    title: str(o.title, 60).replace(/^["“]|["”]$/g, ''), logline: str(o.logline, 300), genre: list(o.genre).map((x) => str(x, 24)).filter(Boolean).slice(0, 4), tone: str(o.tone, 60), audience: pick(o.audience, AUDIENCES),
+    world: { name: str(w.name, 60) || 'The world', summary: str(w.summary, 900), era: str(w.era, 60), powerSystem: str(w.powerSystem, 900) }, map: geo.map, nations: geo.regions,
+    groups: rows(o.groups, PART.groups, (x) => ({ name: x.name, kind: pick(x.kind, opts('faction', 'kind'), 'Other'), nation: str(x.nation, 60), leader: str(x.leader, 60), summary: str(x.summary) })),
+    powers: rows(o.powers, PART.powers, (x) => ({ name: x.name, kind: pick(x.kind, opts('power', 'kind'), 'Other'), group: str(x.group, 60), summary: str(x.summary) })),
+    items: rows(o.items, PART.items, (x) => ({ name: x.name, kind: pick(x.kind, ITEM_KINDS, 'Other'), owner: str(x.owner, 60), summary: str(x.summary) })),
+    creatures: rows(o.creatures, PART.creatures, (x) => ({ name: x.name, kind: pick(x.kind, opts('creature', 'kind'), 'Other'), summary: str(x.summary) })),
+    lore: rows(o.lore, PART.lore, (x) => ({ name: x.name, category: pick(x.category, opts('lore', 'category'), 'Other'), summary: str(x.summary) })),
+    cast: rows(o.cast, PART.cast, (x) => ({ name: x.name, role: pick(x.role, ROLES, 'Supporting'), gender: pick(x.gender, opts('character', 'gender')), age: str(x.age, 12), concept: str(x.concept, 300), nation: str(x.nation, 60), group: str(x.group, 60) })),
+    extras: [...new Set(list(o.extras).map((x) => str(x?.name ?? x, 40).toLowerCase()).filter(Boolean))].slice(0, 8),
+    story: { opening: str(s.opening, 600), turn: str(s.turn, 600), ending: str(s.ending, 600) },
+    first: { title: str(f.title, 60), summary: str(f.summary, 1200), moments: list(f.moments).map((x) => str(x, 240)).filter(Boolean).slice(0, 6), hook: str(f.hook, 300), cast: list(f.cast).map((x) => str(x?.name ?? x, 60)).filter(Boolean) },
+  };
+  return plan.cast.length && plan.logline && plan.first.summary && plan.nations.length ? plan : null;
+}
+// Who the first story needs, counted by the part they play.
+export function headcount(plan) {
+  const n = {}; for (const c of plan?.cast || []) n[c.role] = (n[c.role] || 0) + 1;
+  return [...ROLES.filter((r) => n[r]).map((r) => [r, n[r]]), ...(plan?.extras?.length ? [['Filler', plan.extras.length]] : [])];
+}
+export const storyText = (b = {}) => [['The beginning', b.opening], ['What changes everything', b.turn], ['The end', b.ending]].filter(([, v]) => str(v)).map(([k, v]) => `${k}: ${v}`).join('\n\n');
+
+// ---------- The build ----------
+// share: how much of the bar a phase fills. pictures: only with an image service connected.
+export const PHASES = [
+  { id: 'world', label: 'World', share: 12 }, { id: 'codex', label: 'Codex', share: 12 }, { id: 'story', label: 'Story', share: 7 }, { id: 'cast', label: 'Characters', share: 27 },
+  { id: 'script', label: 'Script', share: 12 }, { id: 'board', label: 'Storyboard', share: 10 }, { id: 'art', label: 'Pictures', share: 20, pictures: true },
+];
+export const phasesOf = (build) => PHASES.filter((p) => !p.pictures || build?.pictures);
+const TALK = 0.22; // the interview is the first stretch of the same bar
+export const talkProgress = (s) => { if (!s) return 0; if (s.plan) return 1; const picks = PICKS.filter((p) => s.picks?.[p.id]).length; return s.enough ? 0.85 + picks * 0.05 : 0.85 * topicIds.reduce((a, k) => a + (+s.known?.[k] || 0), 0) / topicIds.length; };
+// 0..1 across the whole project. live: how far the phase at work is, 0..1.
+export function progressOf(s, live = 0) {
+  if (!s) return 0;
+  const b = s.build; if (!b) return TALK * talkProgress(s);
+  if (b.state === 'done') return 1;
+  const list = phasesOf(b), all = list.reduce((a, p) => a + p.share, 0);
+  const got = list.reduce((a, p) => a + (b.done?.[p.id] ? p.share : p.id === b.phase ? p.share * Math.min(0.98, live) : 0), 0);
+  return TALK + (1 - TALK) * (got / all);
+}
 
 export const inWizard = (series) => !!series?.data?.wizard && !series.data.wizard.done;
 // Empty and never offered the wizard, like a series made before there was one.
