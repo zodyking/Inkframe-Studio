@@ -95,6 +95,9 @@ Until 'the sign-up page opens inside the window' { [Win]::IsWindowVisible((Page)
 $r = New-Object Box; [void][Win]::GetWindowRect((Page), [ref]$r)
 if (($r.R - $r.L) -lt 400 -or ($r.B - $r.T) -lt 300 -or $r.R -gt $screen.Width -or $r.B -gt $screen.Height) { throw "The page is at $($r.L),$($r.T),$($r.R),$($r.B)" }
 Start-Sleep 8; Shot 'welcome-page'
+# temporary: the picture itself, in the log
+$i = New-Object Drawing.Bitmap ([Drawing.Image]::FromFile("$pwd\shots\welcome-page.png")), 820, ([int](820 * $screen.Height / $screen.Width)); $m = New-Object IO.MemoryStream; $i.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
+$b = [Convert]::ToBase64String($m.ToArray()); for ($k = 0; $k -lt $b.Length; $k += 4000) { Write-Host "IMG $($b.Substring($k, [Math]::Min(4000, $b.Length - $k)))" }
 $all = [Windows.Automation.AutomationElement]::FromHandle((Page)).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition)
 $all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 40 | ForEach-Object { Write-Host "    $_" }
 Press 'Close'
