@@ -9,6 +9,7 @@ import { api, assetUrl } from '../lib/api.js';
 import { Spinner, ThemeToggle } from '../ui/kit.jsx';
 import Footer from '../ui/Footer.jsx';
 import { UpdateButton } from '../ui/Update.jsx';
+import { BookTitle } from '../ui/TitleArt.jsx';
 import Welcome from './welcome/Welcome.jsx';
 
 // Each series keeps one cover color.
@@ -88,7 +89,7 @@ export default function Library() {
           <div className="page-h shelf-h"><h2>Your series</h2><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New series</button></div>
           <div className="shelf">
             {list.map((s, i) => <button key={s.id} className={`vol c${hue(s.id)}${s === now ? ' on' : ''}`} style={{ '--i': Math.min(i, 10) }} title={s.name} onClick={() => open(s)} onPointerEnter={() => look(s, 140)} onPointerLeave={() => clearTimeout(wait.current)} onFocus={(e) => e.target.matches(':focus-visible') && look(s, 0)}>
-              <span className="book"><span className="book-f"><b className={s.name.length > 16 ? 'long' : ''}>{s.name}</b>{s.cast.length ? <Troupe ids={s.cast.slice(0, 3)} /> : <Mark />}</span></span></button>)}
+              <span className="book"><span className="book-f"><BookTitle series={s} />{s.cast.length ? <Troupe ids={s.cast.slice(0, 3)} /> : <Mark />}</span></span></button>)}
             {!list.some((s) => s.name === 'Tidebound') && <button className="vol blank" style={{ '--i': Math.min(list.length, 10) }} onClick={sample}><span className="book"><span className="book-f"><b>Tidebound</b><span className="blank-p"><Plus size={26} />Add the sample</span></span></span></button>}
           </div>
         </div>

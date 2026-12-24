@@ -116,6 +116,7 @@
 .wz-kit > div { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 12px; }
 .wz-ready { grid-template-columns: minmax(300px, 5fr) 7fr; align-items: center; } .wz-ready .rays { left: 24%; }
 .wz-ready-v { position: relative; display: grid; place-items: center; animation: wz-land .8s .15s cubic-bezier(.2, .9, .25, 1) both; }
+.wz-redraw { position: relative; z-index: 2; margin-top: 26px; }
 .wz-vol { width: min(360px, 28vw, 50vh); position: relative; z-index: 1; animation: none; cursor: default; } .wz-vol .book { transform: rotateY(-20deg) rotateX(3deg); } .wz-vol::after { display: none; }
 .wz-vol .book-f { background: #171a1b; color: #fff; } .wz-vol .mark { inset: 30% 0 0 14px; } .wz .wz-vol .mark-s { fill: #ffd23f; }
 .wz-vol .book-f > b { font-size: 38px; } .wz-vol .book-f > b.long { font-size: 29px; }
