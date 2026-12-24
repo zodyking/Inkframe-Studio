@@ -10,13 +10,14 @@ import { useGuide } from '../../lib/guide.js';
 import { Spinner } from '../../ui/kit.jsx';
 import { Living } from '../../ui/living/Living.jsx';
 import Stage from './Stage.jsx';
-import { sound, soundOn, setSound } from './sounds.js';
+import { useSounds } from '../../lib/foley.js';
+import { sound } from './sounds.js';
 
 const MOOD = { 'w-writing': 'sad', 'w-worse': 'worry', 'w-plugs': 'happy', 'w-brain-on': 'wow', 'w-hands-on': 'wow', 'w-fail': 'worry', 'w-later': 'sad', 'w-done': 'happy' };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 export default function Welcome({ list, leave }) {
-  const { settings, loadSettings, toast } = useStudio(), guide = useGuide(), [on, setOn] = useState(soundOn);
+  const { settings, loadSettings, toast } = useStudio(), guide = useGuide(), [sounds, setSounds] = useSounds(), on = sounds && guide.auto;
   // Launched: the curtain is still closing on the logo until the attribute goes.
   const [ready, setReady] = useState(() => !document.documentElement.dataset.launch);
   useEffect(() => { if (ready) return; const o = new MutationObserver(() => { if (!document.documentElement.dataset.launch) setReady(true); }); o.observe(document.documentElement, { attributes: true }); return () => o.disconnect(); }, [ready]);
@@ -58,7 +59,7 @@ export default function Welcome({ list, leave }) {
   };
   const start = () => done(async () => `/s/${(await api.post('/series', { name: 'Untitled series', data: { wizard: {} } })).id}/start`);
   const demo = () => done(async () => `/s/${(list?.find((s) => s.name === SAMPLE) || (await api.post('/series', { sample: true }))).id}/home`);
-  const flip = () => { const v = !on; setOn(v); setSound(v); guide.setAuto(v); if (v) say(); else guide.stop(); };
+  const flip = () => { const v = !on; setSounds(v); guide.setAuto(v); if (v) say(); else guide.stop(); };
 
   const light = live.hands ? 'on' : live.brain ? 'glow' : at.part === 'end' ? 'glow' : at.part === 'intro' && (at.n < 2 || !ready) ? 'dark' : 'torch';
   const plugs = Object.fromEntries(PLUGS.map((p, i) => [p.id, live[p.id] ? 'live' : !offered.includes(p) ? 'up' : at.part === 'intro' ? (at.n === 3 ? 'hang' : 'up') : plug === p ? (['wait', 'plugged', 'on'].includes(at.act) ? 'in' : at.act === 'later' ? 'hang' : 'ask') : 'hang']));
@@ -69,7 +70,7 @@ export default function Welcome({ list, leave }) {
       <button className="btn ghost" aria-pressed={on} onClick={flip}>{on ? <Volume2 size={17} /> : <VolumeX size={17} />}{on ? 'Sound on' : 'Sound off'}</button>
       {at.part !== 'end' && <button className="btn ghost" disabled={busy} onClick={() => done()}>Skip</button>}</header>
     <main className="wl-say">
-      {ready && text && <Living key={line} text={text} guide={guide} id={line} as="h1" className={'wl-line' + (text.length > 80 ? ' long' : '')} onDone={() => setTold(line)} />}
+      {ready && text && <Living key={line} text={text} guide={guide} as="h1" className={'wl-line' + (text.length > 80 ? ' long' : '')} onDone={() => setTold(line)} />}
       {ready && auto && <button key={`n${line}`} className="btn ghost wl-next" onClick={next}>Next<ArrowRight size={16} /></button>}
       {plug && at.act === 'plugged' && <p className="wl-wait"><Spinner />Connecting</p>}
       {plug && at.act === 'wait' && <div className="wl-acts"><p className="wl-wait"><Spinner />Finish in your browser</p><button className="btn ghost" onClick={() => cancel(plug)}>Cancel</button></div>}

@@ -11,6 +11,7 @@
 .wl-say > * { pointer-events: auto; }
 .wl-line { font: 800 clamp(32px, 3.7vw, 60px)/1.14 var(--display); text-wrap: pretty; margin: 0; }
 .wl-line.long { font-size: clamp(27px, 2.9vw, 46px); }
+.wlc .lw { color: inherit; } .wlc .lw[data-feel] { color: #ffd23f; } .wlc.l-on .lw[data-feel] { color: #b92f1b; }
 .wl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; animation: wl-up .5s .5s cubic-bezier(.2, 1.1, .35, 1) both; } .wl-acts small { flex-basis: 100%; font-size: 15px; font-weight: 550; opacity: .85; }
 .wlc .btn.lg { height: 52px; padding: 0 22px; font-size: 17px; border-radius: 14px; border-width: 2px; }
 .wl-go { font-weight: 750; } .wl-go:not(:hover) { animation: wl-call 2.4s 2s ease-in-out infinite; } .wlc.l-on .wl-go, .wlc.at-end .wl-go { background: #ffd23f; border-color: #171a1b; color: #171a1b; } .wlc.l-on .wl-go { background: #171a1b; color: #fff; } .wlc.l-on .wl-go:hover { background: #323839; }

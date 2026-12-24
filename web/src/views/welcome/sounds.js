@@ -1,9 +1,8 @@
 // The welcome's own noises: cables, plugs, paper and a cat, made from notes like the launch chime.
 import { kit } from '../../lib/chime.js';
+import { soundsOn } from '../../lib/foley.js';
 
 let ctx, k;
-export const soundOn = () => localStorage.getItem('ink.welcome.sound') !== 'off';
-export const setSound = (on) => localStorage.setItem('ink.welcome.sound', on ? 'on' : 'off');
 
 // A pitch that slides, with a growl or a vowel when it is filtered.
 function slide(t, from, to, sec, vol, type = 'sine', cut = 0) {
@@ -28,7 +27,7 @@ const SOUNDS = {
   meow: (t) => { slide(t, 520, 800, 0.16, 0.16, 'sawtooth', 900); slide(t + 0.13, 800, 400, 0.38, 0.2, 'sawtooth', 1100); },
 };
 export function sound(name) {
-  if (!soundOn()) return;
+  if (!soundsOn()) return;
   try { ctx ||= new AudioContext(); k ||= kit(ctx); } catch { return; }
   if (ctx.state === 'suspended') { ctx.resume().catch(() => {}); if (!navigator.userActivation?.hasBeenActive) return; }
   SOUNDS[name]?.(ctx.currentTime + 0.01);

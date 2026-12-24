@@ -5,6 +5,7 @@ import { now } from './voiceplay.js';
 
 const KEY = 'ink.sounds', subs = new Set(); let on = localStorage.getItem(KEY) !== 'off', ctx, k, out;
 export const setSounds = (v) => { on = !!v; localStorage.setItem(KEY, on ? 'on' : 'off'); subs.forEach((f) => f()); };
+export const soundsOn = () => on;
 export const useSounds = () => [useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => on), setSounds];
 
 const N = [293.66, 329.63, 369.99, 440, 493.88, 587.33, 659.26, 739.99, 880, 987.77, 1174.66]; // D major without its sharp corners

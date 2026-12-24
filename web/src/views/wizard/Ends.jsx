@@ -14,8 +14,9 @@ import { Orb, Words } from './Talk.jsx';
 export function Router({ label = 'Use OpenRouter', then }) {
   const st = useStudio(), p = st.settings?.providers.openrouter, [open, setOpen] = useState(false), [key, setKey] = useState(''), [busy, run] = useAsync();
   const save = () => run(async () => { await api.put('/providers/openrouter', { key }); await api.post('/providers/openrouter/test').catch(async (e) => { await api.put('/providers/openrouter', { key: '' }); throw e; }); setKey(''); await st.loadSettings(); then?.(); }, 'OpenRouter connected');
+  const signIn = () => run(async () => { await api.post('/openrouter/signin'); await st.loadSettings(); then?.(); }, 'OpenRouter connected');
   if (!p) return null;
-  return open ? <span className="wz-key"><input className="inp" type="password" autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder="OpenRouter key" aria-label="OpenRouter key" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (key) save(); } }} />{key ? <button className="btn" disabled={busy} onClick={save}>{busy ? <Spinner /> : 'Connect'}</button> : <a className="btn" href={p.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={13} /></a>}</span> : <button className="btn" onClick={() => setOpen(true)}>{label}</button>;
+  return open ? <span className="wz-key"><input className="inp" type="password" autoFocus value={key} onChange={(e) => setKey(e.target.value)} placeholder="OpenRouter key" aria-label="OpenRouter key" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (key) save(); } }} />{key ? <button className="btn" disabled={busy} onClick={save}>{busy ? <Spinner /> : 'Connect'}</button> : <a className="btn" href={p.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={13} /></a>}</span> : <><button className="btn" disabled={busy} onClick={signIn}>{busy && <Spinner />}{label}</button><button className="btn ghost" disabled={busy} onClick={() => setOpen(true)}>I have a key</button></>;
 }
 
 export function Hello({ guide, begin, ai }) {
