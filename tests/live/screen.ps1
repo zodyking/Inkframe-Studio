@@ -26,10 +26,6 @@ function Shot($name) {
   $i = New-Object Drawing.Bitmap $screen.Width, $screen.Height
   [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
   $i.Save("$pwd\shots\$name.png")
-  if ($name -match 'stuck|welcome') { # temporary: the picture itself, in the log
-    $j = New-Object Drawing.Bitmap $i, 820, ([int](820 * $screen.Height / $screen.Width)); $m = New-Object IO.MemoryStream; $j.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($m.ToArray())
-    for ($k = 0; $k -lt $b.Length; $k += 4000) { Write-Host "IMG $name $($b.Substring($k, [Math]::Min(4000, $b.Length - $k)))" }
-  }
 }
 function Rect { $r = New-Object Box; [void][Win]::GetWindowRect($script:hwnd, [ref]$r); $r }
 # No frame, and exactly as large as the screen.
