@@ -111,14 +111,14 @@ export function useAsync() {
 
 export const fileToDataUrl = (f) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(f); });
 
-const getTheme = () => document.documentElement.dataset.theme || 'light';
+const getTheme = () => document.documentElement.dataset.theme || 'dark';
 export function useTheme() {
   const [theme, set] = useState(getTheme);
   useEffect(() => { const f = () => set(getTheme()); addEventListener('ink-theme', f); return () => removeEventListener('ink-theme', f); }, []);
   const setTheme = (t) => {
     const root = document.documentElement;
     root.classList.add('theming');
-    root.dataset.theme = t; localStorage.setItem('ink.theme', t);
+    root.dataset.theme = t; document.cookie = `ink-theme=${t}; Max-Age=34560000; Path=/; SameSite=Strict`;
     dispatchEvent(new Event('ink-theme'));
     setTimeout(() => root.classList.remove('theming'), 300);
   };
