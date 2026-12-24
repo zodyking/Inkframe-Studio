@@ -1,4 +1,5 @@
 // Project picker: the series in focus takes the stage, the rest stand below as volumes.
+import { doorOf } from '@shared/wizard.js';
 import './library.css';
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Upload, ArrowRight } from 'lucide-react';
@@ -52,11 +53,11 @@ export default function Library() {
   }, []);
   // Tell the launch screen the covers are painted, so it opens onto a finished page.
   useEffect(() => { if (list) Promise.allSettled([...document.querySelectorAll('.lib img')].map((i) => i.decode())).then(() => dispatchEvent(new Event('ink:library'))); }, [list]);
-  const open = (s, view = 'home') => (location.hash = `/s/${s.id}/${view}`);
+  const open = (s, view = doorOf(s)) => (location.hash = `/s/${s.id}/${view}`);
   const run = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); } };
   const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series', data: { wizard: {} } }), 'start'));
-  const sample = () => run(async () => open(await api.post('/series', { sample: true })));
-  const imp = (f) => run(async () => open(await api.post('/import', JSON.parse(await f.text()))));
+  const sample = () => run(async () => open(await api.post('/series', { sample: true }), 'home'));
+  const imp = (f) => run(async () => open(await api.post('/import', JSON.parse(await f.text())), 'home'));
   // Passing over a volume on the way elsewhere should not change the stage.
   const look = (s, ms) => { clearTimeout(wait.current); wait.current = setTimeout(() => setAt(s.id), ms); };
   const now = list?.find((s) => s.id === at) || list?.[0];
@@ -75,7 +76,7 @@ export default function Library() {
           <Stage color={hue(now.id)} art={{ key: now.id, node: now.cast.length ? <Troupe ids={now.cast} /> : <Mark /> }}>
             <h1 className={now.name.length > 24 ? 'long' : ''}>{now.name}</h1>
             {now.data.logline && <p>{now.data.logline}</p>}
-            <button className="btn lg dark" onClick={() => open(now)}>Continue<ArrowRight size={17} /></button>
+            <button className="btn lg dark" onClick={() => open(now)}>{doorOf(now) === 'start' ? 'Set up' : 'Continue'}<ArrowRight size={17} /></button>
             <small>{[edited(now.updated), made(now)].filter(Boolean).join(' · ')}</small>
           </Stage>
           <div className="page-h shelf-h"><h2>Your series</h2><span className="sp" /><button className="btn pri" onClick={add}><Plus size={16} />New series</button></div>

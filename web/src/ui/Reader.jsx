@@ -78,7 +78,6 @@ export function ReaderBar() {
         <button className="btn pri icon rd-go" title={a.phase === 'paused' ? 'Play' : 'Pause'} aria-label={a.phase === 'paused' ? 'Play' : 'Pause'} onClick={a.phase === 'paused' ? a.resume : a.pause}>{a.phase === 'paused' ? <Play size={16} /> : <Pause size={16} />}</button>
         <button className="btn ghost sm icon" title="Forward" aria-label="Forward a paragraph" onClick={() => a.skip(1)}><SkipForward size={15} /></button>
         <button className="btn ghost sm rd-x" title="Speed" aria-label={`Speed ${a.rate}`} onClick={rate}>{a.rate}×</button></>}
-      {a.slow && a.voice === 'narrator' && !idle && <button className={'btn sm' + (a.exact ? ' on' : '')} aria-pressed={a.exact} title={a.exact ? 'Your own narrator voice, slower to start' : 'A fast voice close to your narrator'} onClick={() => a.setExact(!a.exact)}>{a.exact ? 'Exact voice' : 'Quick voice'}</button>}
       {job ? <span className="row rd-job"><small>{job.note || 'Setting up'}</small><JobBar job={job} style={{ width: 70 }} /></span> : offer && <button className="btn sm" onClick={setUp}><Mic size={14} />Set up narrator · {Math.round(nar.size / 1e6)} MB</button>}
       <button className="btn ghost sm icon" title="Close" aria-label="Close" onClick={a.stop}><X size={15} /></button>
     </section>

@@ -30,6 +30,7 @@ import Voice from './views/voice/Voice.jsx';
 import Settings from './views/Settings.jsx';
 import Checks from './views/Checks.jsx';
 import { ChecksProvider, useChecks } from './lib/checks.jsx';
+import { doorOf } from '@shared/wizard.js';
 import Wizard from './views/wizard/Wizard.jsx';
 
 const NAV = [
@@ -46,7 +47,7 @@ function SeriesSwitcher({ series }) {
   return <>
     <button className="series-pill" onClick={open} title={series.name}><span className="sw-ini">{series.name[0]}</span><span className="lbl">{series.name}</span><ChevronsUpDown size={14} className="mute lbl" /></button>
     {m.anchor && <Menu anchor={m.anchor} onClose={m.close} width={240}>
-      {list.map((s) => <button key={s.id} onClick={() => go(`/s/${s.id}/home`)}><span className="sw-ini sm">{s.name[0]}</span><span className="sp">{s.name}</span>{s.id === series.id && <Check size={14} />}</button>)}
+      {list.map((s) => <button key={s.id} onClick={() => go(`/s/${s.id}/${doorOf(s)}`)}><span className="sw-ini sm">{s.name[0]}</span><span className="sp">{s.name}</span>{s.id === series.id && <Check size={14} />}</button>)}
       <div className="menu-sep" />
       <button onClick={() => go('')}><LayoutGrid size={15} />All series</button>
       <button onClick={async () => { const s = await api.post('/series', { name: 'Untitled series', data: { wizard: {} } }); go(`/s/${s.id}/start`); }}><Plus size={15} />New series</button>
