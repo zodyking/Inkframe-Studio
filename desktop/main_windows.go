@@ -270,7 +270,8 @@ func run(u *update, opened, failed string) error {
 	defer w.Destroy()
 	window.Store(uintptr(w.Window()))
 	w.SetSize(leastWidth, leastHeight, web.HintMin)
-	view := newScreen(uintptr(w.Window()), data)
+	view := newScreen(uintptr(w.Window()))
+	os.Remove(filepath.Join(data, "windowed")) // versions before 1.75 kept a choice here
 	view.least = func(width, height int) { w.SetSize(width, height, web.HintMin) }
 	view.open()
 	w.Bind("inkWindow", func(what string) bool { return view.act(what, w.Dispatch) })

@@ -64,9 +64,9 @@ export default function Welcome({ list, leave }) {
   const light = live.hands ? 'on' : live.brain ? 'glow' : at.part === 'end' ? 'glow' : at.part === 'intro' && (at.n < 2 || !ready) ? 'dark' : 'torch';
   const plugs = Object.fromEntries(PLUGS.map((p, i) => [p.id, live[p.id] ? 'live' : !offered.includes(p) ? 'up' : at.part === 'intro' ? (at.n === 3 ? 'hang' : 'up') : plug === p ? (['wait', 'plugged', 'on'].includes(at.act) ? 'in' : at.act === 'later' ? 'hang' : 'ask') : 'hang']));
   const asks = plug && ['ask', 'fail'].includes(at.act), text = line ? WELCOME[line] : '';
-  return <div className={`wlc l-${light}${live.brain ? ' brain' : ''}${live.hands ? ' hands' : ''}${ready ? ' ready' : ''} at-${at.part}`} data-stage="">
+  return <div className={`wlc l-${light}${live.brain ? ' has-brain' : ''}${live.hands ? ' has-hands' : ''}${ready ? ' ready' : ''} at-${at.part}`} data-stage="">
     <Stage guide={guide} plugs={plugs} light={light} mood={MOOD[line]} awake={ready} onPlug={(id) => connect(PLUGS.find((p) => p.id === id))} />
-    <header className="wl-h"><img src="/logo.svg" width="28" alt="" /><b>Inkframe Studio</b><span className="sp" />
+    <header className="wl-h"><img src="/logo.svg" width="28" alt="" /><b>Inkframe Studio</b>
       <button className="btn ghost" aria-pressed={on} onClick={flip}>{on ? <Volume2 size={17} /> : <VolumeX size={17} />}{on ? 'Sound on' : 'Sound off'}</button>
       {at.part !== 'end' && <button className="btn ghost" disabled={busy} onClick={() => done()}>Skip</button>}</header>
     <main className="wl-say">

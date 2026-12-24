@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"testing"
 	"unsafe"
 
@@ -27,8 +26,7 @@ func TestFullScreen(t *testing.T) {
 	monitorDetail.Call(near, uintptr(unsafe.Pointer(&m)))
 	now := func(f func()) { f() }
 
-	dir := t.TempDir()
-	s := newScreen(hwnd, dir)
+	s := newScreen(hwnd)
 	s.open()
 	if where() != m.monitor || style()&framed != 0 {
 		t.Fatalf("first launch: %v on %v, style %x", where(), m.monitor, style())
@@ -37,9 +35,6 @@ func TestFullScreen(t *testing.T) {
 		t.Fatalf("leaving should maximize, style %x", style())
 	}
 	big := where()
-	if _, e := os.Stat(s.memo); e != nil {
-		t.Fatal("the choice was not kept")
-	}
 	if !s.act("borrow", now) || where() != m.monitor {
 		t.Fatalf("borrowed: %v on %v", where(), m.monitor)
 	}
@@ -55,7 +50,7 @@ func TestFullScreen(t *testing.T) {
 		t.Fatalf("back to %v, was %v", where(), small)
 	}
 	s.act("full", now)
-	if _, e := os.Stat(s.memo); e == nil {
-		t.Fatal("still remembered as a window")
+	if where() != m.monitor {
+		t.Fatal("full screen again")
 	}
 }

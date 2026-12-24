@@ -1,11 +1,7 @@
 // The window without its frame, over the whole screen, taskbar included.
 package main
 
-import (
-	"os"
-	"path/filepath"
-	"unsafe"
-)
+import "unsafe"
 
 var (
 	getStyle      = user32.NewProc("GetWindowLongPtrW")
@@ -49,7 +45,6 @@ type monitorInfo struct {
 // screen is only touched on the window's own thread.
 type screen struct {
 	hwnd uintptr
-	memo string // exists while the person prefers a normal window
 	full bool
 	was  placement
 	// least sets the smallest size of the window. Windows holds full screen to it too, so on a
@@ -57,16 +52,10 @@ type screen struct {
 	least func(width, height int)
 }
 
-func newScreen(hwnd uintptr, dir string) *screen {
-	return &screen{hwnd: hwnd, memo: filepath.Join(dir, "windowed")}
-}
+func newScreen(hwnd uintptr) *screen { return &screen{hwnd: hwnd} }
 
-// open shows the window the way it was last left. A first launch fills the screen.
+// open fills the screen, every time the app starts. Leaving full screen lasts until it is closed.
 func (s *screen) open() {
-	if _, e := os.Stat(s.memo); e == nil {
-		showWindow.Call(s.hwnd, showMaximize)
-		return
-	}
 	s.set(true)
 	s.was.show = showMaximize
 }
@@ -106,26 +95,12 @@ func (s *screen) set(full bool) {
 	setWindowPos.Call(s.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top), frameChanged)
 }
 
-// remember keeps the choice for the next launch.
-func (s *screen) remember(full bool) {
-	if full {
-		os.Remove(s.memo)
-	} else {
-		os.WriteFile(s.memo, nil, 0600)
-	}
-}
-
 // act answers the page, which has the buttons, and says whether the window will fill the screen.
 // The change itself waits until the page's message has been handled.
 func (s *screen) act(what string, later func(func())) bool {
 	switch what {
-	case "full", "window":
-		full := what == "full"
-		s.remember(full)
-		later(func() { s.set(full) })
-		return full
-	case "borrow", "return": // for one player or reader, not a choice to keep
-		full := what == "borrow"
+	case "full", "window", "borrow", "return": // borrow and return: for one player or reader
+		full := what == "full" || what == "borrow"
 		later(func() { s.set(full) })
 		return full
 	case "fit": // the screen itself changed

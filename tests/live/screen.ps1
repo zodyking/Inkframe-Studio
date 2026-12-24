@@ -53,7 +53,9 @@ function Close { [void]$script:app.CloseMainWindow(); Until 'the app closes' { $
 $F11 = 0x7A; $ESC = 0x1B
 # Nothing of an earlier test may still hold the app's browser profile.
 Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Remove-Item "$env:LOCALAPPDATA\InkFrame Studio\windowed" -ErrorAction SilentlyContinue
+# Left behind by versions that remembered a normal window: it must not matter any more.
+New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\InkFrame Studio" | Out-Null
+New-Item -ItemType File -Force "$env:LOCALAPPDATA\InkFrame Studio\windowed" | Out-Null
 
 Open
 Until 'opens over the whole screen' { Full } 30
@@ -72,5 +74,5 @@ Start-Sleep 5
 Click $middle 24; Until 'the bar at the top edge leaves' { -not (Full) }
 Close
 Open
-Start-Sleep 3; if (Full) { throw 'It forgot that a window was preferred' }; Write-Host 'ok  remembers the window'
+Until 'opens over the whole screen again after leaving it' { Full } 30
 Close
