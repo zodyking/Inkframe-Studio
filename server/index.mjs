@@ -16,6 +16,7 @@ import { research } from './ai/research.mjs';
 import { drawSheet } from './ai/sheets.mjs';
 import { PROVIDERS, TASKS, status, listModels, route, keyOf, cleanRouting } from './ai/providers.mjs';
 import * as chatgpt from './ai/chatgpt.mjs';
+import * as openrouter from './ai/openrouter.mjs';
 import { runAgent, undo, search } from './ai/agent.mjs';
 import { generateFor, drawPlate, drawSample, styleScene, buildImageJob, draft, quick, attach } from './ai/media.mjs';
 import { writeStory, planUnits, writeSummary, writeText } from './ai/story.mjs';
@@ -149,7 +150,7 @@ on('PUT', '/api/providers/:id', ({ p, b }) => {
   return { ok: true };
 });
 on('GET', '/api/providers/:id/models', ({ p, q }) => listModels(p.id, q.get('refresh'), TASKS[q.get('task')]?.cap || q.get('cap') || 'text'));
-on('POST', '/api/providers/:id/test', async ({ p }) => { const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
+on('POST', '/api/providers/:id/test', async ({ p }) => { if (p.id === 'openrouter') await openrouter.check(); const caps = PROVIDERS[p.id]?.caps || ['text']; const all = await Promise.all(caps.map((c, i) => listModels(p.id, true, c).catch((e) => (i ? [] : Promise.reject(e))))); return { ok: true, models: all.reduce((a, l) => a + l.length, 0) }; });
 on('GET', '/api/sheet-price', () => sheetRate());
 on('GET', '/api/place-price', () => sheetRate('imageWorld'));
 on('GET', '/api/style-price', () => sheetRate('imageStyle'));
@@ -157,6 +158,9 @@ on('GET', '/api/style-scene', ({ res }) => { const p = styleScene(); res.writeHe
 on('GET', '/api/series/:id/style-prompt', ({ p, q }) => ({ prompt: samplePrompt(Series.get(p.id), q.get('slot') || 'anime') }));
 on('GET', '/api/route/:task', ({ p }) => route(p.task));
 on('POST', '/api/chatgpt/signin', () => chatgpt.signIn());
+on('POST', '/api/chatgpt/cancel', async () => (await chatgpt.cancel(), { ok: true }));
+on('POST', '/api/openrouter/signin', async () => { Secrets.set('key:openrouter', await openrouter.signIn()); return { ok: true }; });
+on('POST', '/api/openrouter/cancel', () => (openrouter.cancel(), { ok: true }));
 on('POST', '/api/chatgpt/signout', async () => (await chatgpt.signOut(), { ok: true }));
 on('GET', '/api/voicebox', () => voicebox.status());
 on('DELETE', '/api/voicebox', () => voicebox.remove());

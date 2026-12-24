@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal } from 'lucide-react';
+import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal, Play } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { guarded } from '../lib/guard.jsx';
@@ -23,7 +23,7 @@ export default function Settings() {
       {tab !== 'voices' && <SignalBoard settings={settings} onSource={() => setTab('conn')} onJob={(g) => { localStorage.setItem('ink.aiGroups', JSON.stringify([g])); setPick(g); setTab('ai'); }} />}
       {tab === 'ai' && <Defaults key={pick} settings={settings} reload={loadSettings} />}
       {tab === 'voices' && <VoiceModels settings={settings} reload={loadSettings} />}
-      {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div></div>}
+      {tab === 'conn' && <div className="sec"><div className="prov" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>{['chatgpt', 'openrouter'].map((id) => <Provider key={id} id={id} p={settings.providers[id]} chatgpt={settings.chatgpt} reload={loadSettings} />)}</div><button className="btn" style={{ marginTop: 16 }} onClick={() => { location.hash = '/welcome'; }}><Play size={15} />Play the welcome</button></div>}
       {tab === 'safety' && <Protection />}
       {tab === 'updates' && <UpdateCard />}
       {tab === 'usage' && <Usage rows={settings.usage} />}
@@ -146,7 +146,7 @@ function Provider({ id, p, chatgpt, reload }) {
           <input className="inp" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={p.hasKey ? '•••••••• saved' : 'API key'} onKeyDown={(e) => e.key === 'Enter' && key && put({ key })} />
           {key ? <button className="btn sm pri" disabled={busy} onClick={() => put({ key })}>{busy ? <Spinner /> : 'Save'}</button>
             : p.hasKey ? <button className="btn sm ghost danger" onClick={() => put({ key: '' }, 'Key removed')}>Remove</button>
-            : <a className="btn sm ghost" href={p.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={12} /></a>}
+            : <><a className="btn sm ghost" href={p.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={12} /></a><button className="btn sm pri" disabled={busy} onClick={() => run(async () => { await api.post('/openrouter/signin'); reload(); }, 'OpenRouter connected')}>{busy ? <Spinner /> : <LogIn size={14} />}Sign in</button></>}
         </div>
       )}
     </div>
