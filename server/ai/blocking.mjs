@@ -2,7 +2,7 @@
 // right what is wrong with it. Directions typed on the Scene page come back through here as changes to the same code.
 import { PNG } from 'pngjs';
 import { Entities, Assets, uid } from '../db.mjs';
-import { clockOf, lengthOf, openScene, scenesOf, stillOf, withBlocking } from '../../shared/blocking.js';
+import { clockOf, lengthOf, openScene, scenesOf, talkLines, withBlocking } from '../../shared/blocking.js';
 import { parseScene, printScene, SCENE_LANGUAGE, PANEL_LANGUAGE } from '../../shared/scenetext.js';
 import { reviewCode } from '../../shared/scenecheck.js';
 import { drawView, figureOf } from '../../shared/raster.js';
@@ -22,8 +22,8 @@ export const heightsFor = (g, b) => Object.fromEntries(Object.keys(b.people || {
 
 // The last few versions of a scene are kept with it.
 export function versioned(was, next, label) {
-  const { past = [], ...old } = was || {}, { past: _, ...now } = next;
-  return { ...now, past: [...past, ...(was ? [{ at: Date.now(), label, b: old }] : [])].slice(-6) };
+  const { past = [], talk, ...old } = was || {}, { past: _, talk: __, ...now } = next;
+  return { ...now, ...(talk ? { talk } : {}), past: [...past, ...(was ? [{ at: Date.now(), label, b: old }] : [])].slice(-6) };
 }
 
 const RULES = (still) => `You stage scenes for an anime studio: you decide where everything stands, who moves when, and where every camera is, as code in the scene language below. The code is drawn as a rough 3D film first, and the finished ${still ? 'manga panels' : 'pictures and clips'} copy its composition${still ? '' : ', movement and camera'} exactly, so it has to be right.
@@ -63,12 +63,15 @@ export function contactSheet(b, s, { heights, aspectOf = () => 16 / 9 } = {}) {
 }
 
 const clean = (t) => { const m = /```\w*\n([\s\S]*?)```/.exec(t || ''); return (m ? m[1] : t || '').trim(); };
-// One scene. key: from scenesOf(). instruction: what to change, or how to stage it. at: { frameId, t, who } the comment points to.
-export async function block(sid, { id, key, instruction = '', at, fresh }, { signal, step = () => {} } = {}) {
+// What it says it did about each comment: lines like "# 1: Goro now kneels" above the code.
+export const answers = (t) => Object.fromEntries([...clean(t).matchAll(/^\s*#\s*(\d+)\s*[:.)]\s*(.+)$/gm)].map((m) => [+m[1], m[2].trim().slice(0, 300)]));
+// One scene. talk: ids of comments kept with the scene. key: from scenesOf(). instruction: what to change, or how to stage it. at: { frameId, t, who } the comment points to.
+export async function block(sid, { id, key, instruction = '', at, fresh, talk = [] }, { signal, step = () => {} } = {}) {
   const e = Entities.get(id); if (!e || !['chapter', 'episode'].includes(e.type)) throw new Error('Open a chapter or episode');
   const s = scenesOf(e).find((x) => x.key === key); if (!s) throw new Error('That scene was deleted');
   if (!s.frames.length) throw new Error('This scene has no shots yet');
   const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x])), people = namesFor(g, s), frames = labelled(s), was = s.blocking, revise = !!was && !fresh, aspectOf = (f) => num(frameAspect(e, f));
+  const said = (was?.talk || []).filter((c) => talk.includes(c.id) && !c.done); if (talk.length && !said.length) throw new Error('Those comments are gone');
   const look = (text) => {
     const p = parseScene(text, { people, frames, was }), b = p.blocking, saved = g[s.location]?.data.stage;
     if (saved?.length && !revise) b.set = structuredClone(saved);
@@ -78,17 +81,17 @@ export async function block(sid, { id, key, instruction = '', at, fresh }, { sig
   };
   const score = (x) => (x.filled ? 0 : 1000) + x.errors.length * 4 + x.missing.length * 6 + x.notes.length;
   const note = at?.frameId ? ` (about ${s.still ? 'panel' : 'shot'} ${s.labels[s.frames.findIndex((f) => f.id === at.frameId)] || '?'}${at.t != null && !s.still ? ` at ${Math.round(at.t * 10) / 10} s into it` : ''}${at.who?.length ? `, pointing at ${at.who.join(' and ')}` : ''})` : '';
-  const ask = revise ? `CODE NOW:\n${printScene(was, { people, frames, still: s.still })}\nThe director says${note}: ${instruction || 'Look it over and make it better.'}\nChange what this asks for and whatever has to follow from it, and keep every other line exactly as it is. Reply with the whole code.` : `${instruction ? `The director says: ${instruction}\n` : ''}Write the code for this scene, with a ${s.still ? 'panel' : 'shot'} entry and camera lines for every ${s.still ? 'panel' : 'shot'}.`;
-  const messages = [{ role: 'user', content: `${brief(sid, g, e, s)}\n\n${ask}` }], rt = await route('blocking'); let cost = 0;
+  const ask = revise ? `CODE NOW:\n${printScene(was, { people, frames, still: s.still })}\nThe director says${said.length ? `:\n${talkLines(s, said)}` : `${note}: ${instruction || 'Look it over and make it better.'}`}\nChange what this asks for and whatever has to follow from it, and keep every other line exactly as it is.${said.length ? ' Above the code, answer each number on its own line like "# 1: " and one short, plain sentence on what you changed, or why you could not.' : ''} Reply with the whole code.` : `${instruction ? `The director says: ${instruction}\n` : ''}Write the code for this scene, with a ${s.still ? 'panel' : 'shot'} entry and camera lines for every ${s.still ? 'panel' : 'shot'}.`;
+  const messages = [{ role: 'user', content: `${brief(sid, g, e, s)}\n\n${ask}` }], rt = await route('blocking'); let cost = 0; const told = {};
   const sees = rt?.provider === 'openrouter' && (await modelInfo('openrouter', 'text', rt.model))?.takes?.includes('image');
-  const turn = async () => { const r = await chat({ task: 'blocking', system: RULES(s.still), messages, signal, maxTokens: 14000 }); cost += r.usage?.cost || 0; messages.push({ role: 'assistant', content: r.text }); return look(clean(r.text)); };
+  const turn = async () => { const r = await chat({ task: 'blocking', system: RULES(s.still), messages, signal, maxTokens: 14000 }); cost += r.usage?.cost || 0; messages.push({ role: 'assistant', content: r.text }); Object.assign(told, answers(r.text)); return look(clean(r.text)); };
   let best = await turn();
   for (let round = 0; round < 2 && (score(best) > 0 || (sees && !round)); round++) {
     step({ note: 'Looking it over' });
-    const said = [best.errors.length && `These lines could not be read:\n${best.errors.slice(0, 20).map((x) => `line ${x.line}: ${x.text}`).join('\n')}`, best.missing.length && `No entry for ${s.still ? 'panel' : 'shot'} ${best.missing.join(', ')}.`, best.notes.length && `An assistant noticed (some may be on purpose):\n${best.notes.slice(0, 24).map((n) => `${n.id ? `${s.still ? 'panel' : 'shot'} ${s.labels[s.frames.findIndex((f) => f.id === n.id)]}: ` : ''}${n.text}${n.t != null ? ` (${n.t} s)` : ''}`).join('\n')}`].filter(Boolean);
+    const wrong = [best.errors.length && `These lines could not be read:\n${best.errors.slice(0, 20).map((x) => `line ${x.line}: ${x.text}`).join('\n')}`, best.missing.length && `No entry for ${s.still ? 'panel' : 'shot'} ${best.missing.join(', ')}.`, best.notes.length && `An assistant noticed (some may be on purpose):\n${best.notes.slice(0, 24).map((n) => `${n.id ? `${s.still ? 'panel' : 'shot'} ${s.labels[s.frames.findIndex((f) => f.id === n.id)]}: ` : ''}${n.text}${n.t != null ? ` (${n.t} s)` : ''}`).join('\n')}`].filter(Boolean);
     const colors = Object.keys(best.b.people).map((x, i) => `${figureOf(i)[0]} is ${speakerName(g, x) || extraLabel(x)}`).join(', ');
     const pic = sees && best.filled ? contactSheet(best.b, s, { heights: heightsFor(g, best.b), aspectOf }) : null;
-    messages.splice(1, messages.length - 1, { role: 'assistant', content: best.text }, { role: 'user', content: `${pic ? `Here it is drawn: ${s.still ? 'the panels in reading order, four to a row' : 'one row per shot, its first, middle and last frame'}. ${colors}. Judge it as a director: is each ${s.still ? 'panel' : 'shot'} framed on what matters, are the bodies doing what the text says, is anybody cut off, hidden, floating or facing the wrong way?\n` : ''}${said.join('\n\n')}\n\nFix everything that is wrong in one go. Reply with the whole code${score(best) ? '' : ', unchanged if it is already right'}.`, ...(pic ? { images: [`data:image/png;base64,${pic.toString('base64')}`] } : {}) });
+    messages.splice(1, messages.length - 1, { role: 'assistant', content: best.text }, { role: 'user', content: `${pic ? `Here it is drawn: ${s.still ? 'the panels in reading order, four to a row' : 'one row per shot, its first, middle and last frame'}. ${colors}. Judge it as a director: is each ${s.still ? 'panel' : 'shot'} framed on what matters, are the bodies doing what the text says, is anybody cut off, hidden, floating or facing the wrong way?\n` : ''}${wrong.join('\n\n')}\n\nFix everything that is wrong in one go. Reply with the whole code${score(best) ? '' : ', unchanged if it is already right'}.`, ...(pic ? { images: [`data:image/png;base64,${pic.toString('base64')}`] } : {}) });
     const next = await turn().catch((err) => { if (signal?.aborted) throw err; return null; });
     if (!next) break; if (score(next) <= score(best)) best = next;
   }
@@ -97,7 +100,9 @@ export async function block(sid, { id, key, instruction = '', at, fresh }, { sig
   const cur = Entities.get(id), now = cur && scenesOf(cur).find((x) => x.key === key || x.frames.some((f) => s.frames.some((y) => y.id === f.id))); if (!now) throw new Error('That scene was deleted');
   // An approved picture keeps the camera it was approved with.
   const b = best.b; if (was) for (const f of now.frames) if (f.final && was.shots?.[f.id]) b.shots[f.id] = was.shots[f.id];
-  Entities.update(id, { data: withBlocking(cur, now.key, versioned(now.blocking, b, instruction.slice(0, 80) || 'Written again'), uid()) }, { source: 'ai' });
+  const next = versioned(now.blocking, b, (said[0]?.text || instruction).slice(0, 80) || 'Written again');
+  if (said.length && next.talk) next.talk = next.talk.map((c) => { const i = said.findIndex((x) => x.id === c.id); return i < 0 ? c : { ...c, done: true, reply: told[i + 1] || 'Changed' }; });
+  Entities.update(id, { data: withBlocking(cur, now.key, next, uid()) }, { source: 'ai' });
   // The first scene played somewhere gives that place its set, so the next one there looks the same.
   const loc = s.location && Entities.get(s.location); if (loc && !loc.data.stage?.length && b.set.length) Entities.update(loc.id, { data: { ...loc.data, stage: b.set } }, { source: 'ai' });
   return { ok: true, key: now.key, cost, notes: best.notes.length, errors: best.errors.length };

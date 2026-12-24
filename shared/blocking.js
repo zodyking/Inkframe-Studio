@@ -354,7 +354,16 @@ export function startBlocking(frames, marks, set = []) {
   return { ...emptyBlocking(), set: structuredClone(set), people: Object.fromEntries(ids.map((id) => [id, { keys: [{ t: 0, x: marks[id]?.x ?? 0, z: marks[id]?.z ?? 0, face: marks[id]?.face ?? 0 }] }])) };
 }
 // Another scene's set, people and cameras, shot by shot in order.
+// What the director said about a scene, one numbered line each, with when and what it is about.
+export function talkLines(s, list) {
+  const at = (id) => s.labels[s.frames.findIndex((f) => f.id === id)], one = s.still ? 'panel' : 'shot', sec = (t) => `${Math.round(t * 10) / 10} s into`;
+  return list.map((c, i) => {
+    const a = at(c.f), z = c.f2 && at(c.f2), where = !a ? '' : z ? `from ${sec(c.t || 0)} ${one} ${a} to ${sec(c.t2)} ${one} ${z}` : `${c.t == null || s.still ? '' : `${sec(c.t)} `}${one} ${a}`;
+    const spot = c.box && (c.box.length === 2 ? c.box : [(c.box[0] + c.box[2]) / 2, (c.box[1] + c.box[3]) / 2]), on = c.who?.length ? `pointing at ${c.who.join(' and ')}` : spot ? `pointing ${Math.round(spot[0] * 100)}% across and ${Math.round(spot[1] * 100)}% down the picture` : '';
+    return `${i + 1}. ${[where, on].filter(Boolean).join(', ')}${where || on ? ': ' : ''}${c.text}`;
+  }).join('\n');
+}
 export function copyBlocking(from, frames) {
-  const { past, ...b } = structuredClone(from.blocking), shots = {}; from.frames.forEach((f, i) => { if (frames[i] && b.shots?.[f.id]) shots[frames[i].id] = b.shots[f.id]; });
+  const { past, talk, ...b } = structuredClone(from.blocking), shots = {}; from.frames.forEach((f, i) => { if (frames[i] && b.shots?.[f.id]) shots[frames[i].id] = b.shots[f.id]; });
   return { ...b, shots };
 }

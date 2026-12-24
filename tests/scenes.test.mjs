@@ -163,7 +163,14 @@ test('the AI writes a scene, sees it drawn, and fixes what was wrong', async () 
   // A comment changes the code, says where it points, and keeps the old version.
   replies = [EXAMPLE.replace('slide guard', 'slide knees')]; await block(s.id, { id: e.id, key: 's1', instruction: 'Goro should drop to his knees', at: { frameId: 'a2', t: 1.2, who: ['Goro'] } });
   const b = Entities.get(e.id).data.scenes[0].blocking; assert.equal(b.past.length, 1); assert.equal(b.past[0].label, 'Goro should drop to his knees'); assert.match(JSON.stringify(calls.chat.at(-1).messages), /about shot 2 at 1.2 s into it, pointing at Goro/);
-  replies = ['I cannot help with that']; await assert.rejects(block(s.id, { id: e.id, key: 's1' }), /did not write a scene/); assert.equal(Entities.get(e.id).data.scenes[0].blocking.past.length, 1);
+  // Comments kept with the scene go to the AI together, and each one gets its answer back.
+  const put = (talk) => { const c = Entities.get(e.id); Entities.update(e.id, { data: { ...c.data, scenes: c.data.scenes.map((x, i) => (i ? x : { ...x, blocking: { ...x.blocking, talk } })) } }); };
+  put([{ id: 'c1', text: 'Lower the sword', f: 'a1', t: 0.5, f2: 'a2', t2: 1, who: ['Goro'], box: [0.1, 0.1, 0.4, 0.5] }, { id: 'c2', text: 'Closer', f: 'a2', t: 0, box: [0.5, 0.25] }, { id: 'c3', text: 'Not yet', f: 'a1', t: 0 }]);
+  replies = [`# 1: The sword is down now.\n${EXAMPLE}`]; await block(s.id, { id: e.id, key: 's1', talk: ['c1', 'c2'] });
+  const asked = JSON.stringify(calls.chat.at(-1).messages) + JSON.stringify(calls.chat.at(-2).messages); assert.match(asked, /1\. from 0\.5 s into shot 1 to 1 s into shot 2, pointing at Goro: Lower the sword/); assert.match(asked, /2\. 0 s into shot 2, pointing 50% across and 25% down the picture: Closer/); assert.doesNotMatch(asked, /Not yet/);
+  const said = Entities.get(e.id).data.scenes[0].blocking; assert.deepEqual(said.talk.map((c) => [c.done, c.reply]), [[true, 'The sword is down now.'], [true, 'Changed'], [undefined, undefined]]); assert.equal(said.past.at(-1).label, 'Lower the sword'); assert.equal(said.past.at(-1).b.talk, undefined);
+  await assert.rejects(block(s.id, { id: e.id, key: 's1', talk: ['c1'] }), /comments are gone/);
+  replies = ['I cannot help with that']; await assert.rejects(block(s.id, { id: e.id, key: 's1' }), /did not write a scene/); assert.equal(Entities.get(e.id).data.scenes[0].blocking.past.length, 2);
 });
 
 test('a run stages new scenes, draws from the code and films clips that follow it', async () => {
