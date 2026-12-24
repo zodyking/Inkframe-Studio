@@ -120,6 +120,6 @@ export default function Creator() {
     </main>
     <footer className="wzb"><span className="wzb-brain"><Brain fill={p} busy={!!w.busy || going} /></span>
       <b className="wzb-n" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p * 100)} aria-label="Character">{Math.round(p * 100)}<small>%</small></b>
-      <ol>{[['talk', 'Talk', s.enough || making, `${done} of ${WANTS.length}`], ['sheet', 'Agree', making], ['write', 'Written and drawn', making && !going]].map(([id, l, ok, n], i, all) => <li key={id} className={ok ? 'done' : !i || all[i - 1][2] ? 'on' : ''}>{ok && <Check size={14} strokeWidth={3.4} />}{l}{n && !ok && ` ${n}`}</li>)}</ol></footer>
+      <ol>{[['talk', 'Talk', s.enough || making, `${done} of ${WANTS.length}`], ['sheet', 'Look them over', making], ['write', 'Written and drawn', making && !going]].map(([id, l, ok, n], i, all) => <li key={id} className={ok ? 'done' : !i || all[i - 1][2] ? 'on' : ''}>{ok && <Check size={14} strokeWidth={3.4} />}{l}{n && !ok && ` ${n}`}</li>)}</ol></footer>
   </div>;
 }
