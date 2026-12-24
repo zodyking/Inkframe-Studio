@@ -48,7 +48,7 @@ export const CHAPTER = {
       { shot: 'Close-up', action: 'Ritsu narrows his eyes, cold and accusing', cast: ['ritsu'], says: [['ritsu', 'Our clapper was stolen an hour ago. And here\'s a girl with no House, carrying something just that size.']] },
       { shot: 'Medium', action: 'Suzu holds the red tube tight against her chest with both arms, offended', cast: ['suzu'], says: [['suzu', 'It\'s a letter.'], ['ritsu', 'Then open it.'], ['suzu', 'Couriers don\'t open mail.']] }] },
     { layout: '3-wedge', at: 'clock', time: 'Dusk', panels: [
-      { shot: 'Insert', action: 'A line of small hand bells on a rope ringing hard, motion lines', says: [['caption', 'The sixth bell. His hour.']] },
+      { shot: 'Insert', action: 'A line of small hand bells on a rope ringing hard, motion lines', says: [['sfx', 'DING DING'], ['caption', 'The sixth bell. His hour.']] },
       { shot: 'Extreme close-up', action: 'Ritsu\'s narrow eyes light up from inside, a thin glowing ring reflected in them', cast: ['ritsu'], says: [] },
       { shot: 'Full', angle: 'Low angle', action: 'Ritsu draws his long sword in one sweep, haori flaring, a thin ring of light like a clock dial turning behind him', cast: ['ritsu'], says: [['ritsu', 'Twice.']] }] },
     { layout: '4-shard', at: 'clock', time: 'Dusk', panels: [
@@ -68,7 +68,7 @@ export const CHAPTER = {
     { layout: '3-peak', at: 'clock', time: 'Dusk', panels: [
       { shot: 'Full', action: 'Suzu stands on top of a huge brass pendulum disc in mid-swing and beckons with one hand, coat flying', cast: ['suzu'], says: [] },
       { shot: 'Medium', angle: 'Low angle', action: 'Ritsu jumps through the air toward the viewer with his sword raised over his head', cast: ['ritsu'], says: [['ritsu', 'Again!']] },
-      { shot: 'Wide', action: 'Suzu steps backward off the pendulum with a calm smile as a glowing slash line shears through the thick chain above Ritsu, links exploding', cast: ['suzu', 'ritsu'], says: [['suzu', 'One.']] }] },
+      { shot: 'Wide', action: 'Suzu steps backward off the pendulum with a calm smile as a glowing slash line shears through the thick chain above Ritsu, links exploding', cast: ['suzu', 'ritsu'], says: [['sfx', 'KRAKK'], ['suzu', 'One.']] }] },
     { layout: '3-tide', at: 'clock', time: 'Dusk', panels: [
       { shot: 'Wide', angle: "Bird's eye", action: 'Ritsu falls into the dark depth of the clock tower with broken chain and splinters around him, reaching up', cast: ['ritsu'], says: [] },
       { shot: 'Insert', action: 'A small hand grips a larger wrist tightly, a ring of twelve small black dots tattooed around the smaller wrist', says: [] },
@@ -79,7 +79,7 @@ export const CHAPTER = {
       { shot: 'Close-up', action: 'Oboro smiles politely with half-closed eyes, a silver earring catching the light', cast: ['oboro'], says: [['oboro', 'I\'m about to change it.']] }] },
     { layout: '4-crack', at: 'clock', time: 'Dusk', panels: [
       { shot: 'Medium', action: 'Gaku, tied to a post with rope behind a gear, shouts with all his strength', cast: ['gaku'], says: [['gaku', 'Get away from those hands!']] },
-      { shot: 'Wide', action: 'Oboro leans his whole weight on the spear and pushes the enormous clock hands upward, iron screaming, sparks along the numerals', cast: ['oboro'], says: [] },
+      { shot: 'Wide', action: 'Oboro leans his whole weight on the spear and pushes the enormous clock hands upward, iron screaming, sparks along the numerals', cast: ['oboro'], says: [['sfx', 'GRRRNK']] },
       { shot: 'Insert', action: 'Both clock hands meet pointing straight up at the top of the dial while the sun still sits on the horizon behind the glass', says: [] },
       { shot: 'Close-up', action: 'Gaku\'s horrified face, sweat on his brow', cast: ['gaku'], says: [['gaku', 'The bell decides. Not the sky.']] }] },
     { layout: '4-night', at: 'clock', time: 'Night', panels: [
@@ -98,8 +98,8 @@ export const CHAPTER = {
       { shot: 'Full', action: 'Suzu kicks a big iron pin out of the shaft of the clock hands', cast: ['suzu'], says: [['thought', 'Hold your breath.']] },
       { shot: 'Close-up', action: 'Suzu breathes out at last, eyes shut, tears of effort at the corners', cast: ['suzu'], says: [] }] },
     { layout: '3-burst', at: 'clock', time: 'Dusk', panels: [
-      { shot: 'Wide', action: 'Everything moves at once: the giant clock hands whip around, the glass face explodes outward and Oboro is thrown through it into the sunset', cast: ['oboro'], says: [] },
-      { shot: 'Insert', action: 'A black spear strikes a great bronze bell, rings of force bursting from it', says: [] },
+      { shot: 'Wide', action: 'Everything moves at once: the giant clock hands whip around, the glass face explodes outward and Oboro is thrown through it into the sunset', cast: ['oboro'], says: [['sfx', 'KRASSSH']] },
+      { shot: 'Insert', action: 'A black spear strikes a great bronze bell, rings of force bursting from it', says: [['sfx', 'GONNNG']] },
       { shot: 'Medium', angle: 'High angle', action: 'Oboro falls backward through the evening sky among glittering glass, arms open, smiling with delight', cast: ['oboro'], says: [['oboro', 'So the rhyme is true.']] }] },
     { layout: '4-hero', at: 'clock', time: 'Dusk', panels: [
       { shot: 'Full', action: 'Suzu collapses and Ritsu catches her in his arms on a floor covered in broken glass, warm evening light', cast: ['suzu', 'ritsu'], says: [['ritsu', 'Courier. Courier!']] },
@@ -119,45 +119,45 @@ export const EPISODE = {
   synopsis: 'Suzu races the sunset to the Great Clock with a sealed letter. Ritsu takes her for a thief and they fight across the moving works, until Oboro turns the hands to midnight and Suzu hears a thirteenth stroke.',
   script: CHAPTER.scenes,
   scenes: [
-    { at: 'city', time: 'Dusk', mood: 'Hopeful', light: 'Golden hour', summary: 'Rooftop run', shots: [
-      S('a01', 5, 'Extreme wide', 'Crane down', 'The clock city climbs its mountain at sunset, leaves blowing past the giant glass clock face', { angle: 'High angle', says: [['caption', 'Twelve Houses. Twelve hours. Everyone here is born to one. Except me.', 'dry, a little out of breath']] }),
+    { at: 'city', time: 'Dusk', mood: 'Hopeful', light: 'Golden hour', summary: 'Rooftop run', set: 'rooftops', shots: [
+      S('a01', 5, 'Extreme wide', 'Crane down', 'The clock city climbs its mountain at sunset, leaves blowing past the giant glass clock face', { angle: 'High angle', says: [['suzu', 'Twelve Houses. Twelve hours. Everyone here is born to one. Except me.', { direction: 'dry, a little out of breath, off screen', at: 0.05, seconds: 4.7 }]] }),
       S('a02', 5, 'Full', 'Tracking', 'Suzu sprints along a tiled roof ridge toward the camera and leaps a gap, braid and coat streaming', { angle: 'Low angle', cast: ['suzu'] }),
     ] },
-    { at: 'clock', time: 'Dusk', mood: 'Tense', light: 'God rays', summary: 'The accusation', shots: [
+    { at: 'clock', time: 'Dusk', mood: 'Tense', light: 'God rays', summary: 'The accusation', set: 'clock-inside', shots: [
       S('a03', 5, 'Wide', 'Push in', 'Suzu walks in under brass gears as big as houses, orange light sliding across her', { cast: ['suzu'] }),
-      S('a04', 6, 'Medium', 'Push in', 'Ritsu steps out between two gears, hand on his sword', { cast: ['ritsu'], says: [['ritsu', 'Put the tube down, thief.', 'cold']] }),
-      S('a05', 5, 'Medium close-up', 'Static', 'Suzu hugs the red tube, offended, then sets her feet to run', { cast: ['suzu'], says: [['suzu', 'Couriers don\'t open mail.', 'flat, stubborn']] }),
+      S('a04', 5, 'Medium', 'Push in', 'Ritsu steps out between two gears, hand on his sword', { cast: ['ritsu'], says: [['ritsu', 'Put the tube down, thief.', { direction: 'cold', at: 2.8, seconds: 1.9 }]] }),
+      S('a05', 5, 'Medium close-up', 'Static', 'Suzu hugs the red tube, offended, then sets her feet to run', { cast: ['suzu'], says: [['suzu', 'Couriers don\'t open mail.', { direction: 'flat, stubborn', at: 1.1, seconds: 2.3 }]] }),
     ] },
-    { at: 'clock', time: 'Dusk', mood: 'Furious', light: 'Golden hour', summary: 'Duel in the works', shots: [
-      S('a06', 5, 'Full', 'Orbit', 'A ring of amber light turns behind Ritsu as he draws his sword', { angle: 'Low angle', cast: ['ritsu'], says: [['ritsu', 'Twice.', 'calm']] }),
+    { at: 'clock', time: 'Dusk', mood: 'Furious', light: 'Golden hour', summary: 'Duel in the works', set: 'clock-inside', shots: [
+      S('a06', 5, 'Full', 'Orbit', 'A ring of amber light turns behind Ritsu as he draws his sword', { angle: 'Low angle', cast: ['ritsu'], says: [['ritsu', 'Twice.', { direction: 'calm', at: 2.6, seconds: 1.6 }]] }),
       S('a07', 5, 'Wide', 'Whip pan', 'Ritsu slashes, Suzu slides under the blade, and an amber line left in the air snaps shut behind her', { cast: ['suzu', 'ritsu'] }),
       S('a08', 5, 'Wide', 'Tracking', 'Suzu runs up the teeth of a huge turning gear while Ritsu bounds after her', { angle: 'Low angle', cast: ['suzu', 'ritsu'] }),
       S('a09', 5, 'Medium', 'Handheld', 'Ritsu lays down a storm of cuts, amber lines crossing the whole frame', { cast: ['ritsu'] }),
       S('a10', 5, 'Full', 'Orbit', 'Suzu twists in mid-air through the web of amber lines as they snap shut one after another', { cast: ['suzu'] }),
-      S('a11', 5, 'Close-up', 'Push in', 'Suzu\'s eyes follow the rhythm of the cuts, and she begins to smile', { cast: ['suzu'], says: [['suzu', 'He\'s not fast. He\'s regular.', 'whisper']] }),
-      S('a12', 6, 'Wide', 'Tracking', 'On the swinging pendulum Suzu steps off backward just as the echo of Ritsu\'s cut shears the chain above him', { cast: ['suzu', 'ritsu'] }),
-      S('a13', 5, 'Medium', 'Crash zoom', 'Ritsu falls into the dark and Suzu\'s hand locks around his wrist', { angle: 'High angle', cast: ['suzu', 'ritsu'] }),
+      S('a11', 5, 'Close-up', 'Push in', 'Suzu\'s eyes follow the rhythm of the cuts, and she begins to smile', { cast: ['suzu'], says: [['suzu', 'He\'s not fast. He\'s regular.', { direction: 'whisper', at: 2.75, seconds: 2.15 }]] }),
+      S('a12', 4.3, 'Wide', 'Tracking', 'On the swinging pendulum Suzu steps off backward just as the echo of Ritsu\'s cut shears the chain above him', { cast: ['suzu', 'ritsu'] }),
+      S('a13', 3, 'Medium', 'Crash zoom', 'Ritsu falls into the dark and Suzu\'s hand locks around his wrist', { angle: 'High angle', cast: ['suzu', 'ritsu'] }),
     ] },
-    { at: 'clock', time: 'Dusk', mood: 'Dread', light: 'Silhouette', summary: 'False midnight', shots: [
-      S('a14', 6, 'Full', 'Push in', 'Oboro strolls along the giant minute hand outside the glass against the sun', { angle: 'Low angle', cast: ['oboro'], says: [['oboro', 'Forgive the hour. I am about to change it.', 'polite, amused']] }),
+    { at: 'clock', time: 'Dusk', mood: 'Dread', light: 'Silhouette', summary: 'False midnight', set: 'clock-face', shots: [
+      S('a14', 5, 'Full', 'Push in', 'Oboro strolls along the giant minute hand outside the glass against the sun', { angle: 'Low angle', cast: ['oboro'], says: [['oboro', 'Forgive the hour. I am about to change it.', { direction: 'polite, amused', at: 2.1, seconds: 2.8 }]] }),
       S('a15', 5, 'Wide', 'Tilt up', 'Oboro drives the huge clock hands up to twelve with his spear, sparks raining', { cast: ['oboro'] }),
       S('a16', 5, 'Wide', 'Crane up', 'Ink floods across the floor in a perfect circle and the amber light dies to violet', { angle: 'High angle', cast: ['ritsu'] }),
       S('a17', 6, 'Full', 'Orbit', 'Oboro\'s spear strikes in silver arcs as Ritsu blocks blind, driven back step by step', { cast: ['oboro', 'ritsu'] }),
-      S('a18', 5, 'Close-up', 'Crash zoom', 'Ritsu on one knee as the spear tip comes for his chest', { cast: ['ritsu'] }),
+      S('a18', 4, 'Close-up', 'Crash zoom', 'Ritsu on one knee as the spear tip comes for his chest', { cast: ['ritsu'] }),
     ] },
-    { at: 'clock', time: 'Night', mood: 'Awe', light: 'God rays', summary: 'The thirteenth hour', shots: [
+    { at: 'clock', time: 'Night', mood: 'Awe', light: 'God rays', summary: 'The thirteenth hour', set: 'clock-face', shots: [
       S('a19', 6, 'Extreme wide', 'Orbit', 'Everything hangs motionless in pale gold air: glass, leaves, sparks, both fighters. Only Suzu turns her head', { cast: ['suzu', 'ritsu', 'oboro'] }),
       S('a20', 5, 'Medium', 'Tracking', 'Suzu walks through hanging glass, holding her breath, shards turning at her touch', { cast: ['suzu'] }),
-      S('a21', 5, 'Full', 'Static', 'She turns the spear aside and kicks the iron pin from the clock shaft', { cast: ['suzu'] }),
+      S('a21', 2.6, 'Full', 'Static', 'She turns the spear aside and kicks the iron pin from the clock shaft', { cast: ['suzu'] }),
       S('a22', 6, 'Wide', 'Pull out', 'Time slams back: the hands whip around, the glass face bursts and Oboro is flung out into the sunset, smiling', { cast: ['oboro'] }),
     ] },
-    { at: 'clock', time: 'Dusk', mood: 'Hushed', light: 'Golden hour', summary: 'The letter', shots: [
-      S('a23', 6, 'Medium', 'Push in', 'Suzu wakes with a gasp in Ritsu\'s arms among broken glass', { cast: ['suzu', 'ritsu'], says: [['suzu', 'Am I late?', 'hoarse']] }),
-      S('a24', 7, 'Medium close-up', 'Push in', 'Suzu reads the letter from the broken tube and her face changes', { cast: ['suzu'], says: [['suzu', 'You have eleven left. Don\'t save him again.', 'reading aloud, voice fading']] }),
+    { at: 'clock', time: 'Dusk', mood: 'Hushed', light: 'Golden hour', summary: 'The letter', set: 'clock-face', shots: [
+      S('a23', 6, 'Medium', 'Push in', 'Suzu wakes with a gasp in Ritsu\'s arms among broken glass', { cast: ['suzu', 'ritsu'], says: [['suzu', 'Am I late?', { direction: 'hoarse', at: 4.3, seconds: 1.5 }]] }),
+      S('a24', 7, 'Medium close-up', 'Push in', 'Suzu reads the letter from the broken tube and her face changes', { cast: ['suzu'], says: [['suzu', 'You have eleven left. Don\'t save him again.', { direction: 'reading aloud, voice fading', at: 0.1, seconds: 3.9 }]] }),
     ] },
   ],
   cues: [
-    { on: 'a01', key: 'music', kind: 'music', label: 'Thirteenth Bell theme', offset: 0, duration: 128, prompt: 'Taiko, shamisen and strings over a ticking clock, rising into a fast battle theme, sudden silence, then one bell and solo piano', volume: 0.6 },
+    { on: 'a01', key: 'music', kind: 'music', label: 'Thirteenth Bell theme', offset: 0, duration: 119.9, prompt: 'Taiko, shamisen and strings over a ticking clock, rising into a fast battle theme, sudden silence, then one bell and solo piano', volume: 0.55 },
     { on: 'a19', key: 'sfx-bell', kind: 'sfx', label: 'Thirteenth stroke', offset: 0, duration: 6, prompt: 'One clear bronze bell in total silence, long tail', volume: 1 },
   ],
   titles: [{ on: 'a02', text: 'THIRTEENTH BELL', style: 'title', offset: 2.4, duration: 2.4 }],
