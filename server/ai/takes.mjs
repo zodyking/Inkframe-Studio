@@ -5,7 +5,7 @@ import { settle, plateOf } from '../../shared/continuity.js';
 import { animated } from '../../shared/director.js';
 import { planOf } from '../../shared/budget.js';
 import { moveOf } from '../../shared/stage.js';
-import { stillQuestion, clipQuestion, judgeStill, judgeClip } from '../../shared/takes.js';
+import { stillQuestion, clipQuestion, judgeStill, judgeClip, runQuestion, judgeRun } from '../../shared/takes.js';
 import { chat, safeJSON, route, modelInfo, listModels, newest, keyOf, WATCHES } from './providers.mjs';
 import { framePath } from './media.mjs';
 
@@ -53,17 +53,33 @@ export async function look(sid, at, kind, { signal, lines = [] } = {}) {
   });
 }
 
+// Looks once at a clip that several shots share and files a verdict with each. shots: [{ path, frameId }]. Returns { bad: ids of the broken ones, cost }.
+export async function lookRun(sid, { id, shots }, { signal, times, lines = [], video }) {
+  const none = { bad: [], cost: 0 }, all = shots.map((s) => open(sid, { id, frame: s.path, frameId: s.frameId }));
+  if (all.some((x) => !x) || !planOf(all[0].e).check) return none;
+  const asset = Assets.get(video); if (!asset?.mime.startsWith('video')) return none;
+  return (await quietly(signal, async () => {
+    const rt = await eyes('video'); if (!rt) return none;
+    const g = all[0].g, fs = all.map((x) => x.whole), hears = rt.hears && planOf(all[0].e).sound;
+    const r = await ask(rt, 'video', asset, runQuestion(g, fs, { times, lines, hears }), signal); if (!r) return none;
+    const v = judgeRun(g, fs, r.a, { lines, hears });
+    shots.forEach((s, i) => note({ id, frame: s.path, frameId: s.frameId }, 'video', video, v[i]));
+    return { cost: r.cost, bad: shots.filter((_, i) => v[i].bad.length).map((s) => s.frameId) };
+  })) || none;
+}
+
 // Looks at a take that was just made and, when it is broken, makes it once more. The better of the two stays; both are kept as takes.
 // again(): makes the new take and returns { cost, ... }; the shot's own flag tells it what to put right.
-export async function settleTake(sid, at, kind, { signal, again, lines }) {
-  const first = await look(sid, at, kind, { signal, lines }); let cost = first?.cost || 0;
+export async function settleTake(sid, at, kind, { signal, again, lines, known }) {
+  // known: this take was already looked at.
+  const had = known && open(sid, at)?.f, first = known ? had && { bad: had.check?.[kind]?.bad || [], of: had[kind] } : await look(sid, at, kind, { signal, lines }); let cost = first?.cost || 0;
   if (!first?.bad.length || !again) return { cost, bad: first?.bad || [] };
   const before = structuredClone(open(sid, at)?.f || {});
   let redo; try { redo = await again(); } catch (err) { if (signal?.aborted) throw err; return { cost, bad: first.bad }; }
   cost += redo?.cost || 0;
   const second = await look(sid, at, kind, { signal, lines: redo?.lines || lines }); cost += second?.cost || 0;
   if (!second || second.bad.length < first.bad.length) return { cost, bad: second?.bad || [] };
-  patchShot(at, (f) => { if (f[kind] !== second.of) return; for (const k of kind === 'image' ? ['image', 'drawn', 'by', 'check'] : ['video', 'spoken', 'filmed', 'duration', 'check']) if (before[k] === undefined) delete f[k]; else f[k] = before[k]; });
+  patchShot(at, (f) => { if (f[kind] !== second.of) return; for (const k of kind === 'image' ? ['image', 'drawn', 'by', 'check'] : ['video', 'seek', 'loose', 'spoken', 'filmed', 'duration', 'check']) if (before[k] === undefined) delete f[k]; else f[k] = before[k]; });
   return { cost, bad: first.bad };
 }
 

@@ -23,7 +23,7 @@ export const plateOf = (e, scene) => scene?.plate || (scene?.location && (e.data
 // Where each person stands and what they wear by the time this shot starts. Moving somebody, or changing their
 // clothes, in one shot holds for the shots after it until it changes again.
 export function stateAt(e, scene, f) {
-  const scenes = e.data.scenes || [], si = scenes.indexOf(scene), order = [], marks = {}, worn = {}, carried = {};
+  const scenes = e.data.scenes || [], si = scenes.indexOf(scene), order = [], marks = {}, worn = {}, carried = {}, marked = {};
   // A scene that carries on in the same place at the same time keeps everybody's clothes.
   let from = si; while (from > 0 && scene?.location && setKey(scenes[from - 1]) === setKey(scene)) from--;
   let placed = false, now = '';
@@ -36,11 +36,12 @@ export function stateAt(e, scene, f) {
       const w = (worn[c.id] ||= {});
       // Clothes first named later in the scene count from its start.
       for (const k of ['outfit', 'form']) if (c[k] !== undefined && (past || (k === 'outfit' && w[k] === undefined))) w[k] = c[k];
+      if (past && c.state !== undefined) { w.state = c.state; if (x !== f) marked[c.id] = c.state; }
       if (past && c.holds !== undefined) { w.holds = c.holds; if (x !== f) carried[c.id] = c.holds; }
     }
     if (i === si && past && x.marks) { Object.assign(marks, x.marks); placed = true; }
   }
-  return { order, marks: { ...defaultMarks(order), ...marks }, worn, placed, now, carried };
+  return { order, marks: { ...defaultMarks(order), ...marks }, worn, placed, now, carried, marked };
 }
 
 // The shot with everything it inherits filled in. This is what gets drawn.
@@ -50,7 +51,7 @@ export function settle(e, scene, f) {
   const st = stateAt(e, scene, f);
   return {
     ...f, location: f.location || scene.location, time: f.time || scene.time, mood: f.mood || scene.mood, light: f.light || scene.light, sun: scene.sun,
-    cast: (f.cast || []).map((c) => ({ ...c, outfit: c.outfit ?? st.worn[c.id]?.outfit, form: c.form ?? st.worn[c.id]?.form, holds: c.holds ?? st.worn[c.id]?.holds })),
+    cast: (f.cast || []).map((c) => ({ ...c, outfit: c.outfit ?? st.worn[c.id]?.outfit, form: c.form ?? st.worn[c.id]?.form, holds: c.holds ?? st.worn[c.id]?.holds, ...((c.state ?? st.worn[c.id]?.state) ? { state: c.state ?? st.worn[c.id].state } : {}) })),
     ...(st.now?.trim() ? { now: st.now.trim() } : {}), marks: stand ? { ...st.marks, ...stand } : st.marks, placed: st.placed || !!f.view || !!staged, ...(staged ? { ...framingOf(staged), staged } : {}),
   };
 }
@@ -79,6 +80,7 @@ export function stagingLines(g, f) {
 // Things in people's hands and what earlier shots did to the place. Models forget both unless told every time.
 export const carriedWords = (g, f) => [
   ...(f.cast || []).filter((c) => g[c.id] && c.holds?.trim()).map((c) => `${g[c.id].name} has ${c.holds.trim()} with them`),
+  ...(f.cast || []).filter((c) => g[c.id] && c.state?.trim()).map((c) => `${g[c.id].name} still shows what happened to them: ${c.state.trim()}`),
   f.now ? `The place has changed since the scene began: ${f.now}` : '',
 ].filter(Boolean);
 // A clip grows out of its picture. Drawn with the action already over, it has nothing left to do.
@@ -131,7 +133,7 @@ const PIC = ['off', 'shot', 'angle', 'lens', 'depth', 'light', 'fx', 'action', '
 export function pictureSig(e, scene, f) {
   const s = settle(e, scene, f), cast = s.cast || [];
   // Only the marks of people in the shot count: moving somebody else doesn't date this picture.
-  return sig([PIC.map((k) => (k === 'prompt' ? !!s.prompt && s.prompt.length : s[k] ?? '')), cast.map((c) => [c.id, c.outfit || '', c.form || '']), s.placed ? cast.map((c) => s.marks?.[c.id]) : 0, s.sun ?? '', ...(s.now || cast.some((c) => c.holds) ? [s.now || '', cast.map((c) => c.holds || '')] : []), ...(s.staged ? [pictureOf(s.staged)] : [])]);
+  return sig([PIC.map((k) => (k === 'prompt' ? !!s.prompt && s.prompt.length : s[k] ?? '')), cast.map((c) => [c.id, c.outfit || '', c.form || '']), s.placed ? cast.map((c) => s.marks?.[c.id]) : 0, s.sun ?? '', ...(s.now || cast.some((c) => c.holds) ? [s.now || '', cast.map((c) => c.holds || '')] : []), ...(cast.some((c) => c.state) ? [cast.map((c) => c.state || '')] : []), ...(s.staged ? [pictureOf(s.staged)] : [])]);
 }
 export const clipSig = (e, scene, f) => sig([f.image || '', f.move || '', f.speed || '', f.fx || [], f.action || '', (f.dialogue || []).map((d) => [d.speaker, d.text]), linkedNext(scene, f)?.image || '', ...(stagedOf(e, f) ? [stretchOf(stagedOf(e, f))] : [])]);
 

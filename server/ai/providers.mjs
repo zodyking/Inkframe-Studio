@@ -83,7 +83,7 @@ const PRESETS = {
   quick: { best: pick([SOL, TERRA, GPT], { effort: 'low' }), balanced: pick([LUNA, GPT, LITE], { effort: 'low' }), cheap: pick([LUNA, GPT, LITE], { effort: 'low' }) },
   check: { best: pick([SOL, TERRA, GPT], { effort: 'low' }), balanced: pick([TERRA, SOL, GPT], { effort: 'low' }), cheap: pick([LUNA, GPT, LITE], { effort: 'low' }) },
   image: { best: pick([SUNBURST, GPT_IMAGE, BANANA], { quality: 'xhigh' }), balanced: pick([SUNBURST, GPT_IMAGE, BANANA], { quality: 'high' }), cheap: pick([FLARE, /^google\/gemini.*lite-image$/, GPT_IMAGE], { quality: 'low' }) },
-  video: { best: pick([/seedance-[\d.]+$/]), balanced: pick([/seedance-[\d.]+-(mini|fast)$/]), cheap: pick([/veo-[\d.]+-lite$/]) },
+  video: { best: pick([/seedance-[\d.]+$/]), balanced: pick([/seedance-[\d.]+-flash$/, /seedance-[\d.]+-(mini|fast)$/]), cheap: pick([/veo-[\d.]+-lite$/]) },
   music: { best: pick([LYRIA]), balanced: pick([LYRIA]), cheap: pick([/lyria-.*clip/, LYRIA]) },
   sfx: { best: pick([SOUND_MODEL]), balanced: pick([SOUND_MODEL]), cheap: pick([SOUND_MODEL]) },
 };
@@ -372,8 +372,9 @@ async function fetchMedia(url, headers) { const r = await fetch(url, { headers }
 // ---------------- Video ----------------
 // resolution and sound are sent only to models that offer them. Clips are bought at the shortest length that covers the shot.
 // last: a picture the clip must arrive at, for models that take one.
+// refs without a still or a guide: pictures of who and what is in the clip. tag: how the prompt points at one.
 // guide: a film to take the movement from, with refs: pictures of how it looks (the first is the opening frame). Only for models that follow one.
-export async function video({ task = 'video', prompt, image: still, last, guide, refs = [], duration = 5, aspect = '16:9', resolution, sound = true, provider, model, signal }) {
+export async function video({ task = 'video', prompt, image: still, last, guide, refs = [], tag: point, duration = 5, aspect = '16:9', resolution, sound = true, provider, model, signal }) {
   const rt = provider ? { provider, model } : await route(task);
   if (!rt) throw Object.assign(new Error('Connect OpenRouter in Settings to make clips.'), { code: 'no_provider' });
   rt.model = cleanModel(rt.model);
@@ -395,7 +396,10 @@ export async function video({ task = 'video', prompt, image: still, last, guide,
     const inline = (x) => `data:${x.mime};base64,${x.b64}`;
     // Frame pictures would turn it into a plain picture-to-video job, so with a film everything goes in as a reference.
     if (guide?.link) link = await share(guide.buf, guide.mime);
-    if (guide) { const notes = refs.map((x, i) => x.note && `Reference image ${i + 1}: ${x.note}.`).filter(Boolean); body.prompt = notes.length ? `${prompt}\n${notes.join('\n')}` : prompt; if (!guide.link || info?.tasks?.includes('generate')) body.task = 'generate'; body.input_references = [{ type: 'video_url', video_url: { url: link?.url || `data:${guide.mime};base64,${guide.buf.toString('base64')}` } }, ...refs.map((x) => ({ type: 'image_url', image_url: { url: inline(x) } }))]; }
+    const plain = !guide && !first && refs.length > 0;
+    if (guide || plain) { const notes = refs.map((x, i) => x.note && `${point ? `${point}${i + 1}` : `Reference image ${i + 1}`}: ${x.note}.`).filter(Boolean); body.prompt = notes.length ? `${prompt}\n${notes.join('\n')}` : prompt; }
+    if (plain) { if (info?.tasks?.includes('generate')) body.task = 'generate'; body.input_references = refs.map((x) => ({ type: 'image_url', image_url: { url: inline(x) } })); }
+    if (guide) { if (!guide.link || info?.tasks?.includes('generate')) body.task = 'generate'; body.input_references = [{ type: 'video_url', video_url: { url: link?.url || `data:${guide.mime};base64,${guide.buf.toString('base64')}` } }, ...refs.map((x) => ({ type: 'image_url', image_url: { url: inline(x) } }))]; }
     if (first && info?.frames?.length !== 0) body.frame_images = [{ type: 'image_url', image_url: { url: first }, frame_type: 'first_frame' }];
     if (body.frame_images && last && info?.frames?.includes('last_frame')) body.frame_images.push({ type: 'image_url', image_url: { url: `data:${last.mime};base64,${last.b64}` }, frame_type: 'last_frame' });
     const h = { 'content-type': 'application/json', ...bearer(key), 'X-Title': 'Inkframe Studio' };
@@ -407,7 +411,7 @@ export async function video({ task = 'video', prompt, image: still, last, guide,
       if (signal?.aborted) throw new Error('Cancelled');
       const s = await jfetch(poll, { headers: bearer(key), signal });
       if (s.status === 'completed') { cost = +s.usage?.cost || 0; res = s.urls?.[0] ? await fetchMedia(s.urls[0]) : await fetchMedia(s.unsigned_urls[0], bearer(key)); break; }
-      if (['failed', 'cancelled', 'expired'].includes(s.status)) throw new Error(s.error?.message || s.error || `Video ${s.status}`);
+      if (['failed', 'cancelled', 'expired'].includes(s.status)) throw Object.assign(new Error(s.error?.message || s.error || `Video ${s.status}`), { refused: s.status === 'failed' });
     }
   } catch (e) { if (e.code === 'no_link') throw e; tag(rt, e); } finally { link?.done(); }
   Usage.log({ task, provider: rt.provider, model: rt.model, cost });

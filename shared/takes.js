@@ -42,6 +42,25 @@ export function clipQuestion(g, f, { lines = [], move = 'Static', hears } = {}) 
   ].join('\n');
 }
 
+// A clip that holds several shots, asked about shot by shot. fs: the settled shots. times: where each starts, and the end.
+export function runQuestion(g, fs, { times, lines = [], hears } = {}) {
+  return [
+    `This clip holds ${fs.length} shots of an anime episode, one after another. Watch it to the last frame.`,
+    ...fs.map((f, i) => `Shot ${i + 1}, about ${Math.round(times[i] * 10) / 10} to ${Math.round(times[i + 1] * 10) / 10} s: ${f.action || 'a quiet moment with small movements'}. Characters: ${who(g, f).length ? list(who(g, f)) : 'none'}`),
+    RULES, 'The cuts may land up to a second early or late; that is fine.',
+    `Shape: {"shots":[{"shot":1,"shown":"yes | no (nothing like this shot is anywhere in the clip) | unsure","missing":["names from its Characters who should be seen in it and are not"],"twice":["names who appear as two people at once"],"action":"yes | partly | no (the main movement never happens) | unsure","broken":"a serious fault such as a body melting, a face changing into another person, or the picture splitting into panels, in under ten words, else empty",${hears ? `"heard":"every word spoken during it, exactly, in the language spoken, else empty","talker":"${lines.some((l) => l.length) ? 'name of the character whose mouth speaks, or unsure' : 'empty'}",` : ''}${FIX}}]}`,
+  ].join('\n');
+}
+// One verdict per shot.
+export function judgeRun(g, fs, a = {}, { lines = [], hears } = {}) {
+  const rows = Array.isArray(a?.shots) ? a.shots.filter((x) => x && typeof x === 'object') : [];
+  return fs.map((f, i) => {
+    const row = rows.find((x) => +x.shot === i + 1); if (!row) return { bad: [], fix: '' };
+    if (is(row.shown, 'no')) return verdict(row, [{ kind: 'action', text: 'The shot is missing from the clip' }]);
+    return judgeClip(g, f, { ...row, camera: undefined, cuts: false }, { lines: lines[i] || [], hears });
+  });
+}
+
 // ---------- Words ----------
 // Latin words are compared whole; scripts written without spaces, letter by letter.
 export const words = (s) => String(s || '').toLowerCase().normalize('NFKC').replace(/[’‘]/g, "'").match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}]|[\p{L}\p{N}][\p{L}\p{M}\p{N}']*/gu) || [];
@@ -111,5 +130,5 @@ export function addReel(f, reel) {
   const past = f.reels?.length ? f.reels : f.video ? [reelOf(f)] : [];
   return [...past.filter((r) => r.video !== reel.video), reel].slice(-6);
 }
-const reelOf = (f) => ({ video: f.video, spoken: f.spoken === f.video, filmed: f.filmed });
-export const reelSet = (r) => ({ video: r.video, spoken: r.spoken ? r.video : undefined, filmed: r.filmed, seek: undefined });
+const reelOf = (f) => ({ video: f.video, spoken: f.spoken === f.video, filmed: f.filmed, ...(f.seek ? { seek: f.seek } : {}), ...(f.duration ? { duration: f.duration } : {}) });
+export const reelSet = (r) => ({ video: r.video, spoken: r.spoken ? r.video : undefined, filmed: r.filmed, seek: r.seek || undefined, loose: undefined, ...(r.duration ? { duration: r.duration } : {}) });

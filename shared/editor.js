@@ -242,7 +242,7 @@ export function applyOps(data, ops) {
 
 // ---------- Merging work that lands while the cut is being edited ----------
 // Media the AI attached between two versions (base -> theirs), laid over mine by shot, line and cue id.
-const MEDIA = ['image', 'video', 'takes', 'audio', 'seconds', 'timed', 'spoken', 'drawn', 'filmed', 'by', 'plate', 'check', 'reels'];
+const MEDIA = ['image', 'video', 'takes', 'audio', 'seconds', 'timed', 'spoken', 'drawn', 'filmed', 'by', 'plate', 'check', 'reels', 'loose'];
 const kids = (d) => [...(d?.scenes || []).flatMap((s) => s.shots || []), ...(d?.pages || []).flatMap((p) => p.panels || [])];
 const parts = (d) => [...(d?.scenes || []), ...kids(d), ...kids(d).flatMap((f) => f.dialogue || []), ...(d?.cues || [])].filter((x) => x?.id);
 export function carryMedia(base, theirs, mine) {
@@ -250,7 +250,8 @@ export function carryMedia(base, theirs, mine) {
   for (const x of parts(theirs)) {
     const o = old.get(x.id); if (!o) continue;
     const p = {}; for (const k of MEDIA) if (JSON.stringify(x[k]) !== JSON.stringify(o[k])) p[k] = x[k];
-    if (p.video && x.seek !== o.seek) p.seek = x.seek;
+    // A clip shared by several shots says which stretch of it this one plays.
+    if (p.video) { if (x.seek !== o.seek) p.seek = x.seek; if (x.loose === x.video && x.duration !== o.duration) p.duration = x.duration; }
     if (Object.keys(p).length) patch.set(x.id, p);
   }
   // The models an episode is made with travel with its art.

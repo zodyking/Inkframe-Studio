@@ -5,11 +5,12 @@ import { castVisual, entityFacts, optimizePrompt, refImages } from './compile.js
 import { isMono } from './palette.js';
 import { frames, mediumOf } from './director.js';
 import { dressed, wearing, uniformPic } from './uniforms.js';
-import { SIZES, seen, moveOf, SPEEDS, effectsOf } from './stage.js';
+import { SIZES, seen, moveOf, SPEEDS, effectsOf, lightWords } from './stage.js';
 import { styleWords } from './style.js';
 import { describe, traitsOf } from './voices.js';
 import { peopleIn, stagingLines, carriedWords, OPENING } from './continuity.js';
 import { actionWords, cameraWords, filmNote } from './scenewords.js';
+import { cadenceWords, HIT_WORDS, inAction } from './runs.js';
 
 const SPOT = ['top left', 'top right', 'bottom left', 'bottom right'];
 const framing = (f) => [f.shot && (/shot|view|pov|insert|over/i.test(f.shot) ? f.shot : `${f.shot} shot`), f.angle].filter(Boolean).join(', ');
@@ -102,10 +103,8 @@ export function gridPrompt(g, { series, list, medium, color, point, opens = () =
 export const voiceOf = (c) => describe(traitsOf(c));
 
 const ACTS_OUT = /\b(laugh|giggl|shout|scream|yell|sing|whisper|talk|speak|call|cheer|cry|cries|sob|chant|roar|eat|drink|kiss|yawn|gasp|pant)\w*/i;
-// Clip prompt: the still already carries the look, so this only says what moves.
-// lines: dialogue the clip itself speaks. Clips can't share a voice, so each one gets the same description of it.
-// ends: the clip has a second picture to arrive at, the opening of the next shot.
-export function motionPrompt(g, { frame: f, sound = true, lines = [], model = '', ends = false, film = false, point }) {
+// Who talks, who listens, and every line as the clip model is told it.
+function talkOf(g, f, lines, model) {
   const name = (id) => g[id]?.name || (extraLabel(id) && `The ${extraLabel(id)}`);
   const speaking = f.off ? [] : [...new Set((f.dialogue || []).filter((d) => d.text && !['thought', 'caption', 'sfx'].includes(d.kind)).map((d) => name(d.speaker)).filter(Boolean))];
   const quote = (t) => { const x = t.trim().replace(/\s+/g, ' '); return /seedance/.test(model) ? `{${x.replace(/[{}]/g, '')}}` : `"${x.replace(/["“”]/g, "'")}"`; };
@@ -118,6 +117,13 @@ export function motionPrompt(g, { frame: f, sound = true, lines = [], model = ''
     const seen = (f.cast || []).some((c) => c.id === d.speaker) || (!f.off && !!extraLabel(d.speaker)), who = name(d.speaker) || 'A voice';
     return `${who}${d.kind === 'thought' ? ' thinks aloud in voice-over, lips closed' : seen ? ` says${to(d)}` : ', off screen, says'}${d.direction ? ` (${d.direction})` : ''}: ${quote(d.text)}`;
   });
+  return { name, speaking, voices, quiet, says };
+}
+// Clip prompt: the still already carries the look, so this only says what moves.
+// lines: dialogue the clip itself speaks. Clips can't share a voice, so each one gets the same description of it.
+// ends: the clip has a second picture to arrive at, the opening of the next shot.
+export function motionPrompt(g, { frame: f, sound = true, lines = [], model = '', ends = false, film = false, point, cadence }) {
+  const hits = inAction(f), { name, speaking, voices, quiet, says } = talkOf(g, f, lines, model);
   const speed = SPEEDS.find((x) => x.id === f.speed)?.say, fx = effectsOf(f.fx).map((x) => x.clip);
   // The first frame shows one side of everybody. Their design in words holds when they turn.
   const stay = (f.cast || []).length < 4 ? castVisual(g, lit(g, dressed(g, f, point), f.action, point), point).filter((x) => /: ./.test(x)) : [];
@@ -127,6 +133,7 @@ export function motionPrompt(g, { frame: f, sound = true, lines = [], model = ''
     f.staged && actionWords(f.staged, peopleIn(g, f), name),
     f.staged ? cameraWords(f.staged, peopleIn(g, f), name) : `Camera: ${moveOf(f.move).say}`,
     speed,
+    film ? '' : cadenceWords(cadence, hits), hits && !f.speed ? HIT_WORDS : '',
     fx.length ? `Effects: ${fx.join('; ')}` : '',
     stay.length ? `If anyone turns or moves closer they stay on model. ${stay.join('. ')}` : '',
     'Light, weather, time of day and everyone\'s clothes stay the same from first frame to last',
@@ -139,4 +146,49 @@ export function motionPrompt(g, { frame: f, sound = true, lines = [], model = ''
     ...voices, ...says,
     lines.length ? 'Only these lines are spoken, once each, in this order, word for word, by the character named. After the last line all lips close and the feeling stays on the face to the final frame. No subtitles. Sound: natural ambience and effects under the voices. No music, no narrator' : sound ? 'Sound: natural ambience and effects for the action only. No music, no speech' : '',
   ].filter(Boolean).join('.\n');
+}
+
+// ---------- Several shots in one clip ----------
+const PACE_WORDS = { slow: 'Unhurried cutting: shots breathe and silences are held', steady: 'Steady cutting', fast: 'Fast cutting: every shot starts already in motion', rapid: 'Rapid cutting: every shot starts already in motion, and the only rest is on the held poses' };
+const sec = (x) => String(Math.round(x * 10) / 10);
+// The pictures that go with it, most important last to be dropped: everybody's design, the picture of every shot, the set.
+export function runRefs(g, shots, { plate, point, max = 9 }) {
+  const people = labelledRefs(g, shots.map((f) => ({ ...f, location: undefined })), { point }), pics = shots.map((f, i) => f.image && { asset: f.image, note: `how shot ${i + 1} opens. Take its framing, places, poses and light, and move on from there` }).filter(Boolean);
+  const cast = people.slice(0, Math.max(1, max - pics.length)), set = plate ? [{ asset: plate, note: 'the empty set. Same place, landmarks, light and colors in every shot' }] : [];
+  return [...cast, ...pics, ...set].slice(0, max);
+}
+// shots: settled, in order. times: from timesOf(). lines: what each shot's clip speaks. opening: the clip starts on the
+// first shot's picture and gets no other pictures.
+export function runPrompt(g, { series, shots, times, lines = [], sound = true, model = '', point, opening = false, cadence, pace }) {
+  const s = series?.data || {}, n = shots.length, hits = shots.some(inAction), first = shots[0], loc = g[first.location];
+  const cast = [...new Map(shots.flatMap((f) => lit(g, dressed(g, f, point), f.action, point)).map((c) => [`${c.id}|${c.outfit || ''}|${c.form || ''}`, c])).values()];
+  const look = castVisual(g, cast, point).filter((x) => /: ./.test(x)), extras = [...new Set(shots.flatMap((f) => extraLines(f, point?.at)))];
+  const talks = shots.map((f, i) => talkOf(g, f, lines[i] || [], model)), spoken = lines.some((l) => l?.length);
+  const cuts = shots.slice(1).filter((f) => !f.link).length;
+  const list = shots.map((f, i) => {
+    const people = peopleIn(g, f), { name, speaking, quiet, says } = talks[i], fx = effectsOf(f.fx).map((x) => x.clip), before = i ? carriedWords(g, shots[i - 1]) : [];
+    return [
+      `Shot ${i + 1} [${sec(times[i])}-${sec(times[i + 1])}s]${!i ? '' : f.link ? ', running on from the last shot without a cut' : ', after a hard cut'}: ${framing(f) || 'Medium shot'}`,
+      ...stagingLines(g, f).filter((x) => !/^Light:|^Effects:/.test(x) && !before.includes(x)),
+      f.light && f.light !== first.light && `Light: ${f.light}`,
+      f.staged ? cameraWords(f.staged, people, name) : `Camera: ${moveOf(f.move).say}`,
+      f.action || 'A quiet moment: breathing, a blink, hair and cloth stirring',
+      SPEEDS.find((x) => x.id === f.speed)?.say, fx.length && `Effects: ${fx.join('; ')}`,
+      ...says, speaking.length && quiet.length ? `${quiet.join(' and ')} ${quiet.length > 1 ? 'listen' : 'listens'}, lips together` : '',
+    ].filter(Boolean).join('. ').replace(/\.\. /g, '. ');
+  });
+  return [
+    `One anime scene, ${sec(times[n])} seconds, ${n} shots, ${cuts ? `${cuts} hard ${cuts > 1 ? 'cuts' : 'cut'} at exactly the times given` : 'one unbroken take'}. ${opening ? 'The given picture is the first frame of shot 1' : 'Full frame from the first image to the last: the reference pictures are designs to follow, never shown as sheets or panels'}`,
+    `${styleWords(s, 'anime').filter(Boolean).join(', ')}. Hand-drawn 2D TV anime throughout${s.animeStyle || s.artStyle ? ', in this one style from the first frame to the last' : ': ink line art, flat cel color with one hard shadow tone, painted backgrounds'}`,
+    `${cadenceWords(cadence, hits)}. ${PACE_WORDS[pace] || (hits ? PACE_WORDS.fast : PACE_WORDS.steady)}`,
+    hits ? HIT_WORDS : '',
+    loc ? `Place, the same in every shot: ${[loc.name, ...entityFacts(loc, g, { focus: 'visual', point }).map(([, v]) => v), first.time, first.mood && `${first.mood} mood`].filter(Boolean).join(', ')}` : '',
+    first.light ? `Light, the same in every shot: ${lightWords(first.light, null, first, [])}` : '',
+    look.length ? `Everyone keeps one face, build, hair and outfit in every shot. ${look.join('. ')}` : '', ...extras,
+    'Every shot picks up the poses, places, props and speed the last one ended on. The camera stays on one side of the action, so nobody swaps sides of the frame',
+    ...list,
+    ...new Set(talks.flatMap((t) => t.voices)),
+    spoken ? 'Only the written lines are spoken, once each, in the shot they stand in, word for word, by the character named; all other lips stay closed. No subtitles. Sound: natural ambience and effects under the voices, each effect on its visible cause. No music, no narrator' : sound ? 'Sound: natural ambience and effects, each on its visible cause. No music, no speech' : '',
+    'Clean picture without any writing',
+  ].filter(Boolean).join('\n');
 }

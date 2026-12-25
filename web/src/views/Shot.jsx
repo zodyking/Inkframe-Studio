@@ -230,7 +230,7 @@ function Action({ e, scene, f, set, run, series }) {
       </div>
       {speaks && <label className="row small tog"><input type="checkbox" checked={!!f.off} onChange={(ev) => set(ev.target.checked ? away() : { off: undefined })} />Mouth out of sight</label>}
       {f.bank && <span className="row small"><span className="chip">Reuses an earlier drawing</span><a className="wl" onClick={() => set({ bank: undefined })}>Draw its own</a></span>}
-      <CastEditor cast={f.cast || []} carried={before.carried} onChange={(v) => set({ cast: v, ...(f.on && f.on !== 'all' && !v.some((c) => c.id === f.on) ? { on: undefined } : {}) })} />
+      <CastEditor cast={f.cast || []} carried={before.carried} marked={before.marked} onChange={(v) => set({ cast: v, ...(f.on && f.on !== 'all' && !v.some((c) => c.id === f.on) ? { on: undefined } : {}) })} />
       <DialogueEditor lines={f.dialogue || []} cast={f.cast || []} medium="anime" reads={(l) => !clipLines(e, f, { retake: true }).includes(l)} onVoice={(id, audio) => run([{ op: 'set_line', id, set: { audio } }])} onChange={(v) => set({ dialogue: v })} />
       <div><a className="wl small" onClick={() => setOpen(!open)}>{open ? 'Hide prompt' : 'Show prompt'}</a>
         {open && <><AutoText className="ta mono" style={{ marginTop: 8 }} value={f.prompt ?? prompt} onChange={(v) => set({ prompt: v === prompt ? undefined : v })} />

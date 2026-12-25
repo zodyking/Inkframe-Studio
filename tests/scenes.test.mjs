@@ -174,7 +174,7 @@ test('the AI writes a scene, sees it drawn, and fixes what was wrong', async () 
 });
 
 test('a run stages new scenes, draws from the code and films clips that follow it', async () => {
-  const { s, e } = story(); replies = [EXAMPLE]; Object.assign(calls, { chat: [], image: [], video: [] });
+  const { s, e } = story(); replies = [EXAMPLE]; Object.assign(calls, { chat: [], image: [], video: [] }); Entities.update(e.id, { data: { ...Entities.get(e.id).data, plan: { ...Entities.get(e.id).data.plan, together: false } } });
   assert.equal(toBlock(e).length, 2);
   const r = await director.run(s.id, { id: e.id, emit() {} }); assert.equal(r.failed, 0, r.error);
   const d = Entities.get(e.id).data; assert.ok(d.scenes.every((x) => x.blocking)); assert.equal(toBlock(Entities.get(e.id)).length, 0);

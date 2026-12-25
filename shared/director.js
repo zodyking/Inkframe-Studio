@@ -10,7 +10,7 @@ import { isExtra, extraLabel } from './filler.js';
 export const mediumOf = (e) => (e.type === 'chapter' ? 'manga' : 'anime');
 
 // Stable short hash of anything JSON-able (ignores generated media so art doesn't re-open a stage).
-const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed', 'spoken', 'plate', 'drawn', 'filmed', 'by', 'check', 'reels', 'final', 'fine']);
+const MEDIA_KEYS = new Set(['image', 'video', 'audio', 'takes', 'prompt', 'asset', 'key', 'seconds', 'timed', 'spoken', 'plate', 'drawn', 'filmed', 'by', 'check', 'reels', 'final', 'fine', 'loose']);
 export function sig(v) {
   const s = JSON.stringify(v ?? null, (k, x) => (MEDIA_KEYS.has(k) ? undefined : x));
   let h = 5381;

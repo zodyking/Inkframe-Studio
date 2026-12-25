@@ -6,6 +6,7 @@ import Storyboard from './Storyboard.jsx';
 import Shoot from './Shoot.jsx';
 import Editor from './Editor.jsx';
 import Export from './Export.jsx';
+import { useMeasuredCuts } from '../lib/cuts.js';
 
 export function animeMode(e, sub) {
   if (['script', 'summary', 'board', 'production', 'edit', 'export'].includes(sub)) return sub;
@@ -16,6 +17,7 @@ export const hasDirector = (mode) => mode === 'board' || mode === 'edit';
 
 export function EpisodeWorkspace({ e }) {
   const { route } = useStudio(), mode = animeMode(e, route.sub);
+  useMeasuredCuts(e);
   if (mode === 'board') return <Storyboard key={e.id} e={e} />;
   if (mode === 'production') return <Shoot key={e.id} e={e} />;
   if (mode === 'edit') return <Editor key={e.id} e={e} />;

@@ -147,7 +147,7 @@ function story(name) {
 }
 
 test('one task takes a script to a finished episode, retries a failed drawing and can be run again for nothing', async () => {
-  const { s, e } = story('Auto'), notes = [];
+  const { s, e } = story('Auto'), notes = []; Entities.update(e.id, { data: { ...Entities.get(e.id).data, plan: { ...Entities.get(e.id).data.plan, together: false } } });
   assert.ok((await estimate(s, e)).guess > 0, 'priced before there are shots');
   fail = [1, 4]; // the set, then a shot
   const r = await makeEpisode(s.id, { id: e.id, step: (p) => p.note && notes.push(p.note) });

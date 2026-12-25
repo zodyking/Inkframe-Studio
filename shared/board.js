@@ -12,7 +12,7 @@ const LOOK = ['shot', 'angle', 'lens', 'depth', 'view', 'marks', 'on', 'light', 
 export const unapproves = (f, set) => !!f.final && !('final' in set) && LOOK.some((k) => k in set && !(k === 'video' && !f.video) && JSON.stringify(set[k] ?? null) !== JSON.stringify(f[k] ?? null));
 
 // ---------- Rewriting ----------
-const ART = ['image', 'takes', 'video', 'reels', 'spoken', 'seek', 'drawn', 'filmed', 'by', 'check'];
+const ART = ['image', 'takes', 'video', 'reels', 'spoken', 'seek', 'loose', 'drawn', 'filmed', 'by', 'check'];
 const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const talk = (f) => (f.dialogue || []).filter((d) => d.text?.trim()).map((d) => `${d.speaker || ''}:${norm(d.text)}`).join('|');
 const people = (f) => (f.cast || []).map((c) => c.id).sort().join();
@@ -49,7 +49,9 @@ export function keepBoard(before, after) {
       const [x] = lines.splice(i, 1); return { ...d, id: x.id, ...Object.fromEntries(['audio', 'seconds', 'timed', 'color', 'hide'].filter((k) => x[k] !== undefined).map((k) => [k, x[k]])) };
     });
     const art = n.image ? {} : Object.fromEntries(ART.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-    return { ...n, ...bank, ...art, id: o.id, dialogue };
+    // Its stretch of a clip shared with other shots is as long as it was cut.
+    const part = art.video && (o.reels || []).some((r) => r.video === o.video && r.part) ? { duration: o.duration } : {};
+    return { ...n, ...bank, ...art, ...part, id: o.id, dialogue };
   };
   const sceneOf = (s) => {
     const from = (s.shots || []).map((n) => pair.get(n)?.s).find(Boolean) || (before || []).find((x) => x.id === s.id);
