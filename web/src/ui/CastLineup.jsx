@@ -9,7 +9,7 @@ import { standee } from '../lib/sheet.js';
 import { useCamera, UNIT } from '../lib/camera.js';
 
 export const frontOf = (c) => (c.data.views || []).find((v) => v.slot === 'Front' && v.asset)?.asset;
-export const ready = new Map(); // asset id -> { url, aspect }, or null when it can't be read
+export const ready = new Map(); // asset id -> { url, aspect, rise }, or null when it can't be read
 
 // Trimmed front pictures, a few at a time, in the order given.
 export function useStandees(ids) {
@@ -41,7 +41,7 @@ export function CastLineup({ chars, onOpen }) {
   useStandees(fronts.filter(Boolean));
   const art = (c) => { const f = frontOf(c); return f ? ready.get(f) : null; };
   const stamp = fronts.map((f) => ready.get(f)?.aspect || 0).join();
-  const plan = useMemo(() => lineup(chars, ents, (c) => art(c)?.aspect || 0.4), [chars, ents, stamp]);
+  const plan = useMemo(() => lineup(chars, ents, (c) => art(c)?.aspect || 0.4, (c) => art(c)?.rise || 0), [chars, ents, stamp]);
   const camera = useCamera({ box, world, far, near, floor }, plan);
   const byId = Object.fromEntries(chars.map((c) => [c.id, c]));
   const u = (n) => `${(n * UNIT).toFixed(1)}px`;
@@ -57,14 +57,14 @@ export function CastLineup({ chars, onOpen }) {
           const c = byId[p.id], f = frontOf(c), pic = art(c), wait = f && !ready.has(f);
           return (
             <button key={p.id} type="button" className={'cl-fig' + (p.behind ? ' behind' : '') + (wait ? ' wait' : '') + (at === p.id ? ' on' : '')} aria-label={c.name}
-              style={{ left: u(p.x - p.width / 2), width: u(p.width), height: u(p.height), '--ph': u(p.height), '--w': `${Math.min(i, 14) * 45}ms`, '--b': `${(3.4 * Math.sqrt(p.height / plan.frame) + (i % 5) * 0.23).toFixed(2)}s`, '--o': `${-((i * 1.37) % 4).toFixed(2)}s` }}
+              style={{ left: u(p.x - p.width / 2), width: u(p.width), height: u(p.height), zIndex: p.layer, '--ph': u(p.height), '--w': `${Math.min(i, 14) * 45}ms`, '--b': `${(3.4 * Math.sqrt(p.height / plan.frame) + (i % 5) * 0.23).toFixed(2)}s`, '--o': `${-((i * 1.37) % 4).toFixed(2)}s` }}
               onClick={() => { if (!camera.current.dragged()) onOpen(c.id); }} onFocus={(e) => { if (e.target.matches(':focus-visible')) { setAt(p.id); camera.current.show(p.x); } }} onBlur={() => setAt(null)}>
               <span className="cl-in">{pic ? <img src={pic.url} alt="" draggable={false} /> : <Shape />}</span>
               <i onPointerEnter={() => setAt(p.id)} onPointerLeave={() => setAt((x) => (x === p.id ? null : x))} />
             </button>);
         })}
         {plan.groups.map((g) => <span key={g.name} className="cl-group" style={{ left: u(g.x), '--gw': u(g.width) }}>{g.name}</span>)}
-        {who && <div key={at} className="cl-tag" style={{ left: u(tag.x), '--t': `${tag.height * UNIT + (tag.behind ? 20 : 0)}px` }}><span><b>{who.name}</b>{heightCm(who.data.height) ? heightText(who.data.height) : 'No height set'}</span></div>}
+        {who && <div key={at} className="cl-tag" style={{ '--x': u(tag.x), '--t': `${tag.height * UNIT + (tag.behind ? 20 : 0)}px` }}><span><b>{who.name}</b>{heightCm(who.data.height) ? heightText(who.data.height) : 'No height set'}</span></div>}
       </div>
     </section>
   );

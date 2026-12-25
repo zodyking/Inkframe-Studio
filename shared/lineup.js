@@ -68,49 +68,60 @@ const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 
 const STEP = 0.55; // how far neighbours stand apart, as a share of their widths
 const GAP = 0.1; // extra room between groups
+const CLEAR = 1.2; // the most room left beside a group with giants, so the people next to it get a shot of their own
 
-// Where everyone stands. Lengths are in units of the tallest figure drawn (1 = full height).
-// aspectOf(character) is the width / height of their picture.
-export function lineup(chars, ents, aspectOf = () => 0.4) {
+const GIANT = 1.35; // times the usual height
+const PERSON = 250; // cm: up to here somebody can set what is usual
+
+// Where everyone stands, at one scale for all. Lengths are in units of the tallest ordinary figure (1 = its height).
+// aspectOf(character) is the width / height of their picture, riseOf(character) the share of it above the head.
+export function lineup(chars, ents, aspectOf = () => 0.4, riseOf = () => 0) {
   if (!chars.length) return { width: 0, frame: 1, people: [], groups: [] };
   const cm = Object.fromEntries(chars.map((c) => [c.id, heightCm(c.data.height) ?? guessCm(c.data)]));
-  // One colossus or fairy must not shrink everyone else to dots, or vanish.
-  const usual = median(Object.values(cm)), top = Math.min(Math.max(...Object.values(cm)), usual * 2.2);
-  const h = (c) => Math.max(0.16, Math.min(1, cm[c.id] / top));
+  // Giants keep their true size: the camera makes room for them, nobody is resized to fit.
+  const all = Object.values(cm), folk = all.filter((n) => n <= PERSON), usual = median(folk.length ? folk : all);
+  const plain = chars.filter((c) => cm[c.id] <= usual * GIANT), unit = Math.max(...plain.map((c) => cm[c.id]));
+  const h = (c) => Math.max(0.02, cm[c.id] / unit);
   const people = [], groups = [];
-  let edge = 0;
+  let edge = 0, last = 0;
+  const middles = [];
   for (const g of lineupGroups(chars, ents)) {
     const sorted = [...g.members].sort((a, b) => cm[b.id] - cm[a.id] || a.name.localeCompare(b.name));
     const cut = Math.floor(sorted.length / 2), back = mountain(sorted.slice(0, cut)), front = mountain(sorted.slice(cut));
+    const big = h(sorted[0]), beside = Math.max(big, last), gap = beside > GIANT ? Math.min(CLEAR, beside * 0.15) : 0;
+    if (people.length) edge += Math.max(GAP, gap);
+    last = big;
     const start = edge;
     let x = 0, prev = 0, right = start;
     const row = [];
     front.forEach((c, i) => { row.push([c, false]); if (back[i]) row.push([back[i], true]); });
     row.forEach(([c, behind], i) => {
-      const height = h(c), width = height * aspectOf(c), room = Math.min(width, height * 0.6);
+      const body = h(c), height = body / (1 - riseOf(c)), width = height * aspectOf(c), room = Math.min(width, height * 0.6);
       x = i ? x + ((prev + room) / 2) * STEP : start + width / 2;
       prev = room;
-      people.push({ id: c.id, x, width, height, behind });
+      people.push({ id: c.id, x, width, height, body, behind });
       right = Math.max(right, x + width / 2);
     });
     // A wide figure further in can reach past the group's first one.
     const mine = people.slice(-row.length), over = start - Math.min(...mine.map((p) => p.x - p.width / 2));
     if (over > 0) { for (const p of mine) p.x += over; right += over; }
     if (g.name) groups.push({ name: g.name, x: (start + right) / 2, width: right - start });
-    edge = right + GAP;
+    edge = right; middles.push((start + right) / 2);
   }
+  // Within a row the smaller one stands in front, so nobody disappears behind a giant.
+  [...people].sort((a, b) => b.behind - a.behind || b.body - a.body).forEach((p, i) => { p.layer = i + 1; });
   // The usual framing: the tallest of everyone who isn't a giant next to the rest.
-  const frame = Math.max(...chars.filter((c) => cm[c.id] <= usual * GIANT).map(h));
-  return { width: edge - GAP, frame, people, groups };
+  const usuals = new Set(plain.map((c) => c.id)), frame = Math.max(...people.filter((p) => usuals.has(p.id)).map((p) => p.height));
+  // Next to giants the shot may stop on the first or last group, even with open ground beyond it.
+  const ends = people.some((p) => p.height > frame) ? [middles[0], middles.at(-1)] : null;
+  return { width: edge, frame, ends, people, groups };
 }
 
-const GIANT = 1.35; // times the usual height
-
 // How much height the shot needs with the stretch from `lo` to `hi` in view. A giant counts once a good part of it has
-// come in and until it has almost left; `now` is the height framed so far, so the shot never hovers between the two.
+// come in, or it fills a good part of the shot, and until it has almost left; `now` is the height framed so far, so the shot never hovers between the two.
 export function frameFor(plan, lo, hi, now = 0) {
   return Math.max(plan.frame, ...plan.people.filter((p) => {
     const inside = Math.min(p.x + p.width / 2, hi) - Math.max(p.x - p.width / 2, lo);
-    return p.height > plan.frame && inside > p.width * (p.height <= now ? 0.15 : 0.35);
+    return p.height > plan.frame && inside > (p.height <= now ? Math.min(p.width * 0.15, (hi - lo) * 0.05) : Math.min(p.width * 0.35, (hi - lo) * 0.12));
   }).map((p) => p.height));
 }

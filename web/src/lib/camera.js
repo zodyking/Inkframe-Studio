@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { frameFor } from '@shared/lineup.js';
 
-export const UNIT = 600; // world px of the tallest figure
+export const UNIT = 600; // world px of the tallest ordinary figure
 const GROUND = 40; // px from the bottom of the stage to the front row's feet
 const HEAD = 64; // px kept free above the tallest head
 const SIDE = 48; // px kept free at both ends
@@ -13,6 +13,7 @@ const SETTLE = 350; // ms the cursor has to be on the stage before the shot star
 const QUIET = 700; // ms the shot stays put after the page was scrolled
 const IDLE = 4000, AWAY = 1500; // ms before the user's zoom lets go: cursor resting on the stage, or gone
 
+const loop = (n) => -(((n % 900) + 900) % 900); // the clouds repeat every 900 px
 const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.max(lo, Math.min(hi, v)));
 
 export function useCamera(refs, plan) {
@@ -27,35 +28,43 @@ export function useCamera(refs, plan) {
     let focus = 0, x = 0, y = 0, z = 0;
     let aim = 0, lift = 0, v = 0, vy = 0; // drift from the cursor, px per second
     let user = 0, hold = null, until = 0, still = null; // the user's own zoom, the point it keeps in place, when it lets go
+    let away = 0; // how far the shot has walked, for the clouds. Zooming alone leaves them still.
     let glide = null, raf = 0, last = 0, moved = 0;
     let came = 0, quiet = 0, at = null, swipe = 0; // when the cursor arrived, until when it is ignored, where it was, end of a sideways swipe
     const touches = new Map();
 
     const wide = () => live.current.width * UNIT;
     const close = () => (H - GROUND - HEAD) / (live.current.frame * UNIT);
-    const range = (zoom) => [W / 2 / zoom - SIDE / zoom, wide() - W / 2 / zoom + SIDE / zoom];
-    // The shot's own zoom depends only on where it is aimed, so opening up can't pull more giants in and chase itself.
+    const range = (zoom) => {
+      const lo = W / 2 / zoom - SIDE / zoom, hi = wide() - lo, ends = live.current.ends?.map((n) => n * UNIT);
+      return !ends ? [lo, hi] : lo > hi ? ends : [Math.min(lo, ends[0]), Math.max(hi, ends[1])];
+    };
+    // The shot's own zoom depends only on where it is aimed, on who is in the middle half of it, so opening up can't pull more giants in and chase itself.
     let framed = 0;
-    const own = () => { const half = W / 2 / close(); framed = frameFor(live.current, (focus - half) / UNIT, (focus + half) / UNIT, framed); return (H - GROUND - HEAD) / (framed * UNIT); };
+    const own = () => { const half = W / 4 / close(); framed = frameFor(live.current, (focus - half) / UNIT, (focus + half) / UNIT, framed); return (H - GROUND - HEAD) / (framed * UNIT); };
     const loft = () => Math.max(0, frameFor(live.current, (x - W / 2 / z) / UNIT, (x + W / 2 / z) / UNIT) * UNIT - (H - GROUND - HEAD) / z);
 
     const paint = () => {
       world.style.transform = `translate(${W / 2 - x * z}px, ${y * z - GROUND}px) scale(${z})`;
       world.style.setProperty('--z', z);
-      const away = x * z;
-      refs.near.current.style.transform = `translate(${-((away * 0.3) % 900)}px, ${y * z * 0.3}px)`;
-      refs.far.current.style.transform = `translate(${-((away * 0.14) % 900)}px, ${y * z * 0.14}px)`;
+      // The part of the world in view, where a name tag has to stay even when a giant's head is out of the shot.
+      world.style.setProperty('--top', `${y + (H - GROUND - 34) / z}px`);
+      world.style.setProperty('--lo', `${x - (W / 2 - 110) / z}px`); world.style.setProperty('--hi', `${x + (W / 2 - 110) / z}px`);
+      refs.near.current.style.transform = `translate(${loop(away * 0.3)}px, ${y * z * 0.3}px)`;
+      refs.far.current.style.transform = `translate(${loop(away * 0.14)}px, ${y * z * 0.14}px)`;
       refs.floor.current.style.transform = `translateY(${Math.min(88, y * z)}px)`;
     };
     const step = (t) => {
       raf = 0;
-      const dt = Math.min(0.05, Math.max(0, (t - last) / 1000)); last = t;
+      const from = x, dt = Math.min(0.05, Math.max(0, (t - last) / 1000)); last = t;
       if (user && t > until && !touches.size) { user = 0; hold = null; }
       v += (aim - v) * Math.min(1, dt * 5); vy += ((user ? lift : 0) - vy) * Math.min(1, dt * 5);
       if (glide != null) { focus += (glide - focus) * (calm ? 1 : Math.min(1, dt * 6)); if (Math.abs(glide - focus) < 0.5) glide = null; }
-      else if (!hold) focus += (v / z) * dt;
+      const goal = user || own();
+      // Walking pace of the shot it is becoming, so leaving a giant doesn't race past the people next to it.
+      if (glide == null && !hold) focus += (v / Math.max(z, goal)) * dt;
       focus = clamp(focus, ...range(Math.max(z, close())));
-      const goal = user || own(), rate = user ? 16 : 2.6;
+      const rate = user ? 16 : 2.6;
       z *= Math.exp(Math.log(goal / z) * (calm && !user ? 1 : Math.min(1, dt * rate)));
       const there = Math.abs(goal / z - 1) < 0.001;
       if (there) z = goal;
@@ -63,6 +72,7 @@ export function useCamera(refs, plan) {
       x = clamp(focus, ...range(z));
       y = user ? clamp(y + (hold ? 0 : (vy / z) * dt), 0, loft()) : Math.min(y * Math.exp(-dt * 4), loft());
       if (y < 0.05) y = 0;
+      away += (x - from) * z;
       paint();
       if (aim || Math.abs(v) > 1 || Math.abs(vy) > 1 || !there || glide != null || user || y) wake();
     };

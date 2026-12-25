@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { heightCm, heightText } from '../shared/height.js';
 import { normalizeData } from '../shared/schema.js';
+import { riseOf } from '../shared/sheet.js';
 import { guessCm, lineupGroups, lineup, frameFor } from '../shared/lineup.js';
 
 const near = (text, cm) => assert.ok(Math.abs(heightCm(text) - cm) < 1, `${text} -> ${heightCm(text)}, expected ${cm}`);
@@ -43,25 +44,41 @@ test('figures keep true proportions, taller ones stand behind, groups never over
   assert.ok(Math.min(...side(['tall', 'kid', 'mid'], -1)) >= -1e-9 && Math.max(...side(['x', 'y'], 1)) <= width + 1e-9);
 });
 
-test('a colossus does not shrink the rest of the cast', () => {
-  const { people } = lineup([C('a', { height: '170 cm' }), C('b', { height: '170 cm' }), C('dragon', { height: '40 m' })], {});
-  assert.ok(people.find((x) => x.id === 'a').height > 0.4);
-  assert.equal(people.find((x) => x.id === 'dragon').height, 1);
+test('giants keep their true size and do not shrink the rest of the cast', () => {
+  const size = (chars) => { const plan = lineup(chars, {}); return { ...Object.fromEntries(plan.people.map((p) => [p.id, p.height])), frame: plan.frame }; };
+  const s = size([C('a', { height: '200 cm' }), C('b', { height: '170 cm' }), C('ox', { height: '10 m' }), C('dragon', { height: '40 m' })]);
+  assert.deepEqual([s.a, s.b, s.ox, s.dragon, s.frame], [1, 0.85, 5, 20, 1]);
+  // More beasts than people: still framed for the people.
+  const m = size([C('kid', { height: '1 m' }), C('x', { height: '10 m' }), C('y', { height: '20 m' }), C('z', { height: '30 m' })]);
+  assert.deepEqual([m.kid, m.x, m.z, m.frame], [1, 10, 30, 1]);
+  assert.equal(size([C('x', { height: '10 m' }), C('y', { height: '12 m' })]).frame, 1, 'only beasts');
   assert.deepEqual(lineup([], {}).people, []);
 });
 
 test('the shot opens up only while a giant is in it', () => {
   const plan = lineup([...Array(12)].map((_, i) => C(`p${i}`, { height: `${165 + i} cm`, affiliation: [F(1)] })).concat(C('ape', { height: '9 m', affiliation: [F(2)] }), C('ox', { height: '8 m', affiliation: [F(2)] })), ents);
   const ape = plan.people.find((p) => p.id === 'ape'), l = Math.min(...plan.people.slice(-2).map((p) => p.x - p.width / 2));
-  assert.ok(plan.frame < 0.5, 'framed for the ordinary cast');
+  assert.equal(plan.frame, 1, 'framed for the ordinary cast'); assert.ok(ape.height > 5);
   assert.equal(frameFor(plan, 0, l - 0.01), plan.frame);
-  assert.equal(frameFor(plan, ape.x - 2, ape.x + 2), 1);
-  const peek = [ape.x + ape.width * 0.25, ape.x + 9]; // a quarter of it in view
+  assert.equal(frameFor(plan, ape.x - 2, ape.x + 2), ape.height);
+  assert.equal(frameFor(plan, ape.x - 0.1, ape.x + 0.1), ape.height, 'also when it is wider than the shot');
+  const peek = [ape.x + ape.width * 0.25, ape.x + ape.width * 0.25 + 9]; // a quarter of it in view
   const alone = { ...plan, people: [ape] };
   assert.equal(frameFor(alone, ...peek), plan.frame, 'not yet when only an arm shows');
-  assert.equal(frameFor(alone, ...peek, 1), 1, 'still framed while it leaves');
+  assert.equal(frameFor(alone, ...peek, ape.height), ape.height, 'still framed while it leaves');
   const plain = lineup([C('a', { height: '198 cm' }), C('b', { height: '170 cm' }), C('c', { height: '150 cm' })], {});
   assert.equal(plain.frame, 1, 'ordinary differences never move the camera');
+});
+
+test('horns and raised blades do not make anybody shorter', () => {
+  const W = 60, H = 200, img = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4) };
+  const fill = (x0, x1, y0, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) img.data[(y * W + x) * 4 + 3] = 255; };
+  fill(20, 40, 50, H); assert.ok(Math.abs(riseOf(img) - 0.25) < 0.01);
+  fill(20, 24, 0, 50); fill(36, 40, 0, 50); assert.ok(Math.abs(riseOf(img) - 0.25) < 0.01, 'two horns');
+  fill(20, 40, 0, 50); assert.equal(riseOf(img), 0);
+  const { people } = lineup([C('a', { height: '2 m' }), C('b', { height: '2 m' })], {}, () => 0.4, (c) => (c.id === 'a' ? 0.2 : 0));
+  const [a, b] = ['a', 'b'].map((id) => people.find((p) => p.id === id));
+  assert.deepEqual([a.body, b.body, a.height, b.height], [1, 1, 1.25, 1]);
 });
 
 test('heights are written in both units', () => {

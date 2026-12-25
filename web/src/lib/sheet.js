@@ -1,5 +1,5 @@
 // Browser side of character sheet splitting: load, cut, and hand back PNG files.
-import { backgroundMask, findCuts, contentBox, keyOut, crop, cutViews, splitViews, splitProblem, layOut, oneRow, spaceHeads, SHEET_VIEWS } from '../../../shared/sheet.js';
+import { backgroundMask, findCuts, contentBox, keyOut, crop, riseOf, cutViews, splitViews, splitProblem, layOut, oneRow, spaceHeads, SHEET_VIEWS } from '../../../shared/sheet.js';
 import { cutTitle, vectorTitle } from '../../../shared/title.js';
 import { api, assetUrl } from './api.js';
 
@@ -57,9 +57,9 @@ export async function cutout(url, heads) {
   return toBlob(crop(img, contentBox(a.bg, img.width, img.height, 0, img.width)));
 }
 
-// A front picture for the cast lineup: background removed, trimmed to the figure so its height is the character's height.
+// A front picture for the cast lineup: background removed, trimmed to the figure. rise is the share of it above the head.
 // Pictures without a plain background are used whole.
-export async function standee(url, max = 900) {
+export async function standee(url, max = 1400) {
   const im = new Image(); im.src = url; await im.decode();
   const k = Math.min(1, max / im.naturalHeight), c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
@@ -68,5 +68,5 @@ export async function standee(url, max = 900) {
   const plain = a.transparent || a.bg.reduce((n, v) => n + v, 0) > a.bg.length * 0.15;
   if (plain) keyOut(img, a.bg, a.color);
   const cut = plain ? crop(img, contentBox(a.bg, img.width, img.height, 0, img.width, 0)) : img;
-  return { url: URL.createObjectURL(await toBlob(cut, 'image/webp')), aspect: cut.width / cut.height };
+  return { url: URL.createObjectURL(await toBlob(cut, 'image/webp')), aspect: cut.width / cut.height, rise: plain ? riseOf(cut) : 0 };
 }
