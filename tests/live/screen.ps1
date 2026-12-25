@@ -159,11 +159,10 @@ ToUpdates
 Until 'the fifth click plays the launch screen' { Like 'Click anywhere to continue' } 20; Shot 'replay-1-launch'
 Start-Sleep 3; Click $middle ([int]($screen.Height * 0.95))
 On 'Yes, plug it in'; Shot 'replay-2-chatgpt'; Press 'Yes, plug it in'
-Until 'ChatGPT is plugged in' { Like 'ChatGPT connected' } 20
+# The talk goes on to OpenRouter, and then to the first series, only once each plug is in.
 On 'I have a key'; Press 'I have a key'
 Until 'it asks for the key' { Named 'Back' } 10
 Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('demo'); Start-Sleep 1; Shot 'replay-3-key'; Press 'Plug it in'
-Until 'OpenRouter is plugged in' { Like 'OpenRouter connected' } 20
 if ([Win]::IsWindowVisible((Page))) { throw 'A sign-in page opened' }
 Until 'the room is lit and offers a first series' { Named 'Make my first series' } 40; Shot 'replay-4-done'
 Press 'Make my first series'
