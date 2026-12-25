@@ -1,7 +1,7 @@
 // The PDF edition of a wiki page, laid out like a manga: slanted panels, figures standing in front of them, lists set like
 // the wiki's side panel, and effects along the page edges that suit who or what it is about.
 // This is only the material; lib/book.js puts it on pages.
-import { createContext, useContext, useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { TYPES, isEmpty } from '@shared/schema.js';
 import { crestOf } from '@shared/emblem.js';
 import { awake, stagesOf } from '@shared/gifts.js';
@@ -79,17 +79,28 @@ const Signs = createContext(['shadow', 'wind', 'light']);
 const Fx = ({ n, cls = '', ...o }) => <div className={'pb-fx ' + cls} data-fx={n} data-o={JSON.stringify(o)} />;
 
 // Slanted panels filling a box: layout says how many stand in each row, ratio is the box's height over its width.
-function panels(layout, ratio, { lean = 4, gap = 1.1, tall = [], first = 50 } = {}) {
+function panels(layout, ratio, { lean = 4, gap = 1.1, tall = [], first = 50, wide } = {}) {
   const H = 100 * ratio, sum = layout.reduce((n, _, i) => n + (tall[i] || 1), 0), ys = [0];
   layout.forEach((_, i) => ys.push(ys[i] + H * (tall[i] || 1) / sum));
   const y = (i, x) => ys[i] + (i === 0 || i === layout.length ? 0 : (i % 2 ? 1 : -1) * lean * (1 - x / 50));
   return layout.flatMap((n, i) => Array.from({ length: n }, (_, j) => {
-    const x = (q, t) => (q === 0 ? 0 : q === n ? 100 : (n === 2 ? (i % 2 ? first : 100 - first) : q / n * 100) + ((i + q) % 2 ? 1 : -1) * lean * (1 - 2 * t));
+    const x = (q, t) => (q === 0 ? 0 : q === n ? 100 : (wide ? 100 * wide.slice(0, q).reduce((a, b) => a + b, 0) : n === 2 ? (i % 2 ? first : 100 - first) : q / n * 100) + ((i + q) % 2 ? 1 : -1) * lean * (1 - 2 * t));
     const l = j ? gap / 2 : 0, r = j < n - 1 ? gap / 2 : 0, t = i ? gap / 2 : 0, b = i < layout.length - 1 ? gap / 2 : 0;
     const at = [[x(j, 0) + l, i, 0], [x(j + 1, 0) - r, i, 0], [x(j + 1, 1) - r, i + 1, 1], [x(j, 1) + l, i + 1, 1]].map(([px, row, low]) => [px, y(row, px) + (low ? -b : t)]);
     const X = at.map((p) => p[0]), Y = at.map((p) => p[1]), x0 = Math.min(...X), y0 = Math.min(...Y), w = Math.max(...X) - x0, h = Math.max(...Y) - y0;
     return { left: `${x0}%`, top: `${y0 / ratio}%`, width: `${w}%`, height: `${h / ratio}%`, '--poly': `polygon(${at.map(([a, c]) => `${(a - x0) / w * 100}% ${(c - y0) / h * 100}%`).join(',')})` };
   }));
+}
+// Room for each picture by its shape, so a horse seen from the side stands as tall as the same horse from the front.
+function useRoom(ids) {
+  const [shape, setShape] = useState({}), key = ids.join();
+  useEffect(() => {
+    let live = true;
+    Promise.all(ids.map((id) => { const im = new Image(); im.src = assetUrl(id); return im.decode().then(() => [id, im.naturalWidth / im.naturalHeight], () => [id, .4]); })).then((all) => live && setShape(Object.fromEntries(all)));
+    return () => { live = false; };
+  }, [key]);
+  const w = ids.map((id) => shape[id] || .4), sum = w.reduce((a, b) => a + b, 0), room = w.map((x) => Math.max(x, sum * .13)), all = room.reduce((a, b) => a + b, 0);
+  return { shares: room.map((x) => x / all), all };
 }
 const Panel = ({ at, tone = 'glow', children }) => <div className="pb-panel" style={at}><div className={'pb-in t-' + tone}>{children}</div></div>;
 // Backdrops take turns, so no two panels side by side look the same.
@@ -103,6 +114,7 @@ const Group = ({ title, rows: all, children }) => <>{title && <div className="pb
 // ---------- A character ----------
 function CharacterBook({ e, d, T, ents, series, point, views, sheet, facts, traits, files, shown, skip, app, auto, say }) {
   const at = (...slots) => slots.map((s) => views.find((v) => v.slot === s && v.asset)?.asset).find(Boolean), turn = views.filter((v) => v.asset && !['Expressions', 'Close-up', 'Face'].includes(v.slot));
+  const room = useRoom(turn.map((v) => v.asset));
   const front = at('Front', 'Three-quarter') || turn[0]?.asset || list(d.images)[0]?.asset || at('Close-up', 'Face') || sheet?.asset, close = at('Close-up', 'Face'), faces = at('Expressions');
   const place = ents[d.origin] && artOf(ents[d.origin]), crest = (d.affiliation || []).map((id) => crestOf(ents[id])).find(Boolean), isIn = (f, id) => (f.cast || []).some((c) => c.id === id), { clean: scenes, panels: lettered } = scenesWith((f) => isIn(f, e.id), app);
   const marks = rated(statsAt(e, ents, point)), scale = scaleOf(series), sec = (id) => T.sections.find((s) => s.id === id), quotes = list(d.catchphrases);
@@ -157,7 +169,7 @@ function CharacterBook({ e, d, T, ents, series, point, views, sheet, facts, trai
     </Page>}
 
     {(turn.length > 0 || look.length > 0 || palette.length > 0) && <Page kind="design" title="Design">
-      {turn.length > 1 && <div className="pb-u pb-stand" data-grow="">{panels([turn.length], .7, { lean: 2.6, gap: .9 }).map((at, i) => <Panel key={i} at={at} tone={TONES[i % 2]}><Back i={i} /></Panel>)}{turn.map((v) => <figure key={v.asset}><Pic id={v.asset} /><figcaption>{v.slot}</figcaption></figure>)}</div>}
+      {turn.length > 1 && <div className="pb-u pb-stand" data-grow="" style={{ '--tall': `${Math.min(140, Math.round(205 / room.all + 20))}mm` }}>{panels([turn.length], .7, { lean: 2.6, gap: .9, wide: room.shares }).map((at, i) => <Panel key={i} at={at} tone={TONES[i % 2]}><Back i={i} /></Panel>)}{turn.map((v, i) => <figure key={v.asset} style={{ flexGrow: room.shares[i] }}><Pic id={v.asset} /><figcaption>{v.slot}</figcaption></figure>)}</div>}
       {palette.length > 0 && <Palette list={palette} />}
       {worn && <div className="pb-u pb-worn"><h3>{worn.name || 'Outfit'}</h3><p><Linked text={worn.description} /></p></div>}
       <Pairs rows={look} />

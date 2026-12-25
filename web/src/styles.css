@@ -387,6 +387,10 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .sheet-bar.drag { border-color: var(--acc2); }
 .slot.view img { position: absolute; inset: 0; object-fit: contain; padding: 30px 8px 8px; box-sizing: border-box; }
 .slot.view .lbl { z-index: 1; }
+/* Wide views get the room they need: one height, their own width. */
+.slots.views { display: flex; flex-wrap: wrap; }
+.slots.views .slot { height: 230px; aspect-ratio: auto; min-width: 150px; max-width: 100%; }
+.slots.views .slot.view.checker img { position: static; height: 228px; width: auto; max-width: 100%; }
 .slot.ph img { position: absolute; inset: 0; object-fit: contain; padding: 30px 8px 8px; box-sizing: border-box; opacity: .35; cursor: default; }
 .slot.ph .acts { position: absolute; inset: auto 0 0 0; z-index: 1; }
 .split-wrap { width: fit-content; max-width: 100%; margin: 0 auto; }
@@ -470,10 +474,12 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .uni-face { width: 32px; height: 32px; flex: none; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--panel2); font-weight: 700; font-size: 13px; }
 .uni-face img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 @media (max-width: 700px) { .uni-row { grid-template-columns: 1fr; } .roster-r .sel { width: 130px; } }
-/* Model sheet: every view side by side, expressions full width */
-.ms-views { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
+/* Model sheet: every view at one height, as wide as it is, evenly spaced; expressions full width */
 .model-sheet figure { margin: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; cursor: zoom-in; display: flex; flex-direction: column; }
-.ms-views img { height: 210px; width: 100%; object-fit: contain; padding: 10px 6px 4px; box-sizing: border-box; }
+.ms-views { display: flex; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: var(--r); overflow-x: auto; }
+.model-sheet { container-type: inline-size; }
+.model-sheet .ms-views figure { flex: 1 0 auto; border: 0; border-radius: 0; }
+.ms-views img { display: block; height: clamp(140px, (100cqw - 4px - var(--n) * 20px) / var(--sum), 220px); width: auto; max-width: none; box-sizing: content-box; margin: 14px auto 10px; padding: 0 10px; }
 .ms-wide { margin-bottom: 12px !important; }
 .ms-wide img { width: 100%; max-height: 440px; object-fit: contain; padding: 8px; box-sizing: border-box; }
 .model-sheet figcaption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; color: var(--dim); text-align: center; padding: 5px; background: var(--panel); border-top: 1px solid var(--line); }

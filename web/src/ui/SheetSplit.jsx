@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Scissors, Plus, Minus } from 'lucide-react';
 import { Modal, Spinner } from './kit.jsx';
-import { loadImage, analyze, cutSheet, SHEET_VIEWS } from '../lib/sheet.js';
+import { loadImage, analyze, inRow, cutSheet, SHEET_VIEWS } from '../lib/sheet.js';
 
 // Split a character sheet into views. Dividers are placed automatically and can be dragged.
-export default function SheetSplit({ src, slots, onSave, onClose }) {
+export default function SheetSplit({ src: given, slots, onSave, onClose }) {
   const [img, setImg] = useState(null);
+  const [src, setSrc] = useState(given);
   const [cuts, setCuts] = useState(null);
   const [names, setNames] = useState(SHEET_VIEWS);
   const [busy, setBusy] = useState(false);
@@ -13,14 +14,15 @@ export default function SheetSplit({ src, slots, onSave, onClose }) {
   const info = useRef(null), stage = useRef(null);
 
   useEffect(() => {
-    let live = true;
-    loadImage(src).then((im) => {
-      if (!live) return;
+    let live = true, url;
+    loadImage(given).then(async (drawn) => {
+      const row = await inRow(drawn), im = row?.img || drawn; url = row?.url;
+      if (!live) { if (url) URL.revokeObjectURL(url); return; }
       const a = analyze(im, SHEET_VIEWS.length);
-      info.current = a; setImg(im); setCuts(a.cuts);
+      info.current = a; setSrc(url || given); setImg(im); setCuts(a.cuts);
     }).catch(() => setErr('Could not read this image.'));
-    return () => { live = false; };
-  }, [src]);
+    return () => { live = false; if (url) URL.revokeObjectURL(url); };
+  }, [given]);
 
   const drag = (i) => (e) => {
     e.preventDefault();

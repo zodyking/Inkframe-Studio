@@ -8,7 +8,7 @@ const char = (views = [], extra = {}) => ({ id: 'c1', type: 'character', name: '
 test('sheet prompt carries series look, canon and transparency', () => {
   const j = characterJob(char(), {}, series, { slot: 'Sheet' });
   for (const s of ['Tidebound', 'A diver hunts sunken gods', 'Fantasy', 'soft cel shading', 'sea-glass accents', 'teal bob', 'wiry diver', 'transparent background', 'extra fingers', 'six separate panels', '5. Back:', '6. Close-up:', 'do not skip the back view']) assert.ok(j.prompt.includes(s), s);
-  assert.equal(j.aspect, '16:9'); assert.equal(j.transparent, true); assert.deepEqual(j.refs, []);
+  assert.equal(j.aspect, '3:2'); assert.equal(j.resolution, '2K'); assert.equal(j.transparent, true); assert.deepEqual(j.refs, []);
   assert.ok(!j.prompt.includes('Abyss form'), 'forms stay out of base sheet');
 });
 
@@ -44,7 +44,7 @@ test('views are neutral; expression sheet is head shots from neutral plus chibi'
   const j = characterJob(char([{ slot: 'Front', asset: 'a1' }]), {}, series, { slot: 'Expressions' });
   assert.ok(!j.prompt.includes('Neutral expression,'));
   for (const s of ['close-up head shots only', 'starting with neutral: neutral, happy', 'scared', 'chibi']) assert.ok(j.prompt.includes(s), s);
-  assert.equal(j.aspect, '1:1');
+  assert.equal(j.aspect, '3:2');
 });
 
 test('expression sheet draws from the face close-up when there is one', () => {
@@ -67,4 +67,12 @@ test('hex written in color names is used once; trailing periods do not double up
   assert.ok(!j.prompt.includes('#888888'), 'placeholder hex left out');
   assert.ok(!j.prompt.includes('..'), 'no double period');
   assert.ok(j.prompt.includes('lore limits, text'));
+});
+
+test('bodies longer than they are tall get a wider canvas and are never squeezed', () => {
+  const horse = { name: 'Yoru', type: 'character', data: { species: 'Horse', hair: 'blue mane' } }, job = (e, slot) => characterJob(e, {}, series, { slot });
+  assert.deepEqual(['Front', 'Left', 'Three-quarter', 'Close-up'].map((s) => job(horse, s).aspect), ['1:1', '3:2', '3:2', '1:1']);
+  assert.equal(job(char(), 'Left').aspect, '2:3'); assert.ok(!job(char(), 'Left').prompt.includes('real proportions'));
+  for (const s of ['Sheet', 'Left']) assert.ok(job(horse, s).prompt.includes('never shortened, squeezed'), s);
+  assert.ok(job(horse, 'Sheet').prompt.includes('two rows of three'));
 });

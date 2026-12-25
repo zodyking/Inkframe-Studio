@@ -425,6 +425,7 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); 
 
 // Every drawn view side by side, then the expressions sheet full width.
 function ModelSheet({ views, sheet, H, onPic }) {
+  const [shape, setShape] = useState({}); // width over height, once a picture is in
   const shots = views.filter((v) => v.asset && v.slot !== 'Expressions');
   const faces = views.find((v) => v.asset && v.slot === 'Expressions');
   const wide = [!shots.length && sheet && { ...sheet, slot: 'Reference sheet' }, faces].filter(Boolean);
@@ -432,8 +433,8 @@ function ModelSheet({ views, sheet, H, onPic }) {
   return (
     <section className="wsec model-sheet">
       <H t="look">Model sheet</H>
-      {shots.length > 0 && <div className="ms-views" style={{ '--n': Math.max(4, shots.length) }}>{shots.map((v) => (
-        <figure key={v.asset} className="checker" onClick={() => onPic(assetUrl(v.asset))}><img src={assetUrl(v.asset)} alt="" /><figcaption>{v.slot}</figcaption></figure>
+      {shots.length > 0 && <div className="ms-views checker" style={{ '--sum': shots.reduce((n, v) => n + (shape[v.asset] || .4), 0), '--n': shots.length }}>{shots.map((v) => (
+        <figure key={v.asset} onClick={() => onPic(assetUrl(v.asset))}><img src={assetUrl(v.asset)} alt="" onLoad={({ target: t }) => setShape((s) => ({ ...s, [v.asset]: t.naturalWidth / t.naturalHeight }))} /><figcaption>{v.slot}</figcaption></figure>
       ))}</div>}
       {wide.map((v) => <figure key={v.asset} className="ms-wide checker" onClick={() => onPic(assetUrl(v.asset))}><img src={assetUrl(v.asset)} alt="" /><figcaption>{v.slot}</figcaption></figure>)}
     </section>

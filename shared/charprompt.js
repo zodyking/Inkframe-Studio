@@ -21,11 +21,16 @@ export const SHEET_FRAMING = {
   'Three-quarter': 'full body, three-quarter front view, body turned about 45 degrees, both eyes visible',
   Back: 'full body, back view, seen directly from behind, face not visible',
   'Close-up': 'face close-up, head and shoulders, front view, larger scale than the full-body views',
-  Expressions: `expression sheet: close-up head shots only (head and neck, front view, same size and eye line), in a tidy grid read left to right, top to bottom. First the standard-proportion heads, starting with neutral: ${EXPRESSIONS.join(', ')}. Then the full chibi (super-deformed) set of the same character: ${CHIBI.join(', ')}. No bodies, no labels`,
+  Expressions: `expression sheet: close-up head shots only (head and neck, front view, same size and eye line), in an even grid of 6 columns and 4 rows read left to right, top to bottom. Every head is centered in its own cell with all of its hair, ears, horns and accessories inside, filling at most 70% of the cell, with clear empty space on every side: no hair touches or overlaps a neighbour. First the standard-proportion heads, starting with neutral: ${EXPRESSIONS.join(', ')}. Then the full chibi (super-deformed) set of the same character: ${CHIBI.join(', ')}. No bodies, no labels`,
 };
 const NEUTRAL = 'Neutral expression, relaxed closed mouth, eyes forward.';
 export const ISOLATE = 'isolated on a transparent background (PNG with alpha channel). No scenery, no floor, no cast shadow, no frame, no border';
 const CANVAS = { '16:9': 'landscape 16:9', '3:2': 'landscape 3:2', '2:3': 'portrait 2:3', '1:1': 'square 1:1' };
+
+const TRUE_WIDTH = 'The body keeps its real proportions in every view: a long or wide body (four legs, wings, a tail, big hair, wide clothes) takes all the width it needs and is never shortened, squeezed or bent to fit.';
+// Bodies longer or wider than they are tall, which a portrait canvas would squeeze. A wrong guess only leaves empty space.
+const WIDE = /\b(horse|pony|stallion|mare|foal|unicorn|pegasus|centaur|kirin|qilin|donkey|mule|zebra|camel|cow|bull|ox|bison|buffalo|yak|deer|stag|elk|moose|antelope|goat|sheep|ram|boar|pig|hog|elephant|mammoth|rhino\w*|hippo\w*|wolf|wolves|dog|hound|fox|kitsune|cat|lion|lioness|tiger|panther|leopard|jaguar|bear|dragon|wyvern|drake|wyrm|serpent|snake|naga|lamia|lizard|gecko|crocodile|alligator|turtle|tortoise|dinosaur|raptor|griffin|gryphon|hippogriff|chimera|manticore|sphinx|cerberus|bird|eagle|hawk|falcon|raven|crow|owl|phoenix|swan|crane|bat|spider|scorpion|crab|insect|beetle|moth|whale|shark|dolphin|fish|quadruped\w*|four[- ]legged|on all fours|winged|wings|wingspan|long[- ]bodied)s?\b/i;
+const wideBody = (...text) => WIDE.test(text.filter(Boolean).join(' '));
 
 const views = (e) => (e.data?.views || []).filter((v) => v.slot !== 'Sheet' && v.asset);
 // True when the Appearance section says enough to draw from without asking for a concept.
@@ -66,11 +71,13 @@ export function characterJob(e, g, series, { slot, part, brief, notes, outfit: w
   else if (part) task = `Create a transformation design of ${e.name}${item.name ? ` in "${item.name}"` : ''}: ${SHEET_FRAMING.Front}, one character only.`;
   else if (which === 'Sheet') {
     const n = ['one', 'two', 'three', 'four', 'five', 'six', 'seven'][SHEET_ORDER.length - 1];
-    task = `Create a character turnaround model sheet of ${e.name}: exactly ${n} separate panels of the same character in ONE horizontal row, left to right:\n${SHEET_ORDER.map((k, i) => `${i + 1}. ${k}: ${SHEET_FRAMING[k]}`).join('\n')}\nAll ${SHEET_ORDER.length} panels are required; do not skip the back view or the face close-up, and do not repeat a view. Same outfit in every panel. Full-body views share one scale, eye line and foot baseline. Wide empty space between panels, nothing touches or overlaps, and no panel borders, dividing lines, numbers or labels are drawn.`;
+    task = `Create a character turnaround model sheet of ${e.name}: exactly ${n} separate panels of the same character in ONE image, in two rows of three, each row left to right:\n${SHEET_ORDER.map((k, i) => `${i % 3 ? '' : `${i ? 'Bottom' : 'Top'} row:\n`}${i + 1}. ${k}: ${SHEET_FRAMING[k]}`).join('\n')}\nAll ${SHEET_ORDER.length} panels are required; do not skip the back view or the face close-up, and do not repeat a view. Same outfit in every panel. Full-body views share one scale; views in the same row share eye line and foot baseline. ${TRUE_WIDTH} If space is short, draw every full-body view smaller by the same amount. Wide empty space between panels, nothing touches or overlaps, and no panel borders, dividing lines, numbers or labels are drawn.`;
   }
   else task = `Create a character reference of ${e.name}: ${SHEET_FRAMING[which] || which}, ${which === 'Expressions' ? '' : 'one character only, '}consistent proportions.`;
 
-  const aspect = part ? '2:3' : which === 'Sheet' ? '16:9' : which === 'Close-up' ? '1:1' : which === 'Expressions' ? '1:1' : '2:3';
+  const wide = !outfit && wideBody(d.species, d.build, ...(part ? [item.name, item.description, item.appearance] : [d.concept, brief]));
+  const upright = wide ? (['Left', 'Right', 'Three-quarter'].includes(which) ? '3:2' : '1:1') : '2:3';
+  const aspect = part ? upright : ['Sheet', 'Expressions'].includes(which) ? '3:2' : which === 'Close-up' ? '1:1' : upright;
   const show = [series?.name && `Series: ${series.name}${s.logline ? ` — ${String(s.logline).replace(/[.\s]+$/, '')}` : ''}`, s.genre?.length && `Genre: ${[].concat(s.genre).join(', ')}`, s.tone && `Tone: ${s.tone}`].filter(Boolean).join('. ');
   const style = [bare(s.artStyle) || 'anime character design, clean lineart, flat cel colors', s.lineWork && `line work: ${bare(s.lineWork)}`, s.coloring && `coloring: ${bare(s.coloring)}`].filter(Boolean).join('; ');
   const canon = entityBlock(e, g, { focus: 'visual', ...(part?.list === 'forms' ? { form: item.name } : {}), ...(part?.list === 'outfits' ? { outfit: item.name } : wear ? { outfit: wear } : {}) }).split('\n').slice(1).join('\n');
@@ -83,6 +90,7 @@ export function characterJob(e, g, series, { slot, part, brief, notes, outfit: w
     `Art style: ${style}.`,
     outfit ? fit && `Sized for the wearer: ${fit}.` : canon && `Character design:\n${canon}`,
     !outfit && which !== 'Expressions' && NEUTRAL,
+    wide && (part || !['Sheet', 'Close-up', 'Expressions'].includes(which)) && TRUE_WIDTH,
     focus && `${part.list === 'forms' ? 'Transformation' : 'Outfit'}:\n${focus}`,
     brief && brief !== d.concept && `${part || which !== 'Sheet' ? 'This image' : 'Concept'}: ${brief}`,
     designNotes(notes),
@@ -95,5 +103,6 @@ export function characterJob(e, g, series, { slot, part, brief, notes, outfit: w
     `Canvas: ${CANVAS[aspect]}.`,
     `Avoid: ${[...new Set([s.negative, outfit && 'people, faces, hands, mannequin', 'text, captions, labels, watermark, UI'].filter(Boolean).join(', ').split(/\s*,\s*/).map(bare).filter(Boolean))].join(', ')}.`,
   ].filter(Boolean).join('\n');
-  return { prompt, refs, aspect, transparent: true };
+  // Six figures on one canvas need the larger size to stay sharp.
+  return { prompt, refs, aspect, transparent: true, ...(!part && which === 'Sheet' ? { resolution: '2K' } : {}) };
 }

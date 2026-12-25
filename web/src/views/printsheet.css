@@ -89,9 +89,9 @@
 .pb-side { position: absolute; right: 6mm; bottom: 12mm; width: 98mm; height: 262mm; object-fit: contain; object-position: 50% 100%; } .pb-side[data-art=full] { display: none; } .p-w2 .pb-side { width: 70mm; right: 4mm; }
 
 /* Design */
-.pb-stand { position: relative; margin: 0 -16mm; height: calc(140mm * var(--k)); }
+.pb-stand { position: relative; margin: 0 -16mm; height: calc(var(--tall, 140mm) * var(--k)); }
 .pb-stand > figure { position: relative; z-index: 1; float: left; height: 100%; } .pb-stand { display: flex; } .pb-stand > figure { flex: 1 1 0; min-width: 0; }
-.pb-stand figure img { position: absolute; left: -6%; width: 112%; top: 5mm; height: calc(100% - 16mm); object-fit: contain; object-position: 50% 100%; }
+.pb-stand figure img { position: absolute; left: 0; width: 100%; top: 5mm; height: calc(100% - 16mm); object-fit: contain; object-position: 50% 100%; }
 .pb-stand figcaption { position: absolute; left: 50%; bottom: 3mm; transform: translateX(-50%) skewX(-10deg); background: var(--black); color: #fff; font-size: 8pt; font-weight: 650; padding: .4mm 3mm; white-space: nowrap; }
 .pb-palette { display: flex; gap: 2mm; font-size: 8.5pt; line-height: 1.3; font-weight: 600; } .pb-palette span { flex: 1 1 0; min-width: 0; } .pb-palette i { display: block; height: 13mm; margin-bottom: 1.6mm; border: .5mm solid var(--black); transform: skewX(-14deg); }
 .pb-palette.sm { margin-top: 3mm; } .pb-palette.sm i { height: 7mm; }

@@ -1,5 +1,5 @@
 // Browser side of character sheet splitting: load, cut, and hand back PNG files.
-import { backgroundMask, findCuts, contentBox, keyOut, crop, cutViews, splitViews, splitProblem, SHEET_VIEWS } from '../../../shared/sheet.js';
+import { backgroundMask, findCuts, contentBox, keyOut, crop, cutViews, splitViews, splitProblem, layOut, oneRow, spaceHeads, SHEET_VIEWS } from '../../../shared/sheet.js';
 import { cutTitle, vectorTitle } from '../../../shared/title.js';
 import { api, assetUrl } from './api.js';
 
@@ -16,6 +16,9 @@ export function analyze(img, count) {
   const m = backgroundMask(img);
   return { ...m, cuts: findCuts(m.bg, img.width, img.height, count) };
 }
+
+// What the split dialog works on: all views in one row, however the sheet was drawn.
+export async function inRow(img) { const row = layOut(img) || oneRow(img); return row && { img: row, url: URL.createObjectURL(await toBlob(row)) }; }
 
 const toBlob = ({ data, width, height }, type = 'image/png') => {
   const c = document.createElement('canvas'); c.width = width; c.height = height;
@@ -36,7 +39,8 @@ export async function titleFile(file, name) {
 
 // Split a sheet the server could not read (WebP) and fill the character's views. Returns what is wrong with it, if anything.
 export async function splitInto(sid, id, asset) {
-  const { views, found } = splitViews(await loadImage(assetUrl(asset)));
+  const drawn = await loadImage(assetUrl(asset)), row = layOut(drawn), { views, found } = splitViews(row || drawn);
+  if (row) views.push({ slot: 'Sheet', img: row });
   for (const { slot, img } of views) {
     const a = await api.upload(sid, new File([await toBlob(img)], `${slot}.png`, { type: 'image/png' }));
     await api.post(`/series/${sid}/attach`, { id, slot, asset: a.id });
@@ -44,9 +48,10 @@ export async function splitInto(sid, id, asset) {
   return splitProblem(found);
 }
 
-// One figure: key out and trim.
-export async function cutout(url) {
-  const img = await loadImage(url);
+// One figure: key out and trim. A set of heads is spaced out evenly.
+export async function cutout(url, heads) {
+  const img = await loadImage(url), even = heads && spaceHeads(img);
+  if (even) return toBlob(even);
   const a = backgroundMask(img);
   keyOut(img, a.bg, a.color);
   return toBlob(crop(img, contentBox(a.bg, img.width, img.height, 0, img.width)));
