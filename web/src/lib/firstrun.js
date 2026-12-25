@@ -1,12 +1,12 @@
-// First launch, played again for filming the app on a PC that is already set up. Five clicks on the logo of
-// the project picker start it, five more or closing the app end it. The welcome then asks for both plugs as usual, but
+// First launch, played again for filming the app on a PC that is already set up. Five clicks on the logo
+// under Settings > Updates start it, closing the app ends it. The welcome then asks for both plugs as usual, but
 // signs in nowhere and stores nothing: the connections already there do the work. Series from before stay out of sight.
-import { useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { SAMPLE } from '@shared/welcome.js';
 import { api } from './api.js';
 
 const KEY = 'ink.first', read = () => { try { return JSON.parse(sessionStorage.getItem(KEY)); } catch { return null; } };
-// Fixed for the life of the page, since starting and ending both reload it.
+// Fixed for the life of the page, since starting reloads it.
 export const firstRun = read();
 export const toWelcome = () => !!firstRun && !read()?.welcomed;
 export const welcomed = () => sessionStorage.setItem(KEY, JSON.stringify({ ...firstRun, welcomed: true }));
@@ -21,16 +21,17 @@ async function start(toast) {
   sessionStorage.removeItem('ink.launched');
   location.hash = ''; location.reload();
 }
-function end() { sessionStorage.removeItem(KEY); location.hash = ''; location.reload(); }
 
-// Clicks may be slow, since whoever films may not be a person.
+// The first click shows nothing, the next ones count down, the last one starts. Clicks may be slow, since whoever films
+// may not be a person.
 const CLICKS = 5, APART = 5000;
 export function useFirstRun(toast) {
-  const n = useRef(0), last = useRef(0);
-  return () => {
-    n.current = Date.now() - last.current < APART ? n.current + 1 : 1; last.current = Date.now();
-    if (n.current < CLICKS) return;
-    n.current = 0;
-    if (firstRun) end(); else start(toast).catch((e) => toast(`First launch can't play: ${e.message}`, 'error'));
+  const [n, setN] = useState(0);
+  useEffect(() => { if (!n) return; const t = setTimeout(() => setN(0), APART); return () => clearTimeout(t); }, [n]);
+  const tap = () => {
+    if (firstRun) return;
+    if (n + 1 < CLICKS) return setN(n + 1);
+    setN(0); start(toast).catch((e) => toast(`First launch can't play: ${e.message}`, 'error'));
   };
+  return { tap, left: n > 1 ? CLICKS - n : 0 };
 }
