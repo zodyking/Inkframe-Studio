@@ -6,6 +6,8 @@
 .up-over h2 { margin: 0; font: 700 24px/1.2 var(--display); }
 /* Never in the way of the next click. */
 .up-count { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; pointer-events: none; font: 900 min(46vh, 40vw)/1 var(--display); color: #ffd23f; text-shadow: 0 .04em .12em #0009; animation: up-count .3s cubic-bezier(.2, 1.6, .4, 1); }
+/* What is missing, said just as plainly. */
+.up-count.why { padding: 0 8vw; background: #171a1be0; font-size: clamp(28px, 6vw, 84px); line-height: 1.1; text-align: center; }
 @keyframes up-count { from { opacity: 0; transform: scale(1.6); } }
 .up-bad { color: var(--bad); }
 

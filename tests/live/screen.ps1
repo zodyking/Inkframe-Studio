@@ -112,25 +112,65 @@ function Like($name) {
   [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
     Where-Object { $_.Current.Name -like $name -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
 }
+function ToUpdates {
+  $open = Like 'Open the sample'
+  if (-not $open) { $open = [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -like 'vol c*' -and $_.Current.Name -like '*Thirteenth Bell*' } | Select-Object -First 1 }
+  if (-not $open) { $open = Like 'Continue*' }
+  Tap $open
+  Until 'the series opens' { Like 'Settings*' } 20
+  Start-Sleep 2; Tap (Like 'Settings*')
+  Until 'the settings open' { Like 'Updates' } 20
+  Start-Sleep 1; Tap (Like 'Updates')
+  Until 'the updates page opens' { Named 'Check now' } 20
+  (Named 'Check now').SetFocus() # scrolls the card into view
+  Start-Sleep 1; Shot 'updates'
+  Until 'the updates page shows the version' { Like 'Inkframe Studio ?*.*' } 10
+  $b = (Like 'Inkframe Studio ?*.*').Current.BoundingRectangle
+  $x = [int]($b.X - 36); $y = [int]($b.Y + $b.Height)
+  Click $x $y; Start-Sleep -Milliseconds 400
+  if (Like '3') { throw 'The first click already counts' }
+  foreach ($n in '3', '2', '1') { Click $x $y; Until "the count shows $n" { Like $n } 4; Shot "first-launch-$n" }
+  Click $x $y
+}
 function Tap($e) { $b = $e.Current.BoundingRectangle; Click ([int]($b.X + $b.Width / 2)) ([int]($b.Y + $b.Height / 2)) }
 Press 'Skip'
 Until 'skipping the welcome shows the series' { Like 'Import' } 20
 Start-Sleep 3
-$open = Like 'Open the sample'; if (-not $open) { $open = Like 'Continue*' }; Tap $open
-Until 'the series opens' { Like 'Settings*' } 20
-Start-Sleep 2; Tap (Like 'Settings*')
-Until 'the settings open' { Like 'Updates' } 20
-Start-Sleep 1; Tap (Like 'Updates')
-Until 'the updates page opens' { Named 'Check now' } 20
-(Named 'Check now').SetFocus() # scrolls the card into view
-Start-Sleep 1; Shot 'updates'
-Until 'the updates page shows the version' { Like 'Inkframe Studio ?*.*' } 10
-$b = (Like 'Inkframe Studio ?*.*').Current.BoundingRectangle
-$x = [int]($b.X - 36); $y = [int]($b.Y + $b.Height)
-Click $x $y; Start-Sleep -Milliseconds 400
-if (Like '3') { throw 'The first click already counts' }
-foreach ($n in '3', '2', '1') { Click $x $y; Until "the count shows $n" { Like $n } 4; Shot "first-launch-$n" }
-Click $x $y
-Until 'the last click says what is missing' { Like "First launch can't play: ChatGPT and OpenRouter*" } 8
+ToUpdates
+Until 'the last click says what is missing' { Like 'Connect ChatGPT and OpenRouter first' } 8
 Shot 'first-launch-refused'
 Close
+
+# The whole of it with stand-in accounts, from the count to the wizard's first question, and back to normal.
+$env:PORT = '8977'; $env:INKFRAME_TOKEN = 'live-replay-test'; $env:INKFRAME_UPDATE_FEED = 'http://127.0.0.1:9/none'
+node tests/live/accounts.mjs sign "$env:LOCALAPPDATA\InkFrame Studio"
+if ($LASTEXITCODE) { throw 'The stand-in sign-in was not written' }
+$said = "$pwd\accounts.txt"
+$stand = Start-Process node 'tests/live/accounts.mjs', 'serve', $env:PORT, $env:INKFRAME_TOKEN -PassThru -NoNewWindow -RedirectStandardOutput $said
+function Start-Full { Open; Until 'opens over the whole screen' { Full } 30; Start-Sleep 6; [void][Win]::SetForegroundWindow($script:hwnd); Click $middle ([int]($screen.Height * 0.95)); Start-Sleep 3 }
+# Goes on through the talk until the button is there.
+function On($button) { Until "the welcome gets to '$button'" { if (Named $button) { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 90 }
+Start-Full
+Until 'both stand-in accounts are connected' { (Get-Content $said -Raw -ErrorAction SilentlyContinue) -like '*chatgpt=true openrouter=true*' } 60
+Close; Start-Full # the page learns of them when it opens
+Until 'the series from before is there' { Like 'Mine from before*' } 20; Shot 'replay-0-before'
+ToUpdates
+Until 'the fifth click plays the launch screen' { Like 'Click anywhere to continue' } 20; Shot 'replay-1-launch'
+Start-Sleep 3; Click $middle ([int]($screen.Height * 0.95))
+On 'Yes, plug it in'; Shot 'replay-2-chatgpt'; Press 'Yes, plug it in'
+Until 'ChatGPT is plugged in' { Like 'ChatGPT connected' } 20
+On 'I have a key'; Press 'I have a key'
+Until 'it asks for the key' { Named 'Back' } 10
+Start-Sleep 1; [Windows.Forms.SendKeys]::SendWait('demo'); Start-Sleep 1; Shot 'replay-3-key'; Press 'Plug it in'
+Until 'OpenRouter is plugged in' { Like 'OpenRouter connected' } 20
+if ([Win]::IsWindowVisible((Page))) { throw 'A sign-in page opened' }
+Until 'the room is lit and offers a first series' { Named 'Make my first series' } 40; Shot 'replay-4-done'
+Press 'Make my first series'
+Until 'the wizard opens' { Like "Let*s begin" } 30; Start-Sleep 1; Press (Like "Let*s begin").Current.Name
+Start-Sleep 3; [Windows.Forms.SendKeys]::SendWait('A diver finds a memory from next week.'); [Windows.Forms.SendKeys]::SendWait('{ENTER}')
+Until 'the wizard asks its first question' { Like '*A memory from a week that has not come yet*' } 60; Shot 'replay-5-wizard'
+Close; Start-Full
+Until 'a restart is back to normal, with the series from before' { Like 'Mine from before*' } 20; Shot 'replay-6-after'
+if (Named 'Skip') { throw 'The welcome is still there after a restart' }
+Close
+Stop-Process -Id $stand.Id -Force
