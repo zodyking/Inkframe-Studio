@@ -89,9 +89,8 @@ export function GearWiki({ e }) {
 }
 
 // On an item's page: who carries it.
+export const wieldersOf = (id, ents) => Object.values(ents).filter((c) => c.type === 'character' && ((c.data.gear || []).includes(id) || ents[id]?.data.owner === c.id));
 export function Wielders({ id }) {
-  const { byType, nav, ents } = useStudio();
-  const it = ents[id];
-  const people = (byType.character || []).filter((c) => (c.data.gear || []).includes(id) || it?.data.owner === c.id);
+  const { nav, ents } = useStudio(), people = wieldersOf(id, ents);
   return people.length > 0 && <section className="wsec"><h2>Wielders</h2><ul className="bul">{people.map((c) => <li key={c.id}><a className="wl" onClick={() => nav('characters', c.id)}>{c.name}</a>{c.data.epithet ? <span className="dim"> · {c.data.epithet}</span> : null}</li>)}</ul></section>;
 }

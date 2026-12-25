@@ -470,7 +470,6 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .uni-face { width: 32px; height: 32px; flex: none; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--panel2); font-weight: 700; font-size: 13px; }
 .uni-face img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 @media (max-width: 700px) { .uni-row { grid-template-columns: 1fr; } .roster-r .sel { width: 130px; } }
-.print-band { display: none; }
 /* Model sheet: every view side by side, expressions full width */
 .ms-views { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
 .model-sheet figure { margin: 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; cursor: zoom-in; display: flex; flex-direction: column; }
@@ -478,118 +477,6 @@ html.theming, html.theming * { transition: background-color .25s, border-color .
 .ms-wide { margin-bottom: 12px !important; }
 .ms-wide img { width: 100%; max-height: 440px; object-fit: contain; padding: 8px; box-sizing: border-box; }
 .model-sheet figcaption { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 600; color: var(--dim); text-align: center; padding: 5px; background: var(--panel); border-top: 1px solid var(--line); }
-
-/* PDF: the designed print edition (PrintSheet). Full-bleed hero on page one, profile card floating right. */
-.psheet { display: none; }
-@page { size: A4; margin: 11mm 0 12mm; @bottom-center { content: "Inkframe Studio  ·  " counter(page) " / " counter(pages); font: 6.5pt 'Inter Variable', sans-serif; letter-spacing: .12em; color: #8a9393; } }
-@page :first { margin-top: 0; }
-@media print {
-  html, body, #root, .app, .main, .body { height: auto !important; overflow: visible !important; display: block !important; background: #fff !important; }
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .rail, .topbar, .asst, .assistant, .toasts, .rec-h { display: none !important; }
-  .page { padding: 0 !important; max-width: none !important; margin: 0 !important; }
-  .wiki { display: block !important; }
-  .wiki > :not(.psheet) { display: none !important; }
-  .psheet { display: block; counter-reset: sec; padding: 0 12mm; font: 8.2pt/1.5 'Inter Variable', sans-serif; color: #26292a; }
-  .psheet a.wl, .psheet .wl { color: #1a55ab !important; border: 0 !important; text-decoration: none; }
-
-  /* hero */
-  .ps-hero { position: relative; margin: 0 -12mm; min-height: 104mm; padding: 15mm 12mm 11mm; color: #fff; overflow: hidden; break-inside: avoid;
-    background: #171a1b; }
-  .ps-hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.6mm; background: var(--grad); }
-  .ps-glow { position: absolute; inset: 0; background: repeating-linear-gradient(115deg, #ffffff07 0 1px, transparent 1px 7mm); }
-  .ps-mark { position: absolute; right: 6mm; top: -18mm; font: 700 250pt/1 var(--map); color: #ffffff0a; letter-spacing: -.05em; }
-  .ps-hero-t { position: relative; width: 60%; z-index: 1; }
-  .ps-hero.has-art .ps-hero-t { width: 58%; }
-  .ps-hero:not(.has-art) { min-height: 0; padding-bottom: 13mm; }
-  .ps-kicker { display: flex; align-items: center; gap: 2.5mm; font-size: 6.5pt; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: #ffffffa8; }
-  .ps-kicker i { width: 8mm; height: .3mm; background: #ffd23f; }
-  .ps-hero h1 { font: 650 38pt/1 var(--map); margin: 5mm 0 2mm; letter-spacing: -.01em; }
-  .ps-hero .say { color: #e2e5e5; font-size: 9pt; margin: 0 0 2mm; }
-  .ps-hero .say .ipa { color: #b4bcbc; font-size: 8pt; }
-  .ps-epithet { font: italic 500 12pt/1.3 var(--map); color: #ffd23f; margin: 1mm 0 4mm; }
-  .ps-tags { display: flex; flex-wrap: wrap; gap: 1.5mm; }
-  .ps-tags span { font-size: 6.5pt; font-weight: 650; letter-spacing: .14em; text-transform: uppercase; padding: 1mm 2.6mm; border-radius: 99px; background: #ffffff14; border: .25mm solid #ffffff30; }
-  .ps-pal { display: flex; gap: 1.2mm; margin-top: 5mm; }
-  .ps-pal span { width: 9mm; height: 3mm; border-radius: 99px; box-shadow: 0 0 0 .25mm #ffffff40; }
-  .ps-art { position: absolute; right: 8mm; bottom: 1.6mm; height: 96mm; max-width: 42%; object-fit: contain; object-position: bottom; filter: drop-shadow(0 4mm 6mm #0008); z-index: 1; }
-
-  /* body */
-  .ps-body { padding-top: 6mm; }
-  .ps-lead { font-size: 9.6pt; line-height: 1.55; color: #171a1b; margin: 0 0 3mm; white-space: pre-wrap; }
-  .ps-lead::first-letter { float: left; font: 650 31pt/.85 var(--map); color: #1f66cc; margin: 1mm 2mm 0 0; }
-  .ps-card { float: right; width: 64mm; margin: 0 0 5mm 6mm; padding: 3mm; border-radius: 3mm; background: #f4f5f5; border: .3mm solid #e2e5e5; break-inside: auto; }
-  .ps-card-h { font-size: 6.4pt; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: #1f66cc; padding: 0 .5mm 1.3mm; margin-bottom: 1.6mm; border-bottom: .3mm solid #d9dddd; }
-  .ps-card-h.sub { margin-top: 3mm; color: #b92f1b; }
-  .ps-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 1.3mm; }
-  .ps-fact { background: #fff; border-radius: 1.6mm; padding: 1.2mm 2mm 1.4mm; break-inside: avoid; min-width: 0; }
-  .ps-fact.w { grid-column: 1 / -1; }
-  .ps-fact small { display: block; font-size: 5.6pt; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: #6d7778; }
-  .ps-fact b { display: block; font-size: 7.6pt; font-weight: 600; color: #171a1b; line-height: 1.3; overflow-wrap: anywhere; }
-  .ps-fact b div + div { margin-top: .3mm; }
-
-  .ps-sec { display: block; }
-  .ps-h, .ps-extra h2 { display: flex; align-items: center; gap: 2.6mm; font: 650 14pt/1.1 var(--map); color: #171a1b; margin: 6.5mm 0 3mm; padding-bottom: 1.6mm; border-bottom: .35mm solid #e2e5e5; break-after: avoid; }
-  .ps-h::before { counter-increment: sec; content: counter(sec, decimal-leading-zero); font: 700 6.8pt/1 'Inter Variable', sans-serif; letter-spacing: .1em; color: #fff; padding: 1.2mm 1.8mm; border-radius: 1.2mm; background: #1f66cc; }
-  .psheet h3 { font-size: 6.6pt; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; color: #1f66cc; margin: 3.2mm 0 1.2mm; break-after: avoid; }
-  .ps-long p { margin: 0 0 2mm; white-space: pre-wrap; }
-  .ps-tiles { columns: 2; column-gap: 6mm; margin: 0 0 1mm; }
-  .ps-tile { break-inside: avoid; border-left: .7mm solid #ffd23f; padding: .2mm 0 0 2.6mm; margin: 0 0 2.6mm; }
-  .ps-tile small { display: block; font-size: 6pt; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: #6d7778; margin-bottom: .4mm; }
-  .ps-q { margin: 1.5mm 0 2mm; padding: .5mm 0 .5mm 3.5mm; border-left: .8mm solid #e0412a; font: italic 500 10pt/1.4 var(--map); color: #323839; break-inside: avoid; }
-  .ps-q::before { content: "“"; } .ps-q::after { content: "”"; }
-  .ps-q.sm { font-size: 8.4pt; margin: 1.2mm 0 0; }
-  .ps-chips span, .ps-apps span { display: inline-block; font-size: 7pt; font-weight: 550; padding: .5mm 2.4mm; margin: 0 1.2mm 1.2mm 0; border-radius: 99px; background: #eef0f0; color: #323839; }
-  .ps-apps small { font-weight: 700; color: #b92f1b; margin-right: 1.5mm; }
-  .ps-colors { display: flex; flex-wrap: wrap; gap: 1.2mm; margin-top: 1.6mm; }
-  .ps-colors span { display: inline-flex; align-items: center; gap: 1.3mm; font-size: 6.4pt; padding: .4mm 2mm .4mm .8mm; border-radius: 99px; background: #f4f5f5; border: .25mm solid #e2e5e5; }
-  .ps-colors i { width: 2.8mm; height: 2.8mm; border-radius: 99px; box-shadow: inset 0 0 0 .2mm #0002; }
-  .ps-bul { columns: 2; column-gap: 6mm; margin: 0 0 2mm; padding-left: 4mm; }
-  .ps-bul li { margin: 0 0 1mm; break-inside: avoid; }
-  .ps-bul li::marker { color: #e0412a; }
-
-  /* cards */
-  .ps-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 2.6mm; margin: 0 0 2mm; }
-  .ps-cardi { break-inside: avoid; background: #fff; border: .3mm solid #e2e5e5; border-top: .9mm solid #1f66cc; border-radius: 2.4mm; padding: 2.4mm 3mm 2.6mm; }
-  .ps-cards > .ps-cardi:nth-child(3n+2) { border-top-color: #e0412a; }
-  .ps-cards > .ps-cardi:nth-child(3n) { border-top-color: #1b8a50; }
-  .ps-ci-h { display: flex; flex-wrap: wrap; align-items: center; gap: 1.3mm; margin-bottom: .6mm; }
-  .ps-ci-h b { font-size: 9pt; font-weight: 700; color: #171a1b; margin-right: .6mm; }
-  .ps-badge { font-size: 5.6pt; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; padding: .4mm 1.6mm; border-radius: 99px; background: #edf4fe; color: #1a55ab; }
-  .ps-badge.vi { background: #fdece9; color: #b92f1b; }
-  .ps-cardi p { margin: .8mm 0 0; font-size: 7.7pt; line-height: 1.45; white-space: pre-wrap; }
-  .ps-cardi em { font-style: normal; font-weight: 650; color: #566061; }
-  .ps-cards.pics { grid-template-columns: 1fr; }
-  .ps-cards.pics .ps-cardi { display: grid; grid-template-columns: 40mm 1fr; gap: 4mm; align-items: start; }
-  .ps-ci-pic { border-radius: 2mm; background: linear-gradient(180deg, #f7f8f8, #eef0f0); padding: 2mm; display: flex; justify-content: center; }
-  .ps-ci-pic img { width: 100%; max-height: 66mm; object-fit: contain; }
-  .ps-cards.who { grid-template-columns: repeat(3, 1fr); }
-  .ps-cards.who .ps-cardi { display: flex; gap: 2.4mm; align-items: flex-start; }
-  .ps-face { flex: none; width: 11mm; height: 11mm; border-radius: 99px; overflow: hidden; background: #1f66cc; display: grid; place-items: center; color: #fff; font: 650 12pt var(--map); }
-  .ps-rel { flex-basis: 100%; font-size: 6.6pt; font-weight: 650; color: #566061; }
-  .ps-face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; transform: scale(2.2); transform-origin: 50% 4%; background: #eef0f0; }
-  .ps-cards.who .ps-ci-t { min-width: 0; }
-
-  /* model sheet */
-  .ps-ms { clear: both; }
-  .ps-views, .ps-ms .ps-h { break-inside: avoid; }
-  .ps-views { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 2mm; margin-bottom: 2.5mm; }
-  .ps-ms figure { margin: 0; border-radius: 2.4mm; overflow: hidden; background: linear-gradient(180deg, #f7f8f8 0%, #eceeee 100%); display: flex; flex-direction: column; }
-  .ps-views img { height: 52mm; width: 100%; object-fit: contain; object-position: bottom; padding: 2.5mm 1mm 0; box-sizing: border-box; }
-  .ps-ms figcaption { font-size: 5.8pt; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; text-align: center; color: #fff; background: #171a1b; padding: 1mm; }
-  .ps-wide { break-inside: avoid; }
-  .ps-wide img { width: 100%; max-height: 76mm; object-fit: contain; padding: 2mm; box-sizing: border-box; }
-
-  /* gear */
-  .ps-gear { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.4mm; }
-  .ps-gi { display: flex; gap: 2.4mm; padding: 2.2mm; border-radius: 2.4mm; border: .3mm solid #e2e5e5; background: #fff; break-inside: avoid; }
-  .ps-gi-pic { flex: none; width: 15mm; height: 15mm; border-radius: 1.8mm; background: #f4f5f5; display: grid; place-items: center; overflow: hidden; }
-  .ps-gi-pic img { width: 100%; height: 100%; object-fit: contain; }
-  .ps-gi small { display: block; font-size: 5.6pt; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #b92f1b; }
-  .ps-gi b { font-size: 8.4pt; color: #171a1b; }
-  .ps-gi p { margin: .5mm 0 0; font-size: 7pt; line-height: 1.35; }
-  .ps-extra .bul { padding-left: 4mm; } .ps-extra p { margin: 0 0 2mm; }
-}
 
 /* Task tray */
 .tasks-tg { position: relative; overflow: hidden; margin-right: 8px; }
