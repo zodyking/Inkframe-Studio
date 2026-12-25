@@ -121,7 +121,7 @@ export function MemberGifts({ e }) {
 }
 
 // ---------- Wiki ----------
-const boostText = (x, ents, scale) => { const b = boostsOf(x.p, x.stage); return statList(ents).filter((p) => b[p.id]).map((p) => `${p.name} +${shown(b[p.id], scale)}`).join(', '); };
+export const boostText = (x, ents, scale) => { const b = boostsOf(x.p, x.stage); return statList(ents).filter((p) => b[p.id]).map((p) => `${p.name} +${shown(b[p.id], scale)}`).join(', '); };
 export function WikiGifts({ e, point }) {
   const { ents, series } = useStudio();
   return awake(e, ents, point).map((x) => { const st = stagesOf(x.p).find((s) => s.name === x.stage), d = x.p.data, up = boostText(x, ents, scaleOf(series)); return (
