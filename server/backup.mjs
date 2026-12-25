@@ -18,7 +18,7 @@ export async function makeBackup(ids) {
   try { for (const id of ids) { const from = known(id); if (!from) throw bad('This series is gone.', 404); await unhurried(copying(from, f, id)); } f.close(); return path; } catch (e) { f.close(); rmSync(path, { force: true }); throw e; }
 }
 
-// Backups made before 1.79: one series, written out as text.
+// Backups made before 1.80: one series, written out as text.
 function older(path) {
   let b; try { b = JSON.parse(readFileSync(path, 'utf8')); } catch { throw bad('Not an Inkframe Studio backup'); }
   if (b?.format !== 'inkframe' || !b.series || !Array.isArray(b.entities)) throw bad('Not an Inkframe Studio backup');

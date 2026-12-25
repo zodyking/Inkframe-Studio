@@ -16,7 +16,7 @@ export const HOME = process.env.INKFRAME_HOME || join(win ? join(process.env.USE
 export const STATE = process.env.INKFRAME_STATE || (win ? join(process.env.LOCALAPPDATA || homedir(), 'InkFrame Studio') : join(homedir(), '.local', 'share', 'inkframe-studio'));
 export const VAULT = join(HOME, 'Library.vault');
 export const SERIES = join(HOME, 'Series');
-export const OLD_VAULT = join(HOME, 'InkFrame Studio.vault'); // versions before 1.79 kept everything in this one file
+export const OLD_VAULT = join(HOME, 'InkFrame Studio.vault'); // versions before 1.80 kept everything in this one file
 export const EXPORTS = join(HOME, 'Exports');
 mkdirSync(SERIES, { recursive: true });
 mkdirSync(STATE, { recursive: true });

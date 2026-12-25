@@ -23,6 +23,7 @@ import { traitsFor, traitState } from '@shared/kin.js';
 import { dutyUniform, undecided, ranksOf, rankName, uniformsOfGroup } from '@shared/uniforms.js';
 import { GearTab, GearWiki, Wielders, gearOf } from './Gear.jsx';
 import { PrintSheet } from './PrintSheet.jsx';
+import { printBook } from '../lib/book.js';
 import { LifeTab, lifeRows, useLife } from './Life.jsx';
 import { StatChart, StatRanking, StatsTab, hasStats } from './Stats.jsx';
 import { scaleOf, shown as onScale, statList, statsFor } from '@shared/stats.js';
@@ -335,7 +336,7 @@ function Section({ s, d, skip, shown, H, onPic, after: tail }) {
 
 function Wiki({ e, onEdit }) {
   const [point, setPoint] = useState('');
-  const [zoom, setZoom] = useState(null), page = useReadable(e.name);
+  const [zoom, setZoom] = useState(null), page = useReadable(e.name), wiki = useRef(), [busy, run] = useAsync();
   const pt = point ? { track: point[0] === 'm' ? 'manga' : 'anime', at: +point.slice(1) } : null;
   const { byType, ents, series } = useStudio();
   const T = TYPES[e.type];
@@ -364,8 +365,8 @@ function Wiki({ e, onEdit }) {
   const chs = byType.chapter || [], eps = byType.episode || [];
 
   return (
-    <div className="wiki">
-      <PrintSheet e={isChar ? { ...e, data: { ...e.data, status: life.status, affiliation: life.groups } } : e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} dates={dates} auto={auto} point={pt || undefined} />
+    <div className="wiki" ref={wiki}>
+      <PrintSheet e={isChar ? { ...e, data: { ...e.data, status: life.status, affiliation: life.groups } } : e} views={views} sheet={(d.views || []).find((v) => v.slot === 'Sheet' && v.asset)} infoFields={infoFields} params={params} groups={groups} shown={shown} skip={skip} app={app} dates={dates} kin={kin} auto={auto} point={pt || undefined} />
       <aside className={'infobox' + (isChar ? ' char' : '')}>
         <div className="ttl"><small>{d.epithet || T.label}</small>{e.name}</div>
         {gallery.length > 0 && <><div className={'pic' + (isChar ? ' tall' : crestOf(e) && gallery[pic] === crestOf(e) ? ' crested' : '')}><img src={assetUrl(gallery[Math.min(pic, gallery.length - 1)])} alt="" onClick={() => setZoom(assetUrl(gallery[Math.min(pic, gallery.length - 1)]))} /></div>
@@ -397,7 +398,7 @@ function Wiki({ e, onEdit }) {
             {eps.map((c) => <option key={c.id} value={'a' + c.data.number}>Up to anime ep. {c.data.number}</option>)}
           </select>
           <span className="sp" />
-          <button className="btn sm" onClick={() => exportPdf(e, series)}><FileDown size={14} />Export PDF</button>
+          <button className="btn sm" disabled={busy} onClick={() => run(() => printBook(wiki.current.querySelector('.psheet'), `${e.name}${series?.name ? ' — ' + series.name : ''}`))}>{busy ? <Spinner /> : <FileDown size={14} />}Export PDF</button>
         </div>
         {noContent && <div className="empty" style={{ padding: 30 }}><p>This page is empty.</p><button className="btn pri" onClick={() => onEdit('core')}><PencilLine size={15} />Start writing</button></div>}
         {d.summary && <p className="lead"><b>{e.name}</b>{d.epithet ? <> (“{d.epithet}”)</> : null} — <Linked text={d.summary} /></p>}
@@ -439,17 +440,6 @@ function ModelSheet({ views, sheet, H, onPic }) {
   );
 }
 
-// PDF: the designed print edition (PrintSheet), light theme.
-function exportPdf(e, series) {
-  const html = document.documentElement, theme = html.dataset.theme, title = document.title;
-  html.dataset.theme = 'light';
-  html.classList.add('printing');
-  document.title = `${e.name}${series?.name ? ' — ' + series.name : ''}`;
-  const done = () => { if (theme) html.dataset.theme = theme; else delete html.dataset.theme; html.classList.remove('printing'); document.title = title; removeEventListener('afterprint', done); };
-  addEventListener('afterprint', done);
-  setTimeout(() => print(), 50);
-}
-
 // Each parameter value links to its own wiki page, made on first click so it can be written by hand or AI.
 const valuePage = (ents, p, v) => Object.values(ents).find((x) => x.type === 'lore' && x.data.param === p.id && x.name.toLowerCase() === String(v).toLowerCase());
 export function ParamValue({ p, value }) {
@@ -467,11 +457,14 @@ export function Holders({ e }) {
   return who.length > 0 && <section className="wsec"><h2>Characters</h2><ul className="bul">{who.map((c) => <li key={c.id}><Ref id={c.id} /></li>)}</ul></section>;
 }
 
-export function Members({ id }) {
-  const { byType, ents } = useStudio();
+// Highest rank first, each with their rank or else their job.
+export function membersOf(id, ents) {
   const ladder = ents[id]?.data.ranks || [], at = (c) => { const i = ladder.findIndex((r) => r.id === c.data.standing?.[id]); return i < 0 ? ladder.length : i; };
-  const people = (byType.character || []).filter((c) => (c.data.affiliation || []).includes(id)).sort((a, b) => at(a) - at(b));
-  return people.length > 0 && <section className="wsec"><h2>Members</h2><ul className="bul">{people.map((c) => <li key={c.id}><Ref id={c.id} />{ladder[at(c)]?.name || c.data.occupation ? <span className="dim"> · {ladder[at(c)]?.name || c.data.occupation}</span> : null}</li>)}</ul></section>;
+  return Object.values(ents).filter((c) => c.type === 'character' && (c.data.affiliation || []).includes(id)).sort((a, b) => at(a) - at(b)).map((c) => ({ c, note: ladder[at(c)]?.name || c.data.occupation }));
+}
+export function Members({ id }) {
+  const { ents } = useStudio(), people = membersOf(id, ents);
+  return people.length > 0 && <section className="wsec"><h2>Members</h2><ul className="bul">{people.map(({ c, note }) => <li key={c.id}><Ref id={c.id} />{note ? <span className="dim"> · {note}</span> : null}</li>)}</ul></section>;
 }
 
 export function Children({ id }) {

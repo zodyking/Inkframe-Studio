@@ -121,7 +121,7 @@ export function MemberGifts({ e }) {
 }
 
 // ---------- Wiki ----------
-const boostText = (x, ents, scale) => { const b = boostsOf(x.p, x.stage); return statList(ents).filter((p) => b[p.id]).map((p) => `${p.name} +${shown(b[p.id], scale)}`).join(', '); };
+export const boostText = (x, ents, scale) => { const b = boostsOf(x.p, x.stage); return statList(ents).filter((p) => b[p.id]).map((p) => `${p.name} +${shown(b[p.id], scale)}`).join(', '); };
 export function WikiGifts({ e, point }) {
   const { ents, series } = useStudio();
   return awake(e, ents, point).map((x) => { const st = stagesOf(x.p).find((s) => s.name === x.stage), d = x.p.data, up = boostText(x, ents, scaleOf(series)); return (
@@ -130,9 +130,10 @@ export function WikiGifts({ e, point }) {
       <ul className="bul">{x.since?.detail && <li><b>Awakened by:</b> <Linked text={x.since.detail} /></li>}{d.limits && <li><b>Cost & limits:</b> <Linked text={d.limits} /></li>}{up && <li><b>In use:</b> {up}</li>}</ul></div>); });
 }
 // On the ability's own page: everybody who has it.
+export const holdersOf = (p, ents) => Object.values(ents).filter((c) => c.type === 'character').flatMap((c) => awake(c, ents).filter((x) => x.p.id === p.id).map((x) => ({ c, x })));
+export const giftParams = (p, ents) => paramList(ents).map((x) => [x, paramValue(x, p.data.params?.[x.id])]).filter(([, v]) => hasValue(v));
 export function GiftHolders({ p }) {
-  const { ents, byType } = useStudio(), who = (byType.character || []).flatMap((c) => awake(c, ents).filter((x) => x.p.id === p.id).map((x) => ({ c, x })));
-  const params = paramList(ents).map((x) => [x, paramValue(x, p.data.params?.[x.id])]).filter(([, v]) => hasValue(v));
+  const { ents } = useStudio(), who = holdersOf(p, ents), params = giftParams(p, ents);
   return <>{params.length > 0 && <section className="wsec"><h2>Parameters</h2><dl>{params.map(([x, v]) => <div key={x.id}><dt>{x.name}</dt><dd>{paramText(v)}</dd></div>)}</dl></section>}
     {who.length > 0 && <section className="wsec"><h2>Awakened in</h2><ul className="bul">{who.map(({ c, x }) => <li key={c.id}><Ref id={c.id} />{[x.stage, unlockText(x.since?.unlock)].filter(Boolean).length > 0 && <span className="dim"> · {[x.stage, unlockText(x.since?.unlock)].filter(Boolean).join(' · ')}</span>}</li>)}</ul></section>}</>;
 }
