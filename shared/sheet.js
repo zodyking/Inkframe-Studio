@@ -319,3 +319,12 @@ export function spaceHeads(img) {
   }));
   return out;
 }
+
+// How much of a trimmed figure is above its head, 0 to 0.4: horns, antennae, a raised blade or a stray lock are thin.
+// Height is measured to the first part as thick as a head, so none of them make somebody shorter.
+export function riseOf(img) {
+  const { width: w, height: h, data } = img, thick = Math.max(2, h * 0.055), deep = Math.max(2, Math.round(h * 0.025));
+  const solid = (y) => { let run = 0; for (let x = 0; x < w; x++) { run = data[(y * w + x) * 4 + 3] > 127 ? run + 1 : 0; if (run >= thick) return true; } return false; };
+  for (let y = 0, n = 0; y < h * 0.4 + deep; y++) { n = solid(y) ? n + 1 : 0; if (n >= deep) { const rise = (y - n + 1) / h; return rise < 0.02 ? 0 : rise; } }
+  return 0;
+}
