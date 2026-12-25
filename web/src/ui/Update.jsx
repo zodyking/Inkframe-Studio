@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { ArrowUpCircle, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { useFirstRun } from '../lib/firstrun.js';
 import { useStudio } from '../lib/store.jsx';
 import { Confirm, Modal, Spinner } from './kit.jsx';
 
@@ -117,13 +118,13 @@ export function News() {
 }
 
 export function UpdateCard() {
-  const { u, go, check, busy } = useContext(Ctx);
+  const { u, go, check, busy } = useContext(Ctx), { toast } = useStudio(), { tap, left } = useFirstRun(toast);
   if (!u) return <Spinner />;
   const line = !u.can ? 'Available in the Windows app' : u.latest ? `Version ${u.latest.version} is available` : u.problem ? '' : u.checked ? 'Up to date' : 'Checking';
   const when = u.can && u.checked ? `Last ${u.problem ? 'successful check' : 'checked'} ${ago(u.checked)}` : '';
   return <div className="sec"><div className="card row up-card">
-    <img src="/logo.svg" width="44" alt="" />
-    <div className="sp"><b>Inkframe Studio {u.version}</b><div className="small dim">{[line, when].filter(Boolean).join(' · ')}</div>
+    <img src="/logo.svg" width="44" alt="" draggable={false} onClick={tap} />{left > 0 && createPortal(<div key={left} className="up-count" role="status">{left}</div>, document.body)}
+    <div className="sp"><b>{`Inkframe Studio ${u.version}`}</b><div className="small dim">{[line, when].filter(Boolean).join(' · ')}</div>
       {u.can && u.problem && <div className="small up-bad" role="alert">Couldn’t check for updates. {u.problem}</div>}</div>
     {u.can && <button className="btn ghost" onClick={check} disabled={busy || u.state !== 'idle'}><RefreshCw size={15} />Check now</button>}
     {u.can && u.latest && <button className="btn pri" onClick={go} disabled={busy || u.state === 'downloading'}>{words(u)}</button>}

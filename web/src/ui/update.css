@@ -4,6 +4,9 @@
 .up-card { gap: 14px; padding: 18px; }
 .up-over { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--bg); animation: fade .15s; }
 .up-over h2 { margin: 0; font: 700 24px/1.2 var(--display); }
+/* Never in the way of the next click. */
+.up-count { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; pointer-events: none; font: 900 min(46vh, 40vw)/1 var(--display); color: #ffd23f; text-shadow: 0 .04em .12em #0009; animation: up-count .3s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes up-count { from { opacity: 0; transform: scale(1.6); } }
 .up-bad { color: var(--bad); }
 
 /* What each version brought */

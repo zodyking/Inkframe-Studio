@@ -3,7 +3,7 @@
 .lib.home-empty { --low: var(--foot); }
 .lib-wait { position: absolute; inset: 0; display: grid; place-items: center; }
 .lib-h { position: absolute; z-index: 30; inset: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 16px 28px; color: var(--ci, var(--text)); transition: color .4s .2s; }
-.lib-h b { font: 800 18px var(--display); } .lib-logo { display: flex; align-items: center; gap: 10px; user-select: none; }
+.lib-h b { font: 800 18px var(--display); }
 .home .lib-h .btn.ghost { color: inherit; } .home .lib-h .btn.ghost:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 .home .lib-h .up-tg { background: #171a1b; border-color: #171a1b; color: #fff; } .home .lib-h .up-tg i { background: #ffd23f; }
 .c0 { --c: #ffd23f; --ci: #171a1b; --ray: #ffe384; } .c1 { --c: #c93d25; --ci: #fff; --ray: #d9563f; } .c2 { --c: #1f66cc; --ci: #fff; --ray: #3a7cdb; } .c3 { --c: #187f49; --ci: #fff; --ray: #2b935c; }

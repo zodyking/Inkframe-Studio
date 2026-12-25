@@ -106,13 +106,31 @@ $all = [Windows.Automation.AutomationElement]::FromHandle((Page)).FindAll('Desce
 $all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 40 | ForEach-Object { Write-Host "    $_" }
 Press 'Close'
 Until 'closing it takes the page away' { -not [Win]::IsWindowVisible((Page)) }
-# Five clicks on the logo ask for the first launch again, which says why it can't play without connections.
+# Five clicks on the logo under Settings > Updates count down and ask for the first launch again, which says why it
+# can't play without connections.
+function Like($name) {
+  [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
+    Where-Object { $_.Current.Name -like $name -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+}
+function Tap($e) { $b = $e.Current.BoundingRectangle; Click ([int]($b.X + $b.Width / 2)) ([int]($b.Y + $b.Height / 2)) }
 Press 'Skip'
-Until 'skipping the welcome shows the series' { Named 'Import' } 20
+Until 'skipping the welcome shows the series' { Like 'Import' } 20
 Start-Sleep 3
-$name = [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), 'Inkframe Studio')) | Where-Object { $b = $_.Current.BoundingRectangle; $b.Width -gt 0 -and $b.Width -lt 400 -and $b.Top -lt 120 } | Select-Object -First 1
-$logo = $name.Current.BoundingRectangle
-1..5 | ForEach-Object { Click ([int]($logo.X + $logo.Width / 2)) ([int]($logo.Y + $logo.Height / 2)); Start-Sleep -Milliseconds 250 }
-Until 'five clicks on the logo say what is missing' { [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "First launch can't play: ChatGPT and OpenRouter*" } } 8
+$open = Like 'Open the sample'; if (-not $open) { $open = Like 'Continue*' }; Tap $open
+Until 'the series opens' { Like 'Settings*' } 20
+Start-Sleep 2; Tap (Like 'Settings*')
+Until 'the settings open' { Like 'Updates' } 20
+Start-Sleep 1; Tap (Like 'Updates')
+Until 'the updates page opens' { Named 'Check now' } 20
+(Named 'Check now').SetFocus() # scrolls the card into view
+Start-Sleep 1; Shot 'updates'
+Until 'the updates page shows the version' { Like 'Inkframe Studio ?*.*' } 10
+$b = (Like 'Inkframe Studio ?*.*').Current.BoundingRectangle
+$x = [int]($b.X - 36); $y = [int]($b.Y + $b.Height)
+Click $x $y; Start-Sleep -Milliseconds 400
+if (Like '3') { throw 'The first click already counts' }
+foreach ($n in '3', '2', '1') { Click $x $y; Until "the count shows $n" { Like $n } 4; Shot "first-launch-$n" }
+Click $x $y
+Until 'the last click says what is missing' { Like "First launch can't play: ChatGPT and OpenRouter*" } 8
 Shot 'first-launch-refused'
 Close
