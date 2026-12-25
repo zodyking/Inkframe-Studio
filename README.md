@@ -18,7 +18,9 @@ Write it, cast it, draw it, animate it and cut it, all in one free Windows app.
 
 <img src="docs/promo/episode.webp" alt="Clips from episode 1 of Thirteenth Bell: a rooftop run at sunset, a duel inside a giant clock, and the moment the clock strikes thirteen." width="100%">
 
-**Thirteenth Bell** is the example series that comes with the app: six characters, a world, a 20-page chapter and a two-minute episode with voices and music. Its pictures and clips were made with AI. Take it apart, see how every page and shot was put together, then start your own.
+**Thirteenth Bell** is the example series that comes with the app: six characters, a world, a 20-page chapter and a two-minute episode with voices and music. It is a full project, so you can read every page, play the episode, open every character and change anything you like. Then start your own.
+
+**[Watch the full episode](examples)**
 
 <br>
 
