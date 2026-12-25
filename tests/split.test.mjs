@@ -47,13 +47,16 @@ test('every series gets its own file, whole, and the old vault is not touched', 
 });
 
 test('stopped in the middle, it carries on and loses nothing', async () => {
-  const p = old(24); const want = read({ ...p, env: { ...p.env, INKFRAME_HOME: (() => { const q = place(); mkdirSync(q.home, { recursive: true }); copyFileSync(p.old, q.old); return q.home; })() } });
-  let cut = 0;
-  for (const files of [0, 1, 2]) {
-    const c = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/db.mjs'], { env: p.env, stdio: 'ignore' }), over = new Promise((ok) => c.on('exit', ok)); let on = true; over.then(() => { on = false; });
-    const dir = join(p.home, 'Series'), at = () => (existsSync(dir) ? readdirSync(dir) : []);
-    while (on && !(at().filter((n) => n.endsWith('.vault')).length === files && at().some((n) => n.endsWith('.part')))) await new Promise((r) => setTimeout(r, 1));
-    if (on) cut++; c.kill('SIGKILL'); await over;
+  let p, want, cut = 0;
+  // A fast disk can finish the whole move between two looks. Then there was nothing to stop, so it starts over on a new vault.
+  for (let go = 0; go < 6 && !cut; go++) {
+    p = old(24); want = read({ ...p, env: { ...p.env, INKFRAME_HOME: (() => { const q = place(); mkdirSync(q.home, { recursive: true }); copyFileSync(p.old, q.old); return q.home; })() } });
+    for (const files of [0, 1, 2]) {
+      const c = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'server/db.mjs'], { env: p.env, stdio: 'ignore' }), over = new Promise((ok) => c.on('exit', ok)); let on = true; over.then(() => { on = false; });
+      const dir = join(p.home, 'Series'), at = () => (existsSync(dir) ? readdirSync(dir) : []);
+      while (on && !(at().filter((n) => n.endsWith('.vault')).length === files && at().some((n) => n.endsWith('.part')))) await new Promise((r) => setImmediate(r));
+      if (on) cut++; c.kill('SIGKILL'); await over;
+    }
   }
   assert.ok(cut, 'it was stopped while moving'); assert.deepEqual(read(p), want); assert.equal(names(p).filter((n) => n.endsWith('.vault')).length, 3);
 });
