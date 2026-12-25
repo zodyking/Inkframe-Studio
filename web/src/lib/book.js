@@ -98,13 +98,13 @@ function settle(book, [k, air, fs]) {
     const body = page.querySelector('.pb-body'), name = page.querySelector('h1');
     if (name) { const box = name.parentElement, wide = box.clientWidth - 2 * parseFloat(getComputedStyle(box).paddingLeft); for (let s = 76; s > 20 && (name.scrollWidth > wide + 1 || name.offsetHeight > page.offsetHeight * .25); s -= 2) name.style.fontSize = `${s - 2}pt`; page.style.setProperty('--plate', `${box.offsetHeight}px`); return; }
     if (body.querySelector('[data-grow]')) grow(page, body, '--k', k, page.classList.contains('p-scenes') ? 2.1 : 1.6);
-    grow(page, body, '--fs', fs, page.matches('.p-who, .p-stats') ? 1.2 : 1.06);
+    grow(page, body, '--fs', fs, page.matches('.p-who, .p-stats') ? 1.32 : 1.1);
     grow(page, body, '--air', air, 1.9);
     // The effect along the lower edge rises to meet a page with little on it.
     const low = page.querySelector('.pb-fx.low');
     if (low && !page.matches('.p-who, .p-mind')) {
       const mm = 96 / 25.4, end = Math.max(0, ...[...body.querySelectorAll('.pb-u')].map((u) => u.getBoundingClientRect().bottom)), free = page.getBoundingClientRect().bottom - end - 5 * mm;
-      low.style.height = `${Math.max(40 * mm, Math.min(free, 125 * mm))}px`;
+      low.style.height = `${Math.max(40 * mm, Math.min(free, 95 * mm))}px`;
     }
     page.querySelectorAll('[data-fit]').forEach((x) => { for (let s = parseFloat(getComputedStyle(x).fontSize); s > 8 && over(x); s -= .5) x.style.fontSize = `${s}px`; });
     page.append(el('pb-foot', Object.assign(document.createElement('b'), { textContent: i + 1 }), Object.assign(document.createElement('span'), { textContent: book.dataset.name })));
@@ -120,11 +120,11 @@ function hexOf(book, css) {
 
 function paint(book) {
   const own = Object.fromEntries(['deep', 'glow', 'soft', 'mid', 'type'].map((k) => [k, hexOf(book, `var(--${k})`)]));
-  const base = { ...own, mist: own.glow, dusk: own.type, dark: own.deep, pale: own.mid, gold: '#ffc940', brass: '#b8842c', white: '#ffffff', line: '#16181c', ink: own.deep, page: own.deep, edge: '#f4efe4' };
+  const base = { ...own, mist: own.glow, dusk: own.type, dark: own.deep, pale: own.mid, gold: '#ffc940', brass: '#b8842c', white: '#ffffff', line: '#16181c', ink: own.deep };
   const mm = 25.4 / 96, seed = seedOf(book.dataset.name);
   book.querySelectorAll('[data-fx]').forEach((x, i) => {
     const o = JSON.parse(x.dataset.o || '{}'), colors = { ...base };
-    for (const k of ['line', 'ink', 'page', 'edge']) if (o[k]) colors[k] = base[o[k]] || o[k];
+    for (const k of ['line', 'ink']) if (o[k]) colors[k] = base[o[k]] || o[k];
     if (x.offsetWidth) x.replaceChildren(drawFx(x.dataset.fx, x.offsetWidth * mm, x.offsetHeight * mm, { ...o, seed: seed + i * 7919, colors, up: x.classList.contains('low') }));
   });
 }
