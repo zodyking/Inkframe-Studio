@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 process.env.INKFRAME_HOME = mkdtempSync(join(tmpdir(), 'ink-welcome-')); process.env.INKFRAME_STATE = join(process.env.INKFRAME_HOME, 'state'); process.env.INKFRAME_LEGACY = '';
-const { WELCOME, INTRO, PLUGS, SHOWS, firstTime, lastLine, refused } = await import('../shared/welcome.js');
+const { WELCOME, INTRO, PLUGS, SHOWS, WAYS, firstTime, lastLine, refused } = await import('../shared/welcome.js');
 const { Settings, Secrets } = await import('../server/db.mjs');
 const { cancel, check, signIn } = await import('../server/ai/openrouter.mjs');
 
@@ -20,8 +20,13 @@ test('the welcome shows once, to someone with nothing but the demo and no AI', (
 });
 
 test('every line exists and is recorded', () => {
-  for (const id of [...INTRO, ...SHOWS, ...PLUGS.flatMap((p) => [...p.about, p.line, p.yes, p.no, p.wait, p.on]), lastLine([true, true]), lastLine([true, false]), lastLine([false, false])]) assert.ok(WELCOME[id], id);
+  const ends = [{ brain: true, hands: true }, { brain: true }, { hands: true }, {}].map(lastLine); assert.equal(new Set(ends).size, 4, 'every way to set up ends in its own words');
+  for (const id of [...INTRO, ...SHOWS, 'w-pick', ...PLUGS.flatMap((p) => [p.line, p.yes, p.no, p.wait, p.on]), ...ends]) assert.ok(WELCOME[id], id);
   for (const id of Object.keys(WELCOME)) assert.ok(existsSync(new URL(`../web/public/guide/${id}.mp3`, import.meta.url)), id);
+});
+
+test('one plug is enough, either one, and both is a choice', () => {
+  assert.deepEqual(WAYS.map((w) => w.plugs), [['brain'], ['hands'], ['brain', 'hands']]);
 });
 
 test('a sign-in Google turned away is noticed, and nothing else is', () => {

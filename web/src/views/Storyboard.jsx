@@ -54,7 +54,7 @@ function useSteady() {
 export default function Storyboard({ e }) {
   const { ents, assistant, setAssistant, nav, toast, saved, update } = useStudio();
   const { run, hist } = useCut(e), q = useJobs(), { dark } = useDark(), est = useEstimate(e), steady = useSteady();
-  const canImg = useConnected('image'), canVid = useConnected('video'), { live: liveOf, make, put } = useMake(e, run);
+  const canImg = useConnected('image'), canVid = useConnected('video'), { live: liveOf, make, copy, put } = useMake(e, run);
   const scenes = e.data.scenes || [];
   const [pick, setPick] = useState(() => lastShot.get(e.id));
   const [tab, setTab] = useState('setup');
@@ -147,7 +147,7 @@ export default function Storyboard({ e }) {
   const cost = est?.kinds ? (est.kinds.image?.cost || 0) + (est.kinds.set?.cost || 0) : 0;
 
   // Panels are only drawn again when something on them changes, so they get steady values and one steady set of actions.
-  const act = { ents: () => ents, select, edit: (id, what) => select(id, what), set: setShot, run, make, put, fix, open: (id) => { select(id); setLayout('shot'); }, remove, turn: (id, v) => setTurned((t) => ({ ...t, [id]: v })), move: (id, to) => { run([{ op: 'move_shot', shot: id, ...to }]); select(id); }, light: (id) => { select(id); setTab('light'); setAssistant(false); setDock(true); } };
+  const act = { ents: () => ents, select, edit: (id, what) => select(id, what), set: setShot, run, make, copy, put, fix, open: (id) => { select(id); setLayout('shot'); }, remove, turn: (id, v) => setTurned((t) => ({ ...t, [id]: v })), move: (id, to) => { run([{ op: 'move_shot', shot: id, ...to }]); select(id); }, light: (id) => { select(id); setTab('light'); setAssistant(false); setDock(true); } };
   const acts = useActs(act);
   const panel = (s, i, x, j) => {
     const path = `s${i}.f${j}`, on = x.id === f.id, want = turned[x.id] || show;
@@ -173,7 +173,7 @@ export default function Storyboard({ e }) {
         {layout !== 'scene' && issues.length > 0 && <CheckButton e={e} issues={issues} run={run} open={select} busy={busy} est={est} />}
         {layout !== 'scene' && <button className="btn sm" onClick={() => setPlaying(true)} title="Play the board (Space)"><Play size={14} />Play</button>}
         {busy ? <Progress job={busy} cancel={() => q.cancel(busy.id)} /> : left > 0 && canImg && <button className="btn sm pri" onClick={() => start('episode', { until: 'frames' })}><Sparkles size={14} />Draw {left === 1 ? '1 panel' : `${left} panels`}{cost ? ` · ${usd(cost)}` : ''}</button>}
-        {left > 0 && !canImg && <button className="btn sm" onClick={() => nav('settings')}>Connect AI to draw</button>}
+        {left > 0 && !canImg && <button className="btn sm" onClick={() => nav('settings')}>Connect OpenRouter to draw</button>}
         {wide && <button className={'btn sm' + (docked ? ' sb-on' : '')} aria-pressed={!!docked} title="Set-ups, camera, light and action" onClick={() => { setDock(!docked); if (docked) setAssistant(false); }}><SlidersHorizontal size={14} />Shot tools</button>}
       </div>
       {layout === 'scene' ? (
@@ -310,6 +310,7 @@ const Panel = memo(function Panel({ f, no, on, view, sketch, editing, first, tig
         {view === 'sketch' && <MoveMark move={move} />}
         {live && <div className="busy col"><Spinner />{live !== true && <JobBar job={live} />}</div>}
         <div className="bp-tools">
+          {!canImg && tool(Copy, 'Copy prompt', () => acts.copy(f), { disabled: !!f.final })}
           {canImg && tool(Sparkles, `${f.image ? 'Redraw' : 'Draw'}${price ? ` · ${price}` : ''}`, () => acts.make('image', f), { disabled: !!live || !!f.final })}
           {canVid && f.image && tool(Video, f.video ? 'Reshoot' : 'Animate', () => acts.make('video', f), { disabled: !!live || (!!f.final && !!f.video) })}
           {drawn(f) && tool(BadgeCheck, f.final ? 'Approved. Click to reopen.' : 'Approve', () => set({ final: f.final ? undefined : true }), { className: f.final ? 'okd' : '', 'aria-pressed': !!f.final })}

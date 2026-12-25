@@ -13,7 +13,8 @@ export const PROVIDERS = {
 };
 
 // Every AI task the app runs. group/sub lay out Settings; like: a task with no pick of its own
-// follows its parent's choice (and its parent's, up to a root task with presets).
+// follows its parent's choice (and its parent's, up to a root task with presets). sees: works from pictures, which
+// ChatGPT sign-in can't read.
 export const TASKS = {
   agent: { label: 'Assistant chat', cap: 'text', group: 'Assistant', sub: 'Chat' },
   write: { label: 'All writing', cap: 'text', group: 'Writing', sub: 'Defaults' },
@@ -29,12 +30,12 @@ export const TASKS = {
   scriptRevise: { label: 'Revisions and rewrites', cap: 'text', like: 'write', group: 'Writing', sub: 'Scripts' },
   storyboard: { label: 'Manga storyboard', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   shotlist: { label: 'Anime shot list', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
-  blocking: { label: 'Scene code', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
+  blocking: { label: 'Scene code', cap: 'text', sees: true, like: 'write', group: 'Writing', sub: 'Storyboards' },
   spot: { label: 'Music and sound spotting', cap: 'text', like: 'write', group: 'Writing', sub: 'Storyboards' },
   records: { label: 'Character and wiki fill', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
   research: { label: 'Web research', cap: 'text', like: 'records', group: 'Writing', sub: 'Records' },
   worldplan: { label: 'World builder', cap: 'text', like: 'write', group: 'Writing', sub: 'Records' },
-  mapread: { label: 'Reading imported maps', cap: 'text', like: 'check', group: 'Writing', sub: 'Records' },
+  mapread: { label: 'Reading imported maps', cap: 'text', sees: true, like: 'check', group: 'Writing', sub: 'Records' },
   names: { label: 'Name ideas', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
   say: { label: 'Pronunciation', cap: 'text', like: 'quick', group: 'Writing', sub: 'Records' },
   image: { label: 'All images', cap: 'image', group: 'Images', sub: 'Defaults' },
@@ -46,7 +47,7 @@ export const TASKS = {
   imagePanel: { label: 'Manga panels', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },
   imageBulk: { label: 'Manga pages (bulk)', cap: 'image', like: 'imagePanel', group: 'Images', sub: 'Production' },
   imageShot: { label: 'Anime stills', cap: 'image', like: 'image', group: 'Images', sub: 'Production' },
-  check: { label: 'Checking pictures and clips', cap: 'text', group: 'Images', sub: 'Production' },
+  check: { label: 'Checking pictures and clips', cap: 'text', sees: true, group: 'Images', sub: 'Production' },
   video: { label: 'Anime clips', cap: 'video', group: 'Video', sub: 'Clips' },
   videoBulk: { label: 'Anime clips (bulk)', cap: 'video', like: 'video', group: 'Video', sub: 'Clips' },
   music: { label: 'Music', cap: 'music', group: 'Audio', sub: 'Score and effects' },
@@ -96,6 +97,9 @@ const ORDER = {
   balanced: ['openrouter', 'chatgpt'],
   cheap: ['chatgpt', 'openrouter'],
 };
+// With both connected, balanced lets the ChatGPT plan pay for the writing it can do as well, and keeps OpenRouter's
+// credit for pictures, clips and whatever has to look at one.
+const orderOf = (mode, cap, sees) => (mode === 'balanced' && cap === 'text' && !sees ? ORDER.cheap : ORDER[mode] || ORDER.balanced);
 
 const cfg = (id) => ({ ...PROVIDERS[id], ...(Settings.get('providers', {})[id] || {}) });
 export const keyOf = (id) => Secrets.get('key:' + id);
@@ -168,14 +172,15 @@ export const newest = (list, re) => list.filter((x) => re.test(x.id)).sort((a, b
 
 // Resolve provider + model for a task: the user's own pick, else the newest of the families this quality level uses.
 // An automatic pick also says how hard to think (effort) or how finely to draw (quality); the user's own pick runs as its maker set it.
-export async function route(task, override = {}) {
+export async function route(task, override = {}, sees = false) {
   const r = cleanRouting(Settings.get('routing', {}));
   const mode = override.mode || r.mode || 'balanced';
   const like = TASKS[task]?.like;
-  if (like && !r[task]?.provider && !override.provider) return route(like, override);
+  sees ||= !!TASKS[task]?.sees;
+  if (like && !r[task]?.provider && !override.provider) return route(like, override, sees);
   const pin = { ...(r[task] || {}), ...override };
   const cap = TASKS[task]?.cap || 'text';
-  const candidates = pin.provider ? [pin.provider] : ORDER[mode];
+  const candidates = pin.provider ? [pin.provider] : orderOf(mode, cap, sees);
   for (const id of candidates) {
     if (!cfg(id).caps?.includes(cap) || !(await connected(id))) continue;
     const rich = await listModels(id, false, cap).catch(() => []);
@@ -204,13 +209,18 @@ async function jfetch(url, opt = {}) {
   return body;
 }
 
+// Whether the user chose who does this task, on it or on one it follows.
+const picked = (task) => { const r = cleanRouting(Settings.get('routing', {})); for (let t = task, i = 0; t && i < 6; t = TASKS[t]?.like, i++) if (r[t]?.provider) return true; return false; };
+const spentPlan = (e) => e?.status === 429 || /usage_limit_exceeded/.test(e?.code || '');
+
 // messages: [{role:'user'|'assistant'|'tool', content, toolCalls?, toolCallId?, images?:[dataUrl], videos?:[dataUrl]}]
 // tools: [{name, description, parameters}] -> { text, toolCalls:[{id,name,args}] }
 export async function chat({ task = 'write', provider, model, effort, system, messages, tools, json, signal, maxTokens = 4096 }) {
   const tune = tuning(task);
   if (tune.maxTokens) maxTokens = tune.maxTokens;
   const temperature = tune.temperature;
-  const rt = provider ? { provider, model, effort } : await route(task);
+  const auto = !provider && !picked(task), looks = messages.some((m) => m.images?.length || m.videos?.length);
+  const rt = provider ? { provider, model, effort } : await route(task, {}, looks);
   if (!rt) { const e = new Error('Connect ChatGPT or OpenRouter in Settings to use this.'); e.code = 'no_provider'; throw e; }
   rt.model = cleanModel(rt.model);
   const p = cfg(rt.provider), key = keyOf(rt.provider);
@@ -221,7 +231,12 @@ export async function chat({ task = 'write', provider, model, effort, system, me
       : openrouterChat(p, key, rt.model, { system, messages, tools, json, signal, maxTokens, temperature: temp, effort: thinks ? rt.effort : undefined, thinks });
     // Some models refuse a creativity setting; drop it rather than fail.
     out = await call(temperature).catch((e) => (temperature != null && /temperature/i.test(e.message) ? call(undefined) : Promise.reject(e)));
-  } catch (e) { tag(rt, e); }
+  } catch (e) {
+    // The plan is used up for now: OpenRouter carries on, unless the task was given to ChatGPT on purpose.
+    const next = auto && rt.provider === 'chatgpt' && !signal?.aborted && spentPlan(e) && (await route(task, { provider: 'openrouter' }));
+    if (next) return chat({ task, provider: next.provider, model: next.model, effort: next.effort, system, messages, tools, json, signal, maxTokens });
+    tag(rt, e);
+  }
   Usage.log({ task, provider: rt.provider, model: rt.model, ...out.usage });
   return { ...out, provider: rt.provider, model: rt.model };
 }
@@ -259,7 +274,7 @@ async function openrouterChat(p, key, model, { system, messages, tools, json, si
 
 // Search through OpenRouter, for when the free engines turn the app away. Empty when it is not connected.
 export async function webSearch(query, signal) {
-  const rt = await route('quick'); if (rt?.provider !== 'openrouter') return [];
+  const rt = await route('quick', { provider: 'openrouter' }); if (!rt) return [];
   const r = await jfetch(`${cfg('openrouter').base}/chat/completions`, { method: 'POST', signal, headers: { 'content-type': 'application/json', ...bearer(keyOf('openrouter')), 'X-Title': 'Inkframe Studio' },
     body: JSON.stringify({ model: rt.model, max_tokens: 300 + (/^openai\//.test(rt.model) ? 2000 : 0), ...(rt.effort ? { reasoning: { effort: rt.effort } } : {}), plugins: [{ id: 'web', engine: 'parallel', mode: 'turbo', max_results: 6 }], messages: [{ role: 'user', content: query }] }) });
   Usage.log({ task: 'research', provider: 'openrouter', model: rt.model, ...tokens(r.usage) });

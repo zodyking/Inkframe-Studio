@@ -85,7 +85,7 @@ function AutoCard({ e, jobs, est, live, busy, start }) {
           {!done && pics.length > 0 && canImg && <button className="btn big" disabled={!!busy} onClick={() => start('episode', { until: 'frames' })}><ImageIcon size={16} />Pictures only{picCost ? ` · ${usd(picCost)}` : ''}</button>}
           {!shots.length && <button className="btn big" disabled={!!busy || !canText} onClick={() => start('episode', { until: 'shots' })}>Storyboard only</button>}
           {!shots.length && !script && <button className="btn big" onClick={() => nav('story', e.id, 'script')}>Open script</button>}
-          {(!canText || !canImg || (fmt.picture !== 'image' && !canVid)) && !done && <button className="btn" onClick={() => nav('settings')}>Connect AI</button>}
+          {(!canText || !canImg || (fmt.picture !== 'image' && !canVid)) && !done && <button className="btn" onClick={() => nav('settings')}>{canText ? 'Connect OpenRouter' : 'Connect AI'}</button>}
         </div>}
       <div className="auto-save">
         <label className="row small"><input type="checkbox" disabled={!!busy} checked={plan.thrift} onChange={(ev) => update(e.id, (cur) => ({ ...cur, data: { ...cur.data, plan: { ...(cur.data.plan || {}), thrift: ev.target.checked } } }))} />Studio savings</label>

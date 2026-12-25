@@ -8,6 +8,7 @@ import { soundOf } from '@shared/onoma.js';
 import { framePrompt, reletter, tokens, sceneContext } from '@shared/compile.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
+import { copyShot } from '../lib/copyprompt.js';
 import { SmartText } from '../ui/SmartText.jsx';
 import { AutoText, ExtraOption, Picker, useMenu, Spinner, useAsync } from '../ui/kit.jsx';
 import { RefField } from '../ui/fields.jsx';
@@ -122,7 +123,7 @@ export function DialogueEditor({ lines, cast, medium, onChange, onVoice, reads }
 }
 
 export function FrameImage({ e, path, frame, medium, onChange, scene }) {
-  const { sid, ents, series, toast } = useStudio();
+  const { sid, ents, series, toast, saved } = useStudio();
   const canImg = useConnected('image'), canVid = useConnected('video');
   const [showP, setShowP] = useState(false);
   const inp = useRef();
@@ -137,6 +138,7 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
   const live = q.find('image', e.id, where) || q.find('video', e.id, where);
   const busy = live ? live.kind : null;
   const gen = (kind) => q.run(kind, { id: e.id, frame: path, frameId: frame.id, prompt: frame.prompt || undefined }).catch((err) => { if (!err.cancelled) toast(err.message, 'error'); });
+  const copy = async () => { try { await saved(e.id); toast(await copyShot(sid, { id: e.id, frame: path, frameId: frame.id, prompt: own })); } catch (err) { toast(err.message, 'error'); } };
   const aspect = medium === 'anime' ? '16/9' : '4/3';
   return (
     <div>
@@ -146,6 +148,7 @@ export function FrameImage({ e, path, frame, medium, onChange, scene }) {
       </div>
       <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={async (ev) => { const f = ev.target.files[0]; if (!f) return; const a = await api.upload(sid, f); onChange(f.type.startsWith('video') ? { ...frame, video: a.id, seek: undefined } : { ...frame, image: a.id, takes: [...(frame.takes || []), a.id] }); ev.target.value = ''; }} />
       <div className="row wrap" style={{ marginTop: 8 }}>
+        {!canImg && <button className="btn sm" onClick={copy}><Copy size={14} />Copy prompt</button>}
         {canImg && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => gen('image')}><Sparkles size={14} />{frame.image ? 'New take' : 'Generate'}</button>}
         {medium === 'anime' && canVid && frame.image && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => gen('video')}><Film size={14} />Animate</button>}
         <button className="btn sm" onClick={() => inp.current.click()}><Upload size={14} />Upload</button>
