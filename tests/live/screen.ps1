@@ -121,9 +121,11 @@ Until 'the series opens' { Like 'Settings*' } 20
 Start-Sleep 2; Tap (Like 'Settings*')
 Until 'the settings open' { Like 'Updates' } 20
 Start-Sleep 1; Tap (Like 'Updates')
-Until 'the updates page shows the version' { Like 'Inkframe Studio ?*.*' } 20
-try { (Named 'Check now').SetFocus() } catch { Write-Host $_ } # scrolls the card into view
-Start-Sleep 1; $b = (Like 'Inkframe Studio ?*.*').Current.BoundingRectangle
+Until 'the updates page opens' { Named 'Check now' } 20
+(Named 'Check now').SetFocus() # scrolls the card into view
+Start-Sleep 1; Shot 'updates'
+Until 'the updates page shows the version' { Like 'Inkframe Studio ?*.*' } 10
+$b = (Like 'Inkframe Studio ?*.*').Current.BoundingRectangle
 $x = [int]($b.X - 36); $y = [int]($b.Y + $b.Height)
 Click $x $y; Start-Sleep -Milliseconds 400
 if (Like '3') { throw 'The first click already counts' }
