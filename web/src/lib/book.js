@@ -91,7 +91,7 @@ function settle(book, [k, air]) {
   const pages = [...book.children];
   pages.forEach((page, i) => {
     const body = page.querySelector('.pb-body'), name = page.querySelector('h1');
-    if (name) { const box = name.parentElement; for (let s = 76; s > 20 && (name.scrollWidth > box.clientWidth + 1 || name.offsetHeight > page.offsetHeight * .25); s -= 2) name.style.fontSize = `${s - 2}pt`; return; }
+    if (name) { const box = name.parentElement, wide = box.clientWidth - 2 * parseFloat(getComputedStyle(box).paddingLeft); for (let s = 76; s > 20 && (name.scrollWidth > wide + 1 || name.offsetHeight > page.offsetHeight * .25); s -= 2) name.style.fontSize = `${s - 2}pt`; page.style.setProperty('--plate', `${box.offsetHeight}px`); return; }
     if (body.querySelector('[data-grow]')) grow(page, body, '--k', k, page.classList.contains('p-scenes') ? 2.1 : 1.6);
     grow(page, body, '--air', air, 1.9);
     page.append(el('pb-foot', Object.assign(document.createElement('b'), { textContent: book.dataset.name }), Object.assign(document.createElement('span'), { textContent: book.dataset.series }), Object.assign(document.createElement('i'), { textContent: i + 1 })));

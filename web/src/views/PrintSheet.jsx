@@ -84,17 +84,19 @@ function CharacterBook({ e, d, T, ents, series, point, views, sheet, facts, file
   const who = [...facts, voice.length && { k: 'voice', label: 'Voice', v: ['voiceAge', 'voiceGender', 'voicePitch', 'voicePace', 'voiceAccent', 'voiceLang', 'voiceTone'].flatMap((k) => list(d[k])).join(', ') }, d.voiceDesc && { k: 'manner', label: 'How they speak', v: <Linked text={d.voiceDesc} />, n: lengthOf(d.voiceDesc) }].filter(Boolean);
   const shownIn = alone.length > 1 || panels.length > 0;
   const wears = uniforms.map((u) => ({ id: u.id, name: u.name, pic: uniformPic(u), note: ['Uniform', (u.data.ranks || []).map((r) => rankName(r, ents)).join(', ')].filter(Boolean).join(', ') }));
+  const dates = files.find((g) => g.title === 'Timeline')?.rows || [], early = !shownIn && dates.length <= 3; // a couple of dates join the profile
+  if (early) who.push(...dates);
   const brief = !front && who.length <= 6 && lengthOf(d.summary) < 320;
   const known = new Set(['core', 'life', 'look', 'outfits', 'stats', 'abilities', 'gear', 'forms', 'mind', 'bonds', 'story', 'voice']);
 
   return <>
     <Page kind={front ? 'cover' : 'cover plain'}>
       <div className="pb-decor">
-        {front ? <>{place ? <Pic id={place} cls="pb-place" /> : <Pic id={at('Three-quarter', 'Close-up') || front} cls="pb-ghost" />}<div className="pb-veil" /><Pic id={front} cls="pb-hero" /><div className="pb-veil low" /></> : <div className="pb-letter">{e.name.slice(0, 1)}</div>}
+        {front ? <><Pic id={place} cls="pb-place" /><Pic id={front} cls="pb-hero" /></> : <div className="pb-letter">{e.name.slice(0, 1)}</div>}
       </div>
       <div className="pb-u pb-title">
         <SeriesMark series={series} />
-        <div>{d.epithet && <div className="pb-epi">{d.epithet}</div>}<h1>{e.name}</h1>{say}{brief && <Brief text={d.summary} facts={who} />}</div>
+        <div className="pb-plate">{d.epithet && <div className="pb-epi">{d.epithet}</div>}<h1>{e.name}</h1>{say}{brief && <Brief text={d.summary} facts={who} />}</div>
       </div>
     </Page>
 
@@ -127,8 +129,8 @@ function CharacterBook({ e, d, T, ents, series, point, views, sheet, facts, file
       {quotes.length > 1 && <div className="pb-u pb-more">{quotes.slice(1).map((q) => <p key={q}>“{q}”</p>)}</div>}
     </Page>}
 
-    {(shown(d.abilities).length > 0 || gifts.length > 0 || (d.fighting && !stand) || (forms.length > 0 && !drawnForms)) && <Page kind={'skills dark' + (skills.length + gifts.length + forms.length <= 2 ? ' few' : '')} title="Abilities">
-      <div className="pb-decor"><Pic id={at('Left', 'Right', 'Back', 'Three-quarter')} cls="pb-ghost" /></div>
+    {(shown(d.abilities).length > 0 || gifts.length > 0 || (d.fighting && !stand) || (forms.length > 0 && !drawnForms)) && <Page kind={'skills dark' + (skills.length + gifts.length + forms.length <= 2 ? ' few' : '') + (front ? '' : ' bare')} title="Abilities">
+      <div className="pb-decor"><Pic id={at('Left', 'Right', 'Back', 'Three-quarter') || front} cls="pb-side" /></div>
       {d.fighting && !stand && <p className="pb-u pb-lead"><Linked text={d.fighting} /></p>}
       {gifts.map((x) => { const st = stagesOf(x.p).find((s) => s.name === x.stage), g = x.p.data, up = boostText(x, ents, scale); return (
         <Skill key={x.p.id} name={x.p.name} note={[x.stage, unlockText(x.since?.unlock) && `From ${unlockText(x.since.unlock)}`].filter(Boolean).join(', ')} text={[g.effect || g.summary, st?.description].filter(Boolean).join(' ')} small={[['Awakened by', x.since?.detail], ['Cost and limits', g.limits], ['In use', up]]} />); })}
@@ -156,12 +158,12 @@ function CharacterBook({ e, d, T, ents, series, point, views, sheet, facts, file
     {shownIn && <Page kind="scenes dark" title="In the story">
       {alone.length > 1 ? <div className="pb-u pb-shot" data-grow=""><Pic id={alone[1]} /></div> : panels.slice(0, 2).map((id) => <div key={id} className="pb-u pb-whole" data-grow=""><Pic id={id} /></div>)}
       {rows(alone.slice(2, 6)).filter((r) => r.length === 2).map((r) => <div key={r[0]} className="pb-u pb-shots" data-grow="">{r.map((id) => <Pic key={id} id={id} />)}</div>)}
-      <Facts rows={files.find((g) => g.title === 'Timeline')?.rows || []} />
+      <Facts rows={dates} />
       {app.ch.length + app.ep.length > 2 && <Appears app={app} />}
     </Page>}
 
     {T.sections.filter((s) => !known.has(s.id)).map((s) => <Generic key={s.id} s={s} d={d} skip={skip} shown={shown} />)}
-    {files.filter((g) => g.title !== 'Timeline' || !shownIn).map((g) => <Page key={g.title} kind="file" title={g.title} flow><Facts rows={g.rows} n={3} /></Page>)}
+    {files.filter((g) => g.title !== 'Timeline' || !(shownIn || early)).map((g) => <Page key={g.title} kind="file" title={g.title} flow><Facts rows={g.rows} n={3} /></Page>)}
     {!shownIn && !files.some((g) => g.title === 'Timeline') && (app.ch.length > 0 || app.ep.length > 0) && <Page kind="file" title="Appearances" flow><Appears app={app} /></Page>}
     <Sources list={d.sources} />
   </>;
@@ -175,11 +177,10 @@ function EntryBook({ e, d, T, ents, byType, series, views, facts, files, shown, 
   const near = e.type === 'faction' ? membersOf(e.id, ents).map((x) => x.c.id) : e.type === 'item' ? wieldersOf(e.id, ents).map((c) => c.id) : e.type === 'power' ? holdersOf(e, ents).map((x) => x.c.id) : [];
   const [scene] = (near.length || e.type === 'location' ? scenesWith((f) => (f.location === e.id && f.cast?.length > 0) || (f.cast || []).some((c) => near.includes(c.id)), e.type === 'location' ? app : { ch: byType.chapter || [], ep: byType.episode || [] }) : { clean: [] }).clean;
   const brief = !art && facts.length <= 6 && lengthOf(d.summary) < 320;
-  const back = crest && [gallery[0]?.asset, artOf(ents[d.base]), artOf(ents[d.territory])].find(Boolean);
   return <>
     <Page kind={art ? 'cover thing' : 'cover plain'}>
-      <div className="pb-decor">{art ? <>{back && <><Pic id={back} cls="pb-place" /><div className="pb-veil" /></>}<Pic id={art} cls="pb-hero" /><div className="pb-veil low" /></> : <div className="pb-letter">{e.name.slice(0, 1)}</div>}</div>
-      <div className="pb-u pb-title"><SeriesMark series={series} /><div><div className="pb-epi">{d.topic || d.kind || T.label}</div><h1>{e.name}</h1>{brief && <Brief text={d.summary} facts={facts} />}</div></div>
+      <div className="pb-decor">{art ? <><Pic id={art} cls="pb-hero" /></> : <div className="pb-letter">{e.name.slice(0, 1)}</div>}</div>
+      <div className="pb-u pb-title"><SeriesMark series={series} /><div className="pb-plate"><div className="pb-epi">{d.topic || d.kind || T.label}</div><h1>{e.name}</h1>{brief && <Brief text={d.summary} facts={facts} />}</div></div>
     </Page>
     {!brief && <Page kind={'file' + (scene ? ' banded' : '')}>
       {scene && <div className="pb-decor pb-band"><Pic id={scene} cls="pb-place" /></div>}
