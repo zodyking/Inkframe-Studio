@@ -241,8 +241,8 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     // art: views just made in the editor and not saved yet ([{ slot, asset }]).
     if (Array.isArray(art) && art.length) e = { ...e, data: { ...e.data, [e.type === 'character' ? 'views' : 'images']: art.filter((x) => x?.asset) } };
     task = sources ? 'research' : 'records';
-    rt = await route(task);
     shown = visionData(artFor(e, sec));
+    rt = await route(task, {}, shown.length > 0);
     seen = !!rt && rt.provider !== 'chatgpt' && shown.length > 0;
     const L = (k, f) => { const n = lenOf(e.type, k, f); return n ? ` (${n})` : ''; };
     const statNames = statList(g).filter((p) => p.data.scope !== 'character').map((p) => p.name);
@@ -321,7 +321,7 @@ export async function draft(sid, { id, kind, section, only, tidy = true, instruc
     if (kind === 'scenes') r.patch.scenes = finishShots(sid, e, r.patch.scenes, stock);
     return { ...r, base };
   }
-  const ask = (imgs) => chat({ task, ...(rt || {}), system, messages: [{ role: 'user', content: user, ...(imgs ? { images: shown.map((x) => `data:${x.data.mime};base64,${x.data.b64}`) } : {}) }], json: true, signal, maxTokens: 12000 });
+  const ask = (imgs) => chat({ task, ...((imgs && rt) || {}), system, messages: [{ role: 'user', content: user, ...(imgs ? { images: shown.map((x) => `data:${x.data.mime};base64,${x.data.b64}`) } : {}) }], json: true, signal, maxTokens: 12000 });
   let r;
   try { r = await ask(seen); }
   catch (err) {

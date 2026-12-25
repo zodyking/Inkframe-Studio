@@ -15,6 +15,7 @@ import { addReel, reelSet } from '@shared/takes.js';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { api, assetUrl } from '../lib/api.js';
+import { copyShot } from '../lib/copyprompt.js';
 import { angleName, stepSize } from '../lib/stage.js';
 import { SetCanvas, FloorPlan, Tile, useDark } from '../ui/Set.jsx';
 import { SmartText } from '../ui/SmartText.jsx';
@@ -40,6 +41,7 @@ export function useMake(e, run) {
   return {
     live: (id) => q.find('image', e.id, { frameId: id }) || q.find('video', e.id, { frameId: id }),
     make: async (kind, f) => { try { await saved(e.id); await q.run(kind, { id: e.id, frame: pathOf(f.id), frameId: f.id, prompt: kind === 'image' ? f.prompt || undefined : undefined }); } catch (err) { oops(err); } },
+    copy: async (f) => { try { await saved(e.id); toast(await copyShot(sid, { id: e.id, frame: pathOf(f.id), frameId: f.id, prompt: f.prompt })); } catch (err) { oops(err); } },
     put: async (file, f) => { try { const a = await api.upload(sid, file); run([{ op: 'set_shot', shot: f.id, set: file.type.startsWith('video') ? { reels: addReel(f, { video: a.id }), video: a.id, seek: undefined, spoken: undefined, filmed: undefined } : { image: a.id, drawn: undefined, by: undefined, takes: [...(f.takes || []), a.id] } }]); } catch (err) { oops(err); } },
   };
 }
@@ -84,7 +86,7 @@ const sceneCast = (s) => [...new Map((s.shots || []).flatMap((x) => x.cast || []
 
 // ---------- Viewfinder and floor plan ----------
 export function Stage({ e, scene, f, model, set, setScene, mark, step, issues, fix, run, toScene }) {
-  const { ents } = useStudio(), { live: liveOf, make, put } = useMake(e, run);
+  const { ents } = useStudio(), { live: liveOf, make, copy, put } = useMake(e, run);
   const canImg = useConnected('image'), canVid = useConnected('video'), est = useEstimate(e);
   const [view, setView] = useState(f.video ? 'clip' : f.image ? 'picture' : 'setup');
   const [playing, setPlaying] = useState(false);
@@ -140,6 +142,7 @@ export function Stage({ e, scene, f, model, set, setScene, mark, step, issues, f
           <input ref={inp} type="file" accept="image/*,video/*" hidden onChange={(ev) => { if (ev.target.files[0]) put(ev.target.files[0], f); ev.target.value = ''; }} />
           <button className="btn sm icon ghost" onClick={() => inp.current.click()} title="Upload a picture or clip" aria-label="Upload a picture or clip"><Upload size={15} /></button>
           {(f.image || f.video) && <button className={'btn sm' + (f.final ? ' okd' : ' ghost')} aria-pressed={!!f.final} onClick={() => set({ final: f.final ? undefined : true })}><BadgeCheck size={15} />{f.final ? 'Approved' : 'Approve'}</button>}
+          {!canImg && <button className="btn sm" disabled={!!f.final} onClick={() => copy(f)}><Copy size={14} />Copy prompt</button>}
           {canImg && <button className="btn sm ai-btn" disabled={!!live || f.final} onClick={() => make('image', f)}><Sparkles size={14} />{f.image ? 'Redraw' : 'Draw'}{est?.one ? ` · ${usd(est.one)}` : ''}</button>}
           {canVid && f.image && <button className="btn sm ai-btn" disabled={!!live} onClick={() => make('video', f)}><Film size={14} />{f.video ? 'Reshoot' : 'Animate'}</button>}
         </div>

@@ -96,6 +96,8 @@ Open
 Until 'opens over the whole screen without a library' { Full } 30
 Start-Sleep 6
 [void][Win]::SetForegroundWindow($hwnd); Click $middle ([int]($screen.Height * 0.95))
+Until 'the welcome asks which way to set up' { if (Named 'Start with ChatGPT') { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 90
+Shot 'welcome-ways'; Press 'Start with ChatGPT'
 Until 'the welcome asks about a ChatGPT account' { if (Named 'No, make me one') { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 60
 Press 'No, make me one'
 $r = New-Object Box
@@ -107,7 +109,7 @@ $all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object 
 Press 'Close'
 Until 'closing it takes the page away' { -not [Win]::IsWindowVisible((Page)) }
 # Five clicks on the logo under Settings > Updates count down and ask for the first launch again, which says why it
-# can't play without connections.
+# can't play without OpenRouter.
 function Like($name) {
   [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) |
     Where-Object { $_.Current.Name -like $name -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
@@ -138,26 +140,25 @@ Press 'Skip'
 Until 'skipping the welcome shows the series' { Like 'Import' } 20
 Start-Sleep 3
 ToUpdates
-Until 'the last click says what is missing' { Like 'Connect ChatGPT and OpenRouter first' } 8
+Until 'the last click says what is missing' { Like 'Connect OpenRouter first' } 8
 Shot 'first-launch-refused'
 Close
 
-# The whole of it with stand-in accounts, from the count to the wizard's first question, and back to normal.
+# The whole of it with a stand-in for OpenRouter alone, from the count to the wizard's first question, and back to normal.
 $env:PORT = '8977'; $env:INKFRAME_TOKEN = 'live-replay-test'; $env:INKFRAME_UPDATE_FEED = 'http://127.0.0.1:9/none'
-node tests/live/accounts.mjs sign "$env:LOCALAPPDATA\InkFrame Studio"
-if ($LASTEXITCODE) { throw 'The stand-in sign-in was not written' }
 $said = "$pwd\accounts.txt"
-$stand = Start-Process node 'tests/live/accounts.mjs', 'serve', $env:PORT, $env:INKFRAME_TOKEN -PassThru -NoNewWindow -RedirectStandardOutput $said
+$stand = Start-Process node 'tests/live/accounts.mjs', $env:PORT, $env:INKFRAME_TOKEN -PassThru -NoNewWindow -RedirectStandardOutput $said
 function Start-Full { Open; Until 'opens over the whole screen' { Full } 30; Start-Sleep 6; [void][Win]::SetForegroundWindow($script:hwnd); Click $middle ([int]($screen.Height * 0.95)); Start-Sleep 3 }
 # Goes on through the talk until the button is there.
 function On($button) { Until "the welcome gets to '$button'" { if (Named $button) { $true } else { Key $ENTER; Start-Sleep -Milliseconds 700; $false } } 90 }
 Start-Full
-Until 'both stand-in accounts are connected' { (Get-Content $said -Raw -ErrorAction SilentlyContinue) -like '*chatgpt=true openrouter=true*' } 60
+Until 'the stand-in is connected' { (Get-Content $said -Raw -ErrorAction SilentlyContinue) -like '*chatgpt=false openrouter=true*' } 60
 Close; Start-Full # the page learns of them when it opens
 Until 'the series from before is there' { Like 'Mine from before*' } 20; Shot 'replay-0-before'
 ToUpdates
 Until 'the fifth click plays the launch screen' { Like 'Click anywhere to continue' } 20; Shot 'replay-1-launch'
 Start-Sleep 3; Click $middle ([int]($screen.Height * 0.95))
+On 'Start with both'; Shot 'replay-1-ways'; Press 'Start with both'
 On 'Yes, plug it in'; Shot 'replay-2-chatgpt'; Press 'Yes, plug it in'
 # The talk goes on to OpenRouter, and then to the first series, only once each plug is in.
 On 'I have a key'; Press 'I have a key'

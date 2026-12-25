@@ -1,10 +1,10 @@
-// The first launch: the narrator wakes up in a dark workspace and needs two plugs, ChatGPT and OpenRouter. It explains
-// both in cartoons on its own screen, asks about an account, and opens the sign-in or sign-up page on that screen too.
-// Nothing here is required. Every plug can wait, and the whole thing can be skipped.
+// The first launch: the narrator wakes up in a dark workspace and needs a plug, ChatGPT or OpenRouter. It explains both
+// in cartoons on its own screen, lets the person choose one or both, asks about an account, and opens the sign-in or
+// sign-up page on that screen too. Nothing here is required. Every plug can wait, and the whole thing can be skipped.
 import './welcome.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, ChevronsRight, CreditCard, ExternalLink, KeyRound, Plug, UserPlus, Volume2, VolumeX } from 'lucide-react';
-import { INTRO, PLUGS, SAMPLE, SHOWS, WELCOME, lastLine, refused } from '@shared/welcome.js';
+import { INTRO, PLUGS, SAMPLE, SHOWS, WAYS, WELCOME, lastLine, refused } from '@shared/welcome.js';
 import { useStudio } from '../../lib/store.jsx';
 import { api } from '../../lib/api.js';
 import { firstRun } from '../../lib/firstrun.js';
@@ -13,10 +13,11 @@ import { Spinner } from '../../ui/kit.jsx';
 import { Living } from '../../ui/living/Living.jsx';
 import Stage from './Stage.jsx';
 import Tv, { inside } from './Tv.jsx';
+import Ways from './Ways.jsx';
 import { useSounds } from '../../lib/foley.js';
 import { sound } from './sounds.js';
 
-const MOOD = { 'w-dark': 'worry', 'w-cord': 'happy', 'w-writing': 'sad', 'w-worse': 'worry', 'w-plugs': 'happy', 'w-brain-on': 'wow', 'w-hands-on': 'wow', 'w-paint': 'sad', 'w-paid': 'wow', 'w-google': 'worry', 'w-fail': 'worry', 'w-later': 'sad', 'w-done': 'happy' };
+const MOOD = { 'w-dark': 'worry', 'w-cord': 'happy', 'w-writing': 'sad', 'w-worse': 'worry', 'w-plugs': 'happy', 'w-brain-on': 'wow', 'w-hands-on': 'wow', 'w-paint': 'sad', 'w-paid': 'wow', 'w-google': 'worry', 'w-fail': 'worry', 'w-later': 'sad', 'w-done': 'happy', 'w-both': 'happy', 'w-pick': 'happy', 'w-gpt-only': 'happy', 'w-or-only': 'happy' };
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 export default function Welcome({ list, leave }) {
@@ -25,15 +26,17 @@ export default function Welcome({ list, leave }) {
   const [ready, setReady] = useState(() => !document.documentElement.dataset.launch);
   useEffect(() => { if (ready) return; const o = new MutationObserver(() => { if (!document.documentElement.dataset.launch) setReady(true); }); o.observe(document.documentElement, { attributes: true }); return () => o.disconnect(); }, [ready]);
   const offered = useMemo(() => PLUGS.filter((p) => p.provider !== 'chatgpt' || settings?.chatgpt?.status !== 'unavailable'), [settings?.chatgpt?.status]);
-  // part: intro, plug or end. n: which line or plug. act: about (k: which line), ask, plugged, wait, on, paint, pay, paid,
-  // fail or later. has: whether there is an account, out: the page is in the browser instead of on the screen.
-  const [at, setAt] = useState({ part: 'intro', n: 0 }), [live, setLive] = useState({}), [problem, setProblem] = useState(''), [entry, setEntry] = useState(null), [busy, setBusy] = useState(false), [told, setTold] = useState(0), [url, setUrl] = useState(''), [broke, setBroke] = useState(false);
-  const plug = at.part === 'plug' ? offered[at.n] : null, out = !inside || at.out, page = !out && ['wait', 'pay'].includes(at.act), stuck = page && refused(url);
-  const line = at.part === 'intro' ? INTRO[at.n] : plug ? (stuck ? 'w-google' : { about: plug.about[at.k], ask: plug.line, wait: out ? plug.wait : at.has ? plug.yes : plug.no, plugged: '', on: plug.on, paint: 'w-paint', pay: 'w-paint', paid: 'w-paid', fail: 'w-fail', later: 'w-later' }[at.act]) : lastLine(offered.map((p) => live[p.id]));
-  const pull = line === 'w-cord', show = SHOWS.includes(line), auto = (at.part === 'intro' && !pull) || ['about', 'on', 'later', 'paid'].includes(at.act), run = useRef(0);
-  const plugAt = (n) => (n < offered.length ? { part: 'plug', n, act: 'about', k: 0 } : { part: 'end' });
-  const next = () => { setProblem(''); setUrl(''); setAt((a) => (a.part === 'intro' ? (a.n + 1 < INTRO.length ? { part: 'intro', n: a.n + 1 } : plugAt(0)) : a.act === 'about' ? (a.k + 1 < offered[a.n].about.length ? { ...a, k: a.k + 1 } : { ...a, act: 'ask' }) : a.act === 'on' && broke ? { ...a, act: 'paint' } : plugAt(a.n + 1))); };
-  const known = () => setAt((a) => ({ part: 'plug', n: a.part === 'plug' ? a.n : 0, act: 'ask' }));
+  // part: intro, pick, plug or end. n: which line, or which of the chosen plugs (going). act: ask, plugged, wait, on, paint,
+  // pay, paid, fail or later. has: whether there is an account, out: the page is in the browser instead of on the screen.
+  const [at, setAt] = useState({ part: 'intro', n: 0 }), [live, setLive] = useState({}), [problem, setProblem] = useState(''), [entry, setEntry] = useState(null), [busy, setBusy] = useState(false), [told, setTold] = useState(0), [url, setUrl] = useState(''), [broke, setBroke] = useState(false), [going, setGoing] = useState(offered);
+  const working = (p) => !!live[p.id] || (!firstRun && !!settings?.providers[p.provider]?.connected);
+  const plug = at.part === 'plug' ? going[at.n] : null, out = !inside || at.out, page = !out && ['wait', 'pay'].includes(at.act), stuck = page && refused(url);
+  const line = at.part === 'intro' ? INTRO[at.n] : plug ? (stuck ? 'w-google' : { ask: plug.line, wait: out ? plug.wait : at.has ? plug.yes : plug.no, plugged: '', on: plug.on, paint: 'w-paint', pay: 'w-paint', paid: 'w-paid', fail: 'w-fail', later: 'w-later' }[at.act]) : at.part === 'pick' ? 'w-pick' : lastLine(Object.fromEntries(PLUGS.map((p) => [p.id, working(p)])));
+  const pull = line === 'w-cord', pick = at.part === 'pick', show = SHOWS.includes(line), auto = (at.part === 'intro' && !pull) || ['on', 'later', 'paid'].includes(at.act), run = useRef(0);
+  const plugAt = (n) => (n < going.length ? { part: 'plug', n, act: 'ask' } : { part: 'end' });
+  const next = () => { setProblem(''); setUrl(''); setAt((a) => (a.part === 'intro' ? (a.n + 1 < INTRO.length ? { part: 'intro', n: a.n + 1 } : { part: 'pick' }) : a.act === 'on' && broke ? { ...a, act: 'paint' } : plugAt(a.n + 1))); };
+  const known = () => setAt({ part: 'pick' });
+  const choose = (ids) => { setProblem(''); setGoing(offered.filter((p) => ids.includes(p.id))); setAt({ part: 'plug', n: 0, act: 'ask' }); };
   const lamp = () => { sound('torch'); next(); };
 
   useEffect(() => { for (const id of Object.keys(WELCOME)) guide.ready(id); }, []);
@@ -41,7 +44,7 @@ export default function Welcome({ list, leave }) {
   useEffect(() => { if (!ready || !line) return; const t = setTimeout(() => { if (on) say(); }, at.part === 'intro' && !at.n ? 900 : 120); return () => clearTimeout(t); }, [line, ready]);
   // Lines that need no answer lead to the next one, a breath after the last word.
   useEffect(() => { if (!auto || told !== line || guide.key) return; const t = setTimeout(next, 750); return () => clearTimeout(t); }, [told, line, auto, guide.key, broke]);
-  useEffect(() => { if (!auto && !pull) return; const k = (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && !e.target.closest?.('button, input, a')) { e.preventDefault(); if (pull) lamp(); else next(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [auto, pull, offered, broke]);
+  useEffect(() => { if (!auto && !pull) return; const k = (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && !e.target.closest?.('button, input, a')) { e.preventDefault(); if (pull) lamp(); else next(); } }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [auto, pull, going, broke]);
 
   // What the sign-in page inside the app is up to.
   useEffect(() => { const f = ({ detail: d }) => { if (d.what === 'failed') moveOut(); else if (/^https:/.test(d.url)) setUrl(d.url); }; addEventListener('ink-browser', f); return () => removeEventListener('ink-browser', f); }, []);
@@ -86,9 +89,11 @@ export default function Welcome({ list, leave }) {
 
   const light = live.hands ? 'on' : live.brain ? 'glow' : at.part === 'end' ? 'glow' : at.part === 'intro' && (at.n < 2 || !ready) ? 'dark' : 'torch';
   const plugs = Object.fromEntries(PLUGS.map((p, i) => [p.id, live[p.id] ? 'live' : !offered.includes(p) ? 'up' : at.part === 'intro' ? (at.n >= INTRO.indexOf('w-plugs') ? 'hang' : 'up') : plug === p ? (['wait', 'plugged'].includes(at.act) ? 'in' : at.act === 'later' ? 'hang' : 'ask') : 'hang']));
+  const spare = at.part === 'end' && offered.some(working) && offered.find((p) => !working(p));
   const asks = plug && ['ask', 'fail'].includes(at.act), linked = plug && !firstRun && settings?.providers[plug.provider]?.connected, text = line ? WELCOME[line] : '';
-  return <div className={`wlc l-${light}${live.brain ? ' has-brain' : ''}${live.hands ? ' has-hands' : ''}${ready ? ' ready' : ''}${show || page ? ' has-tv' : ''}${pull ? ' has-cord' : ''} at-${at.part}`} data-stage="">
+  return <div className={`wlc l-${light}${live.brain ? ' has-brain' : ''}${live.hands ? ' has-hands' : ''}${ready ? ' ready' : ''}${show || page || pick ? ' has-tv' : ''}${pull ? ' has-cord' : ''} at-${at.part}`} data-stage="">
     <Stage guide={guide} plugs={plugs} light={light} mood={MOOD[line]} awake={ready} cord={ready && pull} onCord={lamp} onPlug={(id) => connect(PLUGS.find((p) => p.id === id))} />
+    {pick && <Tv guide={guide}><Ways ways={WAYS.filter((w) => w.plugs.every((id) => offered.some((p) => p.id === id)))} onPick={choose} /></Tv>}
     {(show || page) && <Tv guide={guide} show={show ? line : ''} page={page} url={url} stuck={stuck} onOut={moveOut} onClose={() => (at.act === 'pay' ? next() : cancel(plug))} />}
     <header className="wl-h"><img src="/logo.svg" width="28" alt="" /><b>Inkframe Studio</b>
       <button className="btn ghost" aria-pressed={on} onClick={flip}>{on ? <Volume2 size={17} /> : <VolumeX size={17} />}{on ? 'Sound on' : 'Sound off'}</button>
@@ -112,7 +117,7 @@ export default function Welcome({ list, leave }) {
           : <form className="wl-key" onSubmit={(e) => { e.preventDefault(); if (entry.trim()) connect(plug, entry.trim()); }}><input className="inp" type="password" autoFocus value={entry} onChange={(e) => setEntry(e.target.value)} placeholder="OpenRouter key" aria-label="OpenRouter key" autoComplete="off" />
             {entry ? <button className="btn lg pri">Plug it in</button> : <a className="btn lg wl-alt" href={firstRun ? undefined : settings?.providers.openrouter.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={14} /></a>}<button type="button" className="btn ghost lg" onClick={() => setEntry(null)}>Back</button></form>}
       </div>}
-      {at.part === 'end' && <div className="wl-acts"><button className="btn lg wl-go" autoFocus disabled={busy} onClick={start}>Make my first series<ArrowRight size={19} /></button><button className="btn lg wl-alt" disabled={busy} onClick={demo}>Explore the demo</button>{!!list?.length && <button className="btn ghost lg" disabled={busy} onClick={() => done()}>My series</button>}</div>}
+      {at.part === 'end' && <div className="wl-acts"><button className="btn lg wl-go" autoFocus disabled={busy} onClick={start}>Make my first series<ArrowRight size={19} /></button><button className="btn lg wl-alt" disabled={busy} onClick={demo}>Explore the demo</button>{spare && <button className="btn ghost lg" disabled={busy} onClick={() => choose([spare.id])}><Plug size={17} />Add {spare.name} too</button>}{!!list?.length && <button className="btn ghost lg" disabled={busy} onClick={() => done()}>My series</button>}</div>}
     </main>
   </div>;
 }

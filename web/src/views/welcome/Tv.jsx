@@ -21,8 +21,8 @@ function Head({ guide }) {
     {[80, 140].map((x) => <g key={x} className="wl-head-e" style={{ transformOrigin: `${x}px 62px` }}><ellipse cx={x} cy="62" rx="15" ry="21" fill="#fff" /><ellipse className="wl-head-p" cx={x} cy="66" rx="7" ry="10" fill="#171a1b" /></g>)}<path ref={mouth} transform="translate(110 96)" fill="#fff" stroke="#fff" strokeWidth="4" strokeLinejoin="round" /></svg>;
 }
 
-// show: the cartoon to play. page: a sign-in page is open, url: where it is now.
-export default function Tv({ guide, show, page, url, stuck, onOut, onClose }) {
+// show: the cartoon to play, children: something to choose instead. page: a sign-in page is open, url: where it is now.
+export default function Tv({ guide, show, page, url, stuck, onOut, onClose, children }) {
   const hole = useRef();
   useEffect(() => {
     if (!page || !inside) return;
@@ -39,8 +39,8 @@ export default function Tv({ guide, show, page, url, stuck, onOut, onClose }) {
         <button className="btn sm ghost" onClick={() => tell('start')}><RotateCcw size={15} />Start over</button>
         <button className={'btn sm' + (stuck ? ' pri wl-go' : '')} onClick={onOut}><ExternalLink size={15} />Open in my browser</button>
         <button className="btn sm ghost" aria-label="Close" title="Close" onClick={onClose}><X size={17} /></button></div>}
-      {page ? <div ref={hole} className="wl-hole"><i /><i /><i /></div> : <Cartoon key={show} id={show} />}
-      {!page && <div className="wl-glass" />}
+      {page ? <div ref={hole} className="wl-hole"><i /><i /><i /></div> : children || <Cartoon key={show} id={show} />}
+      {!page && !children && <div className="wl-glass" />}
     </div>
   </section>;
 }

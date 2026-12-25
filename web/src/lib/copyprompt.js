@@ -29,3 +29,12 @@ export async function copyPrompt(sid, body, data, views = data?.views || []) {
   if (withImage && ids[1]) return `Prompt and ${what} image copied. Attach the ${refs[1].note ? 'emblem' : 'uniform'} image too.`;
   return withImage ? `Prompt and ${what} ${like ? 'photo' : 'image'} copied` : ref ? `Prompt copied. Attach the ${what} ${like ? 'photo' : 'view'}.` : 'Prompt copied to clipboard';
 }
+
+// The same for one panel or shot, with the drawing it has to agree with most.
+export async function copyShot(sid, { id, frame, frameId, prompt }) {
+  const job = await api.post(`/series/${sid}/image/preview`, { id, frame, frameId }), all = (job.refs || []).filter((x) => x.asset);
+  const ref = all.find((x) => !x.style) || all[0], text = [prompt || job.prompt, ref?.note && `The attached image is ${ref.note}.`].filter(Boolean).join('\n');
+  if (ref && (await copyWithImage(text, assetUrl(ref.asset)).then(() => true, () => false))) return 'Prompt and reference copied. Paste them into ChatGPT.';
+  await navigator.clipboard.writeText(prompt || job.prompt);
+  return 'Prompt copied. Paste it into ChatGPT.';
+}

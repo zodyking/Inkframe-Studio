@@ -1,5 +1,5 @@
 // First launch, played again for filming the app on a PC that is already set up. Five clicks on the logo
-// under Settings > Updates start it, closing the app ends it. The welcome then asks for both plugs as usual, but
+// under Settings > Updates start it, closing the app ends it. The welcome then asks for the plugs as usual, but
 // signs in nowhere and stores nothing: the connections already there do the work. Series from before stay out of sight.
 import { useEffect, useState } from 'react';
 import { SAMPLE } from '@shared/welcome.js';
@@ -14,8 +14,8 @@ export const welcomed = () => sessionStorage.setItem(KEY, JSON.stringify({ ...fi
 export const allSeries = async () => { const list = await api.get('/series'); return firstRun ? list.filter((s) => !firstRun.hide.includes(s.id)) : list; };
 
 async function start() {
-  const { providers } = await api.get('/settings'), off = [['chatgpt', 'ChatGPT'], ['openrouter', 'OpenRouter']].filter(([id]) => !providers[id]?.connected).map(([, name]) => name);
-  if (off.length) return `Connect ${off.join(' and ')} first`;
+  // OpenRouter alone does everything in the app. ChatGPT may be connected too.
+  const { providers } = await api.get('/settings'); if (!providers.openrouter?.connected) return 'Connect OpenRouter first';
   const list = await api.get('/series'), sample = list.find((s) => s.name === SAMPLE);
   sessionStorage.setItem(KEY, JSON.stringify({ hide: list.filter((s) => s !== sample).map((s) => s.id) }));
   sessionStorage.removeItem('ink.launched');
