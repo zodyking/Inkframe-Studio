@@ -40,41 +40,25 @@ function split(unit, fits) {
   return [cut(stops[best], false), rest];
 }
 
-// Page one holds every fact and stat. The more there are, the more columns the list gets, the smaller its type and the
-// lower the picture is cut: [columns, type size, least height of the picture in mm].
-const FITS = [[2, 1, 150], [3, 1, 140], [3, .92, 125], [3, .86, 112], [4, .82, 100], [4, .76, 88], [5, .7, 78], [5, .64, 68]];
+// Page one: who it is on the left, stats and facts in one list on the right. The list always has the same two columns and
+// the same type. The round chart gives way to bars when the list is long; what still finds no room opens page two.
 function fitCover(page) {
-  const mm = page.offsetHeight / 297, stage = page.querySelector('.pb-stage'), sheet = page.querySelector('.pb-sheet'), top = page.querySelector('.pb-top');
-  const name = top.querySelector('h1'), chart = page.querySelector('.pb-chart'), marks = sheet.querySelector('.pb-marks'), list = sheet.querySelector('.pb-facts');
-  for (let s = 46; s > 18 && (name.scrollWidth > name.clientWidth + 1 || name.offsetHeight > 46 * mm); s -= 2) name.style.fontSize = `${s - 2}pt`;
-  const fits = ([cols, type, least], round) => {
-    sheet.style.setProperty('--cols', cols); sheet.style.setProperty('--f', type);
-    if (chart) { chart.hidden = !round; marks.hidden = round; }
-    return sheet.offsetHeight <= page.offsetHeight - Math.max(least * mm, top.offsetTop + top.offsetHeight + (round ? chart.offsetHeight + 12 * mm : 9 * mm));
-  };
-  // The round chart while there is room for it under the name, bars in the list when there isn't.
-  const found = (chart && FITS.slice(0, 5).some((f) => fits(f, true))) || FITS.some((f) => fits(f, false));
-  const spill = [];
-  if (!found) {
-    top.querySelector('.pb-sum')?.classList.add('small');
-    const rows = [...list.querySelectorAll('.pb-row')];
-    while (rows.length && !fits(FITS.at(-1), false)) {
-      const row = rows.pop(), group = row.closest('.pb-group'), title = group.querySelector('h4').textContent;
-      if (spill[0]?.title !== title) spill.unshift({ title, rows: [] });
-      spill[0].rows.unshift(row);
-      row.remove();
-      if (!group.querySelector('.pb-row')) group.remove();
-    }
-  }
-  const height = page.offsetHeight - sheet.offsetHeight;
-  if (found && chart && !chart.hidden) chart.style.top = `${(top.offsetTop + top.offsetHeight + height + 4 * mm - chart.offsetHeight) / 2}px`;
-  stage.style.height = `${height + 14 * mm}px`;
-  page.querySelector('.pb-art').style.height = `${Math.max(height - 9 * mm, 178 * mm)}px`;
-  return spill.map(({ title, rows }) => {
-    const c = el('pb-c');
-    for (let i = 0; i < rows.length; i += 2) c.append(el('pb-u pb-rows two', ...rows.slice(i, i + 2)));
-    return el('pb-sec', Object.assign(document.createElement('h2'), { className: 'pb-h', textContent: title }), c);
-  });
+  const mm = page.offsetHeight / 297, stage = page.querySelector('.pb-stage'), list = page.querySelector('.pb-list'), top = stage.querySelector('.pb-top');
+  const name = top.querySelector('h1'), sum = top.querySelector('.pb-sum'), chart = list.querySelector('.pb-chart'), bars = list.querySelector('.pb-bars'), art = stage.querySelector('.pb-art');
+  for (let s = 34; s > 14 && (name.scrollWidth > name.clientWidth + 1 || name.offsetHeight > 50 * mm); s -= 1) name.style.fontSize = `${s - 1}pt`;
+  // A long summary reads better in the list and leaves the picture its height.
+  if (sum && top.offsetHeight > 110 * mm) list.prepend(sum);
+  art.style.height = `${stage.offsetHeight - top.offsetTop - top.offsetHeight - 16 * mm}px`;
+  if (chart) { bars.hidden = true; if (over(list)) { bars.hidden = false; chart.remove(); } }
+  const spill = [], groups = [...list.querySelectorAll('.pb-group')];
+  while (over(list) && groups.length > 1) { const g = groups.pop(); g.remove(); spill.unshift(g); }
+  // A single list longer than the page is cut between lines.
+  const rest = [];
+  for (let u; over(list) && (u = [...groups[0].querySelectorAll('.pb-u')].pop());) { rest.unshift(u); u.remove(); }
+  // A short list opens up to use the page.
+  if (!spill.length && !rest.length) for (let air = 2.4; air > 1.1; air -= .1) { list.style.setProperty('--air', `${air}mm`); if (!over(list)) break; if (air < 1.25) list.style.removeProperty('--air'); }
+  const sec = (title, units) => el('pb-sec', Object.assign(document.createElement('h2'), { className: 'pb-h', textContent: title }), el('pb-c', ...units));
+  return [...(rest.length ? [sec(groups[0].querySelector('h2').textContent, rest)] : []), ...spill.map((g) => sec(g.querySelector('h2').textContent, g.querySelectorAll('.pb-u')))];
 }
 
 function layOut(src, book, k) {

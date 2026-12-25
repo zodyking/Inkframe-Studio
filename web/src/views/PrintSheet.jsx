@@ -49,14 +49,13 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
     { rows: [
       ...infoFields.filter((f) => f.t !== 'colors').map((f) => ({ k: f.k, label: f.label, v: <Value f={f} v={d[f.k]} />, n: f.t === 'refs' ? 40 : lengthOf(d[f.k]) })),
       ...(isChar ? ranksOf(e, ents).filter((r) => r.group).map((r) => ({ k: r.key, label: 'Rank', v: r.name, n: lengthOf(r.name) })) : []),
-      ...(isChar ? lookRows(d).filter((r) => !r.loose).map((r) => ({ k: r.label, label: r.label, v: <LookColor r={r} />, n: lengthOf(r.text) })) : []),
+      ...(isChar ? lookRows(d).filter((r) => !r.loose).map((r) => ({ k: r.label, label: r.label, v: <LookColor r={r} />, n: lengthOf(r.text || r.c?.name) + (r.c ? 6 : 0) })) : []),
       ...kin.filter((t) => t.detail).map((t) => ({ k: t.id, label: t.part, v: t.detail, n: lengthOf(t.detail) })),
     ] },
+    { title: 'Timeline', rows: dates.map((r) => ({ k: r.k, label: r.label, v: r.value, n: 40 })) },
     ...groups.map((g) => ({ title: g || 'Parameters', rows: params.filter((x) => x.p.data.group === g).map(({ p, value }) => ({ k: p.id, label: p.name, v: <ParamValue p={p} value={value} />, n: lengthOf(value) })) })),
     ...(e.type === 'power' ? [{ title: 'Parameters', rows: giftParams(e, ents).map(([p, v]) => ({ k: p.id, label: p.name, v: paramText(v), n: lengthOf(paramText(v)) })) }] : []),
-    { title: 'Timeline', rows: dates.map((r) => ({ k: r.k, label: r.label, v: r.value, n: 40 })) },
   ].filter((g) => g.rows.length);
-  const group = (g) => <div key={g.title || 'Profile'} className="pb-group"><h4>{g.title || 'Profile'}</h4>{g.rows.map((r) => <Row key={r.k} {...r} />)}</div>;
   const say = isChar && <Say e={e} />;
 
   const secs = T.sections.flatMap((s) => [
@@ -73,16 +72,12 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
       {poster ? (
         <div className="pb-cover">
           <div className="pb-stage">
-            <div className="pb-panel"><Dots /></div><img className="pb-art" src={assetUrl(art)} alt="" />
             <div className="pb-top"><h1>{e.name}</h1>{say}{d.epithet && <div className="pb-epi">{d.epithet}</div>}{d.summary && <p className="pb-sum"><Linked text={d.summary} /></p>}</div>
-            {chart && marks.length <= 8 && <div className="pb-chart"><StatChart e={e} point={point} /></div>}
+            <img className="pb-art" src={assetUrl(art)} alt="" />
           </div>
-          <div className="pb-sheet">
-            <div className="pb-facts">
-              {facts.slice(0, 1).map(group)}
-              {chart && <div className="pb-group pb-marks"><h4>Stats</h4>{marks.map((m) => <Mark key={m.p.id} {...m} scale={scale} />)}</div>}
-              {facts.slice(1).map(group)}
-            </div>
+          <div className="pb-list">
+            {chart && <div className="pb-group pb-marks"><h2 className="pb-h">Stats</h2>{marks.length <= 8 && <div className="pb-chart"><StatChart e={e} point={point} /></div>}<div className="pb-bars"><Marks list={marks} scale={scale} /></div></div>}
+            {facts.map((g) => <div key={g.title || 'Profile'} className="pb-group"><h2 className="pb-h">{g.title || 'Profile'}</h2><Facts rows={g.rows} fit={20} /></div>)}
           </div>
         </div>
       ) : (
@@ -95,7 +90,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
         </Sec>
       )}
       {!poster && facts.map((g, i) => <Sec key={i} title={g.title || 'Profile'}><Facts rows={g.rows} /></Sec>)}
-      {!poster && chart && <Sec title="Stats">{marks.length <= 8 ? <div className="pb-u pb-chart"><StatChart e={e} point={point} /></div> : rows(marks).map((r) => <div key={r[0].p.id} className="pb-u pb-rows two">{r.map((m) => <Mark key={m.p.id} {...m} scale={scale} />)}</div>)}</Sec>}
+      {!poster && chart && <Sec title="Stats">{marks.length <= 8 ? <div className="pb-u pb-chart"><StatChart e={e} point={point} /></div> : <Marks list={marks} scale={scale} />}</Sec>}
       {secs}
       {uniforms.length > 0 && <Sec title="Uniforms"><Tiles list={uniforms.map((u) => ({ id: u.id, name: u.name, pic: uniformPic(u), note: [u.data.occasion || ON_DUTY, (u.data.ranks || []).map((r) => rankName(r, ents)).join(', ')].filter(Boolean).join(', ') }))} /></Sec>}
       {e.type === 'location' && <>
@@ -119,19 +114,13 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
 const Sec = ({ title, wide, bare, children }) => <section className={'pb-sec' + (wide ? ' wide' : '') + (bare ? ' bare' : '')}>{title && <h2 className="pb-h">{title}</h2>}<div className="pb-c">{children}</div></section>;
 const Row = ({ label, v }) => <div className="pb-row"><small>{label}</small><div>{v}</div></div>;
 const Mark = ({ p, value, scale }) => <div className="pb-row pb-mark"><small>{p.name}</small><i><b style={{ width: `${value}%` }} /></i><div>{onScale(value, scale)}</div></div>;
+const Marks = ({ list, scale }) => rows(list).map((r) => <div key={r[0].p.id} className="pb-u pb-rows two">{r.map((m) => <Mark key={m.p.id} {...m} scale={scale} />)}</div>);
 
 // Short facts go two to a line, long ones get a line of their own.
-function Facts({ rows: list }) {
+function Facts({ rows: list, fit = 26 }) {
   const lines = [];
-  for (const r of list) { const last = lines[lines.length - 1]; if (r.n > 26) lines.push([r]); else if (last?.length === 1 && last[0].n <= 26) last.push(r); else lines.push([r]); }
-  return lines.map((l) => <div key={l[0].k} className={'pb-u pb-rows' + (l[0].n > 26 ? '' : ' two')}>{l.map((r) => <Row key={r.k} {...r} />)}</div>);
-}
-
-// Screentone behind the figure: rows of dots that grow toward the ground.
-function Dots() {
-  const out = [];
-  for (let y = 0; y < 22; y++) for (let x = 0; x < 34; x++) out.push(<circle key={`${x}-${y}`} cx={x * 4 + (y % 2) * 2} cy={y * 4} r={(.25 + y * .068).toFixed(2)} />);
-  return <svg className="pb-dots" viewBox="0 0 134 86">{out}</svg>;
+  for (const r of list) { const last = lines[lines.length - 1]; if (r.n > fit) lines.push([r]); else if (last?.length === 1 && last[0].n <= fit) last.push(r); else lines.push([r]); }
+  return lines.map((l) => <div key={l[0].k} className={'pb-u pb-rows' + (l[0].n > fit ? '' : ' two')}>{l.map((r) => <Row key={r.k} {...r} />)}</div>);
 }
 
 function PSection({ s, d, skip, shown, ents, after }) {
