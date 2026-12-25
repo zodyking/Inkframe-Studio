@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backgroundMask, findCuts, contentBox, keyOut, splitViews } from '../shared/sheet.js';
+import { backgroundMask, findCuts, contentBox, keyOut, layOut, spaceHeads, splitViews } from '../shared/sheet.js';
 
 // White sheet with dark figures at the given column ranges; each figure has a white "eye" inside.
 function sheet(w, h, figs, alpha = false) {
@@ -83,4 +83,32 @@ test('views that share a column, or stand in two rows, still come apart', () => 
 test('a drawing with another number of views gives only its Front', () => {
   assert.deepEqual(slots(sheet(330, 120, six.slice(0, 4))), [4, ['Front']]);
   assert.deepEqual(slots(sheet(330, 120, [])), [0, []]);
+});
+
+// Rectangles [x, y, w, h] on white.
+const boxes = (w, h, list) => { const img = sheet(w, h, []); for (const [l, t, bw, bh] of list) for (let y = t; y < t + bh; y++) for (let x = l; x < l + bw; x++) img.data.set([40, 50, 90, 255], (y * w + x) * 4); return img; };
+// Runs of columns that hold something.
+const runs = (img) => { const out = []; for (let x = 0, on = 0; x < img.width; x++) { let any = 0; for (let y = 0; y < img.height; y++) if (img.data[(y * img.width + x) * 4 + 3] > 24) any = 1; if (any && !on) out.push([x, x]); if (any) out.at(-1)[1] = x; on = any; } return out.map(([a, b]) => [a, b - a + 1]); };
+
+test('a horse drawn in two rows becomes one row: one height, true widths, the same gaps', () => {
+  // Front and back narrow, sides longer than tall, the back smaller than the rest.
+  const row = layOut(boxes(500, 260, [[40, 20, 40, 100], [150, 20, 130, 100], [320, 20, 130, 100], [20, 140, 100, 100], [200, 160, 32, 80], [350, 160, 80, 80]]));
+  const r = runs(row), gaps = r.slice(1).map(([x], i) => x - r[i][0] - r[i][1]);
+  assert.deepEqual(r.map((x) => x[1]), [40, 130, 130, 100, 40, 100]); assert.equal(new Set(gaps).size, 1); assert.equal(row.height, 100 + gaps[0] * 2);
+  assert.deepEqual(slots(row), [6, NAMES], 'and splits again');
+});
+
+test('views that touch their neighbour in a two-row sheet still come apart; a sheet with views missing is kept as drawn', () => {
+  const two = [[20, 20, 60, 100], [120, 20, 60, 100], [220, 20, 60, 100], [20, 140, 60, 100], [120, 140, 60, 100], [220, 140, 60, 100]];
+  assert.ok(layOut(boxes(300, 260, [...two, [80, 60, 40, 3]])));
+  assert.equal(layOut(boxes(300, 260, two.slice(0, 5))), null);
+});
+
+test('expressions are spaced out evenly, also when hair joins the heads', () => {
+  const heads = [0, 1, 2].flatMap((r) => [0, 1, 2, 3, 4, 5].map((c) => [10 + c * 62, 10 + r * 80, 60, 70])), hair = [0, 1, 2].flatMap((r) => [0, 1, 2, 3, 4].map((c) => [70 + c * 62, 30 + r * 80, 2, 4]));
+  for (const list of [heads, [...heads, ...hair.slice(0, 2)], [...heads, ...hair]]) {
+    const r = runs(spaceHeads(boxes(400, 260, list))), gaps = r.slice(1).map(([x], i) => x - r[i][0] - r[i][1]);
+    assert.equal(r.length, 6); assert.ok(Math.min(...gaps) >= 8, gaps.join());
+  }
+  assert.equal(spaceHeads(boxes(400, 260, [[10, 10, 370, 230]])), null, 'one big drawing is left alone');
 });

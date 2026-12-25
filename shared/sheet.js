@@ -170,21 +170,24 @@ export function cutViews(img, a, cuts) {
 
 // Figures by shape, so ones that share a column but don't touch still come apart. Returns the label of
 // every pixel's figure (0 = none) and the figures in reading order; loose bits join the figure they sit on.
-export function findFigures(bg, w, h) {
+// heads: a grid of heads instead, where tears and sweat fly further off and long streaks are dirt.
+export function findFigures(bg, w, h, heads = 0) {
+  const count = heads || SHEET_VIEWS.length, near = w * (heads ? 0.03 : 0.01);
   const { label, parts } = shapes(bg, w, h);
-  const top = parts.map((p) => p.mass).sort((a, b) => b - a).slice(0, SHEET_VIEWS.length);
+  const top = parts.map((p) => p.mass).sort((a, b) => b - a).slice(0, count);
   const usual = top[top.length >> 1] || 0, main = parts.filter((p) => p.mass >= usual * 0.3 && p.mass > w * h * 0.002);
-  const near = w * 0.01, owner = new Uint16Array(parts.length + 1);
+  const owner = new Uint16Array(parts.length + 1);
   const away = (a, b) => Math.max(a.l - b.r, b.l - a.r, a.t - b.b, b.t - a.b);
-  main.forEach((p) => { p.box = { ...p }; });
+  main.forEach((p) => { p.box = { ...p, core: p }; });
   // Rows first (a figure starting below another row's feet), then left to right.
   const rows = [];
   for (const p of [...main].sort((a, b) => a.t - b.t)) { const r = rows.at(-1); if (r && p.t < r.end) { r.list.push(p); r.end = Math.min(r.end, p.b); } else rows.push({ list: [p], end: p.b }); }
   const figures = rows.flatMap((r) => r.list.sort((a, b) => a.l + a.r - b.l - b.r));
+  rows.forEach((r, i) => r.list.forEach((p) => { p.box.row = i; }));
   figures.forEach((p, i) => { owner[p.id] = i + 1; });
   for (const p of parts) {
     if (owner[p.id]) continue;
-    let k = -1; figures.forEach((f, i) => { if (away(p, f) <= near && (k < 0 || away(p, f) < away(p, figures[k]))) k = i; });
+    let k = -1; figures.forEach((f, i) => { if (away(p, f) <= near && !(heads && (p.r - p.l > (f.r - f.l) * 0.7 || Math.min(p.r - p.l, p.b - p.t) < 2)) && (k < 0 || away(p, f) < away(p, figures[k]))) k = i; });
     if (k < 0) continue;
     owner[p.id] = k + 1; const b = figures[k].box;
     b.l = Math.min(b.l, p.l); b.r = Math.max(b.r, p.r); b.t = Math.min(b.t, p.t); b.b = Math.max(b.b, p.b);
@@ -192,9 +195,21 @@ export function findFigures(bg, w, h) {
   return { label: label.map((x) => owner[x]), figures: figures.map((f) => f.box) };
 }
 
+// Two rows of views as one long row, or null when nothing empty runs across the middle.
+export function oneRow(img, a = backgroundMask(img)) {
+  const { width: w, height: h } = img, row = new Uint32Array(h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!a.bg[y * w + x]) row[y]++;
+  let y = 0; for (let i = Math.ceil(h * 0.35); i < h * 0.65; i++) if (!y || row[i] < row[y] || (row[i] === row[y] && Math.abs(i - h / 2) < Math.abs(y - h / 2))) y = i;
+  const mass = (from, to) => row.subarray(from, to).reduce((s, v) => s + v, 0), all = mass(0, h);
+  if (!y || row[y] > w * 0.02 || Math.min(mass(0, y), mass(y, h)) < all * 0.2) return null;
+  const out = blank(w * 2, Math.max(y, h - y), a.transparent ? null : a.color);
+  paste(out, crop(img, { x: 0, y: 0, w, h: y }), 0, out.height - y); paste(out, crop(img, { x: 0, y, w, h: h - y }), w, out.height - (h - y));
+  return out;
+}
+
 // Split with nobody checking: { views: [{ slot, img }], found }. All six views, or only the Front when the
 // drawing holds a different number: cutting through a body to reach six is worse than leaving it.
-export function splitViews(img) {
+export function splitViews(img, whole = true) {
   const a = backgroundMask(img), { width: w, height: h } = img, n = SHEET_VIEWS.length;
   const { label, figures } = findFigures(a.bg, w, h);
   const cut = (i) => {
@@ -203,6 +218,9 @@ export function splitViews(img) {
     return { slot: SHEET_VIEWS[i], img: crop(keyed, contentBox(own, w, h, f.l, f.r + 1)) };
   };
   if (figures.length === n) return { views: figures.map((_, i) => cut(i)), found: n };
+  // Two rows whose views touch: straight cuts need them in one row.
+  const row = whole && oneRow(img, a), r = row && splitViews(row, false);
+  if (r?.found === n) return r;
   // Fewer shapes than views: some may just touch, so try straight cuts where hardly anything is in the way.
   if (figures.length && figures.length < n) {
     const cuts = findCuts(a.bg, w, h), at = cuts.map((x) => Math.round(x * w)), col = new Uint32Array(w);
@@ -217,3 +235,87 @@ export function splitViews(img) {
 }
 
 export const splitProblem = (found) => (found === SHEET_VIEWS.length ? '' : `The image has ${found || 'no'} clear view${found === 1 ? '' : 's'} instead of ${SHEET_VIEWS.length}. Redo it or split it by hand.`);
+
+// ---------- Laying pictures out again, evenly spaced ----------
+function blank(width, height, color) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  if (color) for (let i = 0; i < data.length; i += 4) { data[i] = color[0]; data[i + 1] = color[1]; data[i + 2] = color[2]; data[i + 3] = 255; }
+  return { data, width, height };
+}
+function paste(to, img, x, y) { for (let r = 0; r < img.height; r++) to.data.set(img.data.subarray(r * img.width * 4, (r + 1) * img.width * 4), ((y + r) * to.width + x) * 4); }
+const trim = (img) => { const bg = new Uint8Array(img.width * img.height); for (let i = 0; i < bg.length; i++) bg[i] = img.data[i * 4 + 3] < 24 ? 1 : 0; return crop(img, contentBox(bg, img.width, img.height, 0, img.width, 0)); };
+
+// Both sides by the same factor, so nothing is ever stretched or squeezed.
+function toHeight(img, height) {
+  const k = height / img.height, width = Math.max(1, Math.round(img.width * k));
+  if (height === img.height) return img;
+  const out = blank(width, height), { data: s, width: w, height: h } = img, px = [0, 0, 0, 0];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const fx = Math.min(w - 1, Math.max(0, (x + 0.5) / k - 0.5)), fy = Math.min(h - 1, Math.max(0, (y + 0.5) / k - 0.5)), x0 = fx | 0, y0 = fy | 0;
+    px.fill(0);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+      const at = (Math.min(h - 1, y0 + j) * w + Math.min(w - 1, x0 + i)) * 4, q = (i ? fx - x0 : 1 - fx + x0) * (j ? fy - y0 : 1 - fy + y0) * s[at + 3];
+      px[0] += s[at] * q; px[1] += s[at + 1] * q; px[2] += s[at + 2] * q; px[3] += q;
+    }
+    if (px[3] > 0) out.data.set([px[0] / px[3], px[1] / px[3], px[2] / px[3], px[3]], (y * width + x) * 4);
+  }
+  return out;
+}
+
+// The finished model sheet: every view in one row at one height, each as wide as it needs, the same space between them.
+// Null when the drawing does not hold all the views.
+export function layOut(img) {
+  const { views, found } = splitViews(img);
+  if (found !== SHEET_VIEWS.length || views.length !== found) return null;
+  const cut = views.map((v) => trim(v.img)), tall = cut.slice(0, -1).map((v) => v.height).sort((a, b) => a - b)[(cut.length - 1) >> 1];
+  const row = cut.map((v) => toHeight(v, tall)), gap = Math.round(tall * 0.12);
+  const out = blank(row.reduce((s, v) => s + v.width + gap, gap), tall + gap * 2);
+  let x = gap; for (const v of row) { paste(out, v, x, gap); x += v.width + gap; }
+  return out;
+}
+
+// Expressions: every head in a cell of its own, the same space between all of them. Heads joined by a few hairs are
+// parted there. Null when the drawing is not a set of heads, or they overlap too much to part cleanly.
+const GRID = { cols: 6, rows: 4 };
+export function spaceHeads(img) {
+  const { width: w, height: h } = img, a = backgroundMask(img), mid = (list) => list.sort((x, y) => x - y)[list.length >> 1];
+  let label, figures;
+  for (let pass = 0; ; pass++) {
+    ({ label, figures } = findFigures(a.bg, w, h, GRID.cols * GRID.rows));
+    const size = figures.map((f, i) => ({ f: f.core, id: i + 1, w: f.core.r - f.core.l + 1, h: f.core.b - f.core.t + 1 })), one = size.filter((s) => s.w < s.h * 1.5 && s.h < s.w * 2);
+    const uw = one.length > 2 ? mid(one.map((s) => s.w)) : w / GRID.cols, uh = one.length > 2 ? mid(one.map((s) => s.h)) : h / GRID.rows;
+    const joined = size.filter((s) => s.w > uw * 1.55 || s.h > uh * 1.55);
+    if (!joined.length) break;
+    if (pass === 3) return null;
+    for (const s of joined) {
+      const { id } = s, across = s.w / uw >= s.h / uh, len = across ? s.w : s.h, side = across ? s.h : s.w, from = across ? s.f.l : s.f.t;
+      const pixel = (i, j) => (across ? (s.f.t + j) * w + i : i * w + s.f.l + j), line = new Uint32Array(len);
+      for (let i = 0; i < len; i++) for (let j = 0; j < side; j++) if (label[pixel(from + i, j)] === id) line[i]++;
+      // The thinnest place near each of n - 1 even cuts.
+      const parts = (n) => Array.from({ length: n - 1 }, (_, k) => {
+        const c = (len * (k + 1)) / n, reach = (len / n) * 0.25; let at = Math.round(c);
+        for (let i = Math.ceil(c - reach); i <= c + reach; i++) if (line[i] < line[at] || (line[i] === line[at] && Math.abs(i - c) < Math.abs(at - c))) at = i;
+        return at;
+      });
+      const worst = (cuts) => Math.max(...cuts.map((i) => line[i]));
+      // No head stands alone to measure by: a head is about as wide as it is tall, so try the counts that fit.
+      const alone = one.length > 2 || !across, n = Math.max(2, Math.round(len / (across ? uw : uh))), tries = alone ? [n] : [];
+      if (!alone) for (let i = Math.max(2, Math.round(len / (side * 1.3))); i <= Math.round(len / (side * 0.55)); i++) tries.push(i);
+      const cuts = tries.map(parts).reduce((x, y) => (x && worst(x) < worst(y) ? x : y), null);
+      if (!cuts || worst(cuts) > side * 0.15) return null;
+      for (const i of cuts) for (let j = 0; j < side; j++) if (label[pixel(from + i, j)] === id) a.bg[pixel(from + i, j)] = 1;
+    }
+  }
+  if (figures.length < 4) return null;
+  const cw = Math.max(...figures.map((f) => f.r - f.l + 1)), ch = Math.max(...figures.map((f) => f.b - f.t + 1)), gap = Math.round(Math.max(cw, ch) * 0.14);
+  const rows = figures.reduce((o, f) => { (o[f.row] ||= []).push(f); return o; }, []), cols = Math.max(...rows.map((r) => r.length));
+  const own = label.map((x) => (x ? 0 : 1)), keyed = keyOut({ data: new Uint8ClampedArray(img.data), width: w, height: h }, own, a.color);
+  const out = blank(cols * (cw + gap) + gap, rows.length * (ch + gap) + gap);
+  rows.forEach((r, y) => r.forEach((f, x) => {
+    const id = figures.indexOf(f) + 1, fw = f.r - f.l + 1, fh = f.b - f.t + 1, cut = crop(keyed, { x: f.l, y: f.t, w: fw, h: fh });
+    // Boxes may overlap where hair curls past a neighbour: keep only this head's own pixels.
+    for (let j = 0; j < fh; j++) for (let i = 0; i < fw; i++) if (label[(f.t + j) * w + f.l + i] !== id) cut.data[(j * fw + i) * 4 + 3] = 0;
+    paste(out, cut, gap + x * (cw + gap) + ((cw - fw) >> 1), gap + y * (ch + gap) + ch - fh);
+  }));
+  return out;
+}

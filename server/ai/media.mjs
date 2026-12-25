@@ -76,7 +76,7 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
   const g = graphOf(sid), e = g[id], series = Series.get(sid);
   if (!e) throw new Error('Record not found');
   const s = series.data || {};
-  let prompt, refs = [], aspect = '1:1', transparent = false, sketch, coded, look = 'anime';
+  let prompt, refs = [], aspect = '1:1', transparent = false, resolution, sketch, coded, look = 'anime';
   if (frame) {
     const f = framePath(e, frame, frameId); if (!f) throw new Error('Frame not found');
     const medium = e.type === 'chapter' ? 'manga' : 'anime';
@@ -90,7 +90,7 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
   } else if (slot === 'Emblem') {
     ({ prompt, refs, aspect, transparent } = emblemJob(e, g, series, { brief, notes, strict }));
   } else if (e.type === 'character') {
-    ({ prompt, refs, aspect, transparent } = characterJob(e, g, series, { slot, part, brief, notes, outfit }));
+    ({ prompt, refs, aspect, transparent, resolution } = characterJob(e, g, series, { slot, part, brief, notes, outfit }));
   } else if (e.type === 'uniform') {
     ({ prompt, refs, aspect, transparent } = uniformJob(e, g, series, { brief, notes }));
   } else if (e.type === 'item') {
@@ -113,11 +113,12 @@ export function buildImageJob(sid, { id, slot, frame, frameId, extra, part, brie
   if (slot !== 'Emblem') ({ prompt, refs } = withStyle({ prompt, refs }, s, look));
   // The layout of a coded picture goes first, so no model runs out of room for it.
   if (sketch) refs[coded ? 'unshift' : 'push'](sketch);
-  return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent };
+  return { prompt: optimizePrompt(prompt).text, refs, aspect, transparent, resolution };
 }
 
 const imageTask = (e, args) => args.frame ? (e?.type === 'chapter' ? 'imagePanel' : 'imageShot') : e?.type === 'location' ? 'imageWorld' : args.part || ['item', 'uniform'].includes(e?.type) ? 'imageItem' : e?.type === 'character' ? 'imageChar' : 'imageWorld';
-export async function generateFor(sid, args, signal, task) {
+// arrange: gets the drawn picture and may hand back a tidier one to keep instead.
+export async function generateFor(sid, args, signal, task, arrange) {
   task ||= imageTask(Entities.get(args.id), args);
   const frameId = args.frame && (args.frameId || framePath(Entities.get(args.id), args.frame)?.id);
   const job = buildImageJob(sid, { ...args, guide: true });
@@ -127,9 +128,10 @@ export async function generateFor(sid, args, signal, task) {
   // Drawn again because the last take was broken: say what to put right, unless the set-up has changed since.
   const fix = anime && f0.drawn === sig ? remedy(flagged(f0, 'image')) : '';
   const prompt = [own || job.prompt, fix].filter(Boolean).join('\n');
-  const r = await image({ task, ...(rt || {}), prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, signal });
-  learn(imageKey(r.model, '1K', r.quality), 1, r.cost);
-  const asset = Assets.add(sid, { kind: 'image', mime: r.images[0].mime, buf: r.images[0].buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
+  const r = await image({ task, ...(rt || {}), prompt, refs: refData(job.refs), aspect: job.aspect, transparent: job.transparent, resolution: job.resolution, signal });
+  learn(imageKey(r.model, job.resolution || '1K', r.quality), 1, r.cost);
+  const pic = arrange?.(r.images[0]) || r.images[0];
+  const asset = Assets.add(sid, { kind: 'image', mime: pic.mime, buf: pic.buf, name: Entities.get(args.id).name, meta: { prompt, provider: r.provider, model: r.model, target: args } });
   attach({ ...args, frameId, ...(sig ? { drawn: sig, by: r.model } : {}) }, asset.id);
   if (anime) keepEngine(e.id, 'image', rt, r.model);
   return { ok: true, asset: asset.id, cost: r.cost };

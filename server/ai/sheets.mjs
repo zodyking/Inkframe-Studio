@@ -1,7 +1,7 @@
 // Character sheets drawn and split without anyone at the screen.
 import { PNG } from 'pngjs';
 import { Entities, Assets, tx } from '../db.mjs';
-import { SHEET_VIEWS, splitViews, splitProblem } from '../../shared/sheet.js';
+import { SHEET_VIEWS, layOut, splitViews, splitProblem } from '../../shared/sheet.js';
 import { hasArt } from '../../shared/charprompt.js';
 import { isEmpty } from '../../shared/schema.js';
 import { decode } from './grid.mjs';
@@ -13,12 +13,16 @@ const viewOf = (e, slot) => (e.data.views || []).find((v) => v.slot === slot && 
 // Views the user put there. Ones cut from an earlier sheet make way for a new sheet's.
 const own = (e, slot) => { const v = viewOf(e, slot); return !!v && !Assets.get(v.asset)?.meta?.cut; };
 
+const png = (img) => { const p = new PNG({ width: img.width, height: img.height }); p.data.set(img.data); return PNG.sync.write(p); };
+// The drawing laid out as one evenly spaced row. Kept as drawn when it can't be read or views are missing.
+function evenly(pic) { try { const img = decode(pic), row = layOut({ data: img.data, width: img.width, height: img.height }); return row && { mime: 'image/png', buf: png(row) }; } catch { return null; } }
+
 // Cut a stored sheet into the character's view slots, leaving the user's own pictures. `why` says what went wrong; `unread` means the app window has to open it.
 function split(sid, id, sheet) {
   const a = Assets.get(sheet);
   let cut;
   try { const img = decode({ buf: Assets.bytes(sheet), mime: a.mime }); cut = splitViews({ data: img.data, width: img.width, height: img.height }); } catch { return { split: false, unread: true }; }
-  const files = cut.views.map(({ slot, img }) => { const png = new PNG({ width: img.width, height: img.height }); png.data.set(img.data); return { slot, buf: PNG.sync.write(png) }; });
+  const files = cut.views.map(({ slot, img }) => ({ slot, buf: png(img) }));
   return tx(() => {
     const e = Entities.get(id); if (!e) return { split: false };
     const why = splitProblem(cut.found);
@@ -33,7 +37,7 @@ function split(sid, id, sheet) {
 // Draw the sheet, then split it. A character with pictures of the user's own keeps them, so its new sheet is left for the user to split.
 export async function drawSheet(sid, args, signal) {
   const e = Entities.get(args.id), fresh = !SHEET_VIEWS.some((s) => own(e, s));
-  const r = await generateFor(sid, { ...args, slot: 'Sheet' }, signal);
+  const r = await generateFor(sid, { ...args, slot: 'Sheet' }, signal, undefined, evenly);
   return { ...r, fresh, ...(fresh ? split(sid, args.id, r.asset) : { split: false }) };
 }
 

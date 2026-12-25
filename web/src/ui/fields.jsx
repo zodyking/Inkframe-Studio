@@ -213,8 +213,8 @@ function ListField({ f, value, onChange, entity }) {
 const OLD_SLOTS = { Face: 'Close-up', Side: 'Left' };
 
 // Clipboard gets the prompt and the reference image together, ready to paste into ChatGPT.
-const keyed = async (src, name) => {
-  const blob = await cutout(src).catch(() => null);
+const keyed = async (src, name, heads) => {
+  const blob = await cutout(src, heads).catch(() => null);
   return blob && new File([blob], `${name}.png`, { type: 'image/png' });
 };
 
@@ -257,7 +257,7 @@ export function Images({ f, value, onChange, entity, part }) {
       if (!fl.type.startsWith('image/')) continue;
       if (isArt && slot !== 'Sheet' && !f.source) {
         const url = URL.createObjectURL(fl);
-        fl = (await keyed(url, fl.name.replace(/\.\w+$/, ''))) || fl;
+        fl = (await keyed(url, fl.name.replace(/\.\w+$/, ''), slot === 'Expressions')) || fl;
         URL.revokeObjectURL(url);
       }
       const a = await api.upload(sid, fl);
@@ -293,7 +293,7 @@ export function Images({ f, value, onChange, entity, part }) {
       }
       else if (f.sheet && r.asset) {
         // Single views come back keyed and trimmed, same as split views.
-        const fl = await keyed(assetUrl(r.asset), `${entity.name} ${slot}`);
+        const fl = await keyed(assetUrl(r.asset), `${entity.name} ${slot}`, slot === 'Expressions');
         if (fl) { const a = await api.upload(sid, fl); await api.post(`/series/${sid}/attach`, { id: entity.id, slot, asset: a.id }); fillLook([...value.filter((v) => v.slot !== slot), { slot, asset: a.id }]); }
       }
       await refresh(entity.id);
@@ -357,7 +357,7 @@ export function Images({ f, value, onChange, entity, part }) {
         {canGenHere && <button className="btn sm ai-btn" disabled={!!busy} onClick={() => start('Sheet', !!sheet)}><Sparkles size={14} />{sheet ? 'Redo sheet' : 'Generate sheet'}</button>}
       </div>
     )}
-    <div className="slots">
+    <div className={'slots' + (f.sheet ? ' views' : '')}>
       {input}
       {f.slots.map((slot) => {
         const v = value.find((x) => x.slot === slot);

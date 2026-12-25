@@ -29,7 +29,7 @@ export const imageRate = ({ provider, model, quality }, res = '1K') => (provider
 export async function sheetRate(task = 'imageChar') {
   const rt = await route(task);
   if (!rt) return {};
-  return { model: rt.model, each: imageRate(rt) };
+  return { model: rt.model, each: imageRate(rt, task === 'imageChar' ? '2K' : '1K') };
 }
 
 // ---------- Money spent on a chapter or episode ----------
