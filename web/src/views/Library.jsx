@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, ChevronLeft, ChevronRight, Download, Plus, Upload } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
+import { allSeries, firstRun, toWelcome, useFirstRun, welcomed } from '../lib/firstrun.js';
 import { Spinner, ThemeToggle } from '../ui/kit.jsx';
 import { BackUp, Import, Trouble, readBackup } from '../ui/Backup.jsx';
 import Footer from '../ui/Footer.jsx';
@@ -94,12 +95,13 @@ export default function Library() {
   const [at, setAt] = useState(null);
   const [busy, setBusy] = useState(false), [found, setFound] = useState(null), [saving, setSaving] = useState(false), [trouble, setTrouble] = useState([]);
   const file = useRef(), wait = useRef(), root = useRef();
+  useFirstRun(settings, toast);
   useEffect(() => {
-    api.get('/series').then(setList).catch((e) => { setList([]); toast(e.message, 'error'); }).then(() => api.get('/library')).then((r) => setTrouble(r.trouble)).catch(() => {});
+    allSeries().then(setList).catch((e) => { setList([]); toast(e.message, 'error'); }).then(() => api.get('/library')).then((r) => setTrouble(firstRun ? [] : r.trouble)).catch(() => {});
     return () => clearTimeout(wait.current);
   }, []);
   // Only someone with nothing but the demo may be new here, so only they wait for the connections to be known.
-  useEffect(() => { if (list && first === null && (settings || !untouched(list))) setFirst(firstTime(list, settings)); }, [list, settings, first]);
+  useEffect(() => { if (list && first === null && (settings || !untouched(list))) setFirst(toWelcome() || firstTime(list, settings)); }, [list, settings, first]);
   const welcome = first || route.view === 'welcome', shown = !!list && (first !== null || welcome);
   // Tell the launch screen the covers are painted, so it opens onto a finished page.
   useEffect(() => { if (shown) Promise.allSettled([...document.querySelectorAll('.lib img')].map((i) => i.decode())).then(() => dispatchEvent(new Event('ink:library'))); }, [shown]);
@@ -108,11 +110,11 @@ export default function Library() {
   const add = () => run(async () => open(await api.post('/series', { name: 'Untitled series', data: { wizard: {} } }), 'start'));
   const sample = () => run(async () => open(await api.post('/series', { sample: true }), 'home'));
   const imp = (f) => run(async () => setFound(await readBackup(f)));
-  const came = async (ids) => { const l = await api.get('/series'), s = l.find((x) => x.id === ids[0]); setFound(null); setList(l); if (ids.length === 1 && s) open(s, 'home'); else { setAt(ids[0]); toast(`${ids.length} series imported`, 'ok'); } };
+  const came = async (ids) => { const l = await allSeries(), s = l.find((x) => x.id === ids[0]); setFound(null); setList(l); if (ids.length === 1 && s) open(s, 'home'); else { setAt(ids[0]); toast(`${ids.length} series imported`, 'ok'); } };
   // Passing over a volume on the way elsewhere should not change the stage.
   const look = (s, ms) => { clearTimeout(wait.current); wait.current = setTimeout(() => setAt(s.id), ms); };
   const now = list?.find((s) => s.id === at) || list?.[0];
-  if (list && welcome) return <Welcome list={list} leave={(to) => { setFirst(false); location.hash = to; if (!to) api.get('/series').then(setList).catch(() => {}); }} />;
+  if (list && welcome) return <Welcome list={list} leave={(to) => { if (firstRun) welcomed(); setFirst(false); location.hash = to; if (!to) allSeries().then(setList).catch(() => {}); }} />;
   // The page shifts slightly in depth as the pointer moves.
   const move = (e) => { const st = root.current.style; st.setProperty('--px', (e.clientX / innerWidth - 0.5).toFixed(3)); st.setProperty('--py', (e.clientY / innerHeight - 0.5).toFixed(3)); };
   const show = now ? { key: now.id, color: hue(now.id), cover: coverOf(now)?.asset, art: now.cast.length ? <Troupe ids={now.cast} /> : <Mark />, body: <>

@@ -57,3 +57,5 @@ const DEMOS = [SAMPLE, OLD_SAMPLE];
 // Nothing here yet but a demo. Only then is it worth looking at the connections.
 export const untouched = (list) => list.every((s) => DEMOS.includes(s.name));
 export const firstTime = (list, settings) => untouched(list) && !!settings && !settings.prefs?.welcomed && !Object.values(settings.providers).some((p) => p.connected);
+// Typed on the project picker to see the first launch again (web/src/lib/firstrun.js).
+export const spelled = (typed) => typed.toLowerCase().endsWith('firstlaunch');

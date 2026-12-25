@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 process.env.INKFRAME_HOME = mkdtempSync(join(tmpdir(), 'ink-welcome-')); process.env.INKFRAME_STATE = join(process.env.INKFRAME_HOME, 'state'); process.env.INKFRAME_LEGACY = '';
-const { WELCOME, INTRO, PLUGS, SHOWS, firstTime, lastLine, refused } = await import('../shared/welcome.js');
+const { WELCOME, INTRO, PLUGS, SHOWS, firstTime, lastLine, refused, spelled } = await import('../shared/welcome.js');
 const { Settings, Secrets } = await import('../server/db.mjs');
 const { cancel, check, signIn } = await import('../server/ai/openrouter.mjs');
 
@@ -17,6 +17,11 @@ test('the welcome shows once, to someone with nothing but the demo and no AI', (
   assert.ok(!firstTime([{ name: 'Tidebound' }, { name: 'Mine' }], off));
   assert.ok(!firstTime([], { ...off, providers: { chatgpt: { connected: true } } }));
   assert.ok(!firstTime([], { ...off, prefs: { welcomed: true } })); assert.ok(!firstTime([], null));
+});
+
+test('only the whole word plays the first launch again', () => {
+  assert.ok(spelled('firstlaunch')); assert.ok(spelled('ohFirstLaunch'));
+  for (const t of ['', 'first', 'first launch', 'firstlaunchx']) assert.ok(!spelled(t), t);
 });
 
 test('every line exists and is recorded', () => {
