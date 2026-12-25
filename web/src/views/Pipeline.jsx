@@ -1,11 +1,11 @@
 // Production pipeline shared by manga chapters and anime episodes:
 // stage bar, director (production) and screening. Writing lives on the Story page.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, AlertTriangle, Sparkles, Wand2, Trash2, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Square, MapPin, Upload, Copy, ExternalLink, Timer, BookOpen, BookOpenText, Printer } from 'lucide-react';
+import { Check, AlertTriangle, Sparkles, Wand2, Trash2, Clapperboard, Image as ImageIcon, Film, Mic, Music, AudioLines, Square, MapPin, Upload, Copy, ExternalLink, Timer } from 'lucide-react';
 import { STAGES, formatOf } from '@shared/schema.js';
-import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, scriptText, sunoText, frames } from '@shared/director.js';
+import { stageState, builtFrom, planJobs, jobSummary, timeline, overruns, fitDurations, sunoText, frames } from '@shared/director.js';
 import { orderOf } from '@shared/pages.js';
-import { MangaPage, OrderPicker } from '../ui/MangaPage.jsx';
+import { MangaPage } from '../ui/MangaPage.jsx';
 import { useStudio, useConnected } from '../lib/store.jsx';
 import { soundInfo } from '../lib/sound.js';
 import { api, assetUrl } from '../lib/api.js';
@@ -169,25 +169,6 @@ export function CueInspector({ e, id, tl, onClose }) {
         {can && <button className="btn sm ai-btn" disabled={busy || !c.prompt} onClick={gen}>{busy ? <Spinner /> : <Sparkles size={13} />}{c.audio ? 'New take' : 'Generate'}</button>}
       </div>
       {c.takes?.length > 1 && <div className="row wrap" style={{ marginTop: 8 }}>{c.takes.map((t, i) => <span key={t} className={'chip click' + (c.audio === t ? ' vi' : '')} onClick={() => set({ audio: t })}>Take {i + 1}</span>)}</div>}
-    </div>
-  );
-}
-
-// ---------- Delivery ----------
-export function DeliveryStage({ e, onPrint, onRead }) {
-  const { ents, series, toast } = useStudio();
-  const left = planJobs(e).filter((j) => !j.done).length;
-  return (
-    <div className="prod-body">
-      <div className="director">
-        <div className="row"><h3 className="sp">Publish</h3><OrderPicker sm />{left > 0 && <span className="pill edited">{left} items not produced</span>}</div>
-        <div className="deliver">
-          <button className="tile" disabled={!e.data.pages?.length} onClick={onRead}><BookOpenText size={22} /><b>Read</b><span>Turn the pages</span></button>
-          <button className="tile" disabled={!e.data.pages?.length} onClick={() => onPrint()}><Printer size={22} /><b>Print / PDF</b><span>B5 pages with lettering</span></button>
-          {orderOf(series, e) !== 'scroll' && <button className="tile" disabled={!e.data.pages?.length} onClick={() => onPrint(true)}><BookOpen size={22} /><b>Spreads / PDF</b><span>Two pages side by side</span></button>}
-          <button className="tile" onClick={() => { navigator.clipboard.writeText(scriptText(e.data.script, (x) => ents[x]?.name)); toast('Script copied'); }}><Copy size={22} /><b>Script</b><span>Plain text</span></button>
-        </div>
-      </div>
     </div>
   );
 }

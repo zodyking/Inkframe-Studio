@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { unitSteps, currentStep, nextFor, seriesSteps, nextUp } from '../shared/workflow.js';
+import { barSteps, unitSteps, currentStep, nextFor, seriesSteps, nextUp } from '../shared/workflow.js';
 import { approve } from '../shared/director.js';
 
 const scene = { id: 's', beats: [{ id: 'b', kind: 'action', text: 'x' }] };
@@ -53,4 +53,14 @@ test('of many planned chapters only the first is next', () => {
   const kai = { id: 'k', type: 'character', name: 'Kai', data: { views: [{ slot: 'Front', asset: 'a' }] } };
   const todo = nextUp(series, { character: [kai], chapter: list });
   assert.deepEqual(todo.map((n) => [n.label, n.id]), [['Write the script', 'c1']]);
+});
+
+test('the step bar ends an episode with its export, without counting it as work', () => {
+  const ep = (scenes, status) => ({ id: 'e1', type: 'episode', name: 'One', updated: 1, data: { number: 1, scenes, status } });
+  const bare = barSteps(ep([])).at(-1), cut = ep([{ id: 's', shots: [{ id: 'f', image: 'img' }] }]);
+  assert.deepEqual([bare.id, bare.open], ['export', false]);
+  assert.equal(barSteps(cut).at(-1).open, true);
+  assert.equal(barSteps(ep(cut.data.scenes, 'Done')).at(-1).status, 'approved');
+  assert.ok(!unitSteps(cut).some((s) => s.id === 'export'));
+  assert.equal(barSteps(chapter()).at(-1).id, 'delivery');
 });

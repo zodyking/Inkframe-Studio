@@ -345,7 +345,7 @@ export async function exportVideo({ tl, cues, cfg, preset, fps = 30, mix, onProg
         await seekClips(tl, t, media);
         drawFrame(ctx, W, H, t, model, media);
         await video.add(t, 1 / fps);
-        if (i % 6 === 0) onProgress?.(i / frames);
+        if (i % 6 === 0) onProgress?.(i / frames, canvas);
       }
     }
     video.close(); audio?.close();
