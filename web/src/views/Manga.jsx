@@ -12,7 +12,8 @@ import { StepBar, WorkRow } from '../ui/Flow.jsx';
 import { MangaBook, BlankBook } from '../ui/Showpiece.jsx';
 import { UnitList } from '../ui/Filters.jsx';
 import { ToStory, PlanButton, unitMeta, useNewUnit } from './Story.jsx';
-import { useStage, ProductionStage, DeliveryStage, StaleBanner } from './Pipeline.jsx';
+import Publish from './Publish.jsx';
+import { useStage, ProductionStage, StaleBanner } from './Pipeline.jsx';
 import { useJobs } from '../lib/jobs.jsx';
 import { DraftSlot } from '../ui/Draft.jsx';
 import { typing, useHistory } from '../lib/cut.js';
@@ -56,7 +57,7 @@ function ChapterStages({ e }) {
     <div className="prod">
       <StepBar e={e} stage={stage} go={(s) => nav(s.view, e.id, s.sub)} />
       {stage === 'production' ? <ProductionStage e={e} medium="manga" />
-        : stage === 'delivery' ? <DeliveryStage e={e} medium="manga" onPrint={(two) => printChapter(e, orderOf(series, e), two)} onRead={() => nav('manga', e.id, 'read')} />
+        : stage === 'delivery' ? <Publish e={e} onPrint={(two) => printChapter(e, orderOf(series, e), two)} onRead={() => nav('manga', e.id, 'read')} />
         : <Storyboard id={e.id} state={state} />}
     </div>
   );

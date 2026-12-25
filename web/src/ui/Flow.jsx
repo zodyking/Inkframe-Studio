@@ -2,11 +2,12 @@
 import './flow.css';
 import { Check, ArrowRight, AlertTriangle, Pencil, Lock, RotateCcw } from 'lucide-react';
 import { FORMATS, formatOf } from '@shared/schema.js';
-import { unitSteps, currentStep, nextFor, isFinished, unitWord, cutout } from '@shared/workflow.js';
+import { unitSteps, barSteps, currentStep, nextFor, isFinished, unitWord, cutout } from '@shared/workflow.js';
 import { plain as unmark } from '@shared/rich.js';
 import { approve } from '@shared/director.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
+import { progressOf, useExporting } from '../lib/exporting.js';
 
 const ICON = { approved: Check, edited: Pencil, stale: AlertTriangle, locked: Lock };
 export const STATUS_LABEL = { todo: 'To do', draft: 'In progress', approved: 'Done', edited: 'Changed', stale: 'Out of date', locked: 'Locked' };
@@ -41,10 +42,10 @@ export function WorkRow({ e, cover, meta }) {
 
 // Step bar on top of a chapter or episode. `stage` is the step on screen; the button on the right always moves the work forward.
 // plain: without the format picker, for the writing steps.
-export function StepBar({ e, stage, go, children, next, plain }) {
+export function StepBar({ e, stage, go, children, plain }) {
   const { update, toast } = useStudio();
   const medium = e.type === 'chapter' ? 'manga' : 'anime';
-  const steps = unitSteps(e), i = steps.findIndex((s) => s.id === stage), cur = steps[i], after = steps[i + 1];
+  const run = useExporting(), steps = barSteps(e), i = steps.findIndex((s) => s.id === stage), cur = steps[i], after = steps[i + 1];
   const fmt = formatOf(medium, e.data.format);
   const setData = (fn) => update(e.id, (x) => ({ ...x, data: { ...x.data, ...fn(x) } }));
   const signOff = (stage === 'script' || (stage === 'board' && medium === 'manga')) && ['draft', 'edited'].includes(cur?.status);
@@ -57,7 +58,7 @@ export function StepBar({ e, stage, go, children, next, plain }) {
       <ol className="steps">
         {steps.map((s, k) => { const Icon = ICON[s.status]; return (
           <li key={s.id} className={s.status + (s.id === stage ? ' on' : '')}>
-            <button disabled={!s.open} onClick={() => go(s)} title={STATUS_LABEL[s.status]} aria-current={s.id === stage ? 'step' : undefined}><span className="n">{Icon ? <Icon size={13} strokeWidth={2.75} /> : k + 1}</span>{s.label}</button>
+            <button disabled={!s.open} onClick={() => go(s)} title={STATUS_LABEL[s.status]} aria-current={s.id === stage ? 'step' : undefined}><span className="n">{Icon ? <Icon size={13} strokeWidth={2.75} /> : k + 1}</span>{s.label}{s.id === 'export' && run?.eid === e.id && !run.ended && ` ${Math.floor(progressOf(run) * 100)}%`}</button>
           </li>); })}
       </ol>
       <span className="sp" />
@@ -65,8 +66,8 @@ export function StepBar({ e, stage, go, children, next, plain }) {
       {!plain && <select className="sel fmt" value={fmt.id} onChange={(ev) => setData(() => ({ format: ev.target.value }))} title={fmt.note} aria-label="Format">
         {FORMATS[medium].map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
       </select>}
-      {after ? !empty && <button className={'btn' + (cur?.status === 'approved' || signOff ? ' pri' : '')} onClick={forward}>{signOff && <Check size={15} />}{signOff ? `Approve, go to ${after.label.toLowerCase()}` : `Next: ${after.label}`}{!signOff && <ArrowRight size={15} />}</button>
-        : <>{<button className="btn" onClick={finish}>{done ? <RotateCcw size={14} /> : <Check size={15} />}{done ? 'Reopen' : 'Mark finished'}</button>}{next}</>}
+      {after ? !empty && <button className={'btn' + (cur?.status === 'approved' || signOff || stage === 'delivery' ? ' pri' : '')} disabled={!after.open} onClick={forward}>{signOff && <Check size={15} />}{signOff ? `Approve, go to ${after.label.toLowerCase()}` : `Next: ${after.label}`}{!signOff && <ArrowRight size={15} />}</button>
+        : <>{<button className="btn" onClick={finish}>{done ? <RotateCcw size={14} /> : <Check size={15} />}{done ? 'Reopen' : 'Mark finished'}</button>}</>}
     </div>
   );
 }
