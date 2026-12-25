@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { TYPES, isEmpty } from '@shared/schema.js';
 import { crestOf } from '@shared/emblem.js';
 import { awake } from '@shared/gifts.js';
+import { rated, scaleOf, shown as onScale, statsAt } from '@shared/stats.js';
 import { paramText } from '@shared/params.js';
 import { ON_DUTY, givenTo, rankName, ranksOf, uniformPic, uniformsOfGroup, wearersOf } from '@shared/uniforms.js';
 import { useStudio } from '../lib/store.jsx';
@@ -13,7 +14,7 @@ import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 import { gearOf, picOf, sorted, wieldersOf } from './Gear.jsx';
 import { lookRows, LookColor, membersOf, portraitOf, Linked, Ref, Value, ParamValue, unlockText, Holders } from './Record.jsx';
 import { giftParams, holdersOf, WikiGifts } from './Gifts.jsx';
-import { StatChart, hasStats } from './Stats.jsx';
+import { StatChart } from './Stats.jsx';
 import './printsheet.css';
 
 // The color a page is printed in: the first strong, fairly dark one in its clothes or its own colors.
@@ -35,7 +36,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
   const art = isChar ? views.find((v) => v.slot === 'Front')?.asset || views.find((v) => v.asset && v.slot !== 'Expressions')?.asset || gallery[0]?.asset || sheet?.asset
     : crestOf(e) || views.find((v) => v.asset)?.asset || gallery[0]?.asset;
   const drawn = new Set([art, ...T.sections.flatMap((s) => s.fields).filter((f) => f.t === 'list').flatMap((f) => shown(d[f.k])).flatMap((x) => (x.image || x.images || []).map((i) => i?.asset))]), spare = gallery.filter((x) => !drawn.has(x.asset));
-  const poster = isChar && art, chart = isChar && hasStats(e, ents, point);
+  const poster = isChar && art, marks = isChar ? rated(statsAt(e, ents, point)) : [], chart = marks.length > 0, scale = scaleOf(series);
 
   // Printing from the keyboard gets the same pages as the button.
   useEffect(() => {
@@ -55,6 +56,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
     ...(e.type === 'power' ? [{ title: 'Parameters', rows: giftParams(e, ents).map(([p, v]) => ({ k: p.id, label: p.name, v: paramText(v), n: lengthOf(paramText(v)) })) }] : []),
     { title: 'Timeline', rows: dates.map((r) => ({ k: r.k, label: r.label, v: r.value, n: 40 })) },
   ].filter((g) => g.rows.length);
+  const group = (g) => <div key={g.title || 'Profile'} className="pb-group"><h4>{g.title || 'Profile'}</h4>{g.rows.map((r) => <Row key={r.k} {...r} />)}</div>;
   const say = isChar && <Say e={e} />;
 
   const secs = T.sections.flatMap((s) => [
@@ -70,13 +72,17 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
     <div className="psheet" ref={root} data-name={e.name} data-series={series?.name || ''} style={{ '--ink': inkOf(d) }}>
       {poster ? (
         <div className="pb-cover">
-          <Dots />
-          <div className="pb-panel" /><img className="pb-art" src={assetUrl(art)} alt="" />
-          <div className="pb-top"><h1>{e.name}</h1>{say}{d.epithet && <div className="pb-epi">{d.epithet}</div>}</div>
-          <div className="pb-side">
-            {d.summary && <p className="pb-sum"><Linked text={d.summary} /></p>}
-            {facts.map((g, i) => <div key={i} className="pb-group">{g.title && <h4>{g.title}</h4>}<div className="pb-rows">{g.rows.map((r) => <Row key={r.k} {...r} />)}</div></div>)}
-            {chart && <div className="pb-chart"><StatChart e={e} point={point} /></div>}
+          <div className="pb-stage">
+            <div className="pb-panel"><Dots /></div><img className="pb-art" src={assetUrl(art)} alt="" />
+            <div className="pb-top"><h1>{e.name}</h1>{say}{d.epithet && <div className="pb-epi">{d.epithet}</div>}{d.summary && <p className="pb-sum"><Linked text={d.summary} /></p>}</div>
+            {chart && marks.length <= 8 && <div className="pb-chart"><StatChart e={e} point={point} /></div>}
+          </div>
+          <div className="pb-sheet">
+            <div className="pb-facts">
+              {facts.slice(0, 1).map(group)}
+              {chart && <div className="pb-group pb-marks"><h4>Stats</h4>{marks.map((m) => <Mark key={m.p.id} {...m} scale={scale} />)}</div>}
+              {facts.slice(1).map(group)}
+            </div>
           </div>
         </div>
       ) : (
@@ -89,7 +95,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
         </Sec>
       )}
       {!poster && facts.map((g, i) => <Sec key={i} title={g.title || 'Profile'}><Facts rows={g.rows} /></Sec>)}
-      {!poster && chart && <Sec title="Stats"><div className="pb-u pb-chart"><StatChart e={e} point={point} /></div></Sec>}
+      {!poster && chart && <Sec title="Stats">{marks.length <= 8 ? <div className="pb-u pb-chart"><StatChart e={e} point={point} /></div> : rows(marks).map((r) => <div key={r[0].p.id} className="pb-u pb-rows two">{r.map((m) => <Mark key={m.p.id} {...m} scale={scale} />)}</div>)}</Sec>}
       {secs}
       {uniforms.length > 0 && <Sec title="Uniforms"><Tiles list={uniforms.map((u) => ({ id: u.id, name: u.name, pic: uniformPic(u), note: [u.data.occasion || ON_DUTY, (u.data.ranks || []).map((r) => rankName(r, ents)).join(', ')].filter(Boolean).join(', ') }))} /></Sec>}
       {e.type === 'location' && <>
@@ -112,6 +118,7 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
 
 const Sec = ({ title, wide, bare, children }) => <section className={'pb-sec' + (wide ? ' wide' : '') + (bare ? ' bare' : '')}>{title && <h2 className="pb-h">{title}</h2>}<div className="pb-c">{children}</div></section>;
 const Row = ({ label, v }) => <div className="pb-row"><small>{label}</small><div>{v}</div></div>;
+const Mark = ({ p, value, scale }) => <div className="pb-row pb-mark"><small>{p.name}</small><i><b style={{ width: `${value}%` }} /></i><div>{onScale(value, scale)}</div></div>;
 
 // Short facts go two to a line, long ones get a line of their own.
 function Facts({ rows: list }) {
