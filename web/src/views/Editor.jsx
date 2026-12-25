@@ -1,25 +1,25 @@
 // Anime episode video editor: monitor, multi-track timeline, interactive script,
-// captions, inspector, director chat and platform exports. Preview and export share one compositor.
+// captions, inspector and director chat. Preview and export share one compositor.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Play, Pause, SkipBack, SkipForward, Scissors, Trash2, Copy, Plus, Type, Music, AudioLines, Wind, ZoomIn, ZoomOut, Maximize2,
-  Undo2, Redo2, Download, Clapperboard, Captions, Film, Upload, Volume2, VolumeX, Grid3x3, FolderOpen, Check, X,
-  FileText, Subtitles, Star, LayoutGrid, MousePointerClick, MessageSquareText, SlidersHorizontal, Mic, Square,
+  Undo2, Redo2, Clapperboard, Captions, Film, Upload, Volume2, VolumeX, Grid3x3, X,
+  FileText, Subtitles, Star, LayoutGrid, MousePointerClick, MessageSquareText, SlidersHorizontal, Mic,
 } from 'lucide-react';
-import { MIN_SHOT, planJobs, clipLines } from '@shared/director.js';
+import { MIN_SHOT, clipLines } from '@shared/director.js';
 import {
-  PRESETS, presetOf, ratioOf, vertical, FPS, captionsOf, outputOf, mixOf, captionCues, toSrt, cut, shotAt, anchor, applyOps, speakerColor,
+  PRESETS, presetOf, ratioOf, captionsOf, outputOf, mixOf, captionCues, toSrt, cut, shotAt, anchor, applyOps, speakerColor,
   CAPTION_MODES, CAPTION_PREFIX, CAPTION_STYLES, CAPTION_POS, TRANSITIONS, TITLE_STYLES, MIX_TRACKS,
 } from '@shared/editor.js';
 import { useStudio } from '../lib/store.jsx';
 import { api, assetUrl } from '../lib/api.js';
-import { exportVideo, exportStill } from '../lib/render.js';
+import { download, safeName } from '../lib/exporting.js';
 import { usePlayer, useClockValue, Screen } from '../lib/player.jsx';
 import { soundInfo, useSound } from '../lib/sound.js';
 import { speakerName } from '@shared/filler.js';
 import { probe, usePoster } from '../lib/media.js';
 import { SmartText } from '../ui/SmartText.jsx';
-import { ExtraOption, Modal, Spinner, useAsync } from '../ui/kit.jsx';
+import { ExtraOption, Spinner, useAsync } from '../ui/kit.jsx';
 import Assistant from '../ui/Assistant.jsx';
 import { useCut, typing, lastShot } from '../lib/cut.js';
 import { CueInspector } from './Pipeline.jsx';
@@ -32,8 +32,6 @@ import { useNarrator } from '../lib/narrator.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const tc = (s, fps = 30) => { s = Math.max(0, s); const f = Math.floor((s % 1) * fps); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}:${String(f).padStart(2, '0')}`; };
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const download = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
-const safeName = (s) => String(s || 'Episode').replace(/[<>:"/\\|?*]/g, '').trim();
 
 // ---------- Playback clock: 60fps subscribers without re-rendering the editor ----------
 // ---------- Editor ----------
@@ -48,7 +46,6 @@ export default function Editor({ e }) {
   const t = useClockValue(clock);
   const [sel, setSel] = useState(null); // { kind: shot|line|cue|title|scene, id, line, scene }
   const [left, setLeft] = useState('script');
-  const [dlg, setDlg] = useState(null); // export
   const { run, hist } = useCut(e);
   const seek = useCallback((x) => clock.set(x), [clock]);
 
@@ -127,7 +124,7 @@ export default function Editor({ e }) {
 
   return (
     <div className="prod ed">
-      <StepBar e={e} stage="delivery" go={(s) => nav(s.view, e.id, s.sub)} next={<button className="btn pri" onClick={() => setDlg('export')} disabled={empty}><Download size={15} />Export</button>}>
+      <StepBar e={e} stage="delivery" go={(s) => nav(s.view, e.id, s.sub)}>
         <button className="btn sm ghost icon" onClick={hist.undo} disabled={!canUndo} title="Undo (Ctrl Z)"><Undo2 size={15} /></button>
         <button className="btn sm ghost icon" onClick={hist.redo} disabled={!canRedo} title="Redo (Ctrl Shift Z)"><Redo2 size={15} /></button>
       </StepBar>
@@ -169,7 +166,6 @@ export default function Editor({ e }) {
           tools={{ splitAt, del, dup, addCue, addTitle }} />
       </div>
 
-      {dlg === 'export' && <ExportDialog e={e} tl={tl} cues={capCues} cfg={cfg} out={out} mix={mix} t={clock.t} onClose={() => setDlg(null)} run={run} />}
     </div>
   );
 }
@@ -482,15 +478,6 @@ function CutScript({ e, tl, t, cfg, sel, select, run }) {
     </div>
   );
 }
-function cutText(e, ents) {
-  const out = [`EPISODE ${e.data.number}: ${e.name.toUpperCase()}`, ''];
-  (e.data.scenes || []).forEach((s, i) => {
-    out.push(`${i + 1}. ${(ents[s.location]?.name || 'LOCATION').toUpperCase()}${s.time ? ' — ' + s.time.toUpperCase() : ''}`, s.summary || '', '');
-    s.shots.forEach((f) => { out.push(`  [${[f.shot, f.angle, f.move].filter(Boolean).join(', ')} · ${f.duration || 3}s] ${f.action || ''}`); (f.dialogue || []).forEach((d) => out.push(`      ${speakerName(ents, d.speaker).toUpperCase()}${d.direction ? ` (${d.direction})` : ''}: ${d.text}`)); });
-    out.push('');
-  });
-  return out.join('\n');
-}
 
 // ---------- Import ----------
 function Import({ tl, clock, sel, select, run }) {
@@ -654,109 +641,5 @@ function LineCard({ e, f, k, line, cfg, run }) {
       </div>
       <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={!!line.hide} onChange={(ev) => set({ hide: ev.target.checked })} />Hide caption</label>
     </div>
-  );
-}
-
-// ---------- Export ----------
-function ExportDialog({ e, tl, cues, cfg, out, mix, t, onClose }) {
-  const { sid, toast, ents } = useStudio();
-  const [pick, setPick] = useState(() => new Set([out.preset]));
-  const [fps, setFps] = useState(out.fps || 30);
-  const [burn, setBurn] = useState(cfg.on);
-  const [extras, setExtras] = useState(new Set(['srt']));
-  const [jobs, setJobs] = useState(null); // [{ id, label, state, p, path, url }]
-  const ctrl = useRef();
-  const groups = PRESETS.reduce((a, p) => ((a[p.group] ||= []).push(p), a), {});
-  const left = planJobs(e).filter((j) => !j.done && j.kind === 'image').length;
-  const tog = (set, setter, k) => { const n = new Set(set); n.has(k) ? n.delete(k) : n.add(k); setter(n); };
-  const base = safeName(`${String(e.data.number || '').padStart(2, '0')} ${e.name}`);
-  const save = async (blob, name) => {
-    try { const r = await fetch(`/api/series/${sid}/renders?name=${encodeURIComponent(name)}`, { method: 'POST', body: blob }); if (!r.ok) throw new Error((await r.json()).error); return (await r.json()).path; }
-    catch { download(blob, name); return null; }
-  };
-  const start = async () => {
-    const list = [
-      ...PRESETS.filter((p) => pick.has(p.id)).map((p) => ({ id: p.id, label: `${p.group} ${p.label}`, kind: 'video', p })),
-      ...(extras.has('srt') ? [{ id: 'srt', label: 'Captions (SRT)', kind: 'srt' }] : []),
-      ...(extras.has('thumb') ? [{ id: 'thumb', label: 'Thumbnail', kind: 'thumb' }] : []),
-      ...(extras.has('script') ? [{ id: 'script', label: 'Script', kind: 'script' }] : []),
-    ];
-    const state = list.map((j) => ({ ...j, state: 'wait', p: 0 }));
-    setJobs(state);
-    const upd = (i, patch) => setJobs((js) => js.map((j, k) => (k === i ? { ...j, ...patch } : j)));
-    const ac = new AbortController(); ctrl.current = ac;
-    const mainPreset = presetOf(out.preset);
-    for (let i = 0; i < list.length; i++) {
-      if (ac.signal.aborted) { upd(i, { state: 'skip' }); continue; }
-      const j = list[i]; upd(i, { state: 'run' });
-      try {
-        let blob, name;
-        if (j.kind === 'video') {
-          name = `${base} - ${j.p.group} ${j.p.label}.mp4`;
-          const post = async (q, body) => { const r = await fetch(`/api/series/${sid}/renders?${q}`, { method: 'POST', body }); const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; };
-          const { file } = await post(`open=1&name=${encodeURIComponent(name)}`);
-          try {
-            const { missing } = await exportVideo({ tl, cues, cfg: { ...cfg, on: burn }, preset: j.p, fps, mix, signal: ac.signal, onProgress: (p) => upd(i, { p }), sink: (data, at) => post(`file=${file}&at=${at}`, data) });
-            const { path } = await post(`file=${file}&end=1`);
-            upd(i, { state: 'done', p: 1, path, name, note: missing ? `${missing} sound${missing === 1 ? '' : 's'} couldn't be read` : '' });
-          } catch (err) { post(`file=${file}&drop=1`).catch(() => {}); throw err; }
-          continue;
-        } else if (j.kind === 'srt') { blob = new Blob([toSrt(cues)], { type: 'text/plain' }); name = `${base}.srt`; }
-        else if (j.kind === 'thumb') { blob = await exportStill({ tl, cues, cfg, preset: mainPreset, t }); name = `${base} - thumbnail.png`; }
-        else { blob = new Blob([cutText(e, ents)], { type: 'text/plain' }); name = `${base} - script.txt`; }
-        const path = await save(blob, name);
-        upd(i, { state: 'done', p: 1, path, url: URL.createObjectURL(blob), name });
-      } catch (err) {
-        if (err.name === 'AbortError') upd(i, { state: 'skip' });
-        else { upd(i, { state: 'error', error: err.message }); toast(err.message, 'error'); }
-      }
-    }
-  };
-  const running = jobs?.some((j) => j.state === 'run' || j.state === 'wait');
-  const firstPath = jobs?.find((j) => j.path)?.path;
-  return (
-    <Modal wide title="Export" icon={<Download size={18} className="ai" />} onClose={() => { ctrl.current?.abort(); onClose(); }}
-      footer={jobs ? <>
-        {firstPath && <button className="btn ghost" onClick={() => api.post('/reveal', { path: firstPath })}><FolderOpen size={15} />Show in folder</button>}
-        <span className="sp" />
-        {running ? <button className="btn" onClick={() => ctrl.current?.abort()}><Square size={14} />Stop</button> : <button className="btn" onClick={() => setJobs(null)}>Back</button>}
-      </> : <><span className="small mute sp">{pick.size} video{pick.size === 1 ? '' : 's'} · {mmss(tl.total)}{left ? ` · ${left} shots without art` : ''}</span><button className="btn ghost" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!pick.size && !extras.size} onClick={start}><Download size={15} />Export</button></>}>
-      {!jobs ? (
-        <div className="col" style={{ gap: 16 }}>
-          <div className="xp-grid">
-            {Object.entries(groups).map(([g, ps]) => (
-              <div key={g} className="xp-group"><b>{g}</b>
-                <div className="xp-row">{ps.map((p) => (
-                  <button key={p.id} className={'xp' + (pick.has(p.id) ? ' on' : '')} onClick={() => tog(pick, setPick, p.id)}>
-                    <i style={{ aspectRatio: `${p.w} / ${p.h}`, [p.w >= p.h ? 'width' : 'height']: 26 }} />
-                    <span><b>{p.label}</b><small>{p.w}×{p.h}</small></span>
-                    {pick.has(p.id) && <Check size={13} className="ck" />}
-                  </button>))}</div>
-              </div>
-            ))}
-          </div>
-          <div className="row wrap" style={{ gap: 18 }}>
-            <label className="row small" style={{ gap: 6 }}>Frame rate <select className="sel sm" value={fps} onChange={(ev) => setFps(+ev.target.value)}>{FPS.map((f) => <option key={f} value={f}>{f} fps</option>)}</select></label>
-            <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={burn} onChange={(ev) => setBurn(ev.target.checked)} />Burn in captions</label>
-          </div>
-          <div className="row wrap">
-            {[['srt', 'SRT'], ['thumb', 'Thumbnail'], ['script', 'Script']].map(([k, l]) => <span key={k} className={'chip click' + (extras.has(k) ? ' vi' : '')} onClick={() => tog(extras, setExtras, k)}>{extras.has(k) && <Check size={11} />}{l}</span>)}
-          </div>
-        </div>
-      ) : (
-        <div className="col" style={{ gap: 8 }}>
-          {jobs.map((j) => (
-            <div key={j.id} className={'xp-job ' + j.state}>
-              <span className="sp"><b>{j.label}</b>{(j.error || j.note) && <small className="bad"> {j.error || j.note}</small>}</span>
-              {j.state === 'run' && j.kind === 'video' && <><div className="bar" style={{ width: 160 }}><i style={{ width: `${j.p * 100}%` }} /></div><span className="small mute">{Math.round(j.p * 100)}%</span></>}
-              {j.state === 'run' && j.kind !== 'video' && <Spinner />}
-              {j.state === 'done' && <><Check size={15} className="ok" />{j.url && <a className="btn ghost sm" href={j.url} download={j.name}><Download size={13} /></a>}</>}
-              {j.state === 'wait' && <span className="small mute">Queued</span>}
-              {j.state === 'skip' && <span className="small mute">Stopped</span>}
-            </div>
-          ))}
-        </div>
-      )}
-    </Modal>
   );
 }

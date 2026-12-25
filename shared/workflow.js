@@ -39,6 +39,12 @@ export function unitSteps(e) {
   })];
 }
 
+// The step bar ends an episode with its export. It makes files and has nothing to finish, so lists and progress leave it out.
+export function barSteps(e) {
+  const steps = unitSteps(e);
+  return e.type === 'episode' ? [...steps, { id: 'export', label: 'Export', sub: 'export', view: 'anime', status: isFinished(e) ? 'approved' : 'todo', open: frames(e).length > 0 }] : steps;
+}
+
 // The step to work on now. Work already storyboarded without a script, or written without a summary, doesn't go back for one.
 export function currentStep(e) {
   const steps = unitSteps(e);
