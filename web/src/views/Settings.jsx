@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, LogIn, LogOut, RefreshCw, Gauge, Crown, Coins, ChevronDown, Sparkles, PenLine, Image, Clapperboard, AudioLines, SlidersHorizontal, Play, Lock, BookOpen, PencilLine, Trash2, History, Download, KeyRound, Fingerprint, Link2, Plus } from 'lucide-react';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
+import { firstRun } from '../lib/firstrun.js';
 import { guarded, newPin } from '../lib/guard.jsx';
 import { Spinner, useAsync, Picker, useMenu } from '../ui/kit.jsx';
 import { UpdateCard } from '../ui/Update.jsx';
@@ -132,7 +133,7 @@ function ModelPick({ provider, task, value, best, onChange }) {
 function Provider({ id, p, chatgpt, reload }) {
   const { toast, nav } = useStudio(), { wallet } = useWallet();
   const [key, setKey] = useState('');
-  const [busy, run] = useAsync();
+  const [working, run] = useAsync(), busy = working || !!firstRun; // on film, connections stay as they are
   const put = (b, msg) => run(async () => { await guarded('keys', p.name, (way) => api.put(`/providers/${id}`, b, way)); if (b.key) { try { const t = await api.post(`/providers/${id}/test`); toast(`${p.name} connected · ${t.models} models`, 'ok'); } catch (e) { toast(`${p.name}: ${e.message}`, 'error'); } } else if (msg) toast(msg); setKey(''); reload(); });
   return (
     <div className="card">
@@ -141,13 +142,13 @@ function Provider({ id, p, chatgpt, reload }) {
       <div className="row wrap" style={{ gap: 6, marginBottom: 14 }}>{p.caps.map((c) => <span key={c} className="chip" style={{ fontSize: 11, padding: '1px 8px' }}>{CAP[c]}</span>)}</div>
       {p.signin ? (
         chatgpt.status === 'unavailable' ? <p className="small mute">Not included in this build.</p> :
-        p.connected ? <div className="row"><span className="small dim sp">{chatgpt.identity?.email || chatgpt.identity?.name || 'Signed in'}</span><button className="btn sm" disabled={busy} onClick={() => run(async () => { await guarded('keys', p.name, (way) => api.post('/chatgpt/signout', {}, way)); reload(); })}><LogOut size={14} />Sign out</button></div>
+        p.connected ? <div className="row"><span className="small dim sp">{(!firstRun && (chatgpt.identity?.email || chatgpt.identity?.name)) || 'Signed in'}</span><button className="btn sm" disabled={busy} onClick={() => run(async () => { await guarded('keys', p.name, (way) => api.post('/chatgpt/signout', {}, way)); reload(); })}><LogOut size={14} />Sign out</button></div>
           : <div className="row"><span className="small dim sp">Use your ChatGPT plan.</span><button className="btn sm pri" disabled={busy} onClick={() => run(async () => { await api.post('/chatgpt/signin'); reload(); }, 'Signed in to ChatGPT')}>{busy ? <Spinner /> : <LogIn size={14} />}Sign in</button></div>
       ) : (
         <div className="row">
-          <input className="inp" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={p.hasKey ? '•••••••• saved' : 'API key'} onKeyDown={(e) => e.key === 'Enter' && key && put({ key })} />
+          <input className="inp" type="password" value={key} disabled={!!firstRun} onChange={(e) => setKey(e.target.value)} placeholder={p.hasKey ? '•••••••• saved' : 'API key'} onKeyDown={(e) => e.key === 'Enter' && key && put({ key })} />
           {key ? <button className="btn sm pri" disabled={busy} onClick={() => put({ key })}>{busy ? <Spinner /> : 'Save'}</button>
-            : p.hasKey ? <button className="btn sm ghost danger" onClick={() => put({ key: '' }, 'Key removed')}>Remove</button>
+            : p.hasKey ? <button className="btn sm ghost danger" disabled={busy} onClick={() => put({ key: '' }, 'Key removed')}>Remove</button>
             : <><a className="btn sm ghost" href={p.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={12} /></a><button className="btn sm pri" disabled={busy} onClick={() => run(async () => { await api.post('/openrouter/signin'); reload(); }, 'OpenRouter connected')}>{busy ? <Spinner /> : <LogIn size={14} />}Sign in</button></>}
         </div>
       )}

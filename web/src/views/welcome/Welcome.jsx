@@ -7,6 +7,7 @@ import { ArrowRight, Check, ChevronsRight, CreditCard, ExternalLink, KeyRound, P
 import { INTRO, PLUGS, SAMPLE, SHOWS, WELCOME, lastLine, refused } from '@shared/welcome.js';
 import { useStudio } from '../../lib/store.jsx';
 import { api } from '../../lib/api.js';
+import { firstRun } from '../../lib/firstrun.js';
 import { useGuide } from '../../lib/guide.js';
 import { Spinner } from '../../ui/kit.jsx';
 import { Living } from '../../ui/living/Living.jsx';
@@ -47,17 +48,20 @@ export default function Welcome({ list, leave }) {
   const moveOut = () => { api.post('/browser/out').catch((e) => toast(e.message, 'error')); setUrl(''); setAt((a) => ({ ...a, out: true })); };
 
   // Plugging in is the click: the plug lands first, then the page opens. Dragging the plug in means yes, there is an account.
+  const plugIn = (p) => { setLive((l) => ({ ...l, [p.id]: true })); setAt((a) => ({ ...a, act: 'on' })); sound(p.id === 'brain' ? 'wake' : 'flood'); };
   const connect = async (p, key, has = true) => {
     const mine = ++run.current; setProblem(''); setEntry(null);
     const linked = settings?.providers[p.provider]?.connected && !key;
     setAt((a) => ({ ...a, act: 'plugged', has, out: false })); setUrl('');
+    // Played again: it is connected already, so nothing opens and what was typed goes nowhere.
+    if (firstRun) { await wait(2400); if (run.current === mine) plugIn(p); return; }
     try {
       await wait(1100); if (run.current !== mine) return;
       if (!linked && !key) setAt((a) => ({ ...a, act: 'wait' }));
       if (key) { await api.put(`/providers/${p.provider}`, { key }); await api.post(`/providers/${p.provider}/test`).catch(async (e) => { await api.put(`/providers/${p.provider}`, { key: '' }); throw e; }); }
       else if (!linked) await api.post(`/${p.provider}/signin`, { inside });
       if (run.current !== mine) return;
-      loadSettings(); setLive((l) => ({ ...l, [p.id]: true })); setAt((a) => ({ ...a, act: 'on' })); sound(p.id === 'brain' ? 'wake' : 'flood');
+      loadSettings(); plugIn(p);
       if (p.provider === 'openrouter') api.get('/wallet?fresh=1').then((w) => setBroke(!!w.empty)).catch(() => {});
     } catch (e) { if (run.current !== mine) return; setProblem(e.message); setAt((a) => ({ ...a, act: 'fail' })); }
   };
@@ -70,11 +74,11 @@ export default function Welcome({ list, leave }) {
     return () => { gone = true; clearInterval(t); };
   }, [at.act]);
   const later = () => { setEntry(null); setProblem(''); setAt((a) => ({ ...a, act: 'later' })); };
-  useEffect(() => () => { if (run.current) { run.current++; for (const p of PLUGS) api.post(`/${p.provider}/cancel`).catch(() => {}); } }, []);
+  useEffect(() => () => { if (run.current) { run.current++; if (!firstRun) for (const p of PLUGS) api.post(`/${p.provider}/cancel`).catch(() => {}); } }, []);
 
   const done = async (go) => {
     if (busy) return; setBusy(true); guide.stop();
-    try { const to = await go?.(); await api.put('/settings', { prefs: { ...settings?.prefs, welcomed: true } }); await loadSettings(); leave(to || ''); } catch (e) { toast(e.message, 'error'); setBusy(false); }
+    try { const to = await go?.(); if (!firstRun) { await api.put('/settings', { prefs: { ...settings?.prefs, welcomed: true } }); await loadSettings(); } leave(to || ''); } catch (e) { toast(e.message, 'error'); setBusy(false); }
   };
   const start = () => done(async () => `/s/${(await api.post('/series', { name: 'Untitled series', data: { wizard: {} } })).id}/start`);
   const demo = () => done(async () => `/s/${(list?.find((s) => s.name === SAMPLE) || (await api.post('/series', { sample: true }))).id}/home`);
@@ -82,7 +86,7 @@ export default function Welcome({ list, leave }) {
 
   const light = live.hands ? 'on' : live.brain ? 'glow' : at.part === 'end' ? 'glow' : at.part === 'intro' && (at.n < 2 || !ready) ? 'dark' : 'torch';
   const plugs = Object.fromEntries(PLUGS.map((p, i) => [p.id, live[p.id] ? 'live' : !offered.includes(p) ? 'up' : at.part === 'intro' ? (at.n >= INTRO.indexOf('w-plugs') ? 'hang' : 'up') : plug === p ? (['wait', 'plugged'].includes(at.act) ? 'in' : at.act === 'later' ? 'hang' : 'ask') : 'hang']));
-  const asks = plug && ['ask', 'fail'].includes(at.act), linked = plug && settings?.providers[plug.provider]?.connected, text = line ? WELCOME[line] : '';
+  const asks = plug && ['ask', 'fail'].includes(at.act), linked = plug && !firstRun && settings?.providers[plug.provider]?.connected, text = line ? WELCOME[line] : '';
   return <div className={`wlc l-${light}${live.brain ? ' has-brain' : ''}${live.hands ? ' has-hands' : ''}${ready ? ' ready' : ''}${show || page ? ' has-tv' : ''}${pull ? ' has-cord' : ''} at-${at.part}`} data-stage="">
     <Stage guide={guide} plugs={plugs} light={light} mood={MOOD[line]} awake={ready} cord={ready && pull} onCord={lamp} onPlug={(id) => connect(PLUGS.find((p) => p.id === id))} />
     {(show || page) && <Tv guide={guide} show={show ? line : ''} page={page} url={url} stuck={stuck} onOut={moveOut} onClose={() => (at.act === 'pay' ? next() : cancel(plug))} />}
@@ -106,7 +110,7 @@ export default function Welcome({ list, leave }) {
           {plug.provider === 'openrouter' && <button className="btn lg ghost" onClick={() => setEntry('')}><KeyRound size={17} />I have a key</button>}
           <button className="btn ghost lg" onClick={later}>Not now</button><small>{plug.note}</small></>
           : <form className="wl-key" onSubmit={(e) => { e.preventDefault(); if (entry.trim()) connect(plug, entry.trim()); }}><input className="inp" type="password" autoFocus value={entry} onChange={(e) => setEntry(e.target.value)} placeholder="OpenRouter key" aria-label="OpenRouter key" autoComplete="off" />
-            {entry ? <button className="btn lg pri">Plug it in</button> : <a className="btn lg wl-alt" href={settings?.providers.openrouter.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={14} /></a>}<button type="button" className="btn ghost lg" onClick={() => setEntry(null)}>Back</button></form>}
+            {entry ? <button className="btn lg pri">Plug it in</button> : <a className="btn lg wl-alt" href={firstRun ? undefined : settings?.providers.openrouter.key} target="_blank" rel="noreferrer">Get key<ExternalLink size={14} /></a>}<button type="button" className="btn ghost lg" onClick={() => setEntry(null)}>Back</button></form>}
       </div>}
       {at.part === 'end' && <div className="wl-acts"><button className="btn lg wl-go" autoFocus disabled={busy} onClick={start}>Make my first series<ArrowRight size={19} /></button><button className="btn lg wl-alt" disabled={busy} onClick={demo}>Explore the demo</button>{!!list?.length && <button className="btn ghost lg" disabled={busy} onClick={() => done()}>My series</button>}</div>}
     </main>

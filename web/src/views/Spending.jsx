@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Clapperboard, ExternalLink, Image, PenLine, Plug, ReceiptText, RefreshCw, X } from 'lucide-react';
 import { api } from '../lib/api.js';
+import { firstRun } from '../lib/firstrun.js';
 import { useStudio } from '../lib/store.jsx';
 import { SPENT, useRunning, useWallet } from '../lib/wallet.jsx';
 import { Bottle, RESET, TOP_UP, levelOf } from '../ui/Wallet.jsx';
@@ -99,7 +100,7 @@ function Receipts({ list, more, loadMore, open }) {
 
 export default function Spending() {
   const { sid, series, nav } = useStudio();
-  const [range, setRange] = useState('month'), [mine, setMine] = useState(false), [kind, setKind] = useState(''), [col, setCol] = useState(null), [limit, setLimit] = useState(20);
+  const [range, setRange] = useState('month'), [mine, setMine] = useState(!!firstRun), [kind, setKind] = useState(''), [col, setCol] = useState(null), [limit, setLimit] = useState(20);
   const [d, setD] = useState(null), [wait, setWait] = useState(true), [error, setError] = useState(''), seq = useRef(0);
   const q = new URLSearchParams({ range, limit, ...(mine ? { sid } : {}), ...(kind ? { kind } : {}), ...(col ? { from: col.from, to: col.to } : {}) }).toString();
   useEffect(() => {
@@ -116,7 +117,7 @@ export default function Spending() {
       <Hero />
       <div className="spd-bar">
         <div className="seg">{RANGES.map((r) => <button key={r.id} className={range === r.id ? 'on' : ''} onClick={() => { setRange(r.id); setCol(null); }}>{r.label}</button>)}</div>
-        <div className="seg"><button className={mine ? '' : 'on'} onClick={() => setMine(false)}>All series</button><button className={mine ? 'on' : ''} onClick={() => setMine(true)}><span className="ell">{series.name}</span></button></div>
+        <div className="seg">{!firstRun && <button className={mine ? '' : 'on'} onClick={() => setMine(false)}>All series</button>}<button className={mine ? 'on' : ''} onClick={() => setMine(true)}><span className="ell">{series.name}</span></button></div>
         {col && <span className="chip acc">{nameOf(d?.range || range, col, true)}<button onClick={() => setCol(null)} aria-label="Show the whole range"><X size={13} /></button></span>}
       </div>
       {error ? <p className="err">{error}</p> : !d ? <Spinner /> : <div className={'spd-body' + (wait ? ' wait' : '')}>

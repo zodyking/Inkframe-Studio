@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Sparkles, ChevronsUpDown, Search, PanelLeftClose, PanelLeftOpen, ChevronRight, Check, LayoutGrid, Plus } from 'lucide-react';
 import { StudioProvider, useStudio } from './lib/store.jsx';
 import { api } from './lib/api.js';
+import { allSeries } from './lib/firstrun.js';
 import { Toasts, ThemeToggle, Menu, useMenu, Boundary } from './ui/kit.jsx';
 import { TypeIcon } from './ui/icons.jsx';
 import { TYPES, CODEX } from '@shared/schema.js';
@@ -47,7 +48,7 @@ const LABEL = { home: 'Home', assets: 'Media', settings: 'Settings', checks: 'Ch
 function SeriesSwitcher({ series }) {
   const m = useMenu();
   const [list, setList] = useState([]);
-  const open = (e) => { m.open(e); api.get('/series').then(setList).catch(() => {}); };
+  const open = (e) => { m.open(e); allSeries().then(setList).catch(() => {}); };
   const go = (h) => { m.close(); location.hash = h; };
   return <>
     <button className="series-pill" onClick={open} title={series.name}><span className="sw-ini">{series.name[0]}</span><span className="lbl">{series.name}</span><ChevronsUpDown size={14} className="mute lbl" /></button>
