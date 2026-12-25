@@ -6,9 +6,13 @@
 // page, except that one with data-flow goes on below another of the same look.
 // A block stays whole. data-split: text that may run on to the next page. data-keep: stays with the block after it.
 // data-grow: holds pictures sized by --k, which fill a page or save one.
+// .pb-tail is the art of a page that carries on from the one before. data-fx boxes are painted last, once their size is known.
 
-const SIZES = [[1, 1], [.92, .85], [.84, .72]]; // pictures, space
-const over = (box) => box.scrollHeight > box.clientHeight + 1;
+import { drawFx, seedOf } from './pagefx.js';
+
+const SIZES = [[1, 1, 1], [.92, .85, .94], [.84, .72, .86]]; // pictures, space, small type
+// Too tall, or, where text is set in columns, one column too many.
+const over = (box) => box.scrollHeight > box.clientHeight + 1 || [...box.querySelectorAll('.pb-c')].some((x) => getComputedStyle(x).columnCount !== 'auto' && x.scrollWidth > x.clientWidth + 1);
 const el = (cls, ...kids) => { const x = document.createElement('div'); x.className = cls; x.append(...kids); return x; };
 
 // A cutout stands on the page; a picture with its own background fills a frame.
@@ -42,23 +46,24 @@ function split(unit, fits) {
   return [cut(stops[best], false), rest];
 }
 
-function layOut(src, book, [k, air]) {
+function layOut(src, book, [k, air, fs]) {
   book.replaceChildren();
-  book.style.setProperty('--k', k); book.style.setProperty('--air', air);
+  book.style.setProperty('--k', k); book.style.setProperty('--air', air); book.style.setProperty('--fs', fs);
   let body, kind = null;
   const newPage = (as, more) => { body = el('pb-body'); book.append(el(`pb-page ${as.split(' ').map((x) => `p-${x}`).join(' ')}${more ? ' more' : ''}`, body)); kind = as; };
 
   for (const from of src.children) {
-    const sec = from.cloneNode(true), decor = sec.querySelector('.pb-decor'), as = sec.dataset.page;
-    decor?.remove();
+    const sec = from.cloneNode(true), decor = sec.querySelector('.pb-decor'), tail = sec.querySelector('.pb-tail'), as = sec.dataset.page;
+    decor?.remove(); tail?.remove();
+    const dress = (more) => { const x = (!more && decor) || tail; if (x) body.before(x.cloneNode(true)); };
     const units = [...sec.querySelectorAll('.pb-c > .pb-u')];
     if (!units.length) continue;
     sec.querySelector('.pb-c').replaceChildren();
     let shell, box;
     const open = () => { shell = sec.cloneNode(true); box = shell.querySelector('.pb-c'); body.append(shell); };
-    if (!('flow' in sec.dataset && kind?.split(' ')[0] === as.split(' ')[0])) { newPage(as); if (decor) body.before(decor); }
+    if (!('flow' in sec.dataset && kind?.split(' ')[0] === as.split(' ')[0])) { newPage(as); dress(); }
     open();
-    const queue = [...units], next = () => { newPage(as, true); open(); };
+    const queue = [...units], next = () => { newPage(as, true); dress(true); open(); };
     while (queue.length) {
       const u = queue.shift();
       box.append(u);
@@ -74,7 +79,7 @@ function layOut(src, book, [k, air]) {
       queue.unshift(u);
       while (box.lastElementChild && 'keep' in box.lastElementChild.dataset) { queue.unshift(box.lastElementChild); box.lastElementChild.remove(); }
       if (!box.children.length) shell.remove();
-      if (!body.children.length) { body.parentElement.remove(); newPage(as); if (decor) body.before(decor); open(); } else next();
+      if (!body.children.length) { body.parentElement.remove(); newPage(as); dress(); open(); } else next();
     }
   }
   return book.children.length;
@@ -87,14 +92,40 @@ function grow(page, body, prop, lo, hi, unit = '') {
 }
 
 // Titles shrink to their page, pictures take up the room a page has left, then the space between things opens up.
-function settle(book, [k, air]) {
+function settle(book, [k, air, fs]) {
   const pages = [...book.children];
   pages.forEach((page, i) => {
     const body = page.querySelector('.pb-body'), name = page.querySelector('h1');
     if (name) { const box = name.parentElement, wide = box.clientWidth - 2 * parseFloat(getComputedStyle(box).paddingLeft); for (let s = 76; s > 20 && (name.scrollWidth > wide + 1 || name.offsetHeight > page.offsetHeight * .25); s -= 2) name.style.fontSize = `${s - 2}pt`; page.style.setProperty('--plate', `${box.offsetHeight}px`); return; }
     if (body.querySelector('[data-grow]')) grow(page, body, '--k', k, page.classList.contains('p-scenes') ? 2.1 : 1.6);
+    grow(page, body, '--fs', fs, page.matches('.p-who, .p-stats') ? 1.2 : 1.06);
     grow(page, body, '--air', air, 1.9);
-    page.append(el('pb-foot', Object.assign(document.createElement('b'), { textContent: book.dataset.name }), Object.assign(document.createElement('span'), { textContent: book.dataset.series }), Object.assign(document.createElement('i'), { textContent: i + 1 })));
+    // The effect along the lower edge rises to meet a page with little on it.
+    const low = page.querySelector('.pb-fx.low');
+    if (low && !page.matches('.p-who, .p-mind')) {
+      const mm = 96 / 25.4, end = Math.max(0, ...[...body.querySelectorAll('.pb-u')].map((u) => u.getBoundingClientRect().bottom)), free = page.getBoundingClientRect().bottom - end - 5 * mm;
+      low.style.height = `${Math.max(40 * mm, Math.min(free, 125 * mm))}px`;
+    }
+    page.querySelectorAll('[data-fit]').forEach((x) => { for (let s = parseFloat(getComputedStyle(x).fontSize); s > 8 && over(x); s -= .5) x.style.fontSize = `${s}px`; });
+    page.append(el('pb-foot', Object.assign(document.createElement('b'), { textContent: i + 1 }), Object.assign(document.createElement('span'), { textContent: book.dataset.name })));
+  });
+}
+
+// Any CSS color as #rrggbb.
+function hexOf(book, css) {
+  const x = el(''), c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  x.style.color = css; book.append(x); c.fillStyle = getComputedStyle(x).color; x.remove(); c.fillRect(0, 0, 1, 1);
+  return '#' + [...c.getImageData(0, 0, 1, 1).data].slice(0, 3).map((n) => n.toString(16).padStart(2, '0')).join('');
+}
+
+function paint(book) {
+  const own = Object.fromEntries(['deep', 'glow', 'soft', 'mid', 'type'].map((k) => [k, hexOf(book, `var(--${k})`)]));
+  const base = { ...own, mist: own.glow, dusk: own.type, dark: own.deep, pale: own.mid, gold: '#ffc940', brass: '#b8842c', white: '#ffffff', line: '#16181c', ink: own.deep, page: own.deep, edge: '#f4efe4' };
+  const mm = 25.4 / 96, seed = seedOf(book.dataset.name);
+  book.querySelectorAll('[data-fx]').forEach((x, i) => {
+    const o = JSON.parse(x.dataset.o || '{}'), colors = { ...base };
+    for (const k of ['line', 'ink', 'page', 'edge']) if (o[k]) colors[k] = base[o[k]] || o[k];
+    if (x.offsetWidth) x.replaceChildren(drawFx(x.dataset.fx, x.offsetWidth * mm, x.offsetHeight * mm, { ...o, seed: seed + i * 7919, colors, up: x.classList.contains('low') }));
   });
 }
 
@@ -115,6 +146,7 @@ export function buildBook(src) {
   for (const k of SIZES) { const n = layOut(src, book, k); if (!best || n < best.n) best = { k, n }; }
   layOut(src, book, best.k);
   settle(book, best.k);
+  paint(book);
   return book;
 }
 
