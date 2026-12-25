@@ -106,4 +106,13 @@ $all = [Windows.Automation.AutomationElement]::FromHandle((Page)).FindAll('Desce
 $all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 40 | ForEach-Object { Write-Host "    $_" }
 Press 'Close'
 Until 'closing it takes the page away' { -not [Win]::IsWindowVisible((Page)) }
+# Five clicks on the logo ask for the first launch again, which says why it can't play without connections.
+Press 'Skip'
+Until 'skipping the welcome shows the series' { Named 'Import' } 20
+Start-Sleep 3
+$name = [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), 'Inkframe Studio')) | Where-Object { $b = $_.Current.BoundingRectangle; $b.Width -gt 0 -and $b.Width -lt 400 -and $b.Top -lt 120 } | Select-Object -First 1
+$logo = $name.Current.BoundingRectangle
+1..5 | ForEach-Object { Click ([int]($logo.X + $logo.Width / 2)) ([int]($logo.Y + $logo.Height / 2)); Start-Sleep -Milliseconds 250 }
+Until 'five clicks on the logo say what is missing' { [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "First launch can't play: ChatGPT and OpenRouter*" } } 8
+Shot 'first-launch-refused'
 Close
