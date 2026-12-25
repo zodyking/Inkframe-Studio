@@ -117,7 +117,8 @@ function ToUpdates {
   if (-not $open) { $open = [Windows.Automation.AutomationElement]::FromHandle($script:hwnd).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -like 'vol c*' -and $_.Current.Name -like '*Thirteenth Bell*' } | Select-Object -First 1 }
   if (-not $open) { $open = Like 'Continue*' }
   Tap $open
-  Until 'the series opens' { Like 'Settings*' } 20
+  # A series that was not made just now asks for a PIN first.
+  Until 'the series opens' { if (Named 'Not now') { Press 'Not now'; Start-Sleep 1 }; Like 'Settings*' } 20
   Start-Sleep 2; Tap (Like 'Settings*')
   Until 'the settings open' { Like 'Updates' } 20
   Start-Sleep 1; Tap (Like 'Updates')
