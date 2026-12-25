@@ -56,12 +56,13 @@ test('old install moves into the vault and is removed', () => {
   assert.equal(m.Entities.history('e1')[0].name, 'Kaede');
   assert.equal(readFileSync(join(m.EXPORTS, 'Tide', 'ep1.mp4'), 'utf8'), 'video');
   assert.ok(!existsSync(legacy), 'plain copy removed');
-  assert.deepEqual(readdirSync(process.env.INKFRAME_HOME).sort(), ['Exports', 'InkFrame Studio.vault']);
+  assert.deepEqual(readdirSync(process.env.INKFRAME_HOME).sort(), ['Exports', 'InkFrame Studio.vault', 'Library.vault', 'Series']);
+  assert.deepEqual(readdirSync(join(process.env.INKFRAME_HOME, 'Series')), ['Tidebound.vault']);
   assert.ok(!('INKFRAME_KEY' in process.env), 'key not passed on to child processes');
 });
 
 test('vault file holds no readable text or media', () => {
-  const raw = readFileSync(m.VAULT);
+  const raw = Buffer.concat([m.VAULT, join(m.HOME, 'Series', 'Tidebound.vault')].map((f) => readFileSync(f)));
   for (const s of ['Tidebound', 'Kaede', 'Salt and storms', 'sk-test-123', 'Spiral']) assert.ok(!raw.includes(s), s);
   assert.ok(!raw.includes(big.subarray(5000, 5064)));
 });

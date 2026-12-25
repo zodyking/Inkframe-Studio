@@ -178,7 +178,7 @@ npm install && npm run build && npm start   # http://127.0.0.1:8797
 - `web/`: React UI.
 - `desktop/`: Windows shell (Go + WebView2).
 
-Everything you make (records, images, audio, video, settings and keys) lives in one encrypted file, `Documents\InkFrame Studio\InkFrame Studio.vault` (AES-256-GCM; the key is protected by Windows for your account). Video exports go to `Documents\InkFrame Studio\Exports`. Older installs are moved in automatically on first launch. Override the folder with `INKFRAME_HOME`.
+Each series lives in its own encrypted file, `Documents\InkFrame Studio\Series\<name>.vault`, with its records, images, audio and video. Settings, keys and spending are in `Library.vault` next to it (AES-256-GCM; the key is protected by Windows for your account). A backup (`.inkframe`) holds one or more series, is not locked to a computer, and never contains keys. Video exports go to `Documents\InkFrame Studio\Exports`. Older installs are moved in automatically on first launch. Override the folder with `INKFRAME_HOME`.
 
 </details>
 

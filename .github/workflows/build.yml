@@ -69,7 +69,7 @@ jobs:
   update:
     needs: windows
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -78,6 +78,10 @@ jobs:
         with: { path: exe, merge-multiple: true }
       - run: node tests/live/update.mjs exe/InkframeStudio.exe exe/next.exe
       - run: ./tests/live/screen.ps1 exe/InkframeStudio.exe
+      # 1.78.2 was the last version with one file for everything.
+      - run: gh release download v1.78.2 -p InkframeStudio.exe -O before.exe && node tests/live/move.mjs before.exe exe/InkframeStudio.exe
+        shell: bash
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: update-shots, path: shots, if-no-files-found: ignore, retention-days: 14 }
