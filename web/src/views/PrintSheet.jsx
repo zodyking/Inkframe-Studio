@@ -13,7 +13,7 @@ import { artOf } from '@shared/world.js';
 import { useStudio } from '../lib/store.jsx';
 import { assetUrl } from '../lib/api.js';
 import { buildBook, closeBook } from '../lib/book.js';
-import { seedOf, signsOf } from '../lib/pagefx.js';
+import { signsOf } from '../lib/pagefx.js';
 import { Say } from '../ui/names.jsx';
 import { relationsOf, relationLabel } from '../ui/Relations.jsx';
 import { gearOf, picOf, wieldersOf } from './Gear.jsx';
@@ -33,6 +33,7 @@ const LINE = ['text', 'select', 'ref', 'refs', 'num', 'stats', 'tags'];
 const rows = (list, n = 2) => list.reduce((out, x, i) => { if (i % n) out[out.length - 1].push(x); else out.push([x]); return out; }, []);
 const lengthOf = (v) => String(Array.isArray(v) ? v.join(', ') : v ?? '').length;
 const list = (v) => [].concat(v ?? []).filter(Boolean);
+const nameOf = (c) => (c.name ? c.name[0].toUpperCase() + c.name.slice(1) : c.hex);
 const Pic = ({ id, cls = '' }) => (id ? <img src={assetUrl(id)} alt="" className={cls} /> : null);
 
 // Finished pictures of someone or somewhere, anime stills first. A manga panel with words in it is kept apart: it can't be cropped.
@@ -68,13 +69,13 @@ export function PrintSheet({ e, views, sheet, infoFields, params, groups, shown,
   ].filter((g) => g.rows.length);
   const p = { e, d, T, ents, byType, series, point, views, sheet, facts, traits, files, shown, skip, app, auto, say: isChar && <Say e={e} /> };
   const powers = isChar ? [...awake(e, ents, point).map((x) => x.p), ...shown(d.abilities)].map((x) => `${x.name} ${x.data?.effect || x.description || ''} ${x.visual || ''}`).join(' ') : '';
-  const signs = signsOf([[4, powers], [3, `${e.name} ${d.epithet || ''} ${d.occupation || ''} ${d.kind || ''} ${d.topic || ''}`], [2, list(d.affiliation).map((id) => ents[id]?.name).join(' ')], [1, `${d.summary || ''} ${d.backstory || ''}`]], seedOf(e.name));
+  const fits = signsOf([[4, powers], [3, `${e.name} ${d.epithet || ''} ${d.occupation || ''} ${d.kind || ''} ${d.topic || ''}`], [2, list(d.affiliation).map((id) => ents[id]?.name).join(' ')], [1, `${d.summary || ''} ${d.backstory || ''}`]]), signs = isChar ? fits : [fits[1], fits[0], fits[2]]; // a page with one effect gets the one that fits best
 
   return <div className="psheet" ref={root} data-name={e.name} data-series={series?.name || ''} style={{ '--ink': inkOf(d) }}><Signs.Provider value={signs}>{isChar ? <CharacterBook {...p} /> : <EntryBook {...p} />}</Signs.Provider></div>;
 }
 
 // ---------- Manga pieces ----------
-const Signs = createContext(['fire', 'shadow', 'light']);
+const Signs = createContext(['shadow', 'wind', 'light']);
 const Fx = ({ n, cls = '', ...o }) => <div className={'pb-fx ' + cls} data-fx={n} data-o={JSON.stringify(o)} />;
 
 // Slanted panels filling a box: layout says how many stand in each row, ratio is the box's height over its width.
@@ -125,7 +126,7 @@ function CharacterBook({ e, d, T, ents, series, point, views, sheet, facts, trai
   return <>
     <Page kind={front ? 'cover' : 'cover plain'}>
       <div className="pb-decor">
-        {front ? <>{place ? <Pic id={place} cls="pb-place" /> : <Fx n="focus" cls="all" line="deep" r={.55} />}<Fx n={fa} cls="rise" /><Fx n="torn" cls="tear" page="deep" /><Pic id={front} cls="pb-hero" /></> : <><div className="pb-letter">{e.name.slice(0, 1)}</div><Fx n={fa} cls="rise" /></>}
+        {front ? <>{place ? <Pic id={place} cls="pb-place" /> : <Fx n="focus" cls="all" line="deep" r={.55} />}<Pic id={front} cls="pb-hero" /></> : <div className="pb-letter">{e.name.slice(0, 1)}</div>}
       </div>
       <div className="pb-u pb-title">
         <SeriesMark series={series} />
@@ -165,7 +166,7 @@ function CharacterBook({ e, d, T, ents, series, point, views, sheet, facts, trai
     {outfits.length > 0 && !worn && <Page kind="outfits" title="Outfits"><Looks f={sec('outfits').fields.find((f) => f.k === 'outfits')} items={outfits} /></Page>}
 
     {(faces || quotes.length > 0 || mind.length > 0 || d.goals) && <Page kind="mind tint" title={quotes.length ? null : 'Personality'}>
-      <div className="pb-decor"><Fx n="focus" cls="top" line="mid" y={.42} r={.5} /><Fx n={fb} cls="low" /></div>
+      <div className="pb-decor"><Fx n="focus" cls="all" line="mid" y={.2} r={.62} /><Fx n={fb} cls="low" /></div>
       {quotes[0] && <blockquote className="pb-u"><Burst /><span>{quotes[0]}</span></blockquote>}
       {faces && <div className="pb-u pb-faces" data-grow=""><Pic id={faces} /></div>}
       {list(d.traits).length > 0 && <div className="pb-u pb-traits">{d.traits.map((t) => <span key={t}>{t}</span>)}</div>}
@@ -220,17 +221,17 @@ function EntryBook({ e, d, T, ents, byType, series, views, facts, files, shown, 
   const near = e.type === 'faction' ? membersOf(e.id, ents).map((x) => x.c.id) : e.type === 'item' ? wieldersOf(e.id, ents).map((c) => c.id) : e.type === 'power' ? holdersOf(e, ents).map((x) => x.c.id) : [];
   const [scene] = (near.length || e.type === 'location' ? scenesWith((f) => (f.location === e.id && f.cast?.length > 0) || (f.cast || []).some((c) => near.includes(c.id)), e.type === 'location' ? app : { ch: byType.chapter || [], ep: byType.episode || [] }) : { clean: [] }).clean;
   const brief = !art && facts.length <= 6 && lengthOf(d.summary) < 320;
-  const [fa, fb] = useContext(Signs), sided = facts.length + palette.length > 0, beside = sided && facts.length + files.reduce((n, g) => n + 1 + g.rows.length, 0) <= 34;
+  const [, fb] = useContext(Signs), sided = facts.length + palette.length > 0, beside = sided && facts.length + files.reduce((n, g) => n + 1 + g.rows.length, 0) <= 34;
   return <>
     <Page kind={art ? 'cover thing' : 'cover plain'}>
-      <div className="pb-decor">{art ? <><Fx n="focus" cls="all" line="deep" r={.7} /><Fx n={fa} cls="rise behind" /><Pic id={art} cls="pb-hero" /><Fx n="torn" cls="tear" page="deep" /></> : <><div className="pb-letter">{e.name.slice(0, 1)}</div><Fx n={fa} cls="rise" /></>}</div>
+      <div className="pb-decor">{art ? <Pic id={art} cls="pb-hero" /> : <div className="pb-letter">{e.name.slice(0, 1)}</div>}</div>
       <div className="pb-u pb-title"><SeriesMark series={series} /><div className="pb-plate"><div className="pb-epi">{d.topic || d.kind || T.label}</div><h1>{e.name}</h1>{brief && <Brief text={d.summary} facts={facts} />}</div></div>
     </Page>
     {!brief && <Page kind={'file' + (sided ? ' side' : '') + (scene ? ' banded' : '')}>
       {(scene || sided) && <div className="pb-decor">
         {scene && <div className="pb-over"><Panel at={{ inset: 0, '--poly': 'polygon(0 0, 100% 0, 100% 100%, 0 82%)' }}><Pic id={scene} cls="pb-place" /></Panel></div>}
         <Fx n={fb} cls="low" />
-        {sided && <div className="pb-aside" data-fit=""><Group title={e.name} rows={facts} />{beside && files.map((g) => <Group key={g.title} title={g.title} rows={g.rows} />)}{palette.length > 0 && <div className="pb-tints">{palette.map((c, i) => <span key={i}><i style={{ background: c.hex }} />{c.name || c.hex}</span>)}</div>}</div>}
+        {sided && <div className="pb-aside" data-fit=""><Group title={e.name} rows={facts} />{beside && files.map((g) => <Group key={g.title} title={g.title} rows={g.rows} />)}{palette.length > 0 && <div className="pb-tints">{palette.map((c, i) => <span key={i}><i style={{ background: c.hex }} />{nameOf(c)}</span>)}</div>}</div>}
       </div>}
       {d.summary ? <p className="pb-u pb-lead" data-split=""><Linked text={d.summary} /></p> : <div className="pb-u" />}
     </Page>}
@@ -272,17 +273,19 @@ function Pairs({ rows: all }) {
   for (const r of all) { const last = out[out.length - 1]; if (r.n > 60) out.push([r]); else if (last?.length === 1 && !(last[0].n > 60)) last.push(r); else out.push([r]); }
   return out.map((l) => <div key={l[0].k} className={'pb-u pb-pair' + (l[0].n > 60 ? ' long' : '')}>{l.map((r) => <div key={r.k} className="pb-kv"><span>{r.label}</span><div>{r.v}</div></div>)}</div>);
 }
-const Palette = ({ list: all }) => <div className="pb-u pb-palette">{all.map((c, i) => <span key={i}><i style={{ background: c.hex }} />{c.name || c.hex}</span>)}</div>;
+const Palette = ({ list: all }) => <div className="pb-u pb-palette">{all.map((c, i) => <span key={i}><i style={{ background: c.hex }} />{nameOf(c)}</span>)}</div>;
 
 // Things in slanted panels, their names below. One alone gets the whole width.
+// Each name stands under its own panel.
+const under = (n, first) => (n === 2 ? { gridTemplateColumns: `${100 - first}fr ${first}fr` } : undefined);
 const Mosaic = ({ list: all }) => rows(all).map((r, n) => <div key={r[0].id} className="pb-u pb-mosaic">
-  <div className={'pb-strip' + (all.length === 1 ? ' big' : '')} data-grow="">{panels([r.length], .5, { lean: n % 2 ? -4 : 4, gap: 1.4, first: n % 2 ? 42 : 58 }).map((at, i) => <Panel key={i} at={at} tone={TONES[(n + i) % 3]}><Back i={n + i} />{r[i].pic && <Pic id={r[i].pic} cls="pb-obj" />}</Panel>)}</div>
-  <div className={'pb-names n' + r.length}>{r.map((x) => <div key={x.id}><h3>{x.name}</h3>{x.note && <p>{x.note}</p>}</div>)}</div></div>);
+  <div className={'pb-strip' + (all.length <= 2 ? ' big' : '')} data-grow="">{panels([r.length], .5, { lean: n % 2 ? -4 : 4, gap: 1.4, first: n % 2 ? 42 : 58 }).map((at, i) => <Panel key={i} at={at} tone={TONES[(n + i) % 3]}><Back i={n + i} />{r[i].pic && <Pic id={r[i].pic} cls="pb-obj" />}</Panel>)}</div>
+  <div className={'pb-names n' + r.length} style={under(r.length, n % 2 ? 42 : 58)}>{r.map((x) => <div key={x.id}><h3>{x.name}</h3>{x.note && <p>{x.note}</p>}</div>)}</div></div>);
 
 // The people in someone's life, face by face across the page.
 const Cast = ({ list: all, low }) => rows(all, all.length === 4 ? 2 : 3).map((r, n) => <div key={r[0].id} className="pb-u pb-mosaic">
   <div className={'pb-strip' + (all.length <= 3 && !low ? ' big' : '')} data-grow="">{panels([r.length], .5, { lean: n % 2 ? -3 : 3, gap: 1.4, first: 50 }).map((at, i) => { const { face, bust } = faceOf(r[i].x); return <Panel key={i} at={at} tone={TONES[(n + i) % 3]}><Back i={n + i} />{face ? <Pic id={face} cls={bust ? 'pb-head' : 'pb-head far'} /> : <b className="pb-init">{(r[i].x?.name || '?').slice(0, 1)}</b>}</Panel>; })}</div>
-  <div className={'pb-names n' + r.length}>{r.map((x) => <div key={x.id}>{x.label && <small>{x.label}</small>}<h3>{x.name}</h3>{x.note && <p>{x.note}</p>}</div>)}</div></div>);
+  <div className={'pb-names n' + r.length} style={under(r.length, 50)}>{r.map((x) => <div key={x.id}>{x.label && <small>{x.label}</small>}<h3>{x.name}</h3>{x.note && <p>{x.note}</p>}</div>)}</div></div>);
 const faceOf = (x) => { const face = x && portraitOf(x); return { face, bust: face && (x.data.views || []).some((v) => v.asset === face && ['Close-up', 'Face'].includes(v.slot)) }; };
 
 const Prose = ({ text }) => String(text || '').split(/\n+/).filter((t) => t.trim()).map((t, i) => <p key={i} className="pb-u pb-prose" data-split=""><Linked text={t} /></p>);
@@ -296,7 +299,7 @@ function Looks({ f, items }) {
     {pic(it) && <div className="pb-frame"><Pic id={pic(it)} /></div>}
     <div><h3>{it.name || 'Untitled'}</h3>{unlockText(it.unlock) && <small>From {unlockText(it.unlock)}</small>}
       {text.filter((s) => !isEmpty(it[s.k])).map((s) => <p key={s.k}>{text.length > 2 && <small>{s.label}</small>}<Linked text={it[s.k]} /></p>)}
-      {colors && list(it[colors.k]).length > 0 && <div className="pb-palette sm">{it[colors.k].map((c, i) => <span key={i}><i style={{ background: c.hex }} />{c.name || c.hex}</span>)}</div>}</div>
+      {colors && list(it[colors.k]).length > 0 && <div className="pb-palette sm">{it[colors.k].map((c, i) => <span key={i}><i style={{ background: c.hex }} />{nameOf(c)}</span>)}</div>}</div>
   </div>)}</div>);
 }
 

@@ -1,5 +1,5 @@
 // The effects drawn along the edges of the PDF's pages: fire, water, ice, lightning and so on, plus the ink of a manga
-// page (speed lines, dots, torn paper, brush). Flat, hard-edged tones, like cel animation. Each one fills a box; it grows
+// page (speed lines, dots, brush). Flat, hard-edged tones, like cel animation. Each one fills a box; it grows
 // out of the box's lower edge unless said otherwise. The same seed always draws the same picture.
 const PX = 7; // dots per mm, about 180 to the inch
 
@@ -57,15 +57,14 @@ const FX = {
     }, [[.3, c.mist], [.42, c.dusk], [.56, c.dark]]);
     for (let i = 0; i < W / 9; i++) { const x = r() * W, y = H * (.1 + r() * .5), s = .3 + r() ** 2 * 1.4; g.beginPath(); g.ellipse(x, y, s, s, 0, 0, 7); g.fillStyle = c.dusk; g.fill(); }
   },
-  // Rows of breaking waves.
+  // Rows of breaking waves, each crest curling over.
   water({ g, W, H, r, n }) {
-    const rowsOf = ['#0d3b66', '#17649a', '#2b8fc4', '#6cc3e4'].reverse();
-    rowsOf.forEach((fill, k) => {
-      const base = H * (.42 + k * .15), len = 58 - k * 7, off = r() * len, top = (x) => { const at = (x + off + n(x / 50, k * 5, 1) * 16) / len, t = (at % 1 + 1) % 1; return base - (H * .3 - k * H * .035) * (.55 + Math.abs(Math.sin(Math.floor(at) * 7.3 + k)) * .6) * (t < .72 ? (t / .72) ** 2.4 : ((1 - t) / .28) ** 1.5) - n(x / 30, k * 9, 2) * 6; };
-      const line = (dy) => { for (let x = -1; x <= W + 1; x += .4) g.lineTo(x, top(x) + dy); };
-      g.beginPath(); g.moveTo(-1, H + 1); line(0); g.lineTo(W + 1, H + 1); g.closePath(); g.fillStyle = '#f3fbff'; g.fill();
-      g.beginPath(); g.moveTo(-1, H + 1); for (let x = -1; x <= W + 1; x += .4) g.lineTo(x, top(x) + 1.3 + Math.abs(Math.sin(x * 1.15 + k)) * 1.8 * (.5 + Math.abs(n(x / 9, k, 2)) * 2)); g.lineTo(W + 1, H + 1); g.closePath(); g.fillStyle = fill; g.fill();
-      g.strokeStyle = '#ffffff66'; g.lineWidth = .45; for (let q = 1; q < 3; q++) { g.beginPath(); for (let x = 0; x <= W; x += .5) { const on = n(x / 14, q * 7 + k * 3, 2) > -.06; on ? g.lineTo(x, top(x) + 5 + q * 4.5) : g.moveTo(x, top(x) + 5 + q * 4.5); } g.stroke(); }
+    ['#6cc3e4', '#2b8fc4', '#17649a', '#0d3b66'].forEach((fill, k) => {
+      const base = H * (.5 + k * .14), tall = Math.min(H * .34, 24) * (1 - k * .13), len = tall * 3.1, off = r() * len;
+      const wave = (drop, part) => { for (let x = -len; x <= W + len; x += .3) { const at = (x + off + n(x / 50, k * 5, 1) * 14) / len, t = at - Math.floor(at), big = .55 + Math.abs(Math.sin(Math.floor(at) * 7.3 + k)) * .45, f = (t < .74 ? (t / .74) ** 2.1 : ((1 - t) / .26) ** 1.25) * big * part; g.lineTo(x + f ** 3 * tall * .95, base + drop - f * tall); } };
+      const body = (drop, part, color) => { g.beginPath(); g.moveTo(-len, H + 1); wave(drop, part); g.lineTo(W + len, H + 1); g.closePath(); g.fillStyle = color; g.fill(); };
+      body(0, 1, '#f3fbff'); body(1.5, .93, fill);
+      g.strokeStyle = '#ffffff70'; g.lineWidth = .4; for (const q of [1, 2]) { g.beginPath(); wave(3 + q * 3, .9 - q * .22); g.stroke(); }
     });
     for (let i = 0; i < W / 3; i++) { const x = r() * W, y = H * (.02 + r() * .4), s = .25 + r() ** 3 * 1.5; g.beginPath(); g.moveTo(x, y - s * 1.9); g.quadraticCurveTo(x + s * 1.3, y + s, x, y + s); g.quadraticCurveTo(x - s * 1.3, y + s, x, y - s * 1.9); g.fillStyle = r() < .5 ? '#6cc3e4' : '#2b8fc4'; g.fill(); }
   },
@@ -104,7 +103,7 @@ const FX = {
   },
   // Rays and glints.
   light({ g, W, H, r, c }) {
-    const x = W * .5, y = H * 1.15; for (let i = 0; i < 26; i++) { const a = Math.PI + (i + r() * .7) * Math.PI / 26, b = a + .02 + r() * .05, R = Math.max(W, H) * (.45 + r() * .55); shape(g, [[x, y], [x + Math.cos(a) * R, y + Math.sin(a) * R], [x + Math.cos(b) * R, y + Math.sin(b) * R]], i % 2 ? c.gold : '#fff0b0'); }
+    const x = W * .5, y = H * 1.15; for (let i = 0; i < 26; i++) { const a = Math.PI + (i + r() * .7) * Math.PI / 26, b = a + .02 + r() * .05, R = Math.min(Math.max(W, H) * .8, (y - 1) / Math.max(.05, -Math.sin(b)), (y - 1) / Math.max(.05, -Math.sin(a))) * (.55 + r() * .43); shape(g, [[x, y], [x + Math.cos(a) * R, y + Math.sin(a) * R], [x + Math.cos(b) * R, y + Math.sin(b) * R]], i % 2 ? c.gold : '#fff0b0'); }
     for (let i = 0; i < W / 6; i++) spark(g, r() * W, H * r(), .6 + r() ** 3 * 4.5, r() < .4 ? '#ffffff' : c.gold);
   },
 
@@ -125,20 +124,11 @@ const FX = {
     for (let j = 0, y = H; y > 0; y -= s * .5, j++) { const q = 1.32 * (y / H) ** 1.5; if (q < .12) break; for (let x = j % 2 ? 0 : s / 2; x < W + s; x += s) { g.moveTo(x + q, y); g.arc(x, y, q, 0, 7); } }
     g.fill();
   },
-  // The page below, its upper edge torn.
-  torn({ g, W, H, r, n, c }) {
-    const s = r() * 90, edge = (x, k) => H * .3 + n(x / 26 + s, k, 2) * H * .5 + n(x / 3.4 + s, k + 4, 3) * 3.4;
-    for (const [k, dy, fill] of [[0, -3.2, c.edge], [2, 0, c.page]]) { g.beginPath(); g.moveTo(-1, H + 1); for (let x = -1; x <= W + 1; x += .25) g.lineTo(x, edge(x, 0) + dy + n(x / 5 + s, k, 3) * (k ? 1.4 : 3.6)); g.lineTo(W + 1, H + 1); g.closePath(); g.fillStyle = fill; g.fill(); }
-  },
   // A broad dry brush stroke with drops flung off it.
   brush({ g, W, H, r, n, c }) {
     const m = H / 2, s = r() * 50;
     for (let i = 0; i < 230; i++) { const t = i / 229 * 2 - 1, y = m + t * H * .36, a = W * (.015 + r() ** 2 * .07 + Math.abs(t) ** 3 * .05), b = W * (1 - r() ** 2.2 * .17 - Math.abs(t) ** 3 * .05), gap = r() < .3 ? W * (.55 + r() * .4) : W * 2; g.beginPath(); for (let x = a; x < b; x += 2) { const py = y + Math.sin(x / W * 3 + .3) * H * .07 + n(x / 40 + s, i / 60, 2) * 2.4; x > gap && x < gap + 14 ? g.moveTo(x, py) : g.lineTo(x, py); } g.strokeStyle = c.ink; g.lineWidth = H * .0055 * (.6 + r()); g.stroke(); }
     splat(g, W, H, r, c.ink, 26);
-  },
-  ink({ g, W, H, r, n, c }) {
-    const s = r() * 70; g.beginPath(); g.moveTo(-1, H + 1); for (let x = -1; x <= W + 1; x += .3) { const d = Math.max(0, n(x / 7 + s, 2, 2)) ** 1.6; g.lineTo(x, H * .68 - n(x / 34 + s, 7, 2) * H * .5 - d * H * 1.6); } g.lineTo(W + 1, H + 1); g.closePath(); g.fillStyle = c.ink; g.fill();
-    splat(g, W, H, r, c.ink, W / 2.4);
   },
 };
 
@@ -178,13 +168,13 @@ export function drawFx(name, W, H, { seed = 1, up, colors, ...o } = {}) {
 
 // What someone's page is made of, from the words about them.
 const SIGNS = {
-  fire: /\b(fire|flam|burn|ember|blaz|dawn|sun|dusk|forge|lava|heat|ash|explo|phoenix|dragon)\w*/gi, water: /\b(water|river|rain|sea|tide|wave|ocean|flood|mist|fish)\w*/gi, ice: /\b(ice|icy|snow|frost|winter|frozen|freez|cold|crystal)\w*/gi,
+  fire: /\b(fire|flam|burn|ember|blaz|dusk|forge|lava|heat|ash|explo|phoenix|dragon)\w*/gi, water: /\b(water|river|rain|sea|tide|wave|ocean|flood|mist|fish)\w*/gi, ice: /\b(ice|icy|snow|frost|winter|frozen|freez|cold|crystal)\w*/gi,
   bolt: /\b(lightning|thunder|electr|storm|shock|volt|spark)\w*/gi, wind: /\b(wind|breeze|gust|feather|swallow|wing|fly|flight|courier|runner|leaf|leaves)\w*/gi, shadow: /\b(shadow|dark|night|midnight|void|ghost|death|dead|silen|hush|curse|demon|poison)\w*/gi,
-  bloom: /\b(flower|petal|blossom|cherry|garden|bloom|rose|spring|love)\w*/gi, gears: /\b(clock|gear|machine|mechan|engineer|time|hour|steam|robot|cog|workshop|tinker)\w*/gi, light: /\b(light|holy|star|heal|angel|shin|moon|glow|divine|heaven)\w*/gi, stone: /\b(earth|stone|rock|mountain|metal|iron|steel|sand|mud|giant)\w*/gi,
+  bloom: /\b(flower|petal|blossom|cherry|garden|bloom|rose|spring|love)\w*/gi, gears: /\b(clock|gear|machine|mechan|engineer|time|hour|steam|robot|cog|workshop|tinker)\w*/gi, light: /\b(light(?!ning)|dawn|sun|holy|star|heal|angel|shin|moon|glow|divine|heaven)\w*/gi, stone: /\b(earth|stone|rock|mountain|metal|iron|steel|sand|mud|giant)\w*/gi,
 };
-// Two different ones, strongest first. parts: [weight, text].
-export function signsOf(parts, seed = 0) {
-  const names = Object.keys(SIGNS), score = names.map((k) => [k, parts.reduce((n, [w, t]) => n + w * Math.min(4, (String(t || '').match(SIGNS[k]) || []).length), 0)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
-  const rest = ['fire', names[seed % names.length], 'shadow'];
+// Three different ones, strongest first; a single passing word doesn't count. parts: [weight, text].
+export function signsOf(parts) {
+  const names = Object.keys(SIGNS), score = names.map((k) => [k, parts.reduce((n, [w, t]) => n + w * Math.min(4, (String(t || '').match(SIGNS[k]) || []).length), 0)]).filter((x) => x[1] > 1).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+  const rest = ['shadow', 'wind', 'light']; // the first two come in the page's own color
   return [...new Set([...score, ...rest])].slice(0, 3);
 }
