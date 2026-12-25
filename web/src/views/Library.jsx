@@ -95,7 +95,7 @@ export default function Library() {
   const [at, setAt] = useState(null);
   const [busy, setBusy] = useState(false), [found, setFound] = useState(null), [saving, setSaving] = useState(false), [trouble, setTrouble] = useState([]);
   const file = useRef(), wait = useRef(), root = useRef();
-  useFirstRun(settings, toast);
+  const tap = useFirstRun(toast);
   useEffect(() => {
     allSeries().then(setList).catch((e) => { setList([]); toast(e.message, 'error'); }).then(() => api.get('/library')).then((r) => setTrouble(firstRun ? [] : r.trouble)).catch(() => {});
     return () => clearTimeout(wait.current);
@@ -129,7 +129,7 @@ export default function Library() {
   return (
     <div ref={root} className={`lib home${shown && !now ? ' home-empty' : ''}`} onPointerMove={move}>
       {shown ? <Stage show={show} only={!now} /> : <div className="lib-wait"><Spinner /></div>}
-      <header className={`lib-h${shown ? ` c${show.color}${show.cover ? ' drawn' : ''}` : ''}`}><img src="/logo.svg" width="32" alt="" /><b>Inkframe Studio</b><div className="sp" /><UpdateButton />
+      <header className={`lib-h${shown ? ` c${show.color}${show.cover ? ' drawn' : ''}` : ''}`}><span className="lib-logo" onClick={tap}><img src="/logo.svg" width="32" alt="" draggable={false} /><b>Inkframe Studio</b></span><div className="sp" /><UpdateButton />
         {!!list?.length && <button className="btn ghost" onClick={() => setSaving(true)}><Download size={15} />Back up</button>}<button className="btn ghost" disabled={busy} onClick={() => file.current.click()}>{busy ? <Spinner /> : <Upload size={15} />}Import</button><ScreenToggle /><ThemeToggle /></header>
       <input ref={file} type="file" accept=".inkframe,.vault,application/json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) imp(f); }} />
       {shown && trouble.length > 0 && <Trouble list={trouble} />}
