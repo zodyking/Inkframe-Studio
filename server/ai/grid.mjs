@@ -65,3 +65,16 @@ export function cutGrid(file, aspect = '16:9') {
   const X = [[l + pad, v.a - pad], [v.b + pad, r - pad]], Y = [[t + pad, h.a - pad], [h.b + pad, b - pad]];
   return Y.flatMap(([y0, y1]) => X.map(([x0, x1]) => crop(img, x0, y0, x1, y1, ratio)));
 }
+
+// A reference picture at a size video models need: big PNGs go out as JPEGs of at most 1280 pixels, so a request with a dozen of them still gets through.
+export function lighter(x) {
+  if (x.b64.length < 1.2e6) return x;
+  let img; try { img = decode({ buf: Buffer.from(x.b64, 'base64'), mime: x.mime }); } catch { return x; }
+  const by = Math.max(1, Math.ceil(Math.max(img.width, img.height) / 1280)), w = Math.floor(img.width / by), h = Math.floor(img.height / by), data = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) for (let px = 0; px < w; px++) {
+    let r = 0, g = 0, b = 0;
+    for (let j = 0; j < by; j++) for (let i = 0; i < by; i++) { const p = ((y * by + j) * img.width + px * by + i) * 4, a = img.data[p + 3] / 255; r += img.data[p] * a + 255 * (1 - a); g += img.data[p + 1] * a + 255 * (1 - a); b += img.data[p + 2] * a + 255 * (1 - a); }
+    const n = by * by, o = (y * w + px) * 4; data[o] = r / n; data[o + 1] = g / n; data[o + 2] = b / n; data[o + 3] = 255;
+  }
+  return { ...x, mime: 'image/jpeg', b64: jpeg.encode({ data, width: w, height: h }, 88).data.toString('base64') };
+}

@@ -207,7 +207,7 @@ test('a 21-minute episode is priced in line with the study', async () => {
 
 test('characters speak in their clips with one voice description; only the narrator is recorded, on this PC', async () => {
   reset();
-  const s = Series.create('V', { narrator: { voiceId: 'kokoro:bf_emma', pace: 0.9 } }), e = episode(s.id, 4, { plan: {}, cues: [] });
+  const s = Series.create('V', { narrator: { voiceId: 'kokoro:bf_emma', pace: 0.9 } }), e = episode(s.id, 4, { plan: { together: false }, cues: [] });
   const d0 = structuredClone(Entities.get(e.id).data); d0.scenes[0].shots[2].dialogue = [{ id: 'n', speaker: '', text: 'Long ago' }]; Entities.update(e.id, { data: d0 });
   const est = await estimate(s, Entities.get(e.id));
   assert.deepEqual([est.kinds.video.n, est.kinds.video.talking, est.kinds.voice.n], [3, 2, 1]);

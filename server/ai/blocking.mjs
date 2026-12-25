@@ -9,6 +9,7 @@ import { drawView, figureOf } from '../../shared/raster.js';
 import { settle, tall, plateOf, pointOf } from '../../shared/continuity.js';
 import { frameAspect, mediumOf } from '../../shared/director.js';
 import { planOf } from '../../shared/budget.js';
+import { codeMark } from '../../shared/runs.js';
 import { entityFacts } from '../../shared/compile.js';
 import { extraLabel, extrasOf, speakerName } from '../../shared/filler.js';
 import { heightText } from '../../shared/height.js';
@@ -66,7 +67,8 @@ const clean = (t) => { const m = /```\w*\n([\s\S]*?)```/.exec(t || ''); return (
 // What it says it did about each comment: lines like "# 1: Goro now kneels" above the code.
 export const answers = (t) => Object.fromEntries([...clean(t).matchAll(/^\s*#\s*(\d+)\s*[:.)]\s*(.+)$/gm)].map((m) => [+m[1], m[2].trim().slice(0, 300)]));
 // One scene. talk: ids of comments kept with the scene. key: from scenesOf(). instruction: what to change, or how to stage it. at: { frameId, t, who } the comment points to.
-export async function block(sid, { id, key, instruction = '', at, fresh, talk = [] }, { signal, step = () => {} } = {}) {
+// auto: a production run staged it on its own.
+export async function block(sid, { id, key, instruction = '', at, fresh, talk = [], auto }, { signal, step = () => {} } = {}) {
   const e = Entities.get(id); if (!e || !['chapter', 'episode'].includes(e.type)) throw new Error('Open a chapter or episode');
   const s = scenesOf(e).find((x) => x.key === key); if (!s) throw new Error('That scene was deleted');
   if (!s.frames.length) throw new Error('This scene has no shots yet');
@@ -102,6 +104,7 @@ export async function block(sid, { id, key, instruction = '', at, fresh, talk = 
   const b = best.b; if (was) for (const f of now.frames) if (f.final && was.shots?.[f.id]) b.shots[f.id] = was.shots[f.id];
   const next = versioned(now.blocking, b, (said[0]?.text || instruction).slice(0, 80) || 'Written again');
   if (said.length && next.talk) next.talk = next.talk.map((c) => { const i = said.findIndex((x) => x.id === c.id); return i < 0 ? c : { ...c, done: true, reply: told[i + 1] || 'Changed' }; });
+  if (auto) next.auto = codeMark(next); else delete next.auto;
   Entities.update(id, { data: withBlocking(cur, now.key, next, uid()) }, { source: 'ai' });
   // The first scene played somewhere gives that place its set, so the next one there looks the same.
   const loc = s.location && Entities.get(s.location); if (loc && !loc.data.stage?.length && b.set.length) Entities.update(loc.id, { data: { ...loc.data, stage: b.set } }, { source: 'ai' });
@@ -114,7 +117,7 @@ export const toBlock = (e, wanted) => (planOf(e).block ? scenesOf(e).filter((s) 
 export async function blockAll(sid, { id, keys, instruction }, { signal, step = () => {}, spent = () => {} } = {}) {
   const e = Entities.get(id), list = keys ? scenesOf(e).filter((s) => keys.includes(s.key)) : toBlock(e); let done = 0, failed = 0, error = '', next = 0;
   step({ total: list.length, done });
-  await Promise.all([0, 1, 2].map(async () => { while (next < list.length && !signal?.aborted) { const s = list[next++]; try { const r = await block(sid, { id, key: s.key, instruction }, { signal }); spent(r.cost); } catch (err) { if (signal?.aborted) return; failed++; error ||= err.message; if (err.code === 'no_provider') next = list.length; } step({ done: ++done, failed }); } }));
+  await Promise.all([0, 1, 2].map(async () => { while (next < list.length && !signal?.aborted) { const s = list[next++]; try { const r = await block(sid, { id, key: s.key, instruction, auto: !instruction }, { signal }); spent(r.cost); } catch (err) { if (signal?.aborted) return; failed++; error ||= err.message; if (err.code === 'no_provider') next = list.length; } step({ done: ++done, failed }); } }));
   return { ok: list.length - failed, failed, error };
 }
 export const sheetOf = (sid, { id, key }) => { const e = Entities.get(id), s = e && scenesOf(e).find((x) => x.key === key); if (!s?.blocking) return null; const g = Object.fromEntries(Entities.all(sid).map((x) => [x.id, x])); return contactSheet(s.blocking, s, { heights: heightsFor(g, s.blocking), aspectOf: (f) => num(frameAspect(e, f)) }); };

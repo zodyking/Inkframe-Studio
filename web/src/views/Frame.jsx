@@ -47,8 +47,9 @@ export function FrameInspector({ e, path, frame, scene, onChange, onVoice, mediu
   );
 }
 
+// marked: the wounds, dirt and damage each person already shows, the same way.
 // carried: what each person has with them when the shot starts, from this shot or an earlier one. Leave out for manga.
-export function CastEditor({ cast, onChange, carried }) {
+export function CastEditor({ cast, onChange, carried, marked }) {
   const { byType, ents } = useStudio();
   const m = useMenu();
   const chars = (byType.character || []).map((c) => ({ id: c.id, label: c.name, hint: c.data.role }));
@@ -71,6 +72,7 @@ export function CastEditor({ cast, onChange, carried }) {
               {ch.data.forms?.length > 0 && <select className="sel" value={c.form || ''} onChange={(ev) => setC(i, 'form', ev.target.value)}><option value="">Base form</option>{ch.data.forms.map((o) => <option key={o.id}>{o.name}</option>)}</select>}
             </div>}
             {carried && <div className="row" style={{ marginTop: 8 }}><input className="inp sp" value={c.holds ?? ''} placeholder={carried[c.id] ? `Still has ${carried[c.id]}` : 'Carrying'} aria-label={`What ${ch.name} is carrying`} onChange={(ev) => setC(i, 'holds', ev.target.value || undefined)} />{carried[c.id] && c.holds === undefined && <button className="btn sm" onClick={() => setC(i, 'holds', '')}>Put down</button>}{c.holds === '' && <button className="btn sm" onClick={() => setC(i, 'holds', undefined)}>Pick back up</button>}</div>}
+            {marked && <div className="row" style={{ marginTop: 8 }}><input className="inp sp" value={c.state ?? ''} placeholder={marked[c.id] ? `Still: ${marked[c.id]}` : 'Wounds, dirt, damage'} aria-label={`What ${ch.name} looks like by now`} onChange={(ev) => setC(i, 'state', ev.target.value || undefined)} />{marked[c.id] && c.state === undefined && <button className="btn sm" onClick={() => setC(i, 'state', '')}>Clear</button>}{c.state === '' && <button className="btn sm" onClick={() => setC(i, 'state', undefined)}>Bring back</button>}</div>}
             {canDo(ch).length > 0 && <div className="row wrap" style={{ marginTop: 8, gap: 4 }}>{canDo(ch).map((a) => {
               const on = (c.abilities || []).includes(a.name);
               return <span key={a.id} className={'chip click' + (on ? ' acc' : '')} onClick={() => setC(i, 'abilities', on ? c.abilities.filter((x) => x !== a.name) : [...(c.abilities || []), a.name])}>{a.name}</span>;

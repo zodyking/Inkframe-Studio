@@ -5,6 +5,7 @@ import { formatOf } from '../../shared/schema.js';
 import { allowed } from './host.mjs';
 import { planOf, imagePrice, videoPrice, pickClipModel, animates, pickRes, pickSeconds, follows, guideOf, pickGuided } from '../../shared/budget.js';
 import { stagedOf } from '../../shared/blocking.js';
+import { cutsOf, leads, runsOf } from '../../shared/runs.js';
 import { toBlock } from './blocking.mjs';
 import { gridGroups, wordless } from '../../shared/shots.js';
 import { route, listModels, cleanRouting, takesSize } from './providers.mjs';
@@ -72,11 +73,15 @@ export async function clipPlan(e, task = 'videoBulk') {
   const mine = follows(m, allowed()) ? m : null, by = !plan.guide ? null : plan.model || pinned ? mine : pickGuided(list) || mine;
   return { ...base, guided: by ? { ...terms(plan, rt, by, list, true), film: guideOf(by), ends: false } : null };
 }
-// The settings that make one shot: the ones that follow its film when it has one.
-export const clipOf = (e, f, clip) => (clip?.guided && stagedOf(e, f) ? clip.guided : clip);
+// The settings that make one shot: the ones that follow its film when it has one. With a model that films shots together,
+// only scenes somebody worked on are followed; the rest act from their pictures, so the episode is animated by one hand.
+export const clipOf = (e, f, clip) => (clip?.guided && (clip.cuts ? leads(e, f) : stagedOf(e, f)) ? clip.guided : clip);
+// The shots of an episode this model films together. want: ids of the shots to film.
+export const runsFor = (e, clip, want) => (clip?.cuts ? runsOf(e, { want, secs: (f) => clipSeconds(e, f, clip).want }) : []);
+export const runSeconds = (e, run, clip) => pickSeconds(run.reduce((a, x) => a + clipSeconds(e, x.f, clip).want, 0), clip.durations);
 function terms(plan, rt, m, list, film) {
   const res = pickRes(plan.res, m.resolutions) || plan.res, sound = plan.sound && m.audio !== false;
-  return { provider: rt.provider, model: m.id, ...(rt.provider === 'comfyui' ? { free: true } : {}), name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, ends: !!m.frames?.includes('last_frame'), durations: film && guideOf(m)?.max ? m.durations?.filter((x) => x <= guideOf(m).max) : m.durations, rate: rt.provider === 'comfyui' ? 0 : learned(clipKey(m.id, res, sound, film)) ?? videoPrice(m, { res, sound, film }), list };
+  return { provider: rt.provider, model: m.id, ...(rt.provider === 'comfyui' ? { free: true } : {}), name: m.short || m.name || m.id, res, sound, speaks: sound && plan.speech, cuts: plan.together && !film ? cutsOf(m) : null, cadence: plan.cadence, pace: plan.pace, ends: !!m.frames?.includes('last_frame'), durations: film && guideOf(m)?.max ? m.durations?.filter((x) => x <= guideOf(m).max) : m.durations, rate: rt.provider === 'comfyui' ? 0 : learned(clipKey(m.id, res, sound, film)) ?? videoPrice(m, { res, sound, film }), list };
 }
 
 // Seconds to buy for one shot: long enough for its lines when the clip speaks them.
@@ -121,10 +126,14 @@ export async function estimate(series, e) {
   // Looking at the takes, on the automatic model.
   const looked = anime && plan.check ? draw.length + clips.filter((j) => !j.bank).length : 0;
   add('check', looked, draw.length * 0.003 + clips.filter((j) => !j.bank).length * 0.005);
+  // Shots filmed together share the cost of one clip.
+  const runs = clip ? runsFor(e, clip, new Set(clips.map((j) => j.frameId))) : [], share = new Map();
+  for (const r of runs) { const each = clip.rate == null ? null : (clip.rate * runSeconds(e, r, clip)) / r.length; for (const x of r) share.set(x.path, each); }
+  const shotCost = (j) => (share.has(j.path) ? share.get(j.path) : clipCost(j));
   // The same prices scene by scene.
   const scenes = {}, at = (p) => (scenes[p.split('.')[0]] ||= { image: 0, video: 0 });
-  if (anime) { for (const x of groups) at(x[0]).image += (x.length > 1 ? pic?.four : pic?.one) || 0; for (const j of sets) at(j.path).image += pic?.one || 0; for (const j of clips) at(j.path).video += clipCost(j) || 0; }
-  add('video', clips.length, sum(clips, clipCost), { model: clip?.model, reused: clips.filter((j) => j.bank).length, talking: clips.filter((j) => j.talks).length });
+  if (anime) { for (const x of groups) at(x[0]).image += (x.length > 1 ? pic?.four : pic?.one) || 0; for (const j of sets) at(j.path).image += pic?.one || 0; for (const j of clips) at(j.path).video += shotCost(j) || 0; }
+  add('video', clips.length, sum(clips, shotCost), { takes: runs.length + clips.filter((j) => !j.bank && !share.has(j.path)).length, model: clip?.model, reused: clips.filter((j) => j.bank).length, talking: clips.filter((j) => j.talks).length });
   for (const k of ['voice', 'music', 'sfx']) { const l = jobs.filter((j) => j.kind === k); add(k, l.length, sum(l, (j) => soundPrice(e, j))); }
   // Before there is a shot list: a rough figure from the script and the planned length.
   let guess = null;
@@ -132,15 +141,15 @@ export async function estimate(series, e) {
     const fmt = formatOf('anime', e.data.format).picture, lines = e.data.script.scenes.flatMap((s) => (s.beats || []).filter((b) => b.kind === 'line' && b.speaker));
     const talk = lines.reduce((a, d) => a + lineSeconds(d), 0), secs = Math.max(talk, (e.data.targetMinutes || Math.max(1, (talk * 2) / 60)) * 60), shots = secs / 3.2;
     const drawings = shots * (plan.thrift ? 0.7 : 0.8) + new Set(e.data.script.scenes.map((s) => s.location)).size;
-    // Clips are sold in whole lengths, so about a third more is bought than shown.
+    // Clips are sold in whole lengths, so about a third more is bought than shown; far less when shots are filmed together.
     const moving = fmt === 'image' ? 0 : fmt === 'video' ? secs : (plan.speech ? talk : 0) + secs * 0.12;
-    if (!moving || clip?.rate != null) guess = drawings * (pic.grid && pic.four != null ? pic.four / 4 + pic.one / 12 : pic.one) + moving * 1.33 * (clip?.rate || 0) + 0.5;
+    if (!moving || clip?.rate != null) guess = drawings * (pic.grid && pic.four != null ? pic.four / 4 + pic.one / 12 : pic.one) + moving * (clip?.cuts ? 1.1 : 1.33) * (clip?.rate || 0) + 0.5;
   }
   const known = Object.values(kinds).every((k) => k.cost != null);
   return {
     kinds, known, guess, total: Object.values(kinds).reduce((a, k) => a + (k.cost || 0), 0), spent: spentOn(e.id),
     canGrid: !!pic?.canGrid, scenes, one: pic?.one ?? null, drawnWith: pic?.model,
-    clip: clip && { model: clip.model, name: clip.name, res: clip.res, sound: clip.sound, speaks: clip.speaks, rate: clip.rate, joins: !!clip.ends },
+    clip: clip && { model: clip.model, name: clip.name, res: clip.res, sound: clip.sound, speaks: clip.speaks, rate: clip.rate, joins: !!clip.ends, together: !!cutsOf({ id: clip.model }) },
     models: clip ? clip.list.filter((m) => animates(m) && (!plan.speech || m.audio !== false))
       .map((m) => { const res = pickRes(plan.res, m.resolutions) || plan.res; return { id: m.id, name: m.short || m.name, maker: m.maker, res, rate: videoPrice(m, { res, sound: plan.sound && m.audio !== false }) }; })
       .sort((a, b) => (a.rate ?? 99) - (b.rate ?? 99)) : [],

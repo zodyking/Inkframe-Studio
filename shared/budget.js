@@ -4,22 +4,25 @@ import { mediumOf } from './director.js';
 
 export const TIERS = {
   saver: { label: 'Saver', res: '720p', video: [/veo-[\d.]+-lite$/, /seedance-[\d.]+-mini$/] },
-  standard: { label: 'Standard', res: '720p', video: [/seedance-[\d.]+-mini$/, /seedance-[\d.]+-fast$/, /wan-[\d.]+$/] },
+  standard: { label: 'Standard', res: '720p', video: [/seedance-[\d.]+-flash$/, /seedance-[\d.]+-mini$/, /seedance-[\d.]+-fast$/, /wan-[\d.]+$/] },
   showcase: { label: 'Showcase', res: '1080p', video: [/seedance-[\d.]+$/, /kling-v[\d.]+-pro$/, /veo-[\d.]+$/] },
 };
 
 // e.data.plan: { tier, model, sound, speech, grid, limit, thrift }  thrift: plan shots the way TV anime saves drawings
 // block: stage new scenes as code before drawing them. guide: clips of coded scenes follow their motion film
+// together: neighbouring shots are filmed as one clip that cuts between them. pace: how fast the cutting is. cadence: drawings a second
 // check: look at every finished picture and clip. reshoot: buy a new clip when one comes out broken
+const PACE = ['slow', 'steady', 'fast', 'rapid'], CADENCE = ['ones', 'twos', 'threes'];
 export function planOf(e) {
   const p = e?.data?.plan || {}, anime = mediumOf(e) === 'anime';
   const tier = TIERS[p.tier] ? p.tier : 'standard';
-  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, speech: anime && p.sound !== false && p.speech !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0), thrift: p.thrift !== false, check: p.check !== false, reshoot: p.reshoot === true, guide: p.guide !== false, block: p.block !== false };
+  return { tier, res: TIERS[tier].res, model: p.model || '', sound: p.sound !== false, speech: anime && p.sound !== false && p.speech !== false, grid: p.grid ?? (anime && tier !== 'showcase'), limit: Math.max(0, +p.limit || 0), thrift: p.thrift !== false, check: p.check !== false, reshoot: p.reshoot === true, guide: p.guide !== false, block: p.block !== false, together: anime && p.together !== false, pace: PACE.includes(p.pace) ? p.pace : 'auto', cadence: CADENCE.includes(p.cadence) ? p.cadence : 'auto' };
 }
 
 // USD per second: [without sound, with sound]
 const VIDEO = {
   'bytedance/seedance-2.6': { '720p': [0.2527, 0.2527], '1080p': [0.6221, 0.6221] },
+  'bytedance/seedance-2.6-flash': { '720p': [0.1015, 0.1015], '1080p': [0.2041, 0.2041] },
   'bytedance/seedance-2.5': { '480p': [0.1028, 0.1028], '720p': [0.2311, 0.2311], '1080p': [0.5686, 0.5686] },
   'bytedance/seedance-2.0': { '480p': [0.0673, 0.0673], '720p': [0.1512, 0.1512], '1080p': [0.3742, 0.3742] },
   'bytedance/seedance-2.0-fast': { '480p': [0.0538, 0.0538], '720p': [0.121, 0.121] },

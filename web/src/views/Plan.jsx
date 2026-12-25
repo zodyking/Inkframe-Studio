@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatOf } from '@shared/schema.js';
 import { TIERS, planOf, usd } from '@shared/budget.js';
+import { PACES, CADENCES } from '@shared/runs.js';
 import { useStudio } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { Picker, useMenu } from '../ui/kit.jsx';
@@ -37,10 +38,15 @@ export function PlanBar({ e, medium, est, disabled }) {
       {clip && <div className="plan-f grow"><label className="f">Clips</label>
         <button className="sel model-pick" disabled={disabled || !models.length} onClick={m.open}><span className="sp ell">{clip.name}</span><span className="small mute">{clip.rate == null ? '' : `$${clip.rate.toFixed(3)}/s`} {clip.res}</span></button>
         {m.anchor && <Picker anchor={m.anchor} onClose={m.close} width={400} limit={100} placeholder="Search clip models…" selected={[plan.model || '']} items={[{ id: '', label: 'Recommended' }, ...models]} onPick={(x) => set({ model: x.id })} />}</div>}
+      {moves && <div className="plan-f"><label className="f" htmlFor="pl-pace">Pace</label>
+        <select id="pl-pace" className="sel" disabled={disabled} value={plan.pace} title="How fast new shot lists and clips are cut" onChange={(ev) => set({ pace: ev.target.value })}>{PACES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}
+      {moves && clip && <div className="plan-f"><label className="f" htmlFor="pl-cad">Drawings</label>
+        <select id="pl-cad" className="sel" disabled={disabled} value={plan.cadence} title="How many drawings a second the animation has" onChange={(ev) => set({ cadence: ev.target.value })}>{CADENCES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>}
       <div className="plan-f"><label className="f">Spending limit</label>
         <div className="row" style={{ gap: 6 }}><span className="mute">$</span><input className="inp" type="number" min="0" step="5" style={{ width: 84 }} disabled={disabled} value={limit} placeholder="None" onChange={(ev) => setLimit(ev.target.value)} onBlur={() => +limit !== plan.limit && set({ limit: +limit || 0 })} onKeyDown={(ev) => ev.key === 'Enter' && ev.target.blur()} /></div></div>
       <div className="plan-f checks">
         <label className="row small" title="Every scene is staged in 3D before anything is drawn"><input type="checkbox" disabled={disabled} checked={plan.block} onChange={(ev) => set({ block: ev.target.checked })} />Stage scenes first</label>
+        {moves && clip?.together && <label className="row small" title="Neighbouring shots become one clip that cuts between them, so faces, voices and action carry over"><input type="checkbox" disabled={disabled} checked={plan.together} onChange={(ev) => set({ together: ev.target.checked })} />Film shots together</label>}
         {moves && clip && <label className="row small" title="Clips copy the camera and movement of the staged scene"><input type="checkbox" disabled={disabled} checked={plan.guide} onChange={(ev) => set({ guide: ev.target.checked })} />Clips follow the scene</label>}
         {anime && clip && <label className="row small"><input type="checkbox" disabled={disabled} checked={plan.sound} onChange={(ev) => set({ sound: ev.target.checked })} />Clip sound</label>}
         {moves && clip && <label className="row small"><input type="checkbox" disabled={disabled || !plan.sound} checked={plan.speech} onChange={(ev) => set({ speech: ev.target.checked })} />Characters speak in clips</label>}
